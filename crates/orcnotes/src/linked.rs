@@ -370,7 +370,13 @@ impl<'a> Own<'a> {
         }
         let store = self.store()?;
         if undo::state_of(store.connection(), &envelope.op)?.is_some() {
-            store.write_unscoped(|tx| copies::advance(tx, &key, op.seq))?;
+            // Logged here before a switch away from this service: a conflict
+            // it raised, from the earlier service since, is from this one
+            // again (round 13 of #268's review, H2).
+            store.write_unscoped(|tx| {
+                orcnotes_core::sync::conflicts::numbered_again(tx, &envelope.op, op.seq)?;
+                copies::advance(tx, &key, op.seq)
+            })?;
             return Ok(Outcome::Skipped);
         }
         // A part is kept until the last arrives, which applies the whole.

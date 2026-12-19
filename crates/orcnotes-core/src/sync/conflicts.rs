@@ -18,7 +18,9 @@
 //! earlier service ([`from_earlier_service`]): its number and `seq` move
 //! below zero, out of the new service's numbers, with `seq` below zero
 //! marking it, so it has no `sc<N>`, holds nothing, and nothing settles it
-//! (the owner's "Settle first", 2026-12-16).
+//! (the owner's "Settle first", 2026-12-16). Back on the service that
+//! numbered it, it's from that service again once the catch-up there
+//! reaches the operation it holds ([`numbered_again`]).
 
 use crate::error::{Error, ErrorCode, Result};
 use crate::sync::operation::{Envelope, Operation};
@@ -385,6 +387,32 @@ pub fn numbered(conn: &Connection, op: &str, seq: i64) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Makes the unsettled conflict from an earlier service that `op` raised
+/// current again when the service this machine returns to numbers `op`
+/// again at `seq`, the place the conflict holds it at: that service is the
+/// one that numbered it, so it's no longer from an earlier service there,
+/// and the settle another machine sends there settles it here too, as on
+/// every machine that stayed (round 13 of #268's review, H2). Whether it
+/// made one current.
+pub fn numbered_again(conn: &Connection, op: &str, seq: i64) -> Result<bool> {
+    for conflict in unsettled(conn)? {
+        if conflict.earlier_service
+            && conflict.op == op
+            && conflict
+                .held
+                .first()
+                .is_some_and(|held| held.op == op && held.seq == Some(seq))
+        {
+            conn.execute(
+                "UPDATE sync_conflicts SET number = ?2, seq = ?2 WHERE id = ?1",
+                params![conflict.row, seq],
+            )?;
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Takes back what this machine's operation `op`, judged ahead of the

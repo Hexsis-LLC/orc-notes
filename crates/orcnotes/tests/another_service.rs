@@ -3240,6 +3240,97 @@ mod given_the_mac_alone_moves_to_s2_and_back_to_s1 {
     }
 }
 
+/// Round 13 of #268's review, H2: the pc's conflict over e1 is open on
+/// s1 when the mac, which can't settle it, moves alone to s2 and back. The
+/// mac took it along as one from the earlier service, so the share it sent
+/// back carried none, and the pc and the box took that share as a
+/// replacement.
+mod given_the_mac_alone_moves_to_s2_and_back_holding_the_pcs_conflict {
+    use super::*;
+
+    fn act(box_links: bool) -> (OnS1, String, SyncService) {
+        let machines = on_s1(box_links);
+        let id = conflict_over_e1(&machines);
+        let s2 = SyncService::start();
+        move_to(&machines.mac, &s2, "mac");
+        machines.mac.ok(&["sync", "now"]);
+        data(
+            &machines.mac,
+            &["--session", "s1", "log", "add", MAC_ON_S2, "--no-promise"],
+        );
+        machines.mac.ok(&["sync", "now"]);
+        move_to(&machines.mac, &machines.s1, "mac2");
+        machines.sync_all();
+        (machines, id, s2)
+    }
+
+    fn drop_it(machines: &OnS1, id: &str) {
+        machines
+            .pc
+            .ok(&["sync", "settle", id, "--drop", "--reason", "e1 is gone."]);
+        machines.sync_all();
+    }
+
+    fn listed(env: &Env, id: &str) -> Option<Value> {
+        data(env, &["sync", "show"])["conflicts"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|conflict| conflict["id"] == id)
+            .cloned()
+    }
+
+    #[test]
+    fn then_the_pc_lists_it_open() {
+        let (machines, id, _s2) = act(true);
+
+        assert_eq!(
+            listed(&machines.pc, &id).map(|conflict| conflict["settled"].clone()),
+            Some(Value::Null)
+        );
+    }
+
+    #[test]
+    fn then_the_mac_lists_it_open_by_its_id() {
+        let (machines, id, _s2) = act(true);
+
+        assert_eq!(
+            listed(&machines.mac, &id).map(|conflict| conflict["settled"].clone()),
+            Some(Value::Null)
+        );
+    }
+
+    #[test]
+    fn when_the_pc_drops_it_then_the_mac_lists_no_conflict() {
+        let (machines, id, _s2) = act(true);
+
+        drop_it(&machines, &id);
+
+        assert_eq!(
+            data(&machines.mac, &["sync", "show"])["conflicts"],
+            serde_json::json!([])
+        );
+    }
+
+    #[test]
+    fn when_the_pc_drops_it_then_every_database_holds_repo_alike() {
+        let (machines, id, _s2) = act(true);
+
+        drop_it(&machines, &id);
+
+        assert_eq!(orderings::differences(&machines), Vec::<String>::new());
+    }
+
+    #[test]
+    fn when_the_box_holds_a_copy_and_the_pc_drops_it_then_every_database_holds_repo_alike() {
+        let (machines, id, _s2) = act(false);
+
+        drop_it(&machines, &id);
+
+        assert_eq!(orderings::differences(&machines), Vec::<String>::new());
+    }
+}
+
 /// The extra round of #268's review, F1: after the mac's round trip alone,
 /// every machine moves to s3, the mac first.
 mod given_the_mac_alone_moves_to_s2_and_back_before_every_machine_moves_to_s3 {

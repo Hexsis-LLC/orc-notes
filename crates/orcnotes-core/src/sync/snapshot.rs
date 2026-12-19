@@ -932,7 +932,11 @@ pub fn replace(conn: &Connection, snapshot: &WorkspaceSnapshot) -> Result<Lacked
     // that waited for the snapshot there are none, since writes to the
     // workspace waited for it; on one that stayed on a service another
     // machine returns to, the snapshot carries those the service numbered
-    // before it, and [`apply`] keeps them ([`keep_conflicts`]); and this
+    // before it, and [`apply`] keeps them ([`keep_conflicts`]): those the
+    // returning machine took away unsettled are from that service again
+    // once its catch-up there reaches what they hold, before it shares
+    // ([`crate::sync::conflicts::numbered_again`]; round 13 of #268's
+    // review, H2); and this
     // machine's own unconfirmed operations, and any provisional conflict
     // they raised, were rewound first, to be applied again on top (round 4
     // of #268's review, N1).
