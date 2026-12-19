@@ -3132,6 +3132,31 @@ mod found {
             }
         }
 
+        /// Seed 744579, shrunk: the share marked `needs-human` to `doing` as
+        /// requiring a reason, and the mac merged `waiting` into `doing`,
+        /// which folded no mark into it. The redo counted the merge as the
+        /// workspace's change of that mark, a clash, and once settled listed
+        /// the share's mark nowhere.
+        mod given_the_pc_marks_needs_human_to_doing_on_s2_and_the_mac_merges_waiting_into_doing {
+            use super::*;
+
+            #[test]
+            fn when_the_case_closes_then_every_invariant_holds() {
+                settles(Case {
+                    on_s2: vec![Write::TransitionSet(
+                        "needs-human".into(),
+                        "doing".into(),
+                        true,
+                    )],
+                    then: vec![Step::Write(
+                        By::Mac,
+                        Write::StatusMerge("waiting".into(), "doing".into()),
+                    )],
+                    ..Case::default()
+                });
+            }
+        }
+
         /// The share renamed `waiting` to `parked`, then removed or merged
         /// `parked`, and the mac marked `waiting` as needing the human. The
         /// redo keeps the removal as a clash, and listed the rename nowhere.

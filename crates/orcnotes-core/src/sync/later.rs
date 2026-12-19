@@ -1903,10 +1903,21 @@ fn workflow_change(
             story.by_columns(&into, &[]);
             // A transition the merge redirects onto one the status it merges
             // into already has folds into that one, which takes its reason
-            // mark (round 12 of #268's review, seed 901364).
+            // mark (round 12 of #268's review, seed 901364): one this side
+            // holds unmarked took none (seed 744579).
             let folded: Vec<String> = transitions_of(side, side, &into)
                 .into_iter()
                 .filter(|key| !gone.contains(key))
+                .filter(|key| {
+                    side.find("transitions", key).is_some_and(|at| {
+                        side.named["transitions"][at]
+                            .held
+                            .get("requires_reason")
+                            .is_some_and(|marked| {
+                                marked.as_i64() == Some(1) || marked.as_bool() == Some(true)
+                            })
+                    })
+                })
                 .collect();
             story.by_columns(&folded, &["requires_reason"]);
             story.whole(removed.iter().chain(&gone));
