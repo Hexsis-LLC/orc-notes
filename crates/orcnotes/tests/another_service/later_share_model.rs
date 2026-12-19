@@ -669,6 +669,10 @@ struct Model {
     /// The share's facts a settled conflict listed as a clash, kept as
     /// here, when last checked.
     settled_clashes: BTreeSet<String>,
+    /// What the workspace held when a redo last settled the conflict: a
+    /// clash it kept as here stays one after a later write frees the name
+    /// (seed 748220).
+    at_settle: Option<State>,
     /// What broke an invariant along the way.
     broken: Vec<String>,
     /// Whether a side's workflow history holds no `ids`, so a redo holds
@@ -1246,6 +1250,9 @@ fn redo(machines: &OnS1, model: &RefCell<Model>) -> bool {
         let listed = shown.as_ref().map(waiting).unwrap_or_default();
         let still = shown.as_ref().is_some_and(is_open);
         open.push(still);
+        if name == "pc" && shown.is_some() && !still {
+            model.borrow_mut().at_settle = Some(State::of(env));
+        }
         // A change listed as the share's to take, once a redo ran, is one
         // it didn't take, as one it judged by a name the workspace's row
         // stood for (round 12 of #268's review, L1).
@@ -1669,9 +1676,14 @@ fn check_end(machines: &OnS1, model: &mut Model, at: &str) {
                             } => other != gid && name.eq_ignore_ascii_case(value),
                             Fact::Added { gid: other, .. } => {
                                 other != gid
-                                    && end
-                                        .value(table, other, "name")
-                                        .is_some_and(|name| name.eq_ignore_ascii_case(value))
+                                    && [Some(&end), model.at_settle.as_ref()]
+                                        .into_iter()
+                                        .flatten()
+                                        .any(|held| {
+                                            held.value(table, other, "name").is_some_and(|name| {
+                                                name.eq_ignore_ascii_case(value)
+                                            })
+                                        })
                             }
                             _ => false,
                         }) || share.values().any(|share_fact| match share_fact {
@@ -3152,6 +3164,26 @@ mod found {
                         By::Mac,
                         Write::StatusMerge("waiting".into(), "doing".into()),
                     )],
+                    ..Case::default()
+                });
+            }
+        }
+
+        /// Seed 748220, shrunk: the share renamed `waiting` to `blocked`, the
+        /// pc added a `blocked` of its own, the redo kept the rename as a
+        /// clash, and the mac then took the pc's `blocked` away.
+        mod given_the_pc_renames_waiting_to_blocked_on_s2_and_adds_its_own_blocked_that_the_mac_takes_away_after_the_redo {
+            use super::*;
+
+            #[test]
+            fn when_the_case_closes_then_every_invariant_holds() {
+                settles(Case {
+                    on_s2: vec![rename("waiting", "blocked")],
+                    after_return: vec![(By::Pc, Write::StatusAdd("blocked".into(), "todo".into()))],
+                    then: vec![
+                        Step::Redo,
+                        Step::Write(By::Mac, remove("blocked", "waiting")),
+                    ],
                     ..Case::default()
                 });
             }
