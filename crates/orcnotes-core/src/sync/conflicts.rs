@@ -824,6 +824,31 @@ pub fn service_replaced(holding: &BeforeSwitch, url: &str) -> Error {
 /// operation, and nothing settles it (the owner's "Settle first",
 /// 2026-12-16; round 1 of #251's review, M1).
 pub fn from_earlier_service(conn: &Connection) -> Result<()> {
+    // A later share's conflict a machine takes along unsettled is the
+    // sharing machine's to redo or drop, which this one no longer hears of
+    // once it reads another service: the share's own operations are passed
+    // by here, as either would log them, so a catch-up on a service that
+    // numbered them never applies them over the workspace (round 12 of
+    // #268's review, seed 742238 of its later-share model).
+    let mut stmt = conn.prepare(
+        "SELECT held_with FROM sync_conflicts
+          WHERE code = 'WORKSPACE_SHARED_FIRST' AND seq >= 0 AND settled_at IS NULL",
+    )?;
+    let open = stmt
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for text in open {
+        let Ok(held) = serde_json::from_str::<Vec<Held>>(&text) else {
+            continue;
+        };
+        for held in held {
+            if let Ok(envelope) = serde_json::from_str::<Envelope>(&held.envelope)
+                && let Operation::WorkspaceSnapshot(body) = &envelope.operation
+            {
+                crate::sync::later::log_ops(conn, &body.args, &envelope.machine, "noop")?;
+            }
+        }
+    }
     let floor: i64 = conn.query_row(
         "SELECT MIN(0, COALESCE(MIN(number), 0)) FROM sync_conflicts",
         [],

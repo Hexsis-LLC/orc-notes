@@ -191,7 +191,13 @@
 //! - A workflow the share added that an earlier redo took to stand for a
 //!   row here by name stands for it still, whatever the workspace renamed
 //!   it since, as the share's history rows of it that redo wrote record;
-//!   a reference to it is to that row, no change.
+//!   a reference to it is to that row, no change. Once the workspace
+//!   deleted that row, the share's workflow stays out.
+//! - A machine that moves to another service holding a later share's
+//!   conflict unsettled logs the share's operations as passed by
+//!   ([`crate::sync::conflicts::from_earlier_service`]), as a redo or drop
+//!   it no longer hears of would, so back on a service that numbered them
+//!   its catch-up never applies them (seed 742238).
 //!
 //! # Every write, and what judges it
 //!
@@ -2463,10 +2469,21 @@ fn plan(
         else {
             continue;
         };
+        if ours.find("workflows", &recorded).is_some() {
+            continue;
+        }
+        // One whose row here the workspace deleted since, its history rows
+        // naming none, stays out, as a removal the workspace made (seed
+        // 740761 of #268's later-share model).
         let Some(standing) = row.held.get("workflow_id").and_then(Value::as_str) else {
+            if let Some(share_at) = theirs.find("workflows", &recorded)
+                && lacked.contains(&("workflows".to_owned(), share_at))
+            {
+                held_back.insert(("workflows".to_owned(), share_at));
+            }
             continue;
         };
-        if standing == recorded || ours.find("workflows", &recorded).is_some() {
+        if standing == recorded {
             continue;
         }
         let (Some(share_at), Some(here)) = (

@@ -954,7 +954,26 @@ impl Model {
             Fact::Added { table, gid } => {
                 end.holds(table, gid)
                     || match *table {
-                        "workflows" => !self.workflows_in(end, gid).is_empty(),
+                        "workflows" => {
+                            !self.workflows_in(end, gid).is_empty()
+                                // Standing for one here by name, which the
+                                // workspace deleted since (seed 740761).
+                                || [
+                                    self.known_workflows.get(gid),
+                                    self.share_state.workflows.get(gid),
+                                ]
+                                .into_iter()
+                                .flatten()
+                                .any(|name| {
+                                    self.here.iter().any(|fact| {
+                                        matches!(fact, Fact::Removed {
+                                            table: "workflows",
+                                            name: removed,
+                                            ..
+                                        } if removed.eq_ignore_ascii_case(name))
+                                    })
+                                })
+                        }
                         // Standing for a row by name, not by a removal.
                         "statuses" => self.known_statuses.get(gid).is_some_and(|row| {
                             self.statuses_in(end, gid)
@@ -3052,6 +3071,47 @@ mod found {
     /// Round 12 of #268's review, of 63efb891, with every ID recorded.
     mod round_12 {
         use super::*;
+
+        /// Seed 742238, shrunk, the first cases to move holding the
+        /// conflict open (L2): the share set e2's body, and the pc set it
+        /// again on s1. The mac and the box moved to s3 holding the conflict
+        /// open, then the pc dropped it, so back on s2 their catch-up applied
+        /// the share's own operation over the pc's body.
+        mod given_the_pc_sets_e2s_body_on_s2_and_again_on_s1 {
+            use super::*;
+
+            #[test]
+            fn when_the_mac_and_the_box_move_holding_its_conflict_open_then_every_invariant_holds()
+            {
+                settles(Case {
+                    on_s2: vec![Write::Body(2, "Body 1".into())],
+                    after_return: vec![(By::Pc, Write::Body(2, "Body 4".into()))],
+                    moves: true,
+                    keeps_open: true,
+                    ..Case::default()
+                });
+            }
+        }
+
+        /// Seed 740761, shrunk: both created `lane`, so the share's stood
+        /// for the pc's, and the mac deleted it once the redo settled. The
+        /// settled conflict listed the share's `lane` as lacked.
+        mod given_both_create_lane_and_the_mac_deletes_it_once_the_redo_settles {
+            use super::*;
+
+            #[test]
+            fn when_the_case_closes_then_every_invariant_holds() {
+                settles(Case {
+                    on_s2: vec![Write::WorkflowCreate("lane".into())],
+                    after_return: vec![(By::Pc, Write::WorkflowCreate("lane".into()))],
+                    then: vec![
+                        Step::Redo,
+                        Step::Write(By::Mac, Write::WorkflowDelete("lane".into())),
+                    ],
+                    ..Case::default()
+                });
+            }
+        }
 
         /// Seed 901364, shrunk: the share marked `waiting` to `doing` as
         /// requiring a reason, then merged `waiting` into `needs-human`, so
