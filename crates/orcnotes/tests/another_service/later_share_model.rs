@@ -6,8 +6,13 @@
 //! further writes, the box linking `repo` or holding it in a copy; and,
 //! for some cases, every machine moves to a new service and back to s2:
 //! once the conflict settles or is dropped, or, for a case that keeps it
-//! open, the mac and the box first, while it's still open. The run prints
-//! how many cases took each path. The writes cover entries' fields and moves, log
+//! open, the mac and the box first, while it's still open; or, for some of
+//! those, the mac alone moves to a third service and back to s1 while it's
+//! open (round 13 of #268's review). A tenth of the cases each hold the
+//! share's history, the workspace's, or both without `ids`. The run prints
+//! how many cases took each path, by which side holds no `ids`. The
+//! writes name `done` and `dropped` now and then, so they reach the
+//! baseline's marked transitions. The writes cover entries' fields and moves, log
 //! lines, and every change of a workflow: its creation, rename and
 //! deletion, a status's addition in any group, rename, regrouping,
 //! marking, merge and removal, a transition's addition, marking and
@@ -87,6 +92,11 @@ const STATUSES: &[&str] = &[
     "blocked",
     "parked",
 ];
+
+/// The baseline's statuses a transition write, a merge or a removal names
+/// now and then besides [`STATUSES`], so the model reaches the marked
+/// transitions from them (round 13 of #268's review, L1).
+const ENDS: &[&str] = &["done", "dropped"];
 
 /// The groups a status is added to or moved into.
 const GROUPS: &[&str] = &["todo", "in_progress", "waiting", "done"];
@@ -231,6 +241,13 @@ impl Write {
             format!("{kind} {text}")
         };
         let status = |rng: &mut Rng| rng.pick(STATUSES).to_owned();
+        let or_end = |rng: &mut Rng| {
+            if rng.chance(25) {
+                rng.pick(ENDS).to_owned()
+            } else {
+                rng.pick(STATUSES).to_owned()
+            }
+        };
         match rng.below(18) {
             0 => Write::Title(entry, fresh("Title")),
             1 => Write::Body(entry, fresh("Body")),
@@ -238,24 +255,24 @@ impl Write {
             4 => Write::ToSide(entry),
             5 => Write::Log(fresh("Line")),
             6 => Write::StatusAdd(status(rng), rng.pick(GROUPS).to_owned()),
-            7 => Write::StatusRemove(status(rng), status(rng)),
+            7 => Write::StatusRemove(or_end(rng), or_end(rng)),
             8 | 9 => Write::StatusRename(status(rng), status(rng)),
             10 => {
                 let from = if rng.chance(15) {
                     "any".to_owned()
                 } else {
-                    status(rng)
+                    or_end(rng)
                 };
                 if rng.chance(50) {
-                    Write::TransitionAdd(from, status(rng))
+                    Write::TransitionAdd(from, or_end(rng))
                 } else {
-                    Write::TransitionRemove(from, status(rng))
+                    Write::TransitionRemove(from, or_end(rng))
                 }
             }
-            11 => Write::TransitionSet(status(rng), status(rng), rng.chance(50)),
+            11 => Write::TransitionSet(or_end(rng), or_end(rng), rng.chance(50)),
             12 if rng.chance(70) => Write::StatusGroup(status(rng), rng.pick(GROUPS).to_owned()),
             12 => Write::StatusNeedsHuman(status(rng), rng.chance(50)),
-            13 => Write::StatusMerge(status(rng), status(rng)),
+            13 => Write::StatusMerge(or_end(rng), or_end(rng)),
             14 => Write::MoveEntries(status(rng), status(rng)),
             15 => Write::WorkflowCreate(rng.pick(WORKFLOWS).to_owned()),
             16 => Write::WorkflowRename(
@@ -328,6 +345,10 @@ pub struct Case {
     pub moves: bool,
     pub without_ids: Option<WithoutIds>,
     pub keeps_open: bool,
+    /// With `keeps_open`, the mac alone moves to a third service and back
+    /// to s1 while the pc's conflict is open, rather than every machine
+    /// moving (round 13 of #268's review).
+    pub alone: bool,
 }
 
 impl Case {
@@ -357,14 +378,24 @@ impl Case {
             .collect();
         let moves = rng.chance(30);
         let keeps_open = moves && rng.chance(50);
+        let alone = keeps_open && rng.chance(50);
+        // Some cases hold a side's history without `ids`, so fresh cases
+        // reach the unsure rule too (round 13 of #268's review, L2).
+        let without_ids = match rng.below(10) {
+            0 => Some(WithoutIds::Share),
+            1 => Some(WithoutIds::Workspace),
+            2 => Some(WithoutIds::Both),
+            _ => None,
+        };
         Case {
             box_links,
             on_s2,
             after_return,
             then,
             moves,
-            without_ids: None,
+            without_ids,
             keeps_open,
+            alone,
         }
     }
 
@@ -376,12 +407,26 @@ impl Case {
             found.push(Case {
                 moves: false,
                 keeps_open: false,
+                alone: false,
                 ..self.clone()
             });
         }
         if self.keeps_open {
             found.push(Case {
                 keeps_open: false,
+                alone: false,
+                ..self.clone()
+            });
+        }
+        if self.alone {
+            found.push(Case {
+                alone: false,
+                ..self.clone()
+            });
+        }
+        if self.without_ids.is_some() {
+            found.push(Case {
+                without_ids: None,
                 ..self.clone()
             });
         }
@@ -1859,13 +1904,64 @@ fn move_holding_it_open(
     }
 }
 
-/// How many cases took each path: no move; a move once the conflict
-/// settled or was dropped; a move holding it open.
-static PATHS: [std::sync::atomic::AtomicU64; 3] = [
-    std::sync::atomic::AtomicU64::new(0),
-    std::sync::atomic::AtomicU64::new(0),
-    std::sync::atomic::AtomicU64::new(0),
-];
+/// How many cases took each path, by which side's history holds no `ids`
+/// (none, the share's, the workspace's, both's): no move; a move once the
+/// conflict settled or was dropped; every machine moving holding it open;
+/// the mac alone moving to a third service and back holding it open.
+static PATHS: [[std::sync::atomic::AtomicU64; 4]; 4] =
+    [const { [const { std::sync::atomic::AtomicU64::new(0) }; 4] }; 4];
+
+/// Counts `case` as taking the path `path` of [`PATHS`].
+fn took(case: &Case, path: usize) {
+    let mode = match case.without_ids {
+        None => 0,
+        Some(WithoutIds::Share | WithoutIds::ShareAt14) => 1,
+        Some(WithoutIds::Workspace | WithoutIds::WorkspaceAt14) => 2,
+        Some(WithoutIds::Both) => 3,
+    };
+    PATHS[mode][path].fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Moves the mac alone to a third service, where it writes, and back to s1
+/// as a new machine, while the pc's conflict is open there and the pc and
+/// the box write: the pc and the box take the mac's share as a
+/// replacement, which keeps the conflict open (round 13 of #268's review,
+/// H2).
+fn move_alone_holding_it_open(machines: &OnS1, model: &RefCell<Model>, box_links: bool) {
+    let s3 = SyncService::start();
+    move_to(&machines.mac, &s3, "mac3");
+    machines.mac.ok(&["sync", "now"]);
+    run_write(
+        model,
+        &machines.mac,
+        "s1",
+        false,
+        &Write::Log("The mac, alone on s3.".to_owned()),
+    );
+    machines.mac.ok(&["sync", "now"]);
+    run_write(
+        model,
+        &machines.pc,
+        "p1",
+        false,
+        &Write::Title(2, "The pc, while the mac is away.".to_owned()),
+    );
+    if box_links {
+        run_write(
+            model,
+            &machines.bx,
+            "b1",
+            false,
+            &Write::Log("The box, while the mac is away.".to_owned()),
+        );
+    }
+    machines.pc.ok(&["sync", "now"]);
+    machines.bx.ok(&["sync", "now"]);
+    move_to(&machines.mac, &machines.s1, "mac5");
+    machines.mac.ok(&["sync", "now"]);
+    machines.sync_all();
+    machines.sync_all();
+}
 
 /// Runs `case`: what broke, empty when every invariant holds.
 pub fn check(case: &Case) -> Vec<String> {
@@ -1949,8 +2045,19 @@ pub fn check(case: &Case) -> Vec<String> {
             && [&machines.mac, &machines.pc, &machines.bx]
                 .iter()
                 .all(|env| the_conflict(env, &machines.pc).is_some_and(|shown| is_open(&shown)));
-        if open {
-            PATHS[2].fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        if open && case.alone {
+            took(case, 3);
+            check_end(&machines, &mut model.borrow_mut(), "on s1");
+            move_alone_holding_it_open(&machines, &model, case.box_links);
+            check_end(&machines, &mut model.borrow_mut(), "the mac back on s1");
+            close(&machines, &model);
+            check_end(
+                &machines,
+                &mut model.borrow_mut(),
+                "closed, the mac back on s1",
+            );
+        } else if open {
+            took(case, 2);
             check_end(&machines, &mut model.borrow_mut(), "on s1");
             move_holding_it_open(&machines, &model, &s2, case.box_links);
             check_end(&machines, &mut model.borrow_mut(), "back on s2");
@@ -1958,7 +2065,7 @@ pub fn check(case: &Case) -> Vec<String> {
             close(&machines, &model);
             check_end(&machines, &mut model.borrow_mut(), "on s1");
             if case.moves {
-                PATHS[1].fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                took(case, 1);
                 // A machine holding a later share's open conflict can't
                 // move to another service, so what still waits there is
                 // dropped first, as a person would (seed 600730).
@@ -1966,7 +2073,7 @@ pub fn check(case: &Case) -> Vec<String> {
                 move_away_and_back(&machines, &s2);
                 check_end(&machines, &mut model.borrow_mut(), "back on s2");
             } else {
-                PATHS[0].fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                took(case, 0);
             }
         }
     }));
@@ -2081,14 +2188,24 @@ fn when_more_cases_settle_then_every_invariant_holds() {
             });
         }
     });
-    let paths: Vec<u64> = PATHS
-        .iter()
-        .map(|path| path.load(std::sync::atomic::Ordering::SeqCst))
-        .collect();
-    eprintln!(
-        "paths: {} with no move, {} moved once the conflict settled or was dropped, {} moved holding it open",
-        paths[0], paths[1], paths[2]
-    );
+    for (mode, paths) in [
+        "every ID",
+        "the share without IDs",
+        "the workspace without IDs",
+        "both without IDs",
+    ]
+    .iter()
+    .zip(&PATHS)
+    {
+        let paths: Vec<u64> = paths
+            .iter()
+            .map(|path| path.load(std::sync::atomic::Ordering::SeqCst))
+            .collect();
+        eprintln!(
+            "paths, {mode}: {} with no move, {} moved once the conflict settled or was dropped, {} moved holding it open, {} with the mac alone moving and back holding it open",
+            paths[0], paths[1], paths[2], paths[3]
+        );
+    }
     let failing = failing.into_inner().unwrap();
     let mut shrunk = Vec::new();
     for (seed, case, broken) in failing {
@@ -3076,6 +3193,105 @@ mod found {
                     moves: true,
                     ..Case::default()
                 });
+            }
+        }
+    }
+
+    /// Round 13 of #268's review, of 384534ae, with every ID recorded.
+    mod round_13 {
+        use super::*;
+
+        fn mark(from: &str, to: &str, requires: bool) -> Write {
+            Write::TransitionSet(from.to_owned(), to.to_owned(), requires)
+        }
+
+        fn merge(name: &str, into: &str) -> Write {
+            Write::StatusMerge(name.to_owned(), into.to_owned())
+        }
+
+        /// H1: a merge into a status counted as changing every marked
+        /// transition from or to it, so the share's change of one it never
+        /// folded was a clash the workspace never made.
+        mod given_the_pc_changes_a_marked_transition_on_s2_and_the_mac_merges_another_status_into_its_end {
+            use super::*;
+
+            #[test]
+            fn when_the_pc_unmarks_done_to_doing_and_the_mac_merges_waiting_into_doing_then_every_invariant_holds()
+             {
+                settles(Case {
+                    on_s2: vec![mark("done", "doing", false)],
+                    after_return: vec![(By::Mac, merge("waiting", "doing"))],
+                    then: vec![Step::Redo],
+                    ..Case::default()
+                });
+            }
+
+            #[test]
+            fn when_the_pc_removes_done_to_doing_and_the_mac_merges_waiting_into_doing_then_every_invariant_holds()
+             {
+                settles(Case {
+                    on_s2: vec![Write::TransitionRemove("done".into(), "doing".into())],
+                    after_return: vec![(By::Mac, merge("waiting", "doing"))],
+                    then: vec![Step::Redo],
+                    ..Case::default()
+                });
+            }
+
+            #[test]
+            fn when_the_pc_unmarks_dropped_to_todo_and_the_mac_merges_needs_human_into_todo_then_every_invariant_holds()
+             {
+                settles(Case {
+                    on_s2: vec![mark("dropped", "todo", false)],
+                    after_return: vec![(By::Mac, merge("needs-human", "todo"))],
+                    then: vec![Step::Redo],
+                    ..Case::default()
+                });
+            }
+
+            /// A guard: the workspace renames `waiting`, which touches no
+            /// mark.
+            #[test]
+            fn when_the_pc_unmarks_done_to_doing_and_the_mac_renames_waiting_then_every_invariant_holds()
+             {
+                settles(Case {
+                    on_s2: vec![mark("done", "doing", false)],
+                    after_return: vec![(By::Mac, rename("waiting", "parked"))],
+                    then: vec![Step::Redo],
+                    ..Case::default()
+                });
+            }
+        }
+
+        /// H2: the pc's share's conflict is open on s1, and the mac, which
+        /// can't settle it, moves alone to s3 and back to s1 as a new
+        /// machine. The pc and the box took its share as a replacement,
+        /// which removed the open conflict, so nothing listed the share's
+        /// writes.
+        mod given_the_pcs_conflict_is_open_and_the_mac_moves_alone_to_s3_and_back {
+            use super::*;
+
+            fn case(box_links: bool) -> Case {
+                Case {
+                    box_links,
+                    on_s2: vec![
+                        Write::Log("A line of the pc on s2.".into()),
+                        Write::Title(2, "A title of the pc on s2".into()),
+                    ],
+                    moves: true,
+                    keeps_open: true,
+                    alone: true,
+                    ..Case::default()
+                }
+            }
+
+            #[test]
+            fn when_the_box_links_repo_and_the_case_closes_then_every_invariant_holds() {
+                settles(case(true));
+            }
+
+            #[test]
+            fn when_the_box_holds_a_copy_and_the_case_closes_then_every_invariant_holds() {
+                settles(case(false));
             }
         }
     }
