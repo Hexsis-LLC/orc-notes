@@ -102,6 +102,12 @@ pub enum ErrorCode {
     /// A linked workspace's sync stopped here, at a rewind this machine
     /// couldn't make (sync-service FR-019).
     SyncWorkspaceStopped,
+    /// A sync conflict's code, never a refusal: a machine's share of a
+    /// workspace came after another machine's share of the same switch of
+    /// service, which decided it, and holds rows the workspace lacks or
+    /// holds differently (sync-service FR-041; the owner's decision of
+    /// 2026-12-17).
+    WorkspaceSharedFirst,
     /// This machine stopped at the first operation the sync service relayed
     /// that this build can't read: an unknown kind, or an envelope or body
     /// version newer than it reads (sync-service FR-021). It applies nothing
@@ -268,6 +274,7 @@ impl ErrorCode {
         ErrorCode::SyncConflictPending,
         ErrorCode::SyncConflictNotFound,
         ErrorCode::SyncWorkspaceStopped,
+        ErrorCode::WorkspaceSharedFirst,
         ErrorCode::SyncUpdateRequired,
         ErrorCode::MachineUnknown,
         ErrorCode::InstructionRenumbered,
@@ -390,6 +397,7 @@ impl ErrorCode {
             ErrorCode::SyncConflictPending => "SYNC_CONFLICT_PENDING",
             ErrorCode::SyncConflictNotFound => "SYNC_CONFLICT_NOT_FOUND",
             ErrorCode::SyncWorkspaceStopped => "SYNC_WORKSPACE_STOPPED",
+            ErrorCode::WorkspaceSharedFirst => "WORKSPACE_SHARED_FIRST",
             ErrorCode::SyncUpdateRequired => "SYNC_UPDATE_REQUIRED",
             ErrorCode::MachineUnknown => "MACHINE_UNKNOWN",
             ErrorCode::InstructionRenumbered => "INSTRUCTION_RENUMBERED",

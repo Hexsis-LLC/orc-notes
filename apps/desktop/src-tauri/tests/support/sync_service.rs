@@ -213,6 +213,11 @@ fn snapshot_envelope(
 }
 
 impl SyncService {
+    /// The service's database file, for a test that reads what it holds.
+    pub fn database(&self) -> std::path::PathBuf {
+        self._data.path().join(orcnotes_sync_server::store::DB_FILE)
+    }
+
     /// The last operation's `seq` the service holds.
     pub fn last_seq(&self) -> i64 {
         self.running().state.store.last_seq().unwrap()

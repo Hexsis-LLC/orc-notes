@@ -10,6 +10,7 @@ pub mod awaiting;
 pub mod conflicts;
 pub mod delete;
 pub mod identity;
+pub mod later;
 pub mod links;
 pub mod locate;
 pub mod operation;
@@ -19,6 +20,7 @@ pub mod scope;
 pub mod settings;
 pub mod snapshot;
 pub mod stopped;
+pub mod switch;
 pub mod undo;
 
 pub use receive::apply_workspace_delete;

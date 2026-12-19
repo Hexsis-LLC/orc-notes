@@ -146,6 +146,81 @@ pub fn successors(conn: &Connection) -> Result<Vec<(String, String)>> {
         .collect())
 }
 
+/// Keeps each identity in `listed`, the machines the service this machine
+/// connects to afresh lists, itself in this database, as every database
+/// there keeps it (ADR 0028): a successor recorded for one on another
+/// service, where it wasn't listed, goes, and what named it, a session's
+/// machine or an entry's, names that successor instead, the identity that
+/// took over from it on the service this machine leaves. So on a return to
+/// a service, a machine's sessions are named by the identity it had on the
+/// service it left, which a link of theirs there names in `former`, and
+/// never by the one the returned-to service still lists (issue #266).
+///
+/// A database that holds a row for the successor already, as one where the
+/// successor started a session, points what named the former identity's row
+/// at the successor's and drops the former's, since `machines.gid` is
+/// unique; otherwise the former's row takes the successor's identity (round
+/// 1 of #268's review, H1).
+pub fn keep_listed_whole(conn: &Connection, listed: &[String]) -> Result<()> {
+    for (former, successor) in successors(conn)? {
+        if !listed.contains(&former) {
+            continue;
+        }
+        let row = |gid: &str| -> Result<Option<i64>> {
+            Ok(conn
+                .query_row("SELECT id FROM machines WHERE gid = ?1", [gid], |row| {
+                    row.get(0)
+                })
+                .optional()?)
+        };
+        match (row(&former)?, row(&successor)?) {
+            (Some(from), Some(to)) => {
+                // Every column that names a machine's row.
+                conn.execute(
+                    "UPDATE sessions SET machine_id = ?2 WHERE machine_id = ?1",
+                    [from, to],
+                )?;
+                conn.execute(
+                    "UPDATE entries SET runs_on = ?2 WHERE runs_on = ?1",
+                    [from, to],
+                )?;
+                conn.execute("DELETE FROM machines WHERE id = ?1", [from])?;
+            }
+            (Some(from), None) => {
+                conn.execute(
+                    "UPDATE machines SET gid = ?2 WHERE id = ?1",
+                    rusqlite::params![from, successor],
+                )?;
+            }
+            (None, _) => {}
+        }
+        conn.execute(
+            "DELETE FROM sync_state WHERE key = ?1",
+            [successor_key(&former)],
+        )?;
+    }
+    Ok(())
+}
+
+/// The service this machine was on before the one its identity `current`
+/// belongs to: that of the identity it recorded last before `current`, or
+/// `None` when it recorded none, as on its first connect. Whether it paused
+/// there or left sync, as a machine the service removed does, the identity
+/// stays recorded, so a fresh connect tells a switch of service from a
+/// connect to the same service again (the extra round of #268's review,
+/// F4).
+pub fn previous_service(conn: &Connection, current: &str) -> Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT value FROM sync_state
+              WHERE key LIKE 'identity:%' AND key <> ?1
+              ORDER BY rowid DESC LIMIT 1",
+            [key(current)],
+            |row| row.get(0),
+        )
+        .optional()?)
+}
+
 /// This machine's earlier identities on the service `service`, every one
 /// but `current`, oldest recorded first: what a fresh connect to the same
 /// service names as `former` in the links it records again.

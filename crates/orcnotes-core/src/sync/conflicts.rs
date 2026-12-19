@@ -130,6 +130,15 @@ impl Conflict {
             .is_some_and(|machine| machine != self.machine_now)
     }
 
+    /// What it holds, for a message: its session, or, with none, a later
+    /// share of a switch (round 5 of #268's review, L1).
+    pub fn holds(&self) -> String {
+        match &self.session {
+            Some(_) => format!("session '{}'", self.session_name.as_deref().unwrap_or("?")),
+            None => "a later share of the workspace".to_owned(),
+        }
+    }
+
     /// Whether it can only be dropped: a taken name's start, or a write in
     /// a session that moved to another machine, before the write was
     /// numbered or after, which never applies while the session runs
@@ -316,6 +325,14 @@ pub fn raise(
         seq,
         envelope: serde_json::to_string(envelope)?,
     }];
+    // A refusal of the database itself says what clashed in words, never
+    // quoting the database (round 5 of #268's review, H5).
+    let message = if error.code == ErrorCode::Storage && error.message.starts_with("database error")
+    {
+        "it clashes with a row this database already holds where the sync service ordered it, so it didn't apply here".to_owned()
+    } else {
+        error.message.clone()
+    };
     conn.execute(
         "INSERT INTO sync_conflicts
              (number, seq, op, workspace_id, session_id, code, message, held_with, raised_at)
@@ -328,7 +345,7 @@ pub fn raise(
             workspace_id,
             session_id,
             error.code.as_str(),
-            error.message,
+            message,
             serde_json::to_string(&held)?,
             raised_at
         ],
@@ -707,8 +724,8 @@ fn held(holding: &BeforeSwitch, from: &str) -> String {
             .filter_map(|conflict| {
                 conflict.id().map(|id| {
                     format!(
-                        "{id} (session '{}', workspace '{}': {})",
-                        conflict.session_name.as_deref().unwrap_or("?"),
+                        "{id} ({}, workspace '{}': {})",
+                        conflict.holds(),
                         conflict.workspace_name,
                         conflict
                             .settle_commands()
@@ -807,6 +824,31 @@ pub fn service_replaced(holding: &BeforeSwitch, url: &str) -> Error {
 /// operation, and nothing settles it (the owner's "Settle first",
 /// 2026-12-16; round 1 of #251's review, M1).
 pub fn from_earlier_service(conn: &Connection) -> Result<()> {
+    // A later share's conflict a machine takes along unsettled is the
+    // sharing machine's to redo or drop, which this one no longer hears of
+    // once it reads another service: the share's own operations are passed
+    // by here, as either would log them, so a catch-up on a service that
+    // numbered them never applies them over the workspace (round 12 of
+    // #268's review, seed 742238 of its later-share model).
+    let mut stmt = conn.prepare(
+        "SELECT held_with FROM sync_conflicts
+          WHERE code = 'WORKSPACE_SHARED_FIRST' AND seq >= 0 AND settled_at IS NULL",
+    )?;
+    let open = stmt
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for text in open {
+        let Ok(held) = serde_json::from_str::<Vec<Held>>(&text) else {
+            continue;
+        };
+        for held in held {
+            if let Ok(envelope) = serde_json::from_str::<Envelope>(&held.envelope)
+                && let Operation::WorkspaceSnapshot(body) = &envelope.operation
+            {
+                crate::sync::later::log_ops(conn, &body.args, &envelope.machine, "noop")?;
+            }
+        }
+    }
     let floor: i64 = conn.query_row(
         "SELECT MIN(0, COALESCE(MIN(number), 0)) FROM sync_conflicts",
         [],
@@ -880,6 +922,13 @@ pub fn settle(
                 "UPDATE sync_applied SET state = 'dropped' WHERE op = ?1",
                 [&held.op],
             )?;
+            // A later share's own operations are let go with it (round 10
+            // of #268's review, R10-H1).
+            if let Ok(envelope) = serde_json::from_str::<Envelope>(&held.envelope)
+                && let Operation::WorkspaceSnapshot(body) = &envelope.operation
+            {
+                crate::sync::later::log_ops(conn, &body.args, &envelope.machine, "dropped")?;
+            }
         }
     }
     Ok(conflict)

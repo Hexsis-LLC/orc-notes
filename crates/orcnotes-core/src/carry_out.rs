@@ -168,7 +168,7 @@ impl Mark {
                 |row| {
                     Ok(json!({
                         "workflow": row.get::<_, String>(0)?,
-                        "change": row.get::<_, String>(1)?,
+                        "change": crate::workflow::without_ids(row.get::<_, String>(1)?),
                     }))
                 },
             )?,

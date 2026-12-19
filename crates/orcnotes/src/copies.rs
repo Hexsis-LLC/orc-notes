@@ -1059,6 +1059,13 @@ fn apply_locked_with(dir: &Path, op: &Relayed, pulling: bool) -> Result<Outcome>
         return Ok(Outcome::Skipped);
     }
     let envelope = &op.envelope;
+    // An operation a later share held, logged as its conflict settled, is
+    // passed by, as in this machine's own database (round 10 of #268's
+    // review, R10-H1).
+    if orcnotes_core::sync::undo::state_of(store.connection(), &envelope.op)?.is_some() {
+        store.write_unscoped(|tx| advance(tx, COPY_CURSOR, op.seq))?;
+        return Ok(Outcome::Skipped);
+    }
     // An operation of a workspace linked here applies into this machine's
     // own database, never a copy (sync-service FR-040): a rebuild or a pull
     // again passes it by.
@@ -1263,11 +1270,42 @@ fn apply_locked_with(dir: &Path, op: &Relayed, pulling: bool) -> Result<Outcome>
         _ => None,
     };
     let applying = whole.as_ref().unwrap_or(envelope);
+    // The share of a new switch of service, whole or joined from parts, in
+    // a copy holding the workspace by the switch the share was made from,
+    // where the route takes it while its writer's copy doesn't hold the
+    // workspace, or can't say, being rebuilt: this copy gives the workspace
+    // up, and the share builds it in its writer's copy (issue #266; round 1
+    // of #268's review, L1; the extra round, F3, F4).
+    if let Some(gid) = applying.workspace.as_deref()
+        && from_earlier_switch(dir, applying)?
+    {
+        give_up(&mut store, gid)?;
+        let writers = copy_dir(data, &applying.machine);
+        std::fs::create_dir_all(&writers)?;
+        let lock = lock_copy(&writers)?;
+        let outcome = apply_locked(
+            &writers,
+            &Relayed {
+                seq: op.seq,
+                received_at: op.received_at.clone(),
+                envelope: applying.clone(),
+            },
+        )?;
+        drop(lock);
+        applied_in_copy(store, dir, envelope, applying, op)?;
+        return Ok(outcome);
+    }
     // On another service, the first snapshot of a workspace the service
     // numbered decides where every machine holds it: a later one, by a
     // machine the service lists beside the one whose copy holds it, applies
     // as nothing, logged (sync-service FR-041, AC-036).
     if let Some(ignored) = later_snapshot(dir, applying)? {
+        // What a later share of the switch holds beyond the copy's is a
+        // sync conflict, as on every machine (round 4 of #268's review,
+        // N2).
+        store.write_unscoped(|tx| {
+            orcnotes_core::sync::later::raise_if_beyond(tx, applying, op.seq, &op.received_at)
+        })?;
         applied_in_copy(store, dir, envelope, applying, op)?;
         return Ok(Outcome::Ignored(ignored));
     }
@@ -1323,6 +1361,51 @@ fn apply_locked_with(dir: &Path, op: &Relayed, pulling: bool) -> Result<Outcome>
         Ok(()) => applied_in_copy(store, dir, envelope, applying, op),
         Err(error) => stop_copy(store, envelope, op.seq, error.message),
     }
+}
+
+/// Whether the copy in `dir`, not the writer's, holds the workspace the
+/// share `applying` is of, a connect's from another service, by a switch
+/// the share was made from: the last switch the copy holds it by is among
+/// those the share names ([`orcnotes_core::sync::switch`]). The share of a
+/// new switch decides where every machine holds the workspace, as on the
+/// first switch, so it goes to its writer's copy, and this copy gives the
+/// workspace up (sync-service FR-041, issue #266), whether the copy still
+/// holds it as the machines that stayed on a service its writer returns to
+/// do (the extra round of #268's review, F3, F4) or from a share of an
+/// earlier switch numbered before. A share of the same switch as the one
+/// the copy holds it by, or one naming none, is left to
+/// [`later_snapshot`]. A copy being rebuilt is read as it stands.
+fn from_earlier_switch(dir: &Path, applying: &Envelope) -> Result<bool> {
+    let Operation::WorkspaceSnapshot(body) = &applying.operation else {
+        return Ok(false);
+    };
+    let Some(gid) = applying.workspace.as_deref() else {
+        return Ok(false);
+    };
+    if body.args.prior.is_empty()
+        || dir.file_name().and_then(|name| name.to_str()) == Some(applying.machine.as_str())
+        || holds_workspace(dir, gid, true) != Some(true)
+    {
+        return Ok(false);
+    }
+    let Some(conn) = open_read_only(dir) else {
+        return Ok(false);
+    };
+    let last = orcnotes_core::sync::switch::last(&conn, gid)?;
+    Ok(orcnotes_core::sync::switch::follows(
+        &body.args.prior,
+        &last,
+    ))
+}
+
+/// Gives up the workspace with global ID `gid` in the copy `store`, which
+/// holds it by a switch an arriving share was made from
+/// ([`from_earlier_switch`]).
+fn give_up(store: &mut Store, gid: &str) -> Result<()> {
+    store.write_unscoped(|tx| {
+        orcnotes_core::sync::snapshot::remove_received(tx, gid)?;
+        orcnotes_core::sync::switch::forget(tx, gid)
+    })
 }
 
 /// Why `applying`, applied into the copy in `dir`, applies as nothing, if
@@ -1423,12 +1506,18 @@ fn linked_in(store: &Store, envelope: &Envelope) -> Result<bool> {
     let Some(gid) = &envelope.workspace else {
         return Ok(false);
     };
-    Ok(store.connection().query_row(
+    let linked: bool = store.connection().query_row(
         "SELECT EXISTS (SELECT 1 FROM workspace_links l JOIN workspaces w ON w.id = l.workspace_id
                          WHERE w.gid = ?1)",
         [gid],
         |row| row.get(0),
-    )?)
+    )?;
+    // A workspace a share of a switch of service set up holds no link of a
+    // machine that stayed, which sends none again, but the machines that
+    // link it still write to it: a write that no longer fits is a conflict
+    // here too, as on them, rather than a stop (round 5 of #268's review,
+    // H4).
+    Ok(linked || orcnotes_core::sync::switch::held(store.connection(), gid)?.len() > 1)
 }
 
 /// A part a copy holds of an unfinished operation: its number, the `seq` it

@@ -622,8 +622,8 @@ impl Operation {
     /// `entry.edit` with `human_note_unchanged` (FR-022), and `session.resume`
     /// with a reason or a move (sync-service FR-021), `workspace.link` at
     /// 2 with `former` and at 1 otherwise (FR-041), and `workspace.snapshot`
-    /// at 2 for a workspace linked on another service and at 1 otherwise
-    /// (FR-041).
+    /// at 2 for a workspace linked on another service or one naming its
+    /// switch of service (`prior`) and at 1 otherwise (FR-041, #266).
     pub fn set_body_version(&mut self) {
         let version = self.body_version();
         match self {
@@ -680,7 +680,7 @@ impl Operation {
                 body.v = if new { version } else { version - 1 };
             }
             Operation::WorkspaceSnapshot(body) => {
-                body.v = if body.args.linked {
+                body.v = if body.args.linked || !body.args.prior.is_empty() {
                     version
                 } else {
                     version - 1
@@ -1830,6 +1830,60 @@ pub struct WorkspaceSnapshot {
     /// a copy's workspace as before.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub linked: bool,
+    /// For a share a connect from another service sends, linked or not, the
+    /// switches of service its machine held the workspace by, oldest first:
+    /// the workspace's global ID, then the operation ID of each share that
+    /// set it up on a service ([`crate::sync::switch`]). The share is of a
+    /// switch made from the last of them. A machine holding the workspace,
+    /// waiting for it, linking it, or holding it in a copy, takes the share
+    /// only when one of them is the switch it holds the workspace by, so a
+    /// share of an earlier switch, numbered before on a service machines
+    /// return to, never decides where the workspace is held now
+    /// (sync-service FR-041, issue #266; the extra round of #268's review).
+    /// Leaving it out, as an older share does, names no switch.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub prior: Vec<String>,
+    /// For a share a connect from another service sends, the workspace's
+    /// sync conflicts its machine raised on this service as it caught up
+    /// on what it missed there, before it shared: a write of a machine
+    /// that stayed that clashes with what this one wrote away. A machine
+    /// that takes the share logs each as it is, holding what it holds, so
+    /// every machine holds the same conflict, and the writes it holds wait
+    /// for a settle there too (the owner's decision of 2026-12-17).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conflicts: Vec<SharedConflict>,
+    /// For a share a connect from another service sends, the operations of
+    /// the workspace its machine applied since the switch it holds the
+    /// workspace by, oldest first: what the share holds that a service
+    /// numbered. A later share's redo, or its drop, logs each on every
+    /// machine, so a catch-up on a service that numbered them, as machines
+    /// return to it, passes them by rather than applying them again over
+    /// what the workspace holds since (round 10 of #268's review, R10-H1).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ops: Vec<SharedOp>,
+}
+
+/// An operation a share holds ([`WorkspaceSnapshot::ops`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SharedOp {
+    pub op: String,
+    pub kind: String,
+}
+
+/// A sync conflict a share carries ([`WorkspaceSnapshot::conflicts`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SharedConflict {
+    /// `N` of `sc<N>`: the service's `seq` of the conflicting operation.
+    pub number: i64,
+    /// The conflicting operation.
+    pub op: String,
+    /// The session it holds, by global ID.
+    pub session: Option<String>,
+    pub code: String,
+    pub message: String,
+    /// The operations it holds, the conflicting one first.
+    pub held: Vec<crate::sync::conflicts::Held>,
+    pub raised_at: String,
 }
 
 impl WorkspaceSnapshot {
