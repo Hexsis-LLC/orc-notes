@@ -4,6 +4,8 @@ status: accepted
 
 # Name the rows a workflow change touches by global ID, in schema version 15
 
+> Amended on 2026-12-19: a change that lacks an ID its judgement needs is no longer matched by name; the redo holds the share's change back and lists it as unsure, keeping the workspace's write (round 12 of [#268](https://github.com/Hexsis-LLC/orc-notes/pull/268)'s review).
+
 A redo of a later share merges its workflow changes into the workspace by the rows each change touched ([ADR 0028](0028-two-way-replay.md), the amendments for rounds 8 to 10 of [#268](https://github.com/Hexsis-LLC/orc-notes/pull/268)'s review). Until now a history row of `workflow_changes` named those rows only by name: a status by the name in the change, a transition by the names of its ends, and a deleted workflow by its last name. A name doesn't stay with a row. A status renamed and a new one given its old name, a status merged into another that then takes the merged one's name, or a workflow created under a name another workflow was renamed to, all name a different row than the change touched. Rounds 9 and 10 matched names more carefully, following renames forward and back, and the randomized model of the redo kept finding new ways to lose a write: round 10 ended with 16 cases it couldn't settle. Round 11 asked for the rows a change touches to be recorded by global ID, with the redo matching by ID ([#268](https://github.com/Hexsis-LLC/orc-notes/pull/268), round 11). This records that format, the schema step that fills it in for rows written before, and what a build on either side of it sees: choices that are hard to reverse once machines sync them.
 
 ## The change records `ids`
@@ -21,18 +23,32 @@ Each history row of a workflow change keeps its change as before, a JSON object 
 
 `transitions` lists the transitions a status's removal or merge took away, every one from or to the status as the change found them. A transition the other side added to the same status since isn't among them, so the redo no longer takes it for one the removal took away. A row's global ID is read before the change removes it, so a removal names the row it removed.
 
-`ids` is for sync alone. What a person or agent reads of a change is as before: carry-out's `changes` and the labels `sync show` gives the share's history rows leave `ids` out, so no CLI output changes and the skill and `docs/development/cli.md` stay as they are.
+`ids` is for sync alone. What a person or agent reads of a change is as before: carry-out's `changes` and the labels `sync show` gives the share's history rows leave `ids` out. What `sync show` adds is the `unsure` mark below.
 
-## The redo matches by ID, else by name
+## The redo matches by ID, never by name
 
-A later share's redo ([ADR 0028](0028-two-way-replay.md)) reads each history row of either side and matches the rows it names:
+A later share's redo ([ADR 0028](0028-two-way-replay.md)) reads each history row of either side and matches the rows it names by the IDs it records alone: a field `ids` holds is that row, whatever it's named since. A removal or merge names the transitions in its `transitions`.
 
-- a field `ids` holds is that row, whatever it's named since;
-- a field `ids` doesn't hold is matched by name, as before, field by field, so a row resolved in part matches in part;
-- a removal or merge with `transitions` names those transitions, and one without names every transition either side holds from or to the status, but one only the other side's own history rows added, which this side never held to take away;
-- a status a change of the share's names only by a name the share gave it later, found by the names its renames say it held before, isn't decided by name: the redo leaves what the change would remove of it, and holds back the history rows naming it, so the conflict lists them while it stays open (the review of round 11 of [#268](https://github.com/Hexsis-LLC/orc-notes/pull/268), M2).
+Each judgement needs particular IDs. A change that lacks one is unsure:
 
-Each history row is held against the other side's by what it holds, and that comparison leaves `ids` out, so a row one machine wrote with `ids` and another holds without them, or with fewer, is the same row. A share and a workspace on either side of the schema step therefore still settle, each row matched by ID where either side's copy of the row it judges records one.
+| Change                                                  | Judging it needs                                                            |
+| ------------------------------------------------------- | --------------------------------------------------------------------------- |
+| any change                                              | `workflow`, or the history row's `workflow_id` while its workflow stands    |
+| `add_status`, `rename_status`, `set_status`             | `status`                                                                    |
+| `remove_status`                                         | `status`, `move_to` when the change moves entries, and `transitions`        |
+| `merge_status`                                          | `from`, `into`, and `transitions`                                           |
+| `add_transition`, `set_transition`, `remove_transition` | `transition`, or `to` and, unless the transition is from any status, `from` |
+| `create`, `rename`, `delete`, `move_entries`            | nothing more                                                                |
+
+Nine rounds of following renames by name kept finding the next way to lose a write, so no change is decided by name (round 12 of [#268](https://github.com/Hexsis-LLC/orc-notes/pull/268)'s review). When the share's change, or the workspace's change it's judged against, is unsure, the redo neither applies the share's change nor decides it by name:
+
+- it keeps the workspace's write;
+- it holds back the share's change: what the share holds otherwise of that workflow's statuses and transitions, the rows of them it holds that the workspace lacks, the entries' moves its removals, merges and deletions made, the rows naming what it holds back, and its history rows;
+- it lists each in the conflict as `unsure`, a clash kept as here, so the agent redoes it, keeping the workspace's write, or drops it, letting the share's go, as with any clash.
+
+A deleted workflow's history row from before schema 15 records neither `workflow` nor a `workflow_id`, so it makes every workflow the workspace holds unsure. A workflow the workspace doesn't hold, and a row the share's change records adding, have nothing here to be judged against, and are added as before. Nothing unsure waits on anything, so a redo settles the conflict, and a redo again holds back the same. This keeps every write, applied, listed or dropped, and narrows no decision; it lists more as unsure only while history rows from before schema 15 remain.
+
+Each history row is held against the other side's by what it holds, and that comparison leaves `ids` out, so a row one machine wrote with `ids` and another holds without them, or with fewer, is the same row. A share and a workspace on either side of the schema step therefore still settle, each row matched by ID where either side's copy of the row it judges records one, and held back as unsure where neither does.
 
 ## Schema version 15 fills in the rows from before
 
@@ -49,14 +65,14 @@ For each workflow, it walks the workflow's history rows newest first, in the ord
 - a creation leaves no status known before it;
 - a change it doesn't know, or a change it can't read, leaves no status known before it.
 
-Every row of a workflow that stands gets `ids.workflow`. These stay without an ID, matched by name as before:
+Every row of a workflow that stands gets `ids.workflow`. These stay without an ID, which makes their changes unsure:
 
 - every row of a deleted workflow, whose `workflow_id` is null;
 - a status a removal or merge took away, as `status` and `from`, and every name the walk can no longer resolve before such a change, a creation, or a change it doesn't know;
 - a transition's own ID, and a removal's or merge's `transitions`, which the step can't recover: a merge writes its redirected transitions as new rows;
 - a status named by a name no status of the workflow holds when the walk reaches it.
 
-A workspace snapshot at schema 14 is brought to 15 on arrival with no step, as a step adds nothing: its history rows keep no `ids`, are applied as they are, and are matched by name.
+A workspace snapshot at schema 14 is brought to 15 on arrival with no step, as a step adds nothing: its history rows keep no `ids`, are applied as they are, and their changes are unsure.
 
 ## What a build on either side sees
 
@@ -70,6 +86,7 @@ Operations change in no way: no operation kind or body version changes ([ADR 001
 ## Considered Options
 
 - **Keep matching by name, and match more carefully.** Rounds 9 and 10 did this, and the model kept finding cases each rule missed: a name says what a row was called at the time of a change, not which row it was.
+- **Fall back to names where an ID is missing.** Round 11 did this, following each side's renames, and round 12's review found more such cases, each losing a write unlisted. Holding an unsure change back as a clash costs listed conflicts only while history from before schema 15 remains, and never decides a write wrongly.
 - **Columns or a table of the rows each change touched.** A foreign key can't name a row the change removed, every snapshot step and trigger of `workflow_changes` would change, and the share already carries the change's text. A field of that text needs neither.
 - **Record IDs only from now on.** Rows from before would never match by ID, and the redo would keep needing name matching for them indefinitely. The backfill gives every row it can resolve its IDs, and only the rows listed above fall back.
 - **Recover transitions' IDs from their ends.** A merge deletes and writes again each transition it redirects, under a new ID, so the transitions with those ends now may not be the ones the change touched.

@@ -4,6 +4,8 @@ status: accepted
 
 # Print text by default and one JSON envelope with `--json`
 
+> Amended on 2026-12-19: a `lacked` or `changed` item of a `WORKSPACE_SHARED_FIRST` conflict's `share` may carry `unsure: true`, absent otherwise: the share's change, or the workspace's it's judged against, lacks the global IDs judging it needs, as workflow history a build before schema 15 wrote, so a redo holds it back and keeps the workspace's write; such a `changed` item is a clash, `clash: true`, and waits on nothing. The conflict's message counts them apart from the clashes (round 12 of [#268](https://github.com/Hexsis-LLC/orc-notes/pull/268)'s review; [ADR 0030](0030-workflow-changes-name-rows-by-global-id.md)).
+
 > Amended on 2026-12-18: a `WORKSPACE_SHARED_FIRST` conflict's `changed` items of a workflow, status or transition carry `clash` column by column: `true` only for a column the workspace changed too, or one neither side's changes name, so a status setting only the share changed is the share's to take though the workspace renamed that status (round 10 of [#268](https://github.com/Hexsis-LLC/orc-notes/pull/268)'s review, found by its model; [ADR 0028](0028-two-way-replay.md)).
 
 > Amended on 2026-12-18: once a redo settled a `WORKSPACE_SHARED_FIRST` conflict, its `share` still lists, as a `changed` clash, a rename of a workflow or status the redo kept as here because another row here holds the name; the redo no longer settles with that rename lost and nothing listed (round 10 of [#268](https://github.com/Hexsis-LLC/orc-notes/pull/268)'s review, R10-M1; [ADR 0028](0028-two-way-replay.md)).
