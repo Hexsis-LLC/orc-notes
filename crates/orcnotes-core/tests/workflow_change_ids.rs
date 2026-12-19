@@ -125,6 +125,53 @@ mod given_the_baseline_work_workflow {
         assert_eq!(sorted(&last_ids(&test)["transitions"]), transitions);
     }
 
+    /// Round 13 of #268's review, H1: `any -> dropped` redirected into
+    /// `done` keeps its reason mark on `any -> done`.
+    #[test]
+    fn when_dropped_is_merged_into_done_then_its_change_names_the_transition_whose_mark_it_kept() {
+        let (mut test, workspace, session) = setup();
+        let fold = reason(MOVE_REASON);
+
+        test.write(|tx| {
+            workflow::merge_status(tx, &workspace, &session, "work", "dropped", "done", &fold)
+        });
+
+        let any_to_done: String = test
+            .test
+            .store
+            .connection()
+            .query_row(
+                "SELECT t.gid FROM transitions t
+                   JOIN workflows w ON w.id = t.workflow_id
+                   JOIN statuses s ON s.id = t.to_status_id
+                  WHERE w.name = 'work' AND s.name = 'done' AND t.from_status_id IS NULL",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            sorted(&last_ids(&test)["kept_requires_reason"]),
+            vec![any_to_done]
+        );
+    }
+
+    /// Round 13 of #268's review, H1: `waiting` merged into `doing` keeps
+    /// no mark, though `done -> doing` is marked.
+    #[test]
+    fn when_waiting_is_merged_into_doing_then_its_change_names_no_transition_whose_mark_it_kept() {
+        let (mut test, workspace, session) = setup();
+        let fold = reason(MOVE_REASON);
+
+        test.write(|tx| {
+            workflow::merge_status(tx, &workspace, &session, "work", "waiting", "doing", &fold)
+        });
+
+        assert_eq!(
+            last_ids(&test)["kept_requires_reason"],
+            serde_json::json!([])
+        );
+    }
+
     #[test]
     fn when_a_status_is_removed_then_its_change_names_the_removed_status_by_its_global_id() {
         let (mut test, workspace, session) = setup();

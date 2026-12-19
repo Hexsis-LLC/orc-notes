@@ -1947,6 +1947,10 @@ pub fn merge_status_with(
         params![source.id, target.id],
     )?;
     let mut kept_marks: Vec<String> = Vec::new();
+    // The global IDs of the transitions whose mark the merge kept, beside
+    // their names, so a later share's redo knows which marks it changed
+    // (round 13 of #268's review).
+    let mut kept_gids: Vec<Value> = Vec::new();
     // Moving into the merged status needed a reason while the target's
     // doesn't, so each transition redirected into the target carries that
     // mark itself.
@@ -2008,7 +2012,26 @@ pub fn merge_status_with(
             if !kept_marks.contains(&mark) {
                 kept_marks.push(mark);
             }
+            let gid: Option<String> = conn
+                .query_row(
+                    "SELECT gid FROM transitions
+                      WHERE workflow_id = ?1 AND IFNULL(from_status_id, 0) = IFNULL(?2, 0)
+                        AND to_status_id = ?3",
+                    params![workflow.id, new_from, new_to],
+                    |row| row.get(0),
+                )
+                .optional()?
+                .flatten();
+            if let Some(gid) = gid.map(Value::from)
+                && !kept_gids.contains(&gid)
+            {
+                kept_gids.push(gid);
+            }
         }
+    }
+    let mut merge_ids = merge_ids;
+    if let Some(fields) = merge_ids.as_object_mut() {
+        fields.insert("kept_requires_reason".to_owned(), Value::Array(kept_gids));
     }
     conn.execute("DELETE FROM statuses WHERE id = ?1", [source.id])?;
     let order: Vec<i64> = workflow

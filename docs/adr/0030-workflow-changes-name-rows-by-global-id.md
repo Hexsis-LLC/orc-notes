@@ -6,6 +6,8 @@ status: accepted
 
 > Amended on 2026-12-19: a change that lacks an ID its judgement needs is no longer matched by name; the redo holds the share's change back and lists it as unsure, keeping the workspace's write (round 12 of [#268](https://github.com/Hexsis-LLC/orc-notes/pull/268)'s review).
 
+> Amended on 2026-12-20: a merge also records `kept_requires_reason`, the transitions whose reason mark it kept, and the redo takes only those as marks the merge changed (round 13 of [#268](https://github.com/Hexsis-LLC/orc-notes/pull/268)'s review, H1).
+
 A redo of a later share merges its workflow changes into the workspace by the rows each change touched ([ADR 0028](0028-two-way-replay.md), the amendments for rounds 8 to 10 of [#268](https://github.com/Hexsis-LLC/orc-notes/pull/268)'s review). Until now a history row of `workflow_changes` named those rows only by name: a status by the name in the change, a transition by the names of its ends, and a deleted workflow by its last name. A name doesn't stay with a row. A status renamed and a new one given its old name, a status merged into another that then takes the merged one's name, or a workflow created under a name another workflow was renamed to, all name a different row than the change touched. Rounds 9 and 10 matched names more carefully, following renames forward and back, and the randomized model of the redo kept finding new ways to lose a write: round 10 ended with 16 cases it couldn't settle. Round 11 asked for the rows a change touches to be recorded by global ID, with the redo matching by ID ([#268](https://github.com/Hexsis-LLC/orc-notes/pull/268), round 11). This records that format, the schema step that fills it in for rows written before, and what a build on either side of it sees: choices that are hard to reverse once machines sync them.
 
 ## The change records `ids`
@@ -17,11 +19,13 @@ Each history row of a workflow change keeps its change as before, a JSON object 
 | `create`, `rename`, `delete`                            | `workflow`                                                                                   |
 | `add_status`, `rename_status`, `set_status`             | `workflow`, `status`                                                                         |
 | `remove_status`                                         | `workflow`, `status`, `move_to` when given, and `transitions`                                |
-| `merge_status`                                          | `workflow`, `from`, `into`, and `transitions`                                                |
+| `merge_status`                                          | `workflow`, `from`, `into`, `transitions`, and `kept_requires_reason`                        |
 | `add_transition`, `set_transition`, `remove_transition` | `workflow`, `transition`, `from` unless it's from any status, `to`                           |
 | `move_entries`                                          | `workflow`, `from`, and the workflow and status the entries moved to, `to_workflow` and `to` |
 
 `transitions` lists the transitions a status's removal or merge took away, every one from or to the status as the change found them. A transition the other side added to the same status since isn't among them, so the redo no longer takes it for one the removal took away. A row's global ID is read before the change removes it, so a removal names the row it removed.
+
+`kept_requires_reason` lists the transitions whose reason mark a merge kept, beside the change's list of them by name: a redirected transition that landed on one the status it merged into already had, which takes the stricter mark, and one redirected into that status that carries the merged status's mark. Those are the only marks the merge changed. A transition into or out of the status it merged into that the merge redirected nothing onto keeps its mark as it was, so a share's change of that mark isn't a clash with the merge.
 
 `ids` is for sync alone. What a person or agent reads of a change is as before: carry-out's `changes` and the labels `sync show` gives the share's history rows leave `ids` out. What `sync show` adds is the `unsure` mark below.
 
@@ -36,7 +40,7 @@ Each judgement needs particular IDs. A change that lacks one is unsure:
 | any change                                              | `workflow`, or the history row's `workflow_id` while its workflow stands    |
 | `add_status`, `rename_status`, `set_status`             | `status`                                                                    |
 | `remove_status`                                         | `status`, `move_to` when the change moves entries, and `transitions`        |
-| `merge_status`                                          | `from`, `into`, and `transitions`                                           |
+| `merge_status`                                          | `from`, `into`, `transitions`, and `kept_requires_reason` once it kept any  |
 | `add_transition`, `set_transition`, `remove_transition` | `transition`, or `to` and, unless the transition is from any status, `from` |
 | `create`, `rename`, `delete`, `move_entries`            | nothing more                                                                |
 
@@ -69,7 +73,7 @@ Every row of a workflow that stands gets `ids.workflow`. These stay without an I
 
 - every row of a deleted workflow, whose `workflow_id` is null;
 - a status a removal or merge took away, as `status` and `from`, and every name the walk can no longer resolve before such a change, a creation, or a change it doesn't know;
-- a transition's own ID, and a removal's or merge's `transitions`, which the step can't recover: a merge writes its redirected transitions as new rows;
+- a transition's own ID, a removal's or merge's `transitions`, and a merge's `kept_requires_reason`, which the step can't recover: a merge writes its redirected transitions as new rows;
 - a status named by a name no status of the workflow holds when the walk reaches it.
 
 A workspace snapshot at schema 14 is brought to 15 on arrival with no step, as a step adds nothing: its history rows keep no `ids`, are applied as they are, and their changes are unsure.

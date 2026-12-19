@@ -168,8 +168,9 @@
 //!   never by name. One that lacks an ID its judgement needs is unsure
 //!   ([`Story::unsure_of`]): a status's addition, setting or rename needs
 //!   the status's; its removal the status's, its `move_to`'s when it has
-//!   one, and its `transitions`; a merge both statuses' and its
-//!   `transitions`; a transition's change the transition's, or its `to`'s
+//!   one, and its `transitions`; a merge both statuses', its
+//!   `transitions`, and, once it kept a mark, its `kept_requires_reason`
+//!   (round 13); a transition's change the transition's, or its `to`'s
 //!   and, unless it's from any, its `from`'s; and any change its
 //!   workflow's, which a deleted workflow's row from before schema 15
 //!   lacks, so it may have changed any workflow.
@@ -187,7 +188,10 @@
 //!   as a rename before it, are listed with it, and the history rows of
 //!   both wait, so `sync show` keeps listing them.
 //! - A merge's transition that folds into one the status it merges into
-//!   already has gives that one its reason mark (seed 901364).
+//!   already has gives that one its reason mark (seed 901364). Round 13
+//!   (H1): those are the transitions the merge records in
+//!   `kept_requires_reason`, and no other mark of the status it merges
+//!   into, so a share's change of one it never folded isn't a clash.
 //! - A workflow the share added that an earlier redo took to stand for a
 //!   row here by name stands for it still, whatever the workspace renamed
 //!   it since, as the share's history rows of it that redo wrote record;
@@ -197,7 +201,10 @@
 //!   conflict unsettled logs the share's operations as passed by
 //!   ([`crate::sync::conflicts::from_earlier_service`]), as a redo or drop
 //!   it no longer hears of would, so back on a service that numbered them
-//!   its catch-up never applies them (seed 742238).
+//!   its catch-up never applies them (seed 742238). Back on the service
+//!   that numbered the share, the conflict is from that service again once
+//!   its catch-up reaches the share
+//!   ([`crate::sync::conflicts::numbered_again`]; round 13, H2).
 //!
 //! # Every write, and what judges it
 //!
@@ -1550,27 +1557,6 @@ fn transitions_between(
     found
 }
 
-/// The keys of the transitions from or to one of the statuses `statuses`
-/// that `side` or `other` holds, which go with them.
-fn transitions_of(side: &Side, other: &Side, statuses: &[String]) -> Vec<String> {
-    let mut found = Vec::new();
-    for each in [side, other] {
-        for transition in each.named.get("transitions").into_iter().flatten() {
-            let touches = ["from_status_id", "to_status_id"].iter().any(|column| {
-                transition
-                    .held
-                    .get(*column)
-                    .and_then(Value::as_str)
-                    .is_some_and(|key| statuses.iter().any(|status| status == key))
-            });
-            if touches && !found.contains(&transition.key) {
-                found.push(transition.key.clone());
-            }
-        }
-    }
-    found
-}
-
 /// The keys of every status and transition of the workflow `workflow`
 /// that `side` or `other` holds.
 fn parts_of(side: &Side, other: &Side, workflow: &str) -> Vec<String> {
@@ -1776,8 +1762,17 @@ fn workflow_change(
                 && (!given("move_to") || id_of("move_to").is_some())
                 && all_transitions
         }
+        // The marks a merge kept, named only by name before round 13 of
+        // #268's review, need their IDs once it kept any.
         Some("merge_status") => {
-            id_of("from").is_some() && id_of("into").is_some() && all_transitions
+            id_of("from").is_some()
+                && id_of("into").is_some()
+                && all_transitions
+                && (ids.get("kept_requires_reason").is_some_and(Value::is_array)
+                    || written
+                        .get("kept_requires_reason")
+                        .and_then(Value::as_array)
+                        .is_none_or(Vec::is_empty))
         }
         Some("add_transition" | "set_transition" | "remove_transition") => {
             id_of("transition").is_some()
@@ -1901,23 +1896,19 @@ fn workflow_change(
             let gone = cascaded();
             let into = keys("into");
             story.by_columns(&into, &[]);
-            // A transition the merge redirects onto one the status it merges
-            // into already has folds into that one, which takes its reason
-            // mark (round 12 of #268's review, seed 901364): one this side
-            // holds unmarked took none (seed 744579).
-            let folded: Vec<String> = transitions_of(side, side, &into)
+            // The transitions whose reason mark the merge kept, as it
+            // records them: a redirected one folded into one the status it
+            // merges into already has, or one redirected into it carrying
+            // the merged status's mark (round 12 of #268's review, seed
+            // 901364). No other mark of the status changed (round 13).
+            let folded: Vec<String> = ids
+                .get("kept_requires_reason")
+                .and_then(Value::as_array)
                 .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(|gid| format!("g:{gid}"))
                 .filter(|key| !gone.contains(key))
-                .filter(|key| {
-                    side.find("transitions", key).is_some_and(|at| {
-                        side.named["transitions"][at]
-                            .held
-                            .get("requires_reason")
-                            .is_some_and(|marked| {
-                                marked.as_i64() == Some(1) || marked.as_bool() == Some(true)
-                            })
-                    })
-                })
                 .collect();
             story.by_columns(&folded, &["requires_reason"]);
             story.whole(removed.iter().chain(&gone));
