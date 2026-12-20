@@ -233,6 +233,31 @@ impl Write {
         }
     }
 
+    /// The commands that finish the write once [`Write::args`] succeeds: a
+    /// new workflow gets `shut` in done, `any→shut` and `open` in todo, as
+    /// `mac_creates_side` makes `side`, so an entry can move into it (round
+    /// 14 of #268's review, L).
+    fn then_args(&self) -> Vec<Vec<String>> {
+        let all = |args: &[&str]| args.iter().map(|arg| (*arg).to_owned()).collect();
+        match self {
+            Write::WorkflowCreate(name) => vec![
+                all(&["workflow", "status", "add", name, "shut", "--group", "done"]),
+                all(&[
+                    "workflow",
+                    "transition",
+                    "add",
+                    name,
+                    "--from",
+                    "any",
+                    "--to",
+                    "shut",
+                ]),
+                all(&["workflow", "status", "add", name, "open", "--group", "todo"]),
+            ],
+            _ => Vec::new(),
+        }
+    }
+
     /// A random write, of `entry` when it writes an entry: the writer's
     /// own.
     fn random(rng: &mut Rng, entry: u8, text: &mut usize) -> Write {
@@ -1095,11 +1120,24 @@ fn run_write(model: &RefCell<Model>, env: &Env, session: &str, share: bool, writ
             }
         );
     }
+    let mut ok = outcome["ok"] == true;
+    model
+        .borrow_mut()
+        .check_outcome(&format!("{all:?}"), &outcome);
+    if ok {
+        for args in write.then_args() {
+            let mut then = vec!["--session", session];
+            then.extend(args.iter().map(String::as_str));
+            let outcome = envelope(env, &then);
+            model
+                .borrow_mut()
+                .check_outcome(&format!("{then:?}"), &outcome);
+            ok &= outcome["ok"] == true;
+        }
+    }
     let after = State::of(env);
     let mut model = model.borrow_mut();
-    model.check_outcome(&format!("{all:?}"), &outcome);
-    let ok = outcome["ok"] == true;
-    if ok {
+    if outcome["ok"] == true {
         model.record(share, write, &before, &after);
     }
     ok
@@ -1983,6 +2021,11 @@ fn move_alone_holding_it_open(machines: &OnS1, model: &RefCell<Model>, box_links
 
 /// Runs `case`: what broke, empty when every invariant holds.
 pub fn check(case: &Case) -> Vec<String> {
+    run(case).broken
+}
+
+/// Runs `case`: the model, once every machine has settled it.
+fn run(case: &Case) -> Model {
     let model = RefCell::new(Model {
         without_ids: case.without_ids.is_some(),
         ..Model::default()
@@ -2104,7 +2147,7 @@ pub fn check(case: &Case) -> Vec<String> {
             .unwrap_or_default();
         model.broken.push(format!("panicked: {text}"));
     }
-    model.broken
+    model
 }
 
 /// Shrinks the failing `case` to one no write or step of which can go
@@ -3362,6 +3405,39 @@ mod found {
                 fn when_neither_sides_history_holds_any_ids_then_every_invariant_holds() {
                     settles(Case {
                         without_ids: Some(WithoutIds::Both),
+                        ..case()
+                    });
+                }
+
+                /// Round 14 of #268's review, L: `workflow create` made no
+                /// status, so e2's move into `side` failed and the case
+                /// never moved it.
+                #[test]
+                fn when_the_shares_history_holds_no_ids_then_the_share_moves_e2() {
+                    let model = run(&Case {
+                        without_ids: Some(WithoutIds::Share),
+                        ..case()
+                    });
+
+                    assert!(
+                        model
+                            .share
+                            .iter()
+                            .any(|fact| matches!(fact, Fact::Moved { entry: 2, .. })),
+                        "{:?}",
+                        model.share
+                    );
+                }
+
+                /// Round 14 of #268's review, M-B: e2's move named the
+                /// share's new `side`, held back as unsure, so every redo
+                /// left it waiting; a drop settles it.
+                #[test]
+                fn when_the_shares_history_holds_no_ids_and_the_pc_drops_it_then_every_invariant_holds()
+                 {
+                    settles(Case {
+                        without_ids: Some(WithoutIds::Share),
+                        then: vec![Step::Drop],
                         ..case()
                     });
                 }
