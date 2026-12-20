@@ -1006,6 +1006,37 @@ impl Model {
         found
     }
 
+    /// Where the share's own removals took what its move `fact` put in the
+    /// status `gid`: a removal of that status the share made after the
+    /// move sent the entry on with it, so the share's own result is where
+    /// it went, whatever the workspace's removal of the status did (seed
+    /// 981825, round 14 of #268's review).
+    fn share_moved_on(&self, fact: &Fact, gid: &str) -> String {
+        let after = self
+            .share
+            .iter()
+            .position(|held| std::ptr::eq(held, fact))
+            .map_or(0, |at| at + 1);
+        let mut at = gid.to_owned();
+        let mut seen = BTreeSet::new();
+        while seen.insert(at.clone()) {
+            let next = self.share[after..].iter().find_map(|held| match held {
+                Fact::Removed {
+                    table: "statuses",
+                    gid: removed,
+                    to: Some(to),
+                    ..
+                } if *removed == at => Some(to.clone()),
+                _ => None,
+            });
+            match next {
+                Some(to) => at = to,
+                None => break,
+            }
+        }
+        at
+    }
+
     /// Whether `end` holds the share's `fact`, or what stands for it.
     fn holds(&self, end: &State, fact: &Fact, line: &dyn Fn(&str) -> bool) -> bool {
         match fact {
@@ -1020,10 +1051,10 @@ impl Model {
                     &row.body
                 }) == value
             }),
-            Fact::Moved { entry, status } => end
-                .entries
-                .get(entry)
-                .is_some_and(|row| self.statuses_in(end, status).contains(&row.status)),
+            Fact::Moved { entry, status } => end.entries.get(entry).is_some_and(|row| {
+                self.statuses_in(end, &self.share_moved_on(fact, status))
+                    .contains(&row.status)
+            }),
             Fact::Line(text) => line(text),
             Fact::Added { table, gid } => {
                 end.holds(table, gid)
@@ -3269,6 +3300,51 @@ mod found {
                     on_s2: vec![Write::WorkflowRename("side".into(), "lane".into())],
                     after_return: vec![(By::Mac, Write::WorkflowCreate("lane".into()))],
                     moves: true,
+                    ..Case::default()
+                });
+            }
+        }
+    }
+
+    /// Round 14 of #268's review, of 1b79ab9c.
+    mod round_14 {
+        use super::*;
+
+        /// Seed 981825, a false positive of the model: the share moves
+        /// `todo` into `doing` and removes `doing` into `todo`, and the pc
+        /// removes `doing` into `needs-human` back on s1. The redo leaves e1
+        /// and e2 in `todo`, the share's own result, where the model looked
+        /// for `needs-human`, following the share's move through the
+        /// workspace's removal.
+        mod seed_981825 {
+            use super::*;
+
+            #[test]
+            fn when_the_case_of_the_seed_shrunk_settles_then_every_invariant_holds() {
+                settles(Case {
+                    on_s2: vec![
+                        Write::MoveEntries("todo".into(), "doing".into()),
+                        Write::TransitionRemove("dropped".into(), "done".into()),
+                        Write::StatusAdd("waiting".into(), "in_progress".into()),
+                        remove("doing", "todo"),
+                    ],
+                    after_return: vec![(
+                        By::Mac,
+                        Write::TransitionSet("done".into(), "needs-human".into(), true),
+                    )],
+                    then: vec![Step::Write(By::Pc, remove("doing", "needs-human"))],
+                    ..Case::default()
+                });
+            }
+
+            #[test]
+            fn when_only_the_moves_and_the_removals_settle_then_every_invariant_holds() {
+                settles(Case {
+                    on_s2: vec![
+                        Write::MoveEntries("todo".into(), "doing".into()),
+                        remove("doing", "todo"),
+                    ],
+                    then: vec![Step::Write(By::Pc, remove("doing", "needs-human"))],
                     ..Case::default()
                 });
             }
