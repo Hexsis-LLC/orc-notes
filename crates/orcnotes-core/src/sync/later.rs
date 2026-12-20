@@ -1450,6 +1450,78 @@ impl Version {
     }
 }
 
+/// Keeps as here, an unsure clash, each field of an entry's merge in
+/// `entries` that a redo would take when one of `unsure_moves`, the
+/// share's operations in a workflow it can't judge, made its move, or when
+/// it names a row of `unsure`, held back as unsure; its versions are held
+/// back with it, by its key in `withheld`. Run again once more rows are
+/// unsure, it keeps what they name too (round 14 of #268's review, M-B).
+fn keep_unsure_entry_fields(
+    theirs: &Side,
+    entry_refs: &[(String, String, bool)],
+    unsure: &BTreeSet<(String, usize)>,
+    unsure_moves: &BTreeSet<String>,
+    entries: &mut [EntryMerge],
+    changes: &mut [Change],
+    withheld: &mut BTreeSet<String>,
+) {
+    for merge in entries.iter_mut() {
+        let moves_unsure = merge.versions.keys().any(|at| {
+            theirs
+                .rows("entry_versions")
+                .value(*at, "op")
+                .and_then(Value::as_str)
+                .is_some_and(|op| unsure_moves.contains(op))
+        });
+        let names_unsure = |field: &str| {
+            entry_columns(field).iter().any(|column| {
+                let Some((_, target, _)) = entry_refs.iter().find(|(from, _, _)| from == column)
+                else {
+                    return false;
+                };
+                theirs
+                    .rows("entries")
+                    .value(merge.theirs, column)
+                    .and_then(Value::as_i64)
+                    .and_then(|old| theirs.by_id(target, old))
+                    .is_some_and(|at| unsure.contains(&(target.clone(), at)))
+            })
+        };
+        let mut kept: Vec<String> = merge
+            .take
+            .iter()
+            .filter(|field| {
+                (moves_unsure && matches!(field.as_str(), "workflow" | "status"))
+                    || names_unsure(field)
+            })
+            .cloned()
+            .collect();
+        if kept
+            .iter()
+            .any(|field| field == "workflow" || field == "status")
+        {
+            for field in ["workflow", "status"] {
+                if merge.take.contains(field) && !kept.iter().any(|kept| kept == field) {
+                    kept.push(field.to_owned());
+                }
+            }
+        }
+        for field in kept {
+            merge.take.remove(&field);
+            if let Some(change) = changes
+                .iter_mut()
+                .find(|change| change.what == merge.what && change.field == field)
+            {
+                change.clash = true;
+                change.unsure = true;
+                change.needs.clear();
+                merge.clashes.push((field.clone(), change.share.clone()));
+            }
+            withheld.insert(theirs.key("entries", merge.theirs).to_owned());
+        }
+    }
+}
+
 /// Holds back as unsure, in `unsure`, each of `lacked`, the share's rows the
 /// workspace lacks, that names a row held back so, through a reference of
 /// its table, until none is left; one `held_back` holds is left as it is.
@@ -2655,61 +2727,15 @@ fn plan(
     // whose values or removals a redo keeps as unsure.
     let mut withheld: BTreeSet<String> = BTreeSet::new();
     let entry_refs = references(conn, "entries")?;
-    for merge in &mut entries {
-        let moves_unsure = merge.versions.keys().any(|at| {
-            theirs
-                .rows("entry_versions")
-                .value(*at, "op")
-                .and_then(Value::as_str)
-                .is_some_and(|op| unsure_moves.contains(op))
-        });
-        let names_unsure = |field: &str| {
-            entry_columns(field).iter().any(|column| {
-                let Some((_, target, _)) = entry_refs.iter().find(|(from, _, _)| from == column)
-                else {
-                    return false;
-                };
-                theirs
-                    .rows("entries")
-                    .value(merge.theirs, column)
-                    .and_then(Value::as_i64)
-                    .and_then(|old| theirs.by_id(target, old))
-                    .is_some_and(|at| unsure.contains(&(target.clone(), at)))
-            })
-        };
-        let mut kept: Vec<String> = merge
-            .take
-            .iter()
-            .filter(|field| {
-                (moves_unsure && matches!(field.as_str(), "workflow" | "status"))
-                    || names_unsure(field)
-            })
-            .cloned()
-            .collect();
-        if kept
-            .iter()
-            .any(|field| field == "workflow" || field == "status")
-        {
-            for field in ["workflow", "status"] {
-                if merge.take.contains(field) && !kept.iter().any(|kept| kept == field) {
-                    kept.push(field.to_owned());
-                }
-            }
-        }
-        for field in kept {
-            merge.take.remove(&field);
-            if let Some(change) = changes
-                .iter_mut()
-                .find(|change| change.what == merge.what && change.field == field)
-            {
-                change.clash = true;
-                change.unsure = true;
-                change.needs.clear();
-                merge.clashes.push((field.clone(), change.share.clone()));
-            }
-            withheld.insert(theirs.key("entries", merge.theirs).to_owned());
-        }
-    }
+    keep_unsure_entry_fields(
+        &theirs,
+        &entry_refs,
+        &unsure,
+        &unsure_moves,
+        &mut entries,
+        &mut changes,
+        &mut withheld,
+    );
     // A session runs on another machine only once a resume moves it there,
     // which its event records: the share moved one when an event only it
     // holds says so (round 8 of #268's review, R8-L5).
@@ -3418,6 +3444,18 @@ fn plan(
         with_unsure_references(conn, &theirs, &lacked, &held_back, &mut unsure)?;
     }
     relinks.retain(|at| !unsure.contains(&("links".to_owned(), *at)));
+    // An entry's move into a workflow held back as unsure above is kept as
+    // here, as one into a workflow held back before is, so no redo leaves
+    // it waiting on rows that never come (round 14 of #268's review, M-B).
+    keep_unsure_entry_fields(
+        &theirs,
+        &entry_refs,
+        &unsure,
+        &unsure_moves,
+        &mut entries,
+        &mut changes,
+        &mut withheld,
+    );
     // A reference of the share's row to a row that stands for one here, as
     // a workflow the share added whose name the workspace's renamed one
     // holds, is to that one: no change (round 12 of #268's review, L1).

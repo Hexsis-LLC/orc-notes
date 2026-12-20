@@ -1389,6 +1389,12 @@ fn judge_needs(
 ) -> Vec<(String, Vec<Vec<String>>)> {
     let here = State::of(&machines.pc);
     let mut made = Vec::new();
+    // A row here whose removal the redo keeps as here never goes, so what
+    // waits on its name waits for ever (round 14 of #268's review, M-B).
+    let kept_here = |need: &str| {
+        items(conflict, "changed")
+            .any(|item| item["what"] == need && item["field"] == "removed" && item["clash"] == true)
+    };
     for item in items(conflict, "lacked").chain(items(conflict, "changed")) {
         let what = item["what"].as_str().unwrap_or_default();
         for need in item["needs"].as_array().into_iter().flatten() {
@@ -1427,6 +1433,11 @@ fn judge_needs(
                     if held_here {
                         // A status of that name stands here still, waiting
                         // on its removal: nothing to make.
+                        if kept_here(&need) {
+                            model.broken.push(format!(
+                                "5: {what} waits on {need}, whose removal the redo keeps as here"
+                            ));
+                        }
                     } else if let Some(into) = removed_into {
                         model.broken.push(format!(
                             "5: {what} waits on {need}, which the workspace removed into {into}"
@@ -1469,7 +1480,13 @@ fn judge_needs(
                 // A workflow of that name stands here still, the share's
                 // own, which waits on that name: nothing to make (seed
                 // 601068).
-                ["workflow", workflow] if here.workflow_named(workflow).is_some() => {}
+                ["workflow", workflow] if here.workflow_named(workflow).is_some() => {
+                    if kept_here(&need) {
+                        model.broken.push(format!(
+                            "5: {what} waits on {need}, whose removal the redo keeps as here"
+                        ));
+                    }
+                }
                 ["workflow", workflow] => made.push((
                     need.clone(),
                     vec![words_of(&["workflow", "create", workflow])],
