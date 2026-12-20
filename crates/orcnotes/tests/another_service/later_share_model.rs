@@ -70,6 +70,27 @@
 //! case to a minimal one, printed to commit as a named test;
 //! `ORCNOTES_LATER_SHRINK=0` skips shrinking, and `ORCNOTES_LATER_VERBOSE`
 //! prints each write's and redo's outcome.
+//!
+//! A batch of random moves runs the same test, as:
+//!
+//! ```text
+//! ORCNOTES_LATER_CASES=1500 ORCNOTES_LATER_SEED=2001500 ORCNOTES_LATER_THREADS=10 \
+//!   ORCNOTES_LATER_SHRINK=0 ORCNOTES_LATER_MOVES=1 cargo test -p orcnotes \
+//!   --test another_service -- \
+//!   later_share_model::when_more_cases_settle_then_every_invariant_holds --nocapture
+//! ```
+//!
+//! `ORCNOTES_LATER_MOVES=1` gives every case moves; without it, seven cases
+//! in ten draw them. 1,500 cases take about an hour on 10 threads. Each
+//! batch takes seeds no batch took before: #268's review ran 700000 to
+//! 765999, 820000 to 822999, 900000 to 905089, 950000 to 955999, 970000 to
+//! 970149, 980000 to 982999, 1990000 to 1990019 and 2000000 to 2001499, so
+//! the next starts at 2001500 or above. A failing seed then shrinks alone,
+//! with `ORCNOTES_LATER_CASES=1`, its seed, `ORCNOTES_LATER_THREADS=1` and
+//! shrinking on.
+//!
+//! Random orderings across services have known gaps, tracked in #276: the
+//! ignored tests in `found::moves` hold them, and `--ignored` runs them.
 
 use super::*;
 use std::cell::RefCell;
@@ -4267,6 +4288,204 @@ mod found {
                 steps: vec![
                     connect(Who::Box, 1, true, true),
                     connect(Who::Box, 0, false, false),
+                ],
+                ..Case::default()
+            });
+        }
+
+        // The classes of the move generator's first batch that #268 leaves
+        // to #276, each shrunk, and the cases that stopped the model, each
+        // as its seed drew it: each fails, kept as the record of #276.
+
+        fn line(text: &str) -> Write {
+            Write::Log(text.to_owned())
+        }
+
+        /// Seed 2000028: the copy box moves alone to s4 and back to s1,
+        /// the workspace's history holding no IDs. The copy lacks workflow
+        /// changes the mac holds.
+        #[test]
+        #[ignore = "#276: a copy that moves alone to s4 and back lacks the workflow changes of a history without IDs"]
+        fn given_the_workspaces_history_holds_no_ids_when_the_copy_box_moves_alone_to_s4_and_back_then_every_invariant_holds()
+         {
+            settles(Case {
+                without_ids: Some(WithoutIds::Workspace),
+                steps: vec![connect(Who::Box, 3, true, false)],
+                ..Case::default()
+            });
+        }
+
+        /// Seed 2000133: the linking box moves to s2 as a new machine and
+        /// on to s3, the mac goes back to s2, and the box writes a line.
+        /// Every machine lacks that line once they gather.
+        #[test]
+        #[ignore = "#276: a line the linking box writes on s3 is lost when the machines gather"]
+        fn given_the_linking_box_on_s2_and_then_on_s3_when_the_mac_goes_back_to_s2_and_the_box_writes_then_every_invariant_holds()
+         {
+            settles(Case {
+                box_links: true,
+                steps: vec![
+                    connect(Who::Box, 1, false, true),
+                    connect(Who::Box, 2, true, true),
+                    connect(Who::Mac, 1, true, true),
+                    Move::Write(Who::Box, line("Line 2")),
+                ],
+                ..Case::default()
+            });
+        }
+
+        /// Seed 2000213: the mac moves to s3, the linking box to s4, and
+        /// the mac follows the box to s4 as a new machine, where every
+        /// machine gathers. The pc lacks the line it wrote on s2.
+        #[test]
+        #[ignore = "#276: the pc's line from s2 is lost when every machine gathers on s4"]
+        fn given_the_mac_on_s3_and_the_box_on_s4_when_the_mac_follows_the_box_to_s4_then_every_invariant_holds()
+         {
+            settles(Case {
+                box_links: true,
+                steps: vec![
+                    connect(Who::Mac, 2, false, false),
+                    connect(Who::Box, 3, true, true),
+                    connect(Who::Mac, 3, false, true),
+                ],
+                ..Case::default()
+            });
+        }
+
+        /// Seed 2000226, shrunk: the copy box moves to s3, the mac to s4
+        /// and on to s3, where every machine gathers. The pc and the box
+        /// lack the line the pc wrote on s2.
+        #[test]
+        #[ignore = "#276: the pc's line from s2 is lost when the copy box and the mac gather on s3"]
+        fn given_the_copy_box_on_s3_and_the_mac_on_s4_when_the_mac_follows_the_box_to_s3_then_every_invariant_holds()
+         {
+            settles(Case {
+                steps: vec![
+                    connect(Who::Box, 2, false, true),
+                    connect(Who::Mac, 3, false, false),
+                    connect(Who::Mac, 2, false, false),
+                ],
+                ..Case::default()
+            });
+        }
+
+        /// Seed 2000263: the pc moves to s4 and back to s2 as a new
+        /// machine, the mac to s3, and the pc follows it there. The
+        /// machines name different owning machines and sessions.
+        #[test]
+        #[ignore = "#276: the machines name different owning machines and sessions after the pc goes back to s2 and on to s3"]
+        fn given_the_pc_on_s4_and_back_on_s2_and_the_mac_on_s3_when_the_pc_follows_the_mac_to_s3_then_every_invariant_holds()
+         {
+            settles(Case {
+                box_links: true,
+                steps: vec![
+                    connect(Who::Pc, 3, true, true),
+                    connect(Who::Pc, 1, false, false),
+                    connect(Who::Mac, 2, false, false),
+                    connect(Who::Pc, 2, true, false),
+                ],
+                ..Case::default()
+            });
+        }
+
+        /// Seed 2000301: after the pc's redo, the linking box writes a
+        /// line, the mac moves to s4, the pc merges `doing` into `waiting`,
+        /// moves to s4 and back to s2, and the mac removes a transition.
+        /// The pc and the box lack the box's line.
+        #[test]
+        #[ignore = "#276: the box's line is lost when the pc moves to s4 and back to s2"]
+        fn given_a_line_of_the_box_when_the_mac_and_the_pc_move_to_s4_and_the_pc_back_to_s2_then_every_invariant_holds()
+         {
+            settles(Case {
+                box_links: true,
+                then: vec![Step::Redo],
+                steps: vec![
+                    Move::Write(Who::Box, line("Line 2")),
+                    connect(Who::Mac, 3, true, false),
+                    Move::Write(
+                        Who::Pc,
+                        Write::StatusMerge("doing".to_owned(), "waiting".to_owned()),
+                    ),
+                    connect(Who::Pc, 3, true, false),
+                    connect(Who::Pc, 1, true, false),
+                    Move::Write(
+                        Who::Mac,
+                        Write::TransitionRemove("todo".to_owned(), "todo".to_owned()),
+                    ),
+                ],
+                ..Case::default()
+            });
+        }
+
+        /// Seed 2000928: the pc and the linking box move to s3, and the mac
+        /// goes back to s2 as the identity it had there. The pc lacks the
+        /// line it wrote on s2.
+        #[test]
+        #[ignore = "#276: the pc's line from s2 is lost when the mac goes back to s2 as the identity it had"]
+        fn given_the_pc_and_the_box_on_s3_when_the_mac_goes_back_to_s2_then_every_invariant_holds()
+        {
+            settles(Case {
+                box_links: true,
+                steps: vec![
+                    connect(Who::Pc, 2, true, true),
+                    connect(Who::Box, 2, true, true),
+                    connect(Who::Mac, 1, true, true),
+                ],
+                ..Case::default()
+            });
+        }
+
+        /// Seed 2000725: the mac moves to s3, and the linking box to s4,
+        /// back to s1 and to s4 again as a new machine. The machines name
+        /// different owning machines.
+        #[test]
+        #[ignore = "#276: the machines name different owning machines after the box goes back to s4 as a new machine"]
+        fn given_the_mac_on_s3_when_the_box_goes_to_s4_back_to_s1_and_to_s4_as_a_new_machine_then_every_invariant_holds()
+         {
+            settles(Case {
+                box_links: true,
+                steps: vec![
+                    connect(Who::Mac, 2, false, true),
+                    connect(Who::Box, 3, false, true),
+                    connect(Who::Box, 0, true, true),
+                    connect(Who::Box, 3, false, true),
+                ],
+                ..Case::default()
+            });
+        }
+
+        /// Seed 2000226 as its seed draws it: a machine lists no
+        /// workspace, so the model can't read which machine owns `repo`.
+        #[test]
+        #[ignore = "#276: a machine lists no workspace while the model reads repo's owning machine"]
+        fn when_the_case_of_seed_2000226_settles_then_every_invariant_holds() {
+            settles(Case::of(2000226));
+        }
+
+        /// Seed 2000405, shrunk: the copy box connects to s3 as a new
+        /// machine twice. A machine then lists no workspace.
+        #[test]
+        #[ignore = "#276: a machine lists no workspace after the copy box connects to s3 afresh twice"]
+        fn given_the_copy_box_on_s3_when_it_connects_there_afresh_again_then_every_invariant_holds()
+        {
+            settles(Case {
+                steps: vec![
+                    connect(Who::Box, 2, false, true),
+                    connect(Who::Box, 2, false, true),
+                ],
+                ..Case::default()
+            });
+        }
+
+        /// Seed 2000953, shrunk: the copy box moves to s4 and connects
+        /// there afresh. A machine then lists no workspace.
+        #[test]
+        #[ignore = "#276: a machine lists no workspace after the copy box connects to s4 afresh"]
+        fn given_the_copy_box_on_s4_when_it_connects_there_afresh_then_every_invariant_holds() {
+            settles(Case {
+                steps: vec![
+                    connect(Who::Box, 3, true, true),
+                    connect(Who::Box, 3, false, true),
                 ],
                 ..Case::default()
             });
