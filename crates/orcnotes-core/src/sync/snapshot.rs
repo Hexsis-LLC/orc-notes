@@ -1621,6 +1621,27 @@ fn machine_name(
 /// and its log of applied operations' numbers follow.
 const ORDER_SERVICE_KEY: &str = "order_service";
 
+/// The prefix of the `sync_state` key `linked_floor:<gid>:<service>`: the
+/// `seq` in `service`'s order of the snapshot this machine took the
+/// workspace with global ID `gid` by when it linked it there.
+const LINKED_FLOOR: &str = "linked_floor:";
+
+/// Records that this machine took the workspace `gid`, which it links now,
+/// by a snapshot holding what `service` numbered up to `seq`: the
+/// operations it covers never applied here one by one, so this machine's
+/// log of what applied lacks them. Back on that service after a switch
+/// away, the workspace's catch-up starts after them rather than at the
+/// first, so none applies again over what the snapshot brought (round 14
+/// of #268's review, H-A).
+pub fn record_linked_floor(conn: &Connection, gid: &str, service: &str, seq: i64) -> Result<()> {
+    conn.execute(
+        "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        rusqlite::params![format!("{LINKED_FLOOR}{gid}:{service}"), seq.to_string()],
+    )?;
+    Ok(())
+}
+
 /// Makes this machine's linked cursors and its log of applied operations
 /// follow the order of `service`, which it connects to afresh as `current`:
 /// unless they followed this one's, each linked workspace's cursor starts
@@ -1631,6 +1652,8 @@ const ORDER_SERVICE_KEY: &str = "order_service";
 /// waiting for a session's next write, kept under the old service's
 /// numbers, sort before every one the new service's give, so none collides
 /// with a later one and they're given oldest first (#251's review, L3).
+/// A workspace this machine linked on `service` before, by a snapshot,
+/// starts again just after it instead ([`record_linked_floor`]).
 ///
 /// When the old service was another one, this machine's writes it never
 /// numbered here are final as they are, with their undo logs dropped: the
@@ -1658,6 +1681,15 @@ fn follow_order_of(conn: &Connection, service: &str, current: &str) -> Result<()
         conn.execute(
             "DELETE FROM sync_state WHERE substr(key, 1, 14) = 'linked_cursor:'",
             [],
+        )?;
+        // `linked_floor:<gid>:<service>` gives `linked_cursor:<gid>`.
+        conn.execute(
+            "INSERT INTO sync_state (key, value)
+             SELECT 'linked_cursor:' || substr(key, ?2, length(key) - ?2 - length(?1)), value
+               FROM sync_state
+              WHERE substr(key, 1, ?2 - 1) = ?3
+                AND substr(key, length(key) - length(?1)) = ':' || ?1",
+            rusqlite::params![service, LINKED_FLOOR.len() as i64 + 1, LINKED_FLOOR],
         )?;
         let floor: i64 = conn.query_row(
             "SELECT MIN(COALESCE(MIN(seq), 0), 0) FROM sync_applied",

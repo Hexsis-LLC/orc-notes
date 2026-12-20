@@ -541,6 +541,11 @@ const REMOVE: &[&str] = &[
                (SELECT 'folder:' AS prefix UNION ALL SELECT 'located:' UNION ALL SELECT 'location:'
                 UNION ALL SELECT 'linked_cursor:')
          WHERE id = ?1 AND gid IS NOT NULL)",
+    // Where on each service its link here took it up (round 14 of #268's
+    // review, H-A).
+    "DELETE FROM sync_state WHERE substr(key, 1, 13) = 'linked_floor:'
+        AND substr(key, 14, length((SELECT gid FROM workspaces WHERE id = ?1)) + 1)
+            = (SELECT gid FROM workspaces WHERE id = ?1) || ':'",
     "DELETE FROM workspaces WHERE id = ?1",
 ];
 

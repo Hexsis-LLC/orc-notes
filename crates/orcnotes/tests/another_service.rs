@@ -3331,6 +3331,115 @@ mod given_the_mac_alone_moves_to_s2_and_back_holding_the_pcs_conflict {
     }
 }
 
+/// Round 14 of #268's review, H-A: a machine that links `repo` moves alone
+/// to s3 and back to s1, while another logs a line meanwhile. Back on s1 its
+/// catch-up started again from the first operation, and met what its link
+/// brought it rather than its log of what applied here: the pc's `session
+/// start p1`, which raised `SESSION_EXISTS` there and held every later
+/// write of p1.
+mod given_a_linking_machine_moves_alone_to_s3_and_back_to_s1 {
+    use super::*;
+
+    const AWAY: &str = "A line, while a machine is away.";
+
+    /// Moves `away` of `machines` alone to s3 and back to s1 as `name`, while
+    /// `stays` logs [`AWAY`] in `session`.
+    fn act(away: fn(&OnS1) -> &Env, stays: fn(&OnS1) -> &Env, session: &str) -> OnS1 {
+        let machines = on_s1(true);
+        let s3 = SyncService::start();
+        move_to(away(&machines), &s3, "away");
+        away(&machines).ok(&["sync", "now"]);
+        data(
+            stays(&machines),
+            &["--session", session, "log", "add", AWAY, "--no-promise"],
+        );
+        stays(&machines).ok(&["sync", "now"]);
+        move_to(away(&machines), &machines.s1, "back");
+        machines.sync_all();
+        machines.sync_all();
+        machines
+    }
+
+    fn the_box(machines: &OnS1) -> &Env {
+        &machines.bx
+    }
+
+    fn the_pc(machines: &OnS1) -> &Env {
+        &machines.pc
+    }
+
+    fn the_mac(machines: &OnS1) -> &Env {
+        &machines.mac
+    }
+
+    #[test]
+    fn when_the_box_goes_and_the_pc_logs_in_p1_then_the_box_holds_the_line() {
+        let machines = act(the_box, the_pc, "p1");
+
+        assert!(
+            log_texts(&machines.bx).contains(&AWAY.to_owned()),
+            "{:?}",
+            log_texts(&machines.bx)
+        );
+    }
+
+    #[test]
+    fn when_the_box_goes_and_the_pc_logs_in_p1_then_the_box_lists_no_conflict() {
+        let machines = act(the_box, the_pc, "p1");
+
+        assert_eq!(conflicts_listed_all(&machines.bx), Vec::<Value>::new());
+    }
+
+    #[test]
+    fn when_the_box_goes_and_the_pc_logs_in_p1_then_every_database_holds_repo_alike() {
+        let machines = act(the_box, the_pc, "p1");
+
+        assert_eq!(orderings::differences(&machines), Vec::<String>::new());
+    }
+
+    #[test]
+    fn when_the_box_goes_and_the_pc_logs_in_p1_then_a_later_line_of_p1_reaches_the_box() {
+        let machines = act(the_box, the_pc, "p1");
+
+        data(
+            &machines.pc,
+            &["--session", "p1", "log", "add", LINE, "--no-promise"],
+        );
+        machines.sync_all();
+
+        assert!(
+            log_texts(&machines.bx).contains(&LINE.to_owned()),
+            "{:?}",
+            log_texts(&machines.bx)
+        );
+    }
+
+    #[test]
+    fn when_the_pc_goes_and_the_mac_logs_in_s1_then_the_pc_holds_the_line() {
+        let machines = act(the_pc, the_mac, "s1");
+
+        assert!(
+            log_texts(&machines.pc).contains(&AWAY.to_owned()),
+            "{:?}",
+            log_texts(&machines.pc)
+        );
+    }
+
+    #[test]
+    fn when_the_pc_goes_and_the_mac_logs_in_s1_then_the_pc_lists_no_conflict() {
+        let machines = act(the_pc, the_mac, "s1");
+
+        assert_eq!(conflicts_listed_all(&machines.pc), Vec::<Value>::new());
+    }
+
+    #[test]
+    fn when_the_pc_goes_and_the_mac_logs_in_s1_then_every_database_holds_repo_alike() {
+        let machines = act(the_pc, the_mac, "s1");
+
+        assert_eq!(orderings::differences(&machines), Vec::<String>::new());
+    }
+}
+
 /// The extra round of #268's review, F1: after the mac's round trip alone,
 /// every machine moves to s3, the mac first.
 mod given_the_mac_alone_moves_to_s2_and_back_before_every_machine_moves_to_s3 {

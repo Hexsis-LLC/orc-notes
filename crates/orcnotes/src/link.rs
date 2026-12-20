@@ -612,6 +612,10 @@ fn move_here(
     })?;
     let owner = copy.machine.clone();
     let root_text = root.to_string_lossy().into_owned();
+    // The service whose order the copy's cursor follows.
+    let service = orcnotes_core::sync::settings::Files::in_dir(&ctx.store()?.data_dir())
+        .connection()?
+        .map(|connection| connection.service.id);
     let workspace = ctx.store_write(|tx| {
         let taken: Option<String> = tx
             .query_row(
@@ -711,6 +715,9 @@ fn move_here(
              ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             rusqlite::params![linked_cursor_key(&gid), cursor.to_string()],
         )?;
+        if let Some(service) = &service {
+            orcnotes_core::sync::snapshot::record_linked_floor(tx, &gid, service, cursor)?;
+        }
         workspace::find_by_root(tx, root)?.ok_or_else(|| {
             Error::new(ErrorCode::Storage, "the linked workspace didn't arrive here")
         })
