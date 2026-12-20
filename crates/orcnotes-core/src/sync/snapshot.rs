@@ -2031,6 +2031,10 @@ pub fn share_all_abandoning(
             unsent_links = abandon_linked_unsent(tx, &taken)?;
         }
         crate::sync::outbox::settle_backlog(tx, backlog)?;
+        // Whether this machine had this identity on `service` before, as on
+        // a return there as the identity it had.
+        let had_here = crate::sync::identity::service_of(tx, &writer.this.gid)?.as_deref()
+            == Some(service);
         // The identity this machine connects as belongs to `service`, kept
         // through a later switch of service (workspace-delete FR-015).
         crate::sync::identity::record(tx, &writer.this.gid, service)?;
@@ -2154,8 +2158,11 @@ pub fn share_all_abandoning(
         // Back on a service it was on before, this machine shares only once
         // it has caught up on what it missed there, so its share carries
         // what the machines that stayed wrote meanwhile (the owner's
-        // decision of 2026-12-17).
-        let returning = switching && !earlier.is_empty();
+        // decision of 2026-12-17): under a new identity, or as the one it
+        // had there, so the conflicts its catch-up numbers again there go
+        // with the share (round 14 of #268's review, the model's move
+        // generator).
+        let returning = switching && (!earlier.is_empty() || had_here);
         if fresh {
             // What this machine waited for on the service it was on goes;
             // the new one's is worked out below.

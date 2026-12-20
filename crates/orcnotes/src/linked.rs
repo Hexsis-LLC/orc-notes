@@ -325,6 +325,16 @@ impl<'a> Own<'a> {
                     None => state,
                 }
             }
+            // Numbered before a switch away from this service, which numbers
+            // it again now this machine is back: a conflict it raised, from
+            // the earlier service since, settled or not, is from this one
+            // again, as for another machine's operation ([`Own::arrive`];
+            // round 14 of #268's review, the model's move generator).
+            Some((_, Some(seq), _)) if seq < 0 => {
+                return self.store()?.write_unscoped(|tx| {
+                    orcnotes_core::sync::conflicts::numbered_again(tx, &id, op.seq).map(drop)
+                });
+            }
             _ => return Ok(()),
         };
         self.store()?.write_unscoped(|tx| {

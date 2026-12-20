@@ -389,15 +389,17 @@ pub fn numbered(conn: &Connection, op: &str, seq: i64) -> Result<()> {
     Ok(())
 }
 
-/// Makes the unsettled conflict from an earlier service that `op` raised
-/// current again when the service this machine returns to numbers `op`
-/// again at `seq`, the place the conflict holds it at: that service is the
-/// one that numbered it, so it's no longer from an earlier service there,
-/// and the settle another machine sends there settles it here too, as on
-/// every machine that stayed (round 13 of #268's review, H2). Whether it
-/// made one current.
+/// Makes the conflict from an earlier service that `op` raised current
+/// again when the service this machine returns to numbers `op` again at
+/// `seq`, the place the conflict holds it at: that service is the one that
+/// numbered it, so it's no longer from an earlier service there, and the
+/// settle another machine sends there settles it here too, as on every
+/// machine that stayed (round 13 of #268's review, H2). One settled before
+/// this machine left, here or by the settle another machine sent, is that
+/// service's again too, so every machine there holds the same row of it
+/// (round 14, the model's move generator). Whether it made one current.
 pub fn numbered_again(conn: &Connection, op: &str, seq: i64) -> Result<bool> {
-    for conflict in unsettled(conn)? {
+    for conflict in read(conn, "WHERE c.seq < 0", [])? {
         if conflict.earlier_service
             && conflict.op == op
             && conflict

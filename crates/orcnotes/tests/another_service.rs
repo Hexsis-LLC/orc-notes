@@ -3633,6 +3633,147 @@ mod given_the_pc_drops_its_conflict_while_the_mac_is_alone_on_s3 {
     }
 }
 
+/// The model's move generator, round 14 of #268's review: the pc drops its
+/// conflict on s1, then moves alone to s3, where it waits for the mac's
+/// snapshot, and connects to s1 again as the identity it had there. The pc's own row of the
+/// settled conflict stayed one from the earlier service, numbered nowhere,
+/// while the mac and the box held it numbered (seeds 1990014 and 1990018 of
+/// its later-share model, with moves).
+mod given_the_pc_drops_its_conflict_on_s1_then_moves_alone_to_s3_and_back {
+    use super::*;
+
+    fn act(box_links: bool) -> (OnS1, String) {
+        let machines = on_s1(box_links);
+        let id = conflict_over_e1(&machines);
+        machines
+            .pc
+            .ok(&["sync", "settle", &id, "--drop", "--reason", "e1 is gone."]);
+        machines.sync_all();
+        let uid: String = rusqlite::Connection::open(machines.pc.data.join("orcnotes.db"))
+            .unwrap()
+            .query_row(
+                "SELECT value FROM sync_state WHERE key = 'this_machine'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let s3 = SyncService::start();
+        move_to(&machines.pc, &s3, "pc3");
+        machines.pc.ok(&["sync", "now"]);
+        machines
+            .pc
+            .ok(&["sync", "disconnect", "--reason", "Back to s1."]);
+        connect(&machines.pc, &machines.s1, &machines.s1.new_token(&uid));
+        machines.sync_all();
+        machines.sync_all();
+        (machines, id)
+    }
+
+    /// Whether `env` lists the conflict `id` settled.
+    fn settled(env: &Env, id: &str) -> bool {
+        conflicts_listed_all(env)
+            .iter()
+            .any(|conflict| conflict["id"] == id && !conflict["settled"].is_null())
+    }
+
+    #[test]
+    fn then_the_pc_lists_it_settled() {
+        let (machines, id) = act(true);
+
+        assert!(settled(&machines.pc, &id));
+    }
+
+    /// A guard: the mac stayed on s1.
+    #[test]
+    fn then_the_mac_lists_it_settled() {
+        let (machines, id) = act(true);
+
+        assert!(settled(&machines.mac, &id));
+    }
+
+    #[test]
+    fn then_every_database_holds_repo_alike() {
+        let (machines, _id) = act(true);
+
+        assert_eq!(orderings::differences(&machines), Vec::<String>::new());
+    }
+
+    #[test]
+    fn when_the_box_holds_a_copy_then_every_database_holds_repo_alike() {
+        let (machines, _id) = act(false);
+
+        assert_eq!(orderings::differences(&machines), Vec::<String>::new());
+    }
+}
+
+/// The model's move generator, round 14 of #268's review: the pc drops its
+/// conflict on s1, and then the mac moves alone to s3, logs a line there,
+/// and connects to s1 again as a new machine. The mac's row of the settled
+/// conflict stayed one from the earlier service, while the pc and the box
+/// held it numbered (seeds 1990006 and 1990016 of its later-share model,
+/// with moves).
+mod given_the_mac_moves_alone_to_s3_and_back_after_the_pc_drops_its_conflict {
+    use super::*;
+
+    fn act(box_links: bool) -> (OnS1, String) {
+        let machines = on_s1(box_links);
+        let id = conflict_over_e1(&machines);
+        machines
+            .pc
+            .ok(&["sync", "settle", &id, "--drop", "--reason", "e1 is gone."]);
+        machines.sync_all();
+        let s3 = SyncService::start();
+        move_to(&machines.mac, &s3, "mac3");
+        machines.mac.ok(&["sync", "now"]);
+        w(
+            &machines.mac,
+            "s1",
+            &["log", "add", "The mac, alone on s3.", "--no-promise"],
+        );
+        machines.mac.ok(&["sync", "now"]);
+        move_to(&machines.mac, &machines.s1, "mac5");
+        machines.sync_all();
+        machines.sync_all();
+        (machines, id)
+    }
+
+    /// Whether `env` lists the conflict `id` settled.
+    fn settled(env: &Env, id: &str) -> bool {
+        conflicts_listed_all(env)
+            .iter()
+            .any(|conflict| conflict["id"] == id && !conflict["settled"].is_null())
+    }
+
+    #[test]
+    fn then_the_mac_lists_it_settled() {
+        let (machines, id) = act(true);
+
+        assert!(settled(&machines.mac, &id));
+    }
+
+    /// A guard: the pc settled it and stayed on s1.
+    #[test]
+    fn then_the_pc_lists_it_settled() {
+        let (machines, id) = act(true);
+
+        assert!(settled(&machines.pc, &id));
+    }
+
+    #[test]
+    fn then_every_database_holds_repo_alike() {
+        let (machines, _id) = act(true);
+
+        assert_eq!(orderings::differences(&machines), Vec::<String>::new());
+    }
+
+    #[test]
+    fn when_the_box_holds_a_copy_then_every_database_holds_repo_alike() {
+        let (machines, _id) = act(false);
+
+        assert_eq!(orderings::differences(&machines), Vec::<String>::new());
+    }
+}
+
 /// The extra round of #268's review, F1: after the mac's round trip alone,
 /// every machine moves to s3, the mac first.
 mod given_the_mac_alone_moves_to_s2_and_back_before_every_machine_moves_to_s3 {
