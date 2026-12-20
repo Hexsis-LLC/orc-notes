@@ -3440,6 +3440,120 @@ mod given_a_linking_machine_moves_alone_to_s3_and_back_to_s1 {
     }
 }
 
+/// Round 14 of #268's review, H-B: the mac moves alone to s3, the box,
+/// which links `repo`, follows and logs a line there after the mac's last
+/// fetch, and both return to s1, the mac first. The box took the mac's
+/// share as a replacement, so its line was only in a backup.
+mod given_the_mac_and_the_box_move_to_s3_and_back_the_mac_first {
+    use super::*;
+
+    const BOX_ON_S3: &str = "The box, on s3.";
+
+    /// The machines, and the box's conflict's ID, if the pc lists one.
+    fn act() -> (OnS1, Option<String>) {
+        let machines = on_s1(true);
+        let s3 = SyncService::start();
+        move_to(&machines.mac, &s3, "mac3");
+        machines.mac.ok(&["sync", "now"]);
+        data(
+            &machines.mac,
+            &[
+                "--session",
+                "s1",
+                "log",
+                "add",
+                "The mac, on s3.",
+                "--no-promise",
+            ],
+        );
+        machines.mac.ok(&["sync", "now"]);
+        move_to(&machines.bx, &s3, "box3");
+        machines.bx.ok(&["sync", "now"]);
+        machines.mac.ok(&["sync", "now"]);
+        data(
+            &machines.bx,
+            &["--session", "b1", "log", "add", BOX_ON_S3, "--no-promise"],
+        );
+        machines.bx.ok(&["sync", "now"]);
+        data(
+            &machines.pc,
+            &[
+                "--session",
+                "p1",
+                "log",
+                "add",
+                "The pc, on s1.",
+                "--no-promise",
+            ],
+        );
+        machines.pc.ok(&["sync", "now"]);
+        move_to(&machines.mac, &machines.s1, "mac5");
+        machines.mac.ok(&["sync", "now"]);
+        machines.pc.ok(&["sync", "now"]);
+        machines.mac.ok(&["sync", "now"]);
+        machines.bx.ok(&["sync", "now"]);
+        move_to(&machines.bx, &machines.s1, "box5");
+        machines.sync_all();
+        machines.sync_all();
+        let id = conflicts_listed_all(&machines.pc)
+            .iter()
+            .find(|conflict| conflict["code"] == "WORKSPACE_SHARED_FIRST")
+            .map(|conflict| conflict["id"].as_str().unwrap_or_default().to_owned());
+        (machines, id)
+    }
+
+    fn settle(machines: &OnS1, id: &Option<String>, how: &str) {
+        let id = id.as_deref().expect("the pc lists the box's conflict");
+        machines.bx.ok(&[
+            "sync",
+            "settle",
+            id,
+            how,
+            "--reason",
+            "Keep the box's line.",
+        ]);
+        machines.sync_all();
+    }
+
+    #[test]
+    fn then_the_pc_lists_the_boxs_share_as_shared_first() {
+        let (_machines, id) = act();
+
+        assert!(id.is_some());
+    }
+
+    #[test]
+    fn when_the_box_redoes_its_share_then_the_mac_holds_its_line() {
+        let (machines, id) = act();
+
+        settle(&machines, &id, "--redo");
+
+        assert!(
+            log_texts(&machines.mac).contains(&BOX_ON_S3.to_owned()),
+            "{:?}",
+            log_texts(&machines.mac)
+        );
+    }
+
+    #[test]
+    fn when_the_box_redoes_its_share_then_every_database_holds_repo_alike() {
+        let (machines, id) = act();
+
+        settle(&machines, &id, "--redo");
+
+        assert_eq!(orderings::differences(&machines), Vec::<String>::new());
+    }
+
+    #[test]
+    fn when_the_box_drops_its_share_then_every_database_holds_repo_alike() {
+        let (machines, id) = act();
+
+        settle(&machines, &id, "--drop");
+
+        assert_eq!(orderings::differences(&machines), Vec::<String>::new());
+    }
+}
+
 /// The extra round of #268's review, F1: after the mac's round trip alone,
 /// every machine moves to s3, the mac first.
 mod given_the_mac_alone_moves_to_s2_and_back_before_every_machine_moves_to_s3 {
@@ -5344,7 +5458,8 @@ const ROUND_TRIP: [&str; 7] = [
 ];
 
 /// Round 5 of #268's review, H5: the box links `repo`. The mac moves to
-/// s2; the pc logs a line on s1 and follows it, and the box too; each logs
+/// s2; the pc logs a line on s1 and follows it, and the box too, and each
+/// redoes the conflicts it settles there; each logs
 /// a line on s2; all three move to s3 and log a line each there; then they
 /// return to s1, the box first, then the mac, then the pc.
 fn round_trip_through_s3() -> OnS1 {
@@ -5359,6 +5474,10 @@ fn round_trip_through_s3() -> OnS1 {
     machines.pc.ok(&["sync", "now"]);
     move_to(&machines.bx, &s2, "box");
     machines.sync_all();
+    // The pc's line on s1, which the mac's share lacks, is a later share on
+    // s2, which the pc redoes before it moves on, as "Settle first" asks
+    // (round 14 of #268's review, H-B).
+    redo_everything(&machines);
     logs(&machines.mac, "s1", ROUND_TRIP[1]);
     logs(&machines.pc, "p1", ROUND_TRIP[2]);
     logs(&machines.bx, "b1", ROUND_TRIP[3]);

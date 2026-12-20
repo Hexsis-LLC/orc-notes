@@ -975,6 +975,25 @@ pub fn replace(conn: &Connection, snapshot: &WorkspaceSnapshot) -> Result<Lacked
     Ok(lacked)
 }
 
+/// Whether this machine holds anything of the workspace `snapshot` is of
+/// that the snapshot lacks, as a replacement by it would count
+/// ([`Lacked`]): none when the workspace isn't here.
+pub fn lacks(conn: &Connection, snapshot: &WorkspaceSnapshot) -> Result<bool> {
+    let Some(gid) = snapshot.workspace_gid() else {
+        return Ok(false);
+    };
+    let Some(workspace): Option<i64> = conn
+        .query_row("SELECT id FROM workspaces WHERE gid = ?1", [gid], |row| {
+            row.get(0)
+        })
+        .optional()?
+    else {
+        return Ok(false);
+    };
+    let lacked = lacked(conn, workspace, snapshot)?;
+    Ok(lacked.rows > 0 || lacked.operations > 0 || lacked.settled_items > 0)
+}
+
 /// What this machine holds of the workspace `workspace` that `snapshot`
 /// lacks.
 fn lacked(conn: &Connection, workspace: i64, snapshot: &WorkspaceSnapshot) -> Result<Lacked> {

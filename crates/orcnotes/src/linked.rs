@@ -647,7 +647,35 @@ impl<'a> Own<'a> {
         // holds beyond that is a sync conflict on every machine, rather than
         // only in the backup (the owner's decision of 2026-12-17; round 4
         // of #268's review, N2).
-        let due = orcnotes_core::sync::switch::due(self.store()?.connection(), gid)?;
+        //
+        // A machine back on a service that waited there for another
+        // machine's share owes none of its own, but what it holds beyond the
+        // share, written on the service it left after that machine's last
+        // fetch there, is kept the same way: its share is recorded now, of
+        // the switches it holds the workspace by, so it's a later share of
+        // that switch on every machine (round 14 of #268's review, H-B).
+        let conn = self.store()?.connection();
+        let due = match orcnotes_core::sync::switch::due(conn, gid)? {
+            Some(due) => Some(due),
+            None if orcnotes_core::sync::awaiting::of(conn, gid)?
+                .is_some_and(|awaiting| awaiting.snapshot.is_none()) =>
+            {
+                let mut theirs = body.args.clone();
+                let lacks = orcnotes_core::sync::snapshot::migrate(&mut theirs, snapshot.schema)
+                    .is_ok()
+                    && orcnotes_core::sync::snapshot::lacks(conn, &theirs)?;
+                lacks
+                    .then(|| -> Result<_> {
+                        Ok(orcnotes_core::sync::switch::Due {
+                            workspace: gid.to_owned(),
+                            linked: true,
+                            prior: orcnotes_core::sync::switch::held(conn, gid)?,
+                        })
+                    })
+                    .transpose()?
+            }
+            None => None,
+        };
         if let (Some(due), Some(writer)) = (due, &writer) {
             let store = self.store()?;
             store.set_writer(Some(writer.clone()));
