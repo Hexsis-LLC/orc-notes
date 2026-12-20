@@ -45,6 +45,25 @@
 //!    when only that makes it, is written once it's here; and once a redo
 //!    ran, the conflict lists no change as the share's to take.
 //!
+//! Round 14 of #268's review: seven cases in ten draw the machines' moves
+//! as the writes are drawn ([`Move`]), in place of the paths above: any of
+//! the mac, the pc and the box connects to any of s1 to s4, as a new machine
+//! or as the identity it had there, leaves sync and comes back, writes,
+//! settles what it can by a redo or a drop, or runs `sync now`, wherever
+//! the others are. Refused by "Settle first", or for unsent writes, a
+//! machine connects again where it was, and settles first or stays. No
+//! machine is removed and added again, nor connects afresh as the owning
+//! machine to its own service (#275); one out of sync writes no workflow
+//! deletion (#271). Each connect or settle that leaves every machine on one
+//! service is a closing step, as are gathering every machine on one service
+//! at the end and settling everything there: each checks that every
+//! database holds `repo` alike, its conflicts included (1), every machine
+//! names one owning machine (6), every log line and each entry's last title
+//! and body a write made is in the workspace on every database, held by a
+//! conflict there, or let go by a drop (3), and no command or conflict is a
+//! raw error (4). The run prints how many cases took each move pattern.
+//! `ORCNOTES_LATER_MOVES=1` gives every case moves, `0` none.
+//!
 //! The fixed seeds run in CI. `ORCNOTES_LATER_CASES=<n>` runs `n` more,
 //! from `ORCNOTES_LATER_SEED` on (1000 by default), on
 //! `ORCNOTES_LATER_THREADS` threads (4 by default), and shrinks a failing
@@ -374,6 +393,10 @@ pub struct Case {
     /// to s1 while the pc's conflict is open, rather than every machine
     /// moving (round 13 of #268's review).
     pub alone: bool,
+    /// The machines' moves, writes and settles, drawn as the writes are,
+    /// which run in place of the paths above once `then` has (round 14 of
+    /// #268's review).
+    pub steps: Vec<Move>,
 }
 
 impl Case {
@@ -412,6 +435,22 @@ impl Case {
             2 => Some(WithoutIds::Both),
             _ => None,
         };
+        // The moves draw from a generator of their own, so a seed's writes
+        // and paths are those it drew before them (round 14 of #268's
+        // review). `ORCNOTES_LATER_MOVES=1` gives every case moves, `0`
+        // none.
+        let mut moving = Rng(seed ^ 0x6d6f_7665_735f_3134);
+        let drawn = moving.chance(70);
+        let with_moves = match std::env::var("ORCNOTES_LATER_MOVES").as_deref() {
+            Ok("1") => true,
+            Ok("0") => false,
+            _ => drawn,
+        };
+        let steps = if with_moves {
+            Move::run_of(&mut moving, box_links, &mut text)
+        } else {
+            Vec::new()
+        };
         Case {
             box_links,
             on_s2,
@@ -421,13 +460,25 @@ impl Case {
             without_ids,
             keeps_open,
             alone,
+            steps,
         }
     }
 
-    /// The cases one step smaller: each with one write or step fewer, or
-    /// without the moves.
+    /// The cases one step smaller: each with one write, step or move
+    /// fewer, or without the moves.
     fn smaller(&self) -> Vec<Case> {
         let mut found = Vec::new();
+        if !self.steps.is_empty() {
+            found.push(Case {
+                steps: Vec::new(),
+                ..self.clone()
+            });
+        }
+        for at in 0..self.steps.len() {
+            let mut case = self.clone();
+            case.steps.remove(at);
+            found.push(case);
+        }
         if self.moves {
             found.push(Case {
                 moves: false,
@@ -748,6 +799,14 @@ struct Model {
     /// Whether a side's workflow history holds no `ids`, so a redo holds
     /// back what judging needs them for as unsure (ADR 0030).
     without_ids: bool,
+    /// Every log line a write that went through added, and each entry's
+    /// last title and body one set, for the moves' invariant 3: by text,
+    /// each unique (round 14 of #268's review).
+    lines: Vec<String>,
+    fields: BTreeMap<(u8, &'static str), String>,
+    /// The lines and values a drop let go: each one a dropped conflict
+    /// held that its machine didn't hold.
+    let_go: BTreeSet<String>,
 }
 
 impl Model {
@@ -1175,6 +1234,16 @@ fn run_write(model: &RefCell<Model>, env: &Env, session: &str, share: bool, writ
     let mut model = model.borrow_mut();
     if outcome["ok"] == true {
         model.record(share, write, &before, &after);
+        match write {
+            Write::Log(text) => model.lines.push(text.clone()),
+            Write::Title(entry, text) => {
+                model.fields.insert((*entry, "title"), text.clone());
+            }
+            Write::Body(entry, text) => {
+                model.fields.insert((*entry, "body"), text.clone());
+            }
+            _ => {}
+        }
     }
     ok
 }
@@ -1402,13 +1471,16 @@ fn drop_it(machines: &OnS1, model: &RefCell<Model>) {
         return;
     };
     let id = conflict["id"].as_str().unwrap().to_owned();
+    let held = let_go_by(&machines.pc, &model.borrow(), &id);
     let dropped = envelope(
         &machines.pc,
         &["sync", "settle", &id, "--drop", "--reason", "Model."],
     );
     model.borrow_mut().check_outcome("the drop", &dropped);
     if dropped["ok"] == true {
-        model.borrow_mut().dropped = true;
+        let mut model = model.borrow_mut();
+        model.dropped = true;
+        model.let_go.extend(held);
     }
     machines.sync_all();
 }
@@ -2054,9 +2126,10 @@ fn move_holding_it_open(
 /// How many cases took each path, by which side's history holds no `ids`
 /// (none, the share's, the workspace's, both's): no move; a move once the
 /// conflict settled or was dropped; every machine moving holding it open;
-/// the mac alone moving to a third service and back holding it open.
-static PATHS: [[std::sync::atomic::AtomicU64; 4]; 4] =
-    [const { [const { std::sync::atomic::AtomicU64::new(0) }; 4] }; 4];
+/// the mac alone moving to a third service and back holding it open; the
+/// move generator's random moves (round 14 of #268's review).
+static PATHS: [[std::sync::atomic::AtomicU64; 5]; 4] =
+    [const { [const { std::sync::atomic::AtomicU64::new(0) }; 5] }; 4];
 
 /// Counts `case` as taking the path `path` of [`PATHS`].
 fn took(case: &Case, path: usize) {
@@ -2108,6 +2181,761 @@ fn move_alone_holding_it_open(machines: &OnS1, model: &RefCell<Model>, box_links
     machines.mac.ok(&["sync", "now"]);
     machines.sync_all();
     machines.sync_all();
+}
+
+/// A machine the move generator moves (round 14 of #268's review).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Who {
+    Mac,
+    Pc,
+    Box,
+}
+
+impl Who {
+    const ALL: [Who; 3] = [Who::Mac, Who::Pc, Who::Box];
+
+    fn name(self) -> &'static str {
+        match self {
+            Who::Mac => "mac",
+            Who::Pc => "pc",
+            Who::Box => "box",
+        }
+    }
+
+    /// The session it writes in.
+    fn session(self) -> &'static str {
+        match self {
+            Who::Mac => "s1",
+            Who::Pc => "p1",
+            Who::Box => "b1",
+        }
+    }
+
+    fn env(self, machines: &OnS1) -> &Env {
+        match self {
+            Who::Mac => &machines.mac,
+            Who::Pc => &machines.pc,
+            Who::Box => &machines.bx,
+        }
+    }
+}
+
+/// A step of the move generator, which draws the machines' moves as the
+/// model draws writes (round 14 of #268's review): any machine connects to
+/// any of s1 to s4, leaves sync and comes back, writes, settles what it
+/// can, or runs `sync now`, at any point, the others wherever they are.
+/// No machine is removed from a service and added again (#275).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Move {
+    /// `who` connects to `to` (0 to 3: s1 to s4), leaving where it is: as
+    /// a new machine there, or, with `again`, as the identity it last had
+    /// there, when it had one there. Refused by the owner's "Settle
+    /// first", it connects again where it was, and, with `settles`,
+    /// settles each conflict it can there, then connects to `to`; without,
+    /// it stays.
+    Connect {
+        who: Who,
+        to: usize,
+        again: bool,
+        settles: bool,
+    },
+    /// `who` leaves sync, until it connects again.
+    Leave(Who),
+    /// `who` writes: the mac e1, the pc e2, and the box, linking `repo`, a
+    /// log line.
+    Write(Who, Write),
+    /// `who` settles each conflict it can settle: a redo with `true`, else a
+    /// drop.
+    Settle(Who, bool),
+    SyncNow(Who),
+}
+
+impl Move {
+    /// A random run of moves.
+    fn run_of(rng: &mut Rng, box_links: bool, text: &mut usize) -> Vec<Move> {
+        (0..3 + rng.below(10))
+            .map(|_| {
+                let who = Who::ALL[rng.below(3)];
+                match rng.below(100) {
+                    0..30 => Move::Connect {
+                        who,
+                        to: rng.below(4),
+                        again: rng.chance(40),
+                        settles: rng.chance(60),
+                    },
+                    30..38 => Move::Leave(who),
+                    38..68 => match who {
+                        Who::Mac => Move::Write(who, Write::random(rng, 1, text)),
+                        Who::Pc => Move::Write(who, Write::random(rng, 2, text)),
+                        Who::Box if box_links => {
+                            *text += 1;
+                            Move::Write(who, Write::Log(format!("Line {text}")))
+                        }
+                        Who::Box => Move::SyncNow(who),
+                    },
+                    68..82 => Move::Settle(who, rng.chance(60)),
+                    _ => Move::SyncNow(who),
+                }
+            })
+            .collect()
+    }
+}
+
+/// Where a machine is: the service it's connected to, if any; the one it
+/// was on last; and the identity it last had on each.
+#[derive(Clone, Debug, Default)]
+struct Place {
+    on: Option<usize>,
+    last: usize,
+    ids: [Option<String>; 4],
+}
+
+/// How many cases the move generator took through each pattern, linking
+/// `repo` on the box and holding it in a copy.
+static PATTERNS: std::sync::Mutex<BTreeMap<&'static str, [u64; 2]>> =
+    std::sync::Mutex::new(BTreeMap::new());
+
+/// The identity `env` is connected as, or was last.
+fn this_machine(env: &Env) -> Option<String> {
+    rusqlite::Connection::open(env.data.join("orcnotes.db"))
+        .ok()?
+        .query_row(
+            "SELECT value FROM sync_state WHERE key = 'this_machine'",
+            [],
+            |row| row.get(0),
+        )
+        .ok()
+}
+
+/// Whether a conflict in the database `conn` holds `value`, as a JSON
+/// string in an operation it holds; only an unsettled one with `open`.
+fn held_in(conn: &rusqlite::Connection, value: &str, open: bool) -> bool {
+    let sql = if open {
+        "SELECT held_with FROM sync_conflicts WHERE held_with IS NOT NULL AND settled_at IS NULL"
+    } else {
+        "SELECT held_with FROM sync_conflicts WHERE held_with IS NOT NULL"
+    };
+    let mut stmt = conn.prepare(sql).unwrap();
+    let quoted = serde_json::to_string(value).unwrap();
+    stmt.query_map([], |row| row.get::<_, String>(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .any(|held| {
+            serde_json::from_str::<Vec<Value>>(&held)
+                .unwrap_or_default()
+                .iter()
+                .any(|op| {
+                    op["envelope"]
+                        .as_str()
+                        .is_some_and(|text| text.contains(&quoted))
+                })
+        })
+}
+
+/// The lines and values the conflict `id` holds in `env`'s database that
+/// `env` doesn't hold: what a drop of it lets go.
+fn let_go_by(env: &Env, model: &Model, id: &str) -> Vec<String> {
+    let Some(number) = id.strip_prefix("sc").and_then(|n| n.parse::<i64>().ok()) else {
+        return Vec::new();
+    };
+    let conn = rusqlite::Connection::open(env.data.join("orcnotes.db")).unwrap();
+    let held: Option<String> = conn
+        .query_row(
+            "SELECT held_with FROM sync_conflicts WHERE number = ?1",
+            [number],
+            |row| row.get(0),
+        )
+        .ok()
+        .flatten();
+    let Some(held) = held else {
+        return Vec::new();
+    };
+    let ops: Vec<Value> = serde_json::from_str(&held).unwrap_or_default();
+    let holds = |value: &str| {
+        let quoted = serde_json::to_string(value).unwrap();
+        ops.iter().any(|op| {
+            op["envelope"]
+                .as_str()
+                .is_some_and(|text| text.contains(&quoted))
+        })
+    };
+    let here = State::of(env);
+    let mut found = Vec::new();
+    for line in &model.lines {
+        let count: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM log_lines WHERE text = ?1",
+                [line],
+                |row| row.get(0),
+            )
+            .unwrap();
+        if count == 0 && holds(line) {
+            found.push(line.clone());
+        }
+    }
+    for ((entry, field), value) in &model.fields {
+        let held = here.entries.get(entry).map(|row| {
+            if *field == "title" {
+                &row.title
+            } else {
+                &row.body
+            }
+        });
+        if held != Some(value) && holds(value) {
+            found.push(value.clone());
+        }
+    }
+    found
+}
+
+/// Runs a case's moves, checking the invariants at each closing step: once
+/// a connect or a settle leaves every machine on one service.
+struct Mover<'a> {
+    machines: &'a OnS1,
+    model: &'a RefCell<Model>,
+    s2: &'a SyncService,
+    s3: std::cell::OnceCell<SyncService>,
+    s4: std::cell::OnceCell<SyncService>,
+    places: [Place; 3],
+    /// The patterns the case took, for [`PATTERNS`].
+    seen: BTreeSet<&'static str>,
+    named: usize,
+}
+
+impl<'a> Mover<'a> {
+    /// Every machine on s1, as the model leaves them.
+    fn new(machines: &'a OnS1, model: &'a RefCell<Model>, s2: &'a SyncService) -> Mover<'a> {
+        let place = |env: &Env| {
+            let mut place = Place {
+                on: Some(0),
+                ..Place::default()
+            };
+            place.ids[0] = this_machine(env);
+            place
+        };
+        Mover {
+            machines,
+            model,
+            s2,
+            s3: std::cell::OnceCell::new(),
+            s4: std::cell::OnceCell::new(),
+            places: [
+                place(&machines.mac),
+                place(&machines.pc),
+                place(&machines.bx),
+            ],
+            seen: BTreeSet::new(),
+            named: 0,
+        }
+    }
+
+    fn service(&self, at: usize) -> &SyncService {
+        match at {
+            0 => &self.machines.s1,
+            1 => self.s2,
+            2 => self.s3.get_or_init(SyncService::start),
+            _ => self.s4.get_or_init(SyncService::start),
+        }
+    }
+
+    /// The service every machine is connected to, when they're all on one.
+    fn together(&self) -> Option<usize> {
+        let first = self.places[0].on?;
+        self.places
+            .iter()
+            .all(|place| place.on == Some(first))
+            .then_some(first)
+    }
+
+    fn note(&mut self, pattern: &'static str) {
+        self.seen.insert(pattern);
+    }
+
+    /// Runs `args` on `who`, checking invariant 4; its envelope.
+    fn run(&self, who: Who, args: &[&str]) -> Value {
+        let outcome = envelope(who.env(self.machines), args);
+        if std::env::var("ORCNOTES_LATER_VERBOSE").is_ok() {
+            eprintln!(
+                "{} {args:?}: {}",
+                who.name(),
+                if outcome["ok"] == true {
+                    "ok".to_owned()
+                } else {
+                    outcome["error"].to_string()
+                }
+            );
+        }
+        self.model
+            .borrow_mut()
+            .check_outcome(&format!("the {}'s {args:?}", who.name()), &outcome);
+        outcome
+    }
+
+    /// `sync now` on `who`, when it's connected.
+    fn sync(&self, who: Who) {
+        if self.places[who as usize].on.is_some() {
+            let outcome = self.run(who, &["sync", "now"]);
+            if outcome["ok"] != true {
+                self.model.borrow_mut().broken.push(format!(
+                    "4: the {}'s sync now failed: {outcome}",
+                    who.name()
+                ));
+            }
+        }
+    }
+
+    /// Two rounds of `sync now` on every connected machine, twice.
+    fn sync_all(&self) {
+        for _ in 0..4 {
+            for who in Who::ALL {
+                self.sync(who);
+            }
+        }
+    }
+
+    /// A token for `who` on `to`: for the identity it last had there with
+    /// `again`, when it had one, else for a new machine. The identity too.
+    fn token(&mut self, who: Who, to: usize, again: bool) -> (String, String) {
+        if again && let Some(uid) = self.places[who as usize].ids[to].clone() {
+            let token = self.service(to).new_token(&uid);
+            return (uid, token);
+        }
+        self.named += 1;
+        let name = format!("{}{}-{}", who.name(), to + 1, self.named);
+        self.service(to).add_machine(&name)
+    }
+
+    /// Connects `who`, out of sync, to `to` with `token`; its envelope.
+    fn connect_with(&self, who: Who, to: usize, token: &str) -> Value {
+        let url = self.service(to).url();
+        self.run(
+            who,
+            &[
+                "sync",
+                "connect",
+                &url,
+                "--token",
+                token,
+                "--share-workspaces",
+            ],
+        )
+    }
+
+    /// `who` leaves sync, when it's connected.
+    fn leave(&mut self, who: Who) {
+        if self.places[who as usize].on.take().is_some() {
+            self.run(who, &["sync", "disconnect", "--reason", "Model."]);
+        }
+    }
+
+    /// Connects `who` again as the identity it last had on the service it
+    /// was last on, as "Settle first" asks.
+    fn back(&mut self, who: Who) -> bool {
+        let last = self.places[who as usize].last;
+        let (_, token) = self.token(who, last, true);
+        let outcome = self.connect_with(who, last, &token);
+        if outcome["ok"] != true {
+            self.model.borrow_mut().broken.push(format!(
+                "the {} can't connect again to s{}, as \"Settle first\" asks: {outcome}",
+                who.name(),
+                last + 1
+            ));
+            return false;
+        }
+        self.places[who as usize].on = Some(last);
+        self.sync(who);
+        true
+    }
+
+    /// Whether `who` names one of its own identities as `repo`'s owning
+    /// machine.
+    fn owns(&self, who: Who) -> bool {
+        let owner = owning_machine_of_repo(who.env(self.machines));
+        self.places[who as usize]
+            .ids
+            .iter()
+            .flatten()
+            .chain((who == Who::Mac).then_some(&self.machines.mac_uid))
+            .any(|id| owner == *id)
+    }
+
+    /// Connects `who` to `to`, as [`Move::Connect`] says.
+    fn connect(&mut self, who: Who, to: usize, again: bool, settles: bool) {
+        let index = who as usize;
+        let from = self.places[index].on;
+        let mut again = again;
+        // The owning machine connecting afresh to the service it's on, or
+        // paused on, names its new identity as the owner while the others
+        // keep the old one: #275, the same as when the admin removes it and
+        // adds it again. It resumes there instead.
+        if !again && to == self.places[index].last && self.owns(who) {
+            self.note(
+                "an owning machine's new identity on its own service, resumed instead, for #275",
+            );
+            again = true;
+        }
+        let before = self.places[index].ids[to].is_some();
+        let away = from.is_none();
+        self.leave(who);
+        let (uid, token) = self.token(who, to, again);
+        let mut outcome = self.connect_with(who, to, &token);
+        // "Settle first" refuses before the token is used; a linked
+        // workspace's unsent writes refuse a connect that would drop them,
+        // after (`SYNC_LINKED_UNSENT`). Either way it connects again where
+        // it was, which sends what it holds.
+        let code = outcome["error"]["code"].clone();
+        if code == "SYNC_CONFLICT_PENDING" || code == "SYNC_LINKED_UNSENT" {
+            let (refused, settling, staying) = if code == "SYNC_CONFLICT_PENDING" {
+                (
+                    "a connect refused by \"Settle first\"",
+                    "a connect refused by \"Settle first\", the machine settling first",
+                    "a connect refused by \"Settle first\", the machine staying",
+                )
+            } else {
+                (
+                    "a connect refused for unsent writes",
+                    "a connect refused for unsent writes, the machine sending them first",
+                    "a connect refused for unsent writes, the machine staying",
+                )
+            };
+            self.note(refused);
+            if !self.back(who) {
+                return;
+            }
+            if !settles {
+                self.note(staying);
+                if away {
+                    self.leave(who);
+                }
+                return;
+            }
+            self.note(settling);
+            self.settle(who, true, true);
+            self.sync(who);
+            self.leave(who);
+            let token = if code == "SYNC_LINKED_UNSENT" {
+                self.service(to).new_token(&uid)
+            } else {
+                token
+            };
+            outcome = self.connect_with(who, to, &token);
+        }
+        if outcome["ok"] != true {
+            self.model.borrow_mut().broken.push(format!(
+                "the {}'s connect to s{} was refused: {outcome}",
+                who.name(),
+                to + 1
+            ));
+            if from.is_some() || outcome["error"]["code"] == "SYNC_CONFLICT_PENDING" {
+                self.back(who);
+            }
+            return;
+        }
+        let place = &mut self.places[index];
+        place.on = Some(to);
+        place.last = to;
+        place.ids[to] = Some(uid);
+        self.sync(who);
+        self.note(match (from == Some(to), before, again) {
+            (true, _, true) => "a pause and resume on its service",
+            (true, _, false) => "a new identity on its own service",
+            (false, true, true) if away => "back after leaving sync, as the identity it had",
+            (false, true, true) => "back on a former service as the identity it had",
+            (false, true, false) => "back on a former service as a new machine",
+            (false, false, _) if away => "to a new service after leaving sync",
+            (false, false, _) => "to a new service",
+        });
+        if to >= 2 {
+            self.note("s3 or s4");
+        }
+    }
+
+    /// Settles each conflict `who` can settle: a redo with `redo`, else a
+    /// drop; with `then_drop`, a drop of each a redo leaves open.
+    fn settle(&mut self, who: Who, redo: bool, then_drop: bool) {
+        if self.places[who as usize].on.is_none() {
+            return;
+        }
+        self.sync(who);
+        let shown = self.run(who, &["sync", "show"]);
+        let ids: Vec<String> = shown["data"]["conflicts"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|conflict| {
+                conflict["copy"].is_null()
+                    && conflict["commands"]
+                        .as_array()
+                        .is_some_and(|commands| !commands.is_empty())
+            })
+            .filter_map(|conflict| conflict["id"].as_str().map(str::to_owned))
+            .collect();
+        let apart = self.together().is_none();
+        for id in ids {
+            let mut open = true;
+            if redo {
+                let redone = self.run(
+                    who,
+                    &["sync", "settle", &id, "--redo", "--reason", "Model."],
+                );
+                self.note(if apart {
+                    "a redo while another machine was away"
+                } else {
+                    "a redo with every machine on one service"
+                });
+                let shown = self.run(who, &["sync", "show", &id]);
+                open = redone["ok"] != true || shown["data"]["conflict"]["settled"].is_null();
+            }
+            if open && (!redo || then_drop) {
+                let held = let_go_by(who.env(self.machines), &self.model.borrow(), &id);
+                let dropped = self.run(
+                    who,
+                    &["sync", "settle", &id, "--drop", "--reason", "Model."],
+                );
+                if dropped["ok"] == true {
+                    self.model.borrow_mut().let_go.extend(held);
+                } else {
+                    self.model
+                        .borrow_mut()
+                        .broken
+                        .push(format!("the {} can't drop {id}: {dropped}", who.name()));
+                }
+                self.note(if apart {
+                    "a drop while another machine was away"
+                } else {
+                    "a drop with every machine on one service"
+                });
+            }
+        }
+        self.sync(who);
+    }
+
+    /// Runs `step`, the `at`th, and checks every invariant when it's a
+    /// closing step.
+    fn step(&mut self, at: usize, step: &Move) {
+        if std::env::var("ORCNOTES_LATER_VERBOSE").is_ok() {
+            eprintln!("MOVE {at}: {step:?}");
+        }
+        let closing = match step {
+            Move::Connect {
+                who,
+                to,
+                again,
+                settles,
+            } => {
+                self.connect(*who, *to, *again, *settles);
+                true
+            }
+            Move::Leave(who) => {
+                if self.places[*who as usize].on.is_some() {
+                    self.note("leaving sync");
+                }
+                self.leave(*who);
+                false
+            }
+            Move::Write(who, write) => {
+                let connected = self.places[*who as usize].on.is_some();
+                // A workflow's deletion written out of sync lands after the
+                // others' writes on a resume, which #271 can't replay yet.
+                if !connected && matches!(write, Write::WorkflowDelete(_)) {
+                    self.note("a workflow deletion out of sync skipped, for #271");
+                    return;
+                }
+                self.note(match (connected, self.together()) {
+                    (false, _) => "a write out of sync",
+                    (true, None) => "a write while another machine was elsewhere",
+                    (true, Some(_)) => "a write with every machine on one service",
+                });
+                // Each write is caught up before the next where its machine
+                // is, so two machines never write at once there (#271).
+                self.sync(*who);
+                run_write(
+                    self.model,
+                    who.env(self.machines),
+                    who.session(),
+                    false,
+                    write,
+                );
+                self.sync(*who);
+                false
+            }
+            Move::Settle(who, redo) => {
+                self.settle(*who, *redo, false);
+                true
+            }
+            Move::SyncNow(who) => {
+                if self.together().is_none() && self.places[*who as usize].on.is_some() {
+                    self.note("a sync now while another machine was elsewhere");
+                }
+                self.sync(*who);
+                false
+            }
+        };
+        self.alone();
+        if closing && let Some(on) = self.together() {
+            self.sync_all();
+            self.check(&format!("after move {at}, every machine on s{}", on + 1));
+            if at > 0 {
+                self.note("a closing step mid-run");
+            }
+        }
+    }
+
+    /// Notes a machine alone on a service, the others on another.
+    fn alone(&mut self) {
+        let on: Vec<Option<usize>> = self.places.iter().map(|place| place.on).collect();
+        for at in 0..3 {
+            let others: Vec<Option<usize>> = (0..3).filter(|i| *i != at).map(|i| on[i]).collect();
+            if on[at].is_some()
+                && others[0].is_some()
+                && others[0] == others[1]
+                && on[at] != others[0]
+            {
+                self.note("a machine alone on another service than the others'");
+            }
+        }
+        if let Some(service) = self.together()
+            && service != 0
+        {
+            self.note("every machine on another service than s1");
+        }
+    }
+
+    /// Brings every machine to one service, settling first where it must,
+    /// checks every invariant, then settles every conflict and checks them
+    /// again.
+    fn gather(&mut self) {
+        let mut on = [0usize; 4];
+        for place in &self.places {
+            if let Some(at) = place.on {
+                on[at] += 1;
+            }
+        }
+        let to = (0..4).max_by_key(|at| (on[*at], 4 - at)).unwrap();
+        for who in Who::ALL {
+            if self.places[who as usize].on != Some(to) {
+                let again = self.places[who as usize].ids[to].is_some();
+                self.connect(who, to, again, true);
+            }
+        }
+        if self.together().is_none() {
+            self.model
+                .borrow_mut()
+                .broken
+                .push(format!("the machines can't all connect to s{}", to + 1));
+            return;
+        }
+        self.sync_all();
+        self.check(&format!("gathered on s{}", to + 1));
+        for who in Who::ALL {
+            self.settle(who, true, true);
+        }
+        self.sync_all();
+        self.check(&format!("settled on s{}", to + 1));
+    }
+
+    /// Checks, with every machine on one service: every database holds
+    /// `repo` alike, its conflicts included (1); every machine names one
+    /// owning machine (6); every line and value a write made is in the
+    /// workspace, held in a conflict, or let go by a drop (3); and no
+    /// command or conflict is a raw error (4).
+    fn check(&self, at: &str) {
+        let machines = self.machines;
+        let gid = repo_gid(&machines.mac);
+        let mut broken = Vec::new();
+        for (name, env) in [
+            ("mac", &machines.mac),
+            ("pc", &machines.pc),
+            ("box", &machines.bx),
+        ] {
+            if orderings::databases_with(env, &gid).is_empty() {
+                broken.push(format!("1 {at}: the {name} holds no database of repo"));
+            }
+            for conflict in conflicts_listed_all(env) {
+                let refusal = conflict.to_string().to_lowercase();
+                if conflict["code"] == "STORAGE"
+                    || conflict["code"] == "INTERNAL"
+                    || refusal.contains("constraint failed")
+                    || refusal.contains("database error")
+                {
+                    let mut text = conflict.to_string();
+                    text.truncate(600);
+                    broken.push(format!("4 {at}: the {name} raised a raw refusal: {text}"));
+                }
+            }
+        }
+        let differences = orderings::differences(machines);
+        if !differences.is_empty() {
+            broken.push(format!("1 {at}: {differences:?}"));
+        }
+        let owners: Vec<Value> = [&machines.mac, &machines.pc, &machines.bx]
+            .into_iter()
+            .map(owning_machine_of_repo)
+            .collect();
+        if owners.iter().any(|owner| *owner != owners[0]) {
+            broken.push(format!(
+                "6 {at}: the mac, the pc and the box name {owners:?} as repo's owning machine"
+            ));
+        }
+        let model = self.model.borrow();
+        for (name, env) in [
+            ("mac", &machines.mac),
+            ("pc", &machines.pc),
+            ("box", &machines.bx),
+        ] {
+            for database in orderings::databases_with(env, &gid) {
+                let conn = rusqlite::Connection::open(&database).unwrap();
+                let place = format!(
+                    "{name}:{}",
+                    database.strip_prefix(&env.data).unwrap().display()
+                );
+                for line in &model.lines {
+                    let count: i64 = conn
+                        .query_row(
+                            "SELECT count(*) FROM log_lines WHERE text = ?1",
+                            [line],
+                            |row| row.get(0),
+                        )
+                        .unwrap();
+                    if count > 1 {
+                        broken.push(format!(
+                            "3 {at}: {place} holds the line {line:?} {count} times"
+                        ));
+                    } else if count == 0
+                        && !model.let_go.contains(line)
+                        && !held_in(&conn, line, true)
+                    {
+                        broken.push(format!(
+                            "3 {at}: {place} lacks the line {line:?}, which no open conflict there holds and no drop let go"
+                        ));
+                    }
+                }
+                for ((entry, field), value) in &model.fields {
+                    let held: Option<String> = conn
+                        .query_row(
+                            &format!(
+                                "SELECT IFNULL(e.{field}, '') FROM entries e
+                                   JOIN workspaces w ON w.id = e.workspace_id
+                                  WHERE w.gid = ?1 AND e.number = ?2"
+                            ),
+                            rusqlite::params![gid, entry],
+                            |row| row.get(0),
+                        )
+                        .ok();
+                    if held.as_ref() != Some(value)
+                        && !model.let_go.contains(value)
+                        && !held_in(&conn, value, false)
+                    {
+                        broken.push(format!(
+                            "3 {at}: {place} holds e{entry}'s {field} as {held:?}, not the last write's {value:?}, which no conflict there holds and no drop let go"
+                        ));
+                    }
+                }
+            }
+        }
+        drop(model);
+        self.model.borrow_mut().broken.extend(broken);
+    }
 }
 
 /// Runs `case`: what broke, empty when every invariant holds.
@@ -2189,6 +3017,20 @@ fn run(case: &Case) -> Model {
                     machines.sync_all();
                 }
             }
+        }
+        if !case.steps.is_empty() {
+            took(case, 4);
+            check_end(&machines, &mut model.borrow_mut(), "on s1");
+            let mut mover = Mover::new(&machines, &model, &s2);
+            for (at, step) in case.steps.iter().enumerate() {
+                mover.step(at, step);
+            }
+            mover.gather();
+            let mut patterns = PATTERNS.lock().unwrap();
+            for pattern in &mover.seen {
+                patterns.entry(pattern).or_default()[usize::from(!case.box_links)] += 1;
+            }
+            return;
         }
         // A case that keeps its conflict open moves before the closing
         // redo would settle it (round 12 of #268's review, L2).
@@ -2354,8 +3196,14 @@ fn when_more_cases_settle_then_every_invariant_holds() {
             .map(|path| path.load(std::sync::atomic::Ordering::SeqCst))
             .collect();
         eprintln!(
-            "paths, {mode}: {} with no move, {} moved once the conflict settled or was dropped, {} moved holding it open, {} with the mac alone moving and back holding it open",
-            paths[0], paths[1], paths[2], paths[3]
+            "paths, {mode}: {} with no move, {} moved once the conflict settled or was dropped, {} moved holding it open, {} with the mac alone moving and back holding it open, {} with random moves",
+            paths[0], paths[1], paths[2], paths[3], paths[4]
+        );
+    }
+    for (pattern, counts) in PATTERNS.lock().unwrap().iter() {
+        eprintln!(
+            "moves: {} linking, {} holding a copy: {pattern}",
+            counts[0], counts[1]
         );
     }
     let failing = failing.into_inner().unwrap();
