@@ -473,7 +473,10 @@ impl<'a> Own<'a> {
                 unreachable!("filtered to snapshots above");
             };
             let conn = self.store()?.connection();
-            let takes = match orcnotes_core::sync::awaiting::of(conn, &gid)? {
+            let awaiting = orcnotes_core::sync::awaiting::of(conn, &gid)?;
+            let pending =
+                awaiting.is_some() || orcnotes_core::sync::switch::due(conn, &gid)?.is_some();
+            let takes = match awaiting {
                 Some(awaiting) => awaiting.takes(&body.args),
                 None => {
                     !body.args.prior.is_empty()
@@ -483,6 +486,19 @@ impl<'a> Own<'a> {
                         )
                 }
             };
+            // Two machines that moved apart, each holding the workspace by a
+            // switch of its own since, can come back to one service: there
+            // the first of their shares the service numbers decides it, as
+            // FR-041 has it, so one that waits for a share, or whose own is
+            // still due, takes the other's, its own kept as a later share
+            // (round 14 of #268's review, the model's move generator).
+            let takes = takes
+                || pending
+                    && orcnotes_core::sync::switch::diverged(
+                        &body.args.prior,
+                        &snapshot.op,
+                        &orcnotes_core::sync::switch::held(conn, &gid)?,
+                    );
             if takes {
                 let snapshot = snapshot.clone();
                 return self.replace(&gid, op, &snapshot, &applied_at);

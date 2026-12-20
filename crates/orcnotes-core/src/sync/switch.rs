@@ -104,6 +104,21 @@ pub fn follows(prior: &[String], last: &str) -> bool {
     prior.iter().any(|switch| switch == last)
 }
 
+/// Whether a share naming the switches `prior`, itself the switch `op`, is
+/// of a switch made apart from the switches `held` a database holds the
+/// workspace by: from one of them, before the last, while the database
+/// went on by another. Neither the share nor the last of `held` is in the
+/// other's switches, so neither database holds the workspace as the other
+/// left it.
+pub fn diverged(prior: &[String], op: &str, held: &[String]) -> bool {
+    let Some(last) = held.last() else {
+        return false;
+    };
+    !held.iter().any(|switch| switch == op)
+        && !follows(prior, last)
+        && prior.iter().any(|switch| held.contains(switch))
+}
+
 const SENT_PREFIX: &str = "switch_sent:";
 
 /// Records that this machine sent the share `op` of the workspace `gid` on

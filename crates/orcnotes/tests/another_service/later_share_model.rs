@@ -4213,6 +4213,25 @@ mod found {
             }
         }
 
+        /// Seed 4: the pc moves to s4, settling first, the mac follows
+        /// as a new machine, the pc moves on to s2, where it was before,
+        /// and every machine gathers on s1. Each came back holding `repo`
+        /// by a switch of its own, the pc's made on s2, the mac's on s4,
+        /// and the pc never took the mac's share, which s1 numbered first:
+        /// it named no owning machine of `repo`.
+        #[test]
+        fn given_the_pc_and_the_mac_on_s4_and_the_pc_back_on_s2_when_every_machine_gathers_on_s1_then_every_invariant_holds()
+         {
+            settles(Case {
+                steps: vec![
+                    connect(Who::Pc, 3, false, true),
+                    connect(Who::Mac, 3, false, false),
+                    connect(Who::Pc, 1, false, false),
+                ],
+                ..Case::default()
+            });
+        }
+
         /// Seed 11: the linking box moves alone to s2 and back to s1 as
         /// a new machine. It named the pc's session by another identity
         /// than the mac did.
