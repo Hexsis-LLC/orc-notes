@@ -3554,6 +3554,85 @@ mod given_the_mac_and_the_box_move_to_s3_and_back_the_mac_first {
     }
 }
 
+/// Round 14 of #268's review, M-A: the pc's conflict is open on s1, the
+/// mac moves alone to s3, the pc drops the conflict meanwhile, and the mac
+/// returns. The mac held it settled, and the pc and the box, which took the
+/// mac's share, held no row of it.
+mod given_the_pc_drops_its_conflict_while_the_mac_is_alone_on_s3 {
+    use super::*;
+
+    fn act(box_links: bool) -> (OnS1, String) {
+        let machines = on_s1(box_links);
+        let id = conflict_over_e1(&machines);
+        let s3 = SyncService::start();
+        move_to(&machines.mac, &s3, "mac3");
+        machines.mac.ok(&["sync", "now"]);
+        data(
+            &machines.mac,
+            &[
+                "--session",
+                "s1",
+                "log",
+                "add",
+                "The mac, alone on s3.",
+                "--no-promise",
+            ],
+        );
+        machines.mac.ok(&["sync", "now"]);
+        machines
+            .pc
+            .ok(&["sync", "settle", &id, "--drop", "--reason", "e1 is gone."]);
+        machines.pc.ok(&["sync", "now"]);
+        machines.bx.ok(&["sync", "now"]);
+        move_to(&machines.mac, &machines.s1, "mac5");
+        machines.sync_all();
+        machines.sync_all();
+        (machines, id)
+    }
+
+    /// Whether `env` lists the conflict `id` settled.
+    fn settled(env: &Env, id: &str) -> bool {
+        conflicts_listed_all(env)
+            .iter()
+            .any(|conflict| conflict["id"] == id && !conflict["settled"].is_null())
+    }
+
+    #[test]
+    fn then_the_mac_lists_it_settled() {
+        let (machines, id) = act(true);
+
+        assert!(settled(&machines.mac, &id));
+    }
+
+    #[test]
+    fn then_the_pc_lists_it_settled() {
+        let (machines, id) = act(true);
+
+        assert!(settled(&machines.pc, &id));
+    }
+
+    #[test]
+    fn then_the_box_lists_it_settled() {
+        let (machines, id) = act(true);
+
+        assert!(settled(&machines.bx, &id));
+    }
+
+    #[test]
+    fn then_every_database_holds_repo_alike() {
+        let (machines, _id) = act(true);
+
+        assert_eq!(orderings::differences(&machines), Vec::<String>::new());
+    }
+
+    #[test]
+    fn when_the_box_holds_a_copy_then_every_database_holds_repo_alike() {
+        let (machines, _id) = act(false);
+
+        assert_eq!(orderings::differences(&machines), Vec::<String>::new());
+    }
+}
+
 /// The extra round of #268's review, F1: after the mac's round trip alone,
 /// every machine moves to s3, the mac first.
 mod given_the_mac_alone_moves_to_s2_and_back_before_every_machine_moves_to_s3 {

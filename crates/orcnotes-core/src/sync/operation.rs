@@ -1884,6 +1884,24 @@ pub struct SharedConflict {
     /// The operations it holds, the conflicting one first.
     pub held: Vec<crate::sync::conflicts::Held>,
     pub raised_at: String,
+    /// How it was settled, for one settled on this service, so a machine
+    /// that takes the share holds it settled, as every machine there does;
+    /// a share that leaves it out carries only unsettled ones (round 14 of
+    /// #268's review, M-A).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settled: Option<SharedSettlement>,
+}
+
+/// How a sync conflict a share carries was settled
+/// ([`SharedConflict::settled`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SharedSettlement {
+    pub settled_at: String,
+    /// The settle operation.
+    pub by_op: Option<String>,
+    /// `redo` or `drop`.
+    pub settlement: Option<String>,
+    pub reason: Option<String>,
 }
 
 impl WorkspaceSnapshot {

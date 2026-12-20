@@ -950,20 +950,10 @@ fn replay_with(
                     // A newer snapshot of a workspace received from another
                     // machine replaces it, in this one transaction, so a
                     // snapshot that can't apply leaves the old one (issue
-                    // #84, review B M1 of PR #101).
-                    if let Some(gid) = &envelope.workspace {
-                        let received: Option<Option<String>> = tx
-                            .query_row(
-                                "SELECT received_at FROM workspaces WHERE gid = ?1",
-                                [gid],
-                                |row| row.get(0),
-                            )
-                            .ok();
-                        if matches!(received, Some(Some(_))) {
-                            orcnotes_core::sync::snapshot::remove_received(tx, gid)?;
-                        }
-                    }
-                    orcnotes_core::sync::snapshot::apply(tx, &snapshot)?;
+                    // #84, review B M1 of PR #101). The sync conflicts a
+                    // linked workspace's replacement keeps stay (round 14
+                    // of #268's review, M-A).
+                    orcnotes_core::sync::snapshot::replace_received(tx, &snapshot)?;
                     // The switches the copy holds the workspace by, in the
                     // transaction that makes it there, with the copy's
                     // cursor (the extra round of #268's review, F5).

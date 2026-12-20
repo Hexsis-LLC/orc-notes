@@ -825,8 +825,10 @@ pub fn remove_received(conn: &Connection, gid: &str) -> Result<()> {
 enum Conflicts {
     Remove,
     /// Keeps those from an earlier sync service (`seq` below zero), which
-    /// a replacement keeps listed (the owner's "Settle first").
-    KeepEarlierService,
+    /// a replacement keeps listed (the owner's "Settle first"), and those
+    /// settled on this one, which no share carries (round 14 of #268's
+    /// review, M-A).
+    KeepEarlierServiceAndSettled,
 }
 
 /// Removes every row of the workspace `workspace` that a snapshot carries,
@@ -853,8 +855,9 @@ fn remove_rows(conn: &Connection, workspace: i64, conflicts: Conflicts) -> Resul
             "DELETE FROM sync_conflicts WHERE workspace_id = ?1",
             [workspace],
         )?,
-        Conflicts::KeepEarlierService => conn.execute(
-            "DELETE FROM sync_conflicts WHERE workspace_id = ?1 AND seq >= 0",
+        Conflicts::KeepEarlierServiceAndSettled => conn.execute(
+            "DELETE FROM sync_conflicts
+              WHERE workspace_id = ?1 AND seq >= 0 AND settled_at IS NULL",
             [workspace],
         )?,
     };
@@ -867,6 +870,66 @@ fn remove_rows(conn: &Connection, workspace: i64, conflicts: Conflicts) -> Resul
             &format!("DELETE FROM {name} WHERE rowid IN ({rows})"),
             [workspace],
         )?;
+    }
+    Ok(())
+}
+
+/// The sync conflicts of the workspace `workspace` that a replacement
+/// keeps ([`Conflicts::KeepEarlierServiceAndSettled`]), each by its row ID
+/// and its session's global ID.
+fn kept_conflicts(conn: &Connection, workspace: i64) -> Result<Vec<(i64, Option<String>)>> {
+    let mut stmt = conn.prepare(
+        "SELECT c.id, s.gid FROM sync_conflicts c
+           LEFT JOIN sessions s ON s.id = c.session_id
+          WHERE c.workspace_id = ?1 AND (c.seq < 0 OR c.settled_at IS NOT NULL)",
+    )?;
+    Ok(stmt
+        .query_map([workspace], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?)
+}
+
+/// Moves the sync conflicts `kept` ([`kept_conflicts`]) onto the workspace
+/// with global ID `gid` a snapshot just made, and onto its sessions.
+fn keep_on(conn: &Connection, gid: &str, kept: &[(i64, Option<String>)]) -> Result<()> {
+    for (row, session) in kept {
+        conn.execute(
+            "UPDATE sync_conflicts
+                SET workspace_id = (SELECT id FROM workspaces WHERE gid = ?2),
+                    session_id = (SELECT id FROM sessions WHERE gid = ?3)
+              WHERE id = ?1",
+            rusqlite::params![row, gid, session],
+        )?;
+    }
+    Ok(())
+}
+
+/// Replaces a workspace this database received from another machine with
+/// `snapshot`, a newer snapshot of it, as [`remove_received`] and then
+/// [`apply`] do, keeping the sync conflicts [`replace`] keeps, so a copy
+/// holds the same conflicts as a machine that links the workspace (round 14
+/// of #268's review, M-A). One it doesn't hold yet is applied.
+pub fn replace_received(conn: &Connection, snapshot: &WorkspaceSnapshot) -> Result<()> {
+    let found: Option<(i64, Option<String>)> = match snapshot.workspace_gid() {
+        Some(gid) => conn
+            .query_row(
+                "SELECT id, received_at FROM workspaces WHERE gid = ?1",
+                [gid],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?,
+        None => None,
+    };
+    let kept = match found {
+        Some((workspace, Some(_))) => {
+            let kept = kept_conflicts(conn, workspace)?;
+            remove_rows(conn, workspace, Conflicts::KeepEarlierServiceAndSettled)?;
+            kept
+        }
+        _ => Vec::new(),
+    };
+    apply(conn, snapshot)?;
+    if let Some(gid) = snapshot.workspace_gid() {
+        keep_on(conn, gid, &kept)?;
     }
     Ok(())
 }
@@ -939,27 +1002,14 @@ pub fn replace(conn: &Connection, snapshot: &WorkspaceSnapshot) -> Result<Lacked
     // review, H2); and this
     // machine's own unconfirmed operations, and any provisional conflict
     // they raised, were rewound first, to be applied again on top (round 4
-    // of #268's review, N1).
-    let earlier: Vec<(i64, Option<String>)> = {
-        let mut stmt = conn.prepare(
-            "SELECT c.id, s.gid FROM sync_conflicts c
-               LEFT JOIN sessions s ON s.id = c.session_id
-              WHERE c.workspace_id = ?1 AND c.seq < 0",
-        )?;
-        stmt.query_map([workspace], |row| Ok((row.get(0)?, row.get(1)?)))?
-            .collect::<rusqlite::Result<_>>()?
-    };
-    remove_rows(conn, workspace, Conflicts::KeepEarlierService)?;
+    // of #268's review, N1). Those settled on this service stay too: a
+    // share carries only the unsettled, so a machine that settled one while
+    // the returning machine was away, which that machine's catch-up settled
+    // too, would hold no row of it (round 14 of #268's review, M-A).
+    let kept = kept_conflicts(conn, workspace)?;
+    remove_rows(conn, workspace, Conflicts::KeepEarlierServiceAndSettled)?;
     apply(conn, snapshot)?;
-    for (row, session) in &earlier {
-        conn.execute(
-            "UPDATE sync_conflicts
-                SET workspace_id = (SELECT id FROM workspaces WHERE gid = ?2),
-                    session_id = (SELECT id FROM sessions WHERE gid = ?3)
-              WHERE id = ?1",
-            rusqlite::params![row, gid, session],
-        )?;
-    }
+    keep_on(conn, &gid, &kept)?;
     // It stays linked here: its checkout is kept, and one this machine made
     // without a checkout stays made here.
     match repo_root {
@@ -1022,11 +1072,12 @@ fn lacked(conn: &Connection, workspace: i64, snapshot: &WorkspaceSnapshot) -> Re
             .query_map([workspace], |row| row.get::<_, String>(0))?
             .collect::<rusqlite::Result<_>>()?)
     };
-    // What a conflict the snapshot carries holds isn't lacked: it waits
-    // there for a settle (the owner's decision of 2026-12-17).
+    // What an unsettled conflict the snapshot carries holds isn't lacked:
+    // it waits there for a settle (the owner's decision of 2026-12-17).
     let held: BTreeSet<String> = snapshot
         .conflicts
         .iter()
+        .filter(|conflict| conflict.settled.is_none())
         .flat_map(|conflict| conflict.held.iter().map(|held| held.op.clone()))
         .collect();
     let unheld = |table: &str| -> Result<String> {
@@ -2494,12 +2545,15 @@ fn record_share(
 
 /// The sync conflicts of the workspace `gid` a share of it carries: every
 /// one unsettled here that the service this machine is on numbered, as
-/// those this machine raised as it caught up there before it shared.
+/// those this machine raised as it caught up there before it shared, and
+/// every one settled here that it numbered, with its settlement, so each
+/// machine that takes the share holds the same conflicts as the machines
+/// there (round 14 of #268's review, M-A).
 fn shared_conflicts(
     tx: &Connection,
     gid: &str,
 ) -> Result<Vec<crate::sync::operation::SharedConflict>> {
-    Ok(crate::sync::conflicts::unsettled(tx)?
+    let mut shared: Vec<_> = crate::sync::conflicts::unsettled(tx)?
         .into_iter()
         .filter(|conflict| {
             conflict.workspace == gid && !conflict.earlier_service && conflict.number > 0
@@ -2512,15 +2566,67 @@ fn shared_conflicts(
             message: conflict.message,
             held: conflict.held,
             raised_at: conflict.raised_at,
+            settled: None,
         })
-        .collect())
+        .collect();
+    let mut stmt = tx.prepare(
+        "SELECT c.number, c.op, s.gid, c.code, c.message, c.held_with, c.raised_at,
+                c.settled_at, c.settled_by_op, c.settlement, c.reason
+           FROM sync_conflicts c
+           JOIN workspaces w ON w.id = c.workspace_id
+           LEFT JOIN sessions s ON s.id = c.session_id
+          WHERE w.gid = ?1 AND c.seq >= 0 AND c.number > 0 AND c.settled_at IS NOT NULL
+          ORDER BY c.number",
+    )?;
+    let settled = stmt
+        .query_map([gid], |row| {
+            Ok((
+                crate::sync::operation::SharedConflict {
+                    number: row.get(0)?,
+                    op: row.get(1)?,
+                    session: row.get(2)?,
+                    code: row.get(3)?,
+                    message: row.get(4)?,
+                    held: Vec::new(),
+                    raised_at: row.get(6)?,
+                    settled: Some(crate::sync::operation::SharedSettlement {
+                        settled_at: row.get(7)?,
+                        by_op: row.get(8)?,
+                        settlement: row.get(9)?,
+                        reason: row.get(10)?,
+                    }),
+                },
+                row.get::<_, Option<String>>(5)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for (mut conflict, held) in settled {
+        conflict.held = match held {
+            Some(held) => serde_json::from_str(&held)?,
+            None => Vec::new(),
+        };
+        shared.push(conflict);
+    }
+    Ok(shared)
 }
 
 /// Logs the sync conflicts `snapshot` carries, of the workspace `gid` just
-/// applied here, each as the machine that shared it holds it; the
-/// operations each holds are logged held here too.
+/// applied here, each as the machine that shared it holds it: the
+/// operations an unsettled one holds are logged held here too, and a
+/// settled one is logged settled. One logged here already stays as it is.
 fn keep_conflicts(conn: &Connection, gid: &str, snapshot: &WorkspaceSnapshot) -> Result<()> {
     for conflict in &snapshot.conflicts {
+        let here: bool = conn
+            .query_row(
+                "SELECT 1 FROM sync_conflicts WHERE op = ?1 OR number = ?2",
+                rusqlite::params![conflict.op, conflict.number],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some();
+        if here {
+            continue;
+        }
         let session: Option<i64> = match &conflict.session {
             Some(session) => conn
                 .query_row("SELECT id FROM sessions WHERE gid = ?1", [session], |row| {
@@ -2529,11 +2635,13 @@ fn keep_conflicts(conn: &Connection, gid: &str, snapshot: &WorkspaceSnapshot) ->
                 .optional()?,
             None => None,
         };
+        let settled = conflict.settled.as_ref();
         conn.execute(
             "INSERT INTO sync_conflicts
-                 (number, seq, op, workspace_id, session_id, code, message, held_with, raised_at)
-             VALUES (?1, ?1, ?2, (SELECT id FROM workspaces WHERE gid = ?3), ?4, ?5, ?6, ?7, ?8)
-             ON CONFLICT(op) DO NOTHING",
+                 (number, seq, op, workspace_id, session_id, code, message, held_with, raised_at,
+                  settled_at, settled_by_op, settlement, reason)
+             VALUES (?1, ?1, ?2, (SELECT id FROM workspaces WHERE gid = ?3), ?4, ?5, ?6, ?7, ?8,
+                     ?9, ?10, ?11, ?12)",
             rusqlite::params![
                 conflict.number,
                 conflict.op,
@@ -2542,14 +2650,20 @@ fn keep_conflicts(conn: &Connection, gid: &str, snapshot: &WorkspaceSnapshot) ->
                 conflict.code,
                 conflict.message,
                 serde_json::to_string(&conflict.held)?,
-                conflict.raised_at
+                conflict.raised_at,
+                settled.map(|settled| &settled.settled_at),
+                settled.and_then(|settled| settled.by_op.as_ref()),
+                settled.and_then(|settled| settled.settlement.as_ref()),
+                settled.and_then(|settled| settled.reason.as_ref()),
             ],
         )?;
-        for held in &conflict.held {
-            conn.execute(
-                "UPDATE sync_applied SET state = 'conflict' WHERE op = ?1",
-                [&held.op],
-            )?;
+        if settled.is_none() {
+            for held in &conflict.held {
+                conn.execute(
+                    "UPDATE sync_applied SET state = 'conflict' WHERE op = ?1",
+                    [&held.op],
+                )?;
+            }
         }
     }
     Ok(())
