@@ -1012,11 +1012,16 @@ impl Model {
     /// it went, whatever the workspace's removal of the status did (seed
     /// 981825, round 14 of #268's review).
     fn share_moved_on(&self, fact: &Fact, gid: &str) -> String {
-        let after = self
+        // The workspace's move is followed by no removal of the share's;
+        // the share's is found by value, as `last` gives a copy of it.
+        let Some(after) = self
             .share
             .iter()
-            .position(|held| std::ptr::eq(held, fact))
-            .map_or(0, |at| at + 1);
+            .rposition(|held| held == fact)
+            .map(|at| at + 1)
+        else {
+            return gid.to_owned();
+        };
         let mut at = gid.to_owned();
         let mut seen = BTreeSet::new();
         while seen.insert(at.clone()) {
@@ -1724,6 +1729,16 @@ fn check_end(machines: &OnS1, model: &mut Model, at: &str) {
             .iter()
             .all(|shown| shown.as_ref().is_some_and(is_open));
         let touched: BTreeSet<&str> = model.here.iter().filter_map(Fact::row).collect();
+        // A workflow of that name the workspace removed: what the share
+        // holds in its own of that name, which stood for the workspace's,
+        // went with it, and is beyond the workspace again (round 14 of
+        // #268's review, L, once a new workflow has statuses).
+        let removed_here = |name: &str| {
+            model.here.iter().any(|fact| {
+                matches!(fact, Fact::Removed { table: "workflows", name: removed, .. }
+                    if removed.eq_ignore_ascii_case(name))
+            })
+        };
         let share = last(&model.share);
         for shown in shown.iter().flatten() {
             for (kind, item) in items(shown, "lacked")
@@ -1739,9 +1754,16 @@ fn check_end(machines: &OnS1, model: &mut Model, at: &str) {
                 // A row a settled conflict lists as lacked is one the redo
                 // didn't write, unsure, or the history of a clash (round 12
                 // of #268's review, L1).
+                let waits_on_removed = item["needs"].as_array().into_iter().flatten().any(|need| {
+                    need["what"]
+                        .as_str()
+                        .and_then(|what| what.strip_prefix("workflow "))
+                        .is_some_and(removed_here)
+                });
                 if kind == "lacked"
                     && !is_open(shown)
                     && item["unsure"] != true
+                    && !waits_on_removed
                     && matches!(
                         item["table"].as_str(),
                         Some("workflows" | "statuses" | "transitions")
@@ -1755,6 +1777,27 @@ fn check_end(machines: &OnS1, model: &mut Model, at: &str) {
         }
         for fact in share.values() {
             if here.contains_key(&fact.key()) {
+                continue;
+            }
+            let in_workflow = match fact {
+                Fact::Added {
+                    table: "statuses",
+                    gid,
+                } => model.share_state.statuses.get(gid).map(|row| &row.workflow),
+                Fact::Added {
+                    table: "transitions",
+                    gid,
+                } => model
+                    .share_state
+                    .transitions
+                    .get(gid)
+                    .map(|row| &row.workflow),
+                _ => None,
+            };
+            if in_workflow
+                .and_then(|workflow| model.share_state.workflows.get(workflow))
+                .is_some_and(|name| removed_here(name))
+            {
                 continue;
             }
             // The workspace changed the row the share removed: a clash.
