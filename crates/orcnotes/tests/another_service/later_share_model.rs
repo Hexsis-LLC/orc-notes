@@ -1751,6 +1751,24 @@ fn check_end(machines: &OnS1, model: &mut Model, at: &str) {
                                         || end.statuses.get(other).map(|row| &row.workflow)
                                             == end.statuses.get(gid).map(|row| &row.workflow))
                             }
+                            // A name a row here still holds because the
+                            // share's removal of it clashes with the
+                            // workspace's change of it, kept as here.
+                            Fact::Removed {
+                                table: other_table,
+                                gid: other,
+                                ..
+                            } => {
+                                other_table == table
+                                    && other != gid
+                                    && touched.contains(other.as_str())
+                                    && end
+                                        .value(table, other, "name")
+                                        .is_some_and(|name| name.eq_ignore_ascii_case(value))
+                                    && (*table != "statuses"
+                                        || end.statuses.get(other).map(|row| &row.workflow)
+                                            == end.statuses.get(gid).map(|row| &row.workflow))
+                            }
                             _ => false,
                         })
                     }
@@ -3259,6 +3277,279 @@ mod found {
                     then: vec![Step::Redo],
                     ..Case::default()
                 });
+            }
+        }
+
+        /// Seed 761564 and its siblings, of af0c5c38: an unsure removal
+        /// leaves a name taken that a row the share adds needs.
+        mod seed_761564 {
+            use super::*;
+
+            /// Seed 761564, shrunk: the deletion holds no ID, so the workspace
+            /// keeps `side`, and the share's new `side` stood for it by name,
+            /// neither added nor listed.
+            mod given_the_pc_deletes_side_and_creates_side_again_on_s2 {
+                use super::*;
+
+                fn case() -> Case {
+                    Case {
+                        box_links: true,
+                        on_s2: vec![delete_side(), Write::WorkflowCreate("side".into())],
+                        ..Case::default()
+                    }
+                }
+
+                #[test]
+                fn when_the_shares_history_holds_no_ids_then_every_invariant_holds() {
+                    settles(Case {
+                        without_ids: Some(WithoutIds::Share),
+                        ..case()
+                    });
+                }
+
+                /// A guard: it passes before the fix too.
+                #[test]
+                fn when_the_workspaces_history_holds_no_ids_then_every_invariant_holds() {
+                    settles(Case {
+                        without_ids: Some(WithoutIds::Workspace),
+                        ..case()
+                    });
+                }
+
+                #[test]
+                fn when_neither_sides_history_holds_any_ids_then_every_invariant_holds() {
+                    settles(Case {
+                        without_ids: Some(WithoutIds::Both),
+                        ..case()
+                    });
+                }
+            }
+
+            /// As seed 761564, with e2 moved into the share's new `side`.
+            mod given_the_pc_deletes_side_creates_it_again_and_moves_e2_into_it_on_s2 {
+                use super::*;
+
+                fn case() -> Case {
+                    Case {
+                        box_links: true,
+                        on_s2: vec![
+                            delete_side(),
+                            Write::WorkflowCreate("side".into()),
+                            Write::ToSide(2),
+                        ],
+                        ..Case::default()
+                    }
+                }
+
+                #[test]
+                fn when_the_shares_history_holds_no_ids_then_every_invariant_holds() {
+                    settles(Case {
+                        without_ids: Some(WithoutIds::Share),
+                        ..case()
+                    });
+                }
+
+                /// A guard: it passes before the fix too.
+                #[test]
+                fn when_the_workspaces_history_holds_no_ids_then_every_invariant_holds() {
+                    settles(Case {
+                        without_ids: Some(WithoutIds::Workspace),
+                        ..case()
+                    });
+                }
+
+                #[test]
+                fn when_neither_sides_history_holds_any_ids_then_every_invariant_holds() {
+                    settles(Case {
+                        without_ids: Some(WithoutIds::Both),
+                        ..case()
+                    });
+                }
+            }
+
+            /// As seed 761564, redone twice.
+            mod given_the_pc_deletes_side_and_creates_side_again_on_s2_redone_twice {
+                use super::*;
+
+                fn case() -> Case {
+                    Case {
+                        on_s2: vec![delete_side(), Write::WorkflowCreate("side".into())],
+                        then: vec![Step::Redo, Step::Redo],
+                        ..Case::default()
+                    }
+                }
+
+                #[test]
+                fn when_the_shares_history_holds_no_ids_then_every_invariant_holds() {
+                    settles(Case {
+                        without_ids: Some(WithoutIds::Share),
+                        ..case()
+                    });
+                }
+
+                /// A guard: it passes before the fix too.
+                #[test]
+                fn when_the_workspaces_history_holds_no_ids_then_every_invariant_holds() {
+                    settles(Case {
+                        without_ids: Some(WithoutIds::Workspace),
+                        ..case()
+                    });
+                }
+
+                #[test]
+                fn when_neither_sides_history_holds_any_ids_then_every_invariant_holds() {
+                    settles(Case {
+                        without_ids: Some(WithoutIds::Both),
+                        ..case()
+                    });
+                }
+            }
+
+            /// As seed 761564, the share's new workflow taking `side` by a rename.
+            mod given_the_pc_deletes_side_and_renames_a_new_lane_to_side_on_s2 {
+                use super::*;
+
+                fn case() -> Case {
+                    Case {
+                        on_s2: vec![
+                            delete_side(),
+                            Write::WorkflowCreate("lane".into()),
+                            Write::WorkflowRename("lane".into(), "side".into()),
+                        ],
+                        ..Case::default()
+                    }
+                }
+
+                #[test]
+                fn when_the_shares_history_holds_no_ids_then_every_invariant_holds() {
+                    settles(Case {
+                        without_ids: Some(WithoutIds::Share),
+                        ..case()
+                    });
+                }
+
+                /// A guard: it passes before the fix too.
+                #[test]
+                fn when_the_workspaces_history_holds_no_ids_then_every_invariant_holds() {
+                    settles(Case {
+                        without_ids: Some(WithoutIds::Workspace),
+                        ..case()
+                    });
+                }
+
+                #[test]
+                fn when_neither_sides_history_holds_any_ids_then_every_invariant_holds() {
+                    settles(Case {
+                        without_ids: Some(WithoutIds::Both),
+                        ..case()
+                    });
+                }
+            }
+
+            /// A sibling: the workspace's change of `waiting` holds no ID, so
+            /// the share's removal of it is unsure and the workspace keeps it;
+            /// the share's new `waiting` waited on that removal, never to come.
+            mod given_the_pc_removes_waiting_and_adds_it_again_on_s2_and_the_mac_marks_waiting {
+                use super::*;
+
+                fn case() -> Case {
+                    Case {
+                        on_s2: vec![remove("waiting", "todo"), add("waiting", "waiting")],
+                        after_return: vec![(
+                            By::Mac,
+                            Write::StatusNeedsHuman("waiting".into(), true),
+                        )],
+                        ..Case::default()
+                    }
+                }
+
+                /// A guard: it passes before the fix too.
+                #[test]
+                fn when_the_shares_history_holds_no_ids_then_every_invariant_holds() {
+                    settles(Case {
+                        without_ids: Some(WithoutIds::Share),
+                        ..case()
+                    });
+                }
+
+                #[test]
+                fn when_the_workspaces_history_holds_no_ids_then_every_invariant_holds() {
+                    settles(Case {
+                        without_ids: Some(WithoutIds::Workspace),
+                        ..case()
+                    });
+                }
+
+                /// A guard: it passes before the fix too.
+                #[test]
+                fn when_neither_sides_history_holds_any_ids_then_every_invariant_holds() {
+                    settles(Case {
+                        without_ids: Some(WithoutIds::Both),
+                        ..case()
+                    });
+                }
+            }
+
+            /// A sibling: as the last, of a transition.
+            mod given_the_pc_removes_todo_to_doing_and_adds_it_again_on_s2_and_the_mac_marks_it {
+                use super::*;
+
+                fn case() -> Case {
+                    Case {
+                        on_s2: vec![
+                            Write::TransitionRemove("todo".into(), "doing".into()),
+                            Write::TransitionAdd("todo".into(), "doing".into()),
+                        ],
+                        after_return: vec![(By::Mac, mark("todo", "doing", true))],
+                        ..Case::default()
+                    }
+                }
+
+                /// A guard: it passes before the fix too.
+                #[test]
+                fn when_the_shares_history_holds_no_ids_then_every_invariant_holds() {
+                    settles(Case {
+                        without_ids: Some(WithoutIds::Share),
+                        ..case()
+                    });
+                }
+
+                #[test]
+                fn when_the_workspaces_history_holds_no_ids_then_every_invariant_holds() {
+                    settles(Case {
+                        without_ids: Some(WithoutIds::Workspace),
+                        ..case()
+                    });
+                }
+
+                /// A guard: it passes before the fix too.
+                #[test]
+                fn when_neither_sides_history_holds_any_ids_then_every_invariant_holds() {
+                    settles(Case {
+                        without_ids: Some(WithoutIds::Both),
+                        ..case()
+                    });
+                }
+            }
+
+            /// Every ID: the share removed `waiting` and renamed
+            /// `needs-human` to `waiting`, and the mac marked `waiting`. The
+            /// redo keeps the removal as a clash, so `waiting` keeps its name
+            /// and the rename is kept as here, a clash the model didn't count.
+            mod given_the_pc_removes_waiting_and_renames_needs_human_to_waiting_on_s2_and_the_mac_marks_waiting {
+                use super::*;
+
+                #[test]
+                fn when_the_case_closes_then_every_invariant_holds() {
+                    settles(Case {
+                        on_s2: vec![remove("waiting", "todo"), rename("needs-human", "waiting")],
+                        after_return: vec![(
+                            By::Mac,
+                            Write::StatusNeedsHuman("waiting".into(), true),
+                        )],
+                        ..Case::default()
+                    });
+                }
             }
         }
 

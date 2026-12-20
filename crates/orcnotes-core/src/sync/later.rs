@@ -181,7 +181,10 @@
 //!   lists each as `unsure`, a clash, which a redo again judges the same
 //!   and a drop lets go. A workflow the workspace doesn't hold, and a row
 //!   the share's change records adding, have nothing here to be judged
-//!   against. An entry's move that such a removal, merge or deletion made,
+//!   against, unless a row here in a workflow that's unsure holds its
+//!   name, or ends: it would stand for that row by name, so it's unsure
+//!   too, with its own rows and history rows (seed 761564). An entry's
+//!   move that such a removal, merge or deletion made,
 //!   and a row naming a row held back, wait with it. Nothing unsure waits
 //!   on anything, so the conflict settles.
 //! - The share's values of a row whose removal the redo keeps as a clash,
@@ -1447,6 +1450,47 @@ impl Version {
     }
 }
 
+/// Holds back as unsure, in `unsure`, each of `lacked`, the share's rows the
+/// workspace lacks, that names a row held back so, through a reference of
+/// its table, until none is left; one `held_back` holds is left as it is.
+fn with_unsure_references(
+    conn: &Connection,
+    theirs: &Side,
+    lacked: &BTreeSet<(String, usize)>,
+    held_back: &BTreeSet<(String, usize)>,
+    unsure: &mut BTreeSet<(String, usize)>,
+) -> Result<()> {
+    loop {
+        let mut found = Vec::new();
+        for (table, at) in lacked {
+            let row = (table.clone(), *at);
+            if held_back.contains(&row) || unsure.contains(&row) {
+                continue;
+            }
+            let rows = theirs.rows(table);
+            for (column, target, _) in references(conn, table)? {
+                if target == "machines" {
+                    continue;
+                }
+                let Some(old) = rows.value(*at, &column).and_then(Value::as_i64) else {
+                    continue;
+                };
+                if theirs
+                    .by_id(&target, old)
+                    .is_some_and(|named| unsure.contains(&(target.clone(), named)))
+                {
+                    found.push(row.clone());
+                    break;
+                }
+            }
+        }
+        if found.is_empty() {
+            return Ok(());
+        }
+        unsure.extend(found);
+    }
+}
+
 /// What history rows name: the rows they stand for, the removable rows
 /// they removed, and, for each status they removed, the status of its
 /// workflow its entries moved to.
@@ -2569,35 +2613,7 @@ fn plan(
         }
     }
     // A row naming one held back as unsure is held back with it.
-    loop {
-        let mut found = Vec::new();
-        for (table, at) in &lacked {
-            let row = (table.clone(), *at);
-            if held_back.contains(&row) || unsure.contains(&row) {
-                continue;
-            }
-            let rows = theirs.rows(table);
-            for (column, target, _) in references(conn, table)? {
-                if target == "machines" {
-                    continue;
-                }
-                let Some(old) = rows.value(*at, &column).and_then(Value::as_i64) else {
-                    continue;
-                };
-                if theirs
-                    .by_id(&target, old)
-                    .is_some_and(|named| unsure.contains(&(target.clone(), named)))
-                {
-                    found.push(row.clone());
-                    break;
-                }
-            }
-        }
-        if found.is_empty() {
-            break;
-        }
-        unsure.extend(found);
-    }
+    with_unsure_references(conn, &theirs, &lacked, &held_back, &mut unsure)?;
     relinks.retain(|at| !unsure.contains(&("links".to_owned(), *at)));
     // The operations of the share's removals, merges and deletions in a
     // workflow it can't judge, which moved entries as a side effect.
@@ -3318,6 +3334,24 @@ fn plan(
             let Some((here, key)) = found else {
                 continue;
             };
+            // A row here whose workflow the redo can't judge, as one whose
+            // deletion or removal lacks the IDs judging it needs, keeps its
+            // name: the share's row, which would take that name or stand
+            // for that row by it, is decided by no name, and is held back
+            // as unsure, its rows and history rows with it, for a redo to
+            // keep as here or a drop to let go (seed 761564).
+            let here_workflow = match table {
+                "workflows" => Some(key.clone()),
+                _ => ours.named[table][here]
+                    .held
+                    .get("workflow_id")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+            };
+            if unsure_in(here_workflow.as_deref()) {
+                unsure.insert((table.to_owned(), at));
+                continue;
+            }
             // Nor does it stand for a row whose removal the share holds,
             // which the redo leaves here: it waits for that removal (round
             // 10 of #268's review, R10-M3). A removal the redo keeps as a
@@ -3379,7 +3413,11 @@ fn plan(
                 }
             }
         }
+        // The statuses and transitions of a workflow held back as unsure
+        // above, and the rows naming them, are held back with it.
+        with_unsure_references(conn, &theirs, &lacked, &held_back, &mut unsure)?;
     }
+    relinks.retain(|at| !unsure.contains(&("links".to_owned(), *at)));
     // A reference of the share's row to a row that stands for one here, as
     // a workflow the share added whose name the workspace's renamed one
     // holds, is to that one: no change (round 12 of #268's review, L1).
