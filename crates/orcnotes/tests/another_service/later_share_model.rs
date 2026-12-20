@@ -4198,6 +4198,38 @@ mod found {
     }
 
     /// Round 14 of #268's review, of 1b79ab9c.
+    /// Round 14 of #268's review: the move generator's CI seeds, shrunk:
+    /// moves alone, after the model's setup, where every machine moved to
+    /// s2 and back to s1.
+    mod moves {
+        use super::*;
+
+        fn connect(who: Who, to: usize, again: bool, settles: bool) -> Move {
+            Move::Connect {
+                who,
+                to,
+                again,
+                settles,
+            }
+        }
+
+        /// Seed 11: the linking box moves alone to s2 and back to s1 as
+        /// a new machine. It named the pc's session by another identity
+        /// than the mac did.
+        #[test]
+        fn given_the_linking_box_alone_on_s2_when_it_returns_to_s1_as_a_new_machine_then_every_invariant_holds()
+         {
+            settles(Case {
+                box_links: true,
+                steps: vec![
+                    connect(Who::Box, 1, true, true),
+                    connect(Who::Box, 0, false, false),
+                ],
+                ..Case::default()
+            });
+        }
+    }
+
     mod round_14 {
         use super::*;
 

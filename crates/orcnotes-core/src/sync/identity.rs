@@ -161,18 +161,40 @@ pub fn successors(conn: &Connection) -> Result<Vec<(String, String)>> {
 /// at the successor's and drops the former's, since `machines.gid` is
 /// unique; otherwise the former's row takes the successor's identity (round
 /// 1 of #268's review, H1).
+///
+/// The sessions and entries it names by the successor so are recorded, and
+/// back on a service that lists the successor and not the former identity,
+/// as the one this machine left for the other, they name the former one
+/// again, its successor recorded again, as every database that stayed there
+/// holds them, whichever service it went to meanwhile (round 14 of #268's
+/// review, seed 11).
 pub fn keep_listed_whole(conn: &Connection, listed: &[String]) -> Result<()> {
+    name_renamed_again(conn, listed)?;
     for (former, successor) in successors(conn)? {
         if !listed.contains(&former) {
             continue;
         }
-        let row = |gid: &str| -> Result<Option<i64>> {
-            Ok(conn
-                .query_row("SELECT id FROM machines WHERE gid = ?1", [gid], |row| {
-                    row.get(0)
-                })
-                .optional()?)
-        };
+        if let Some(from) = row_of(conn, &former)? {
+            let gids = |table: &str, column: &str| -> Result<Vec<String>> {
+                let mut stmt = conn.prepare(&format!(
+                    "SELECT gid FROM {table} WHERE {column} = ?1 AND gid IS NOT NULL ORDER BY id"
+                ))?;
+                Ok(stmt
+                    .query_map([from], |row| row.get::<_, String>(0))?
+                    .collect::<rusqlite::Result<Vec<_>>>()?)
+            };
+            let renamed = Renamed {
+                to: successor.clone(),
+                sessions: gids("sessions", "machine_id")?,
+                entries: gids("entries", "runs_on")?,
+            };
+            conn.execute(
+                "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                rusqlite::params![renamed_key(&former), serde_json::to_string(&renamed)?],
+            )?;
+        }
+        let row = |gid: &str| row_of(conn, gid);
         match (row(&former)?, row(&successor)?) {
             (Some(from), Some(to)) => {
                 // Every column that names a machine's row.
@@ -198,6 +220,85 @@ pub fn keep_listed_whole(conn: &Connection, listed: &[String]) -> Result<()> {
             "DELETE FROM sync_state WHERE key = ?1",
             [successor_key(&former)],
         )?;
+    }
+    Ok(())
+}
+
+/// The row of the machine with global ID `gid`, if this database holds one.
+fn row_of(conn: &Connection, gid: &str) -> Result<Option<i64>> {
+    Ok(conn
+        .query_row("SELECT id FROM machines WHERE gid = ?1", [gid], |row| {
+            row.get(0)
+        })
+        .optional()?)
+}
+
+/// The `sync_state` key recording the rows [`keep_listed_whole`] named by
+/// the successor of the identity `former`.
+fn renamed_key(former: &str) -> String {
+    format!("renamed:{former}")
+}
+
+/// The sessions and entries, by global ID, that named an identity before a
+/// fresh connect named them by its successor `to`.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Renamed {
+    to: String,
+    sessions: Vec<String>,
+    entries: Vec<String>,
+}
+
+/// Back on a service that lists the successor [`keep_listed_whole`] named
+/// rows by and not the identity they named before, names each of them that
+/// still names the successor by that identity again, and records the
+/// successor again, as the database held them before it left.
+fn name_renamed_again(conn: &Connection, listed: &[String]) -> Result<()> {
+    let prefix = renamed_key("");
+    let mut stmt =
+        conn.prepare("SELECT key, value FROM sync_state WHERE key LIKE ?1 || '%' ORDER BY key")?;
+    let recorded = stmt
+        .query_map([&prefix], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for (key, value) in recorded {
+        let Some(former) = key.strip_prefix(&prefix) else {
+            continue;
+        };
+        let Ok(renamed) = serde_json::from_str::<Renamed>(&value) else {
+            conn.execute("DELETE FROM sync_state WHERE key = ?1", [&key])?;
+            continue;
+        };
+        if listed.iter().any(|machine| machine == former) || !listed.contains(&renamed.to) {
+            continue;
+        }
+        if let Some(to) = row_of(conn, &renamed.to)? {
+            let from = match row_of(conn, former)? {
+                Some(from) => from,
+                None => {
+                    conn.execute(
+                        "INSERT INTO machines (gid, name, slot, kind, reason, added_at)
+                         SELECT ?2, name, slot, kind, reason, added_at FROM machines WHERE id = ?1",
+                        rusqlite::params![to, former],
+                    )?;
+                    conn.last_insert_rowid()
+                }
+            };
+            for gid in &renamed.sessions {
+                conn.execute(
+                    "UPDATE sessions SET machine_id = ?1 WHERE gid = ?2 AND machine_id = ?3",
+                    rusqlite::params![from, gid, to],
+                )?;
+            }
+            for gid in &renamed.entries {
+                conn.execute(
+                    "UPDATE entries SET runs_on = ?1 WHERE gid = ?2 AND runs_on = ?3",
+                    rusqlite::params![from, gid, to],
+                )?;
+            }
+        }
+        record_successor(conn, former, &renamed.to)?;
+        conn.execute("DELETE FROM sync_state WHERE key = ?1", [&key])?;
     }
     Ok(())
 }
