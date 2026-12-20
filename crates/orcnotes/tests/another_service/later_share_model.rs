@@ -2547,16 +2547,18 @@ impl<'a> Mover<'a> {
         true
     }
 
-    /// Whether `who` names one of its own identities as `repo`'s owning
-    /// machine.
+    /// Whether `who` owns `repo` where it is: it names one of its own
+    /// identities as the owning machine, or none, as a machine that shared
+    /// it first on a service where no other machine links it yet does.
     fn owns(&self, who: Who) -> bool {
         let owner = owning_machine_of_repo(who.env(self.machines));
-        self.places[who as usize]
-            .ids
-            .iter()
-            .flatten()
-            .chain((who == Who::Mac).then_some(&self.machines.mac_uid))
-            .any(|id| owner == *id)
+        owner.is_null()
+            || self.places[who as usize]
+                .ids
+                .iter()
+                .flatten()
+                .chain((who == Who::Mac).then_some(&self.machines.mac_uid))
+                .any(|id| owner == *id)
     }
 
     /// Connects `who` to `to`, as [`Move::Connect`] says.
@@ -4227,6 +4229,28 @@ mod found {
                     connect(Who::Pc, 3, false, true),
                     connect(Who::Mac, 3, false, false),
                     connect(Who::Pc, 1, false, false),
+                ],
+                ..Case::default()
+            });
+        }
+
+        /// Seed 8: with the box linking `repo`, the pc moves to s2 again,
+        /// then to s4, where it shares `repo` first, and connects there
+        /// again, and the mac follows to s4, where every machine gathers.
+        /// The pc connected afresh as the machine owning `repo` there, which
+        /// no other machine linked yet, so it named no owning machine, and
+        /// the model didn't take it for the owner, which resumes instead
+        /// (#275); the pc then named its new identity as the owner.
+        #[test]
+        fn given_the_pc_on_s2_and_then_twice_on_s4_when_the_mac_follows_to_s4_then_every_invariant_holds()
+         {
+            settles(Case {
+                box_links: true,
+                steps: vec![
+                    connect(Who::Pc, 1, true, true),
+                    connect(Who::Pc, 3, true, false),
+                    connect(Who::Pc, 3, false, false),
+                    connect(Who::Mac, 3, true, true),
                 ],
                 ..Case::default()
             });
