@@ -74,7 +74,7 @@
 //! A batch of random moves runs the same test, as:
 //!
 //! ```text
-//! ORCNOTES_LATER_CASES=1500 ORCNOTES_LATER_SEED=2001500 ORCNOTES_LATER_THREADS=10 \
+//! ORCNOTES_LATER_CASES=1500 ORCNOTES_LATER_SEED=2004500 ORCNOTES_LATER_THREADS=10 \
 //!   ORCNOTES_LATER_SHRINK=0 ORCNOTES_LATER_MOVES=1 cargo test -p orcnotes \
 //!   --test another_service -- \
 //!   later_share_model::when_more_cases_settle_then_every_invariant_holds --nocapture
@@ -84,8 +84,8 @@
 //! in ten draw them. 1,500 cases take about an hour on 10 threads. Each
 //! batch takes seeds no batch took before: #268's review ran 700000 to
 //! 765999, 820000 to 822999, 900000 to 905089, 950000 to 955999, 970000 to
-//! 970149, 980000 to 982999, 1990000 to 1990019 and 2000000 to 2001499, so
-//! the next starts at 2001500 or above. A failing seed then shrinks alone,
+//! 970149, 980000 to 982999, 1990000 to 1990019 and 2000000 to 2004499, so
+//! the next starts at 2004500 or above. A failing seed then shrinks alone,
 //! with `ORCNOTES_LATER_CASES=1`, its seed, `ORCNOTES_LATER_THREADS=1` and
 //! shrinking on.
 //!
