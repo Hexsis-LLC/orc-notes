@@ -5895,6 +5895,18 @@ mod given_the_pc_logs_on_s1_after_the_mac_moves_to_a_new_s2 {
         }
 
         #[test]
+        fn then_the_box_lists_the_pcs_share_as_shared_first_in_its_copy_of_the_mac() {
+            let (machines, _s2) = act(false);
+
+            let listed: Vec<Value> = conflicts_listed(&machines.bx)
+                .into_iter()
+                .filter(|conflict| conflict["code"] == "WORKSPACE_SHARED_FIRST")
+                .map(|conflict| conflict["copy"].clone())
+                .collect();
+            assert_eq!(listed, vec![Value::from("mac2")]);
+        }
+
+        #[test]
         fn then_the_pcs_conflict_holds_its_line() {
             let (machines, _s2) = act(false);
 
@@ -5928,6 +5940,15 @@ mod given_the_pc_logs_on_s1_after_the_mac_moves_to_a_new_s2 {
         }
 
         #[test]
+        fn when_the_pc_redoes_it_then_the_boxs_copy_holds_the_line() {
+            let (machines, _s2) = act(false);
+
+            settle(&machines, "--redo");
+
+            assert!(copy_log_texts(&machines.bx, "mac2").contains(&LINE.to_owned()));
+        }
+
+        #[test]
         fn when_the_pc_drops_it_then_every_database_holds_repo_alike() {
             let (machines, _s2) = act(false);
 
@@ -5946,6 +5967,15 @@ mod given_the_pc_logs_on_s1_after_the_mac_moves_to_a_new_s2 {
                 holding_the_line(&[&machines.mac, &machines.pc]),
                 vec![false, false]
             );
+        }
+
+        #[test]
+        fn when_the_pc_drops_it_then_the_boxs_copy_lacks_the_line() {
+            let (machines, _s2) = act(false);
+
+            settle(&machines, "--drop");
+
+            assert!(!copy_log_texts(&machines.bx, "mac2").contains(&LINE.to_owned()));
         }
 
         #[test]
@@ -6104,6 +6134,102 @@ mod given_the_box_pauses_and_resumes_on_s2_before_the_mac_shares_second {
             let (machines, _s2) = act(true);
 
             assert_eq!(orderings::differences(&machines), Vec::<String>::new());
+        }
+    }
+}
+
+/// Round 16 of #268's review, H2, which main does too (#278): the owning
+/// mac moves alone to a new s4, shares `repo` there and logs a line; s1
+/// removes it; the pc moves to a new s2 and shares `repo` first, as the
+/// first linking machine, and the box follows; the pc logs a line; then
+/// the mac moves from s4 to s2 and shares `repo` second. No machine
+/// returns to a service it was on.
+mod given_the_mac_comes_to_s2_from_s4_after_the_pc_shared_first {
+    use super::*;
+
+    const LINE: &str = "The mac, on s4.";
+
+    /// The machines, and s2 and s4.
+    fn act(box_links: bool) -> (OnS1, SyncService, SyncService) {
+        let machines = on_s1(box_links);
+        let s4 = SyncService::start();
+        move_to(&machines.mac, &s4, "mac4");
+        machines.mac.ok(&["sync", "now"]);
+        logs(&machines.mac, "s1", LINE);
+        machines.mac.ok(&["sync", "now"]);
+        machines.s1.remove(&machines.mac_uid);
+        machines.pc.ok(&["sync", "status"]);
+        machines.bx.ok(&["sync", "status"]);
+        let s2 = SyncService::start();
+        move_to(&machines.pc, &s2, "pc2");
+        machines.pc.ok(&["sync", "now"]);
+        move_to(&machines.bx, &s2, "box2");
+        machines.bx.ok(&["sync", "now"]);
+        machines.pc.ok(&["sync", "now"]);
+        machines.bx.ok(&["sync", "now"]);
+        logs(&machines.pc, "p1", "The pc, on s2.");
+        machines.pc.ok(&["sync", "now"]);
+        machines.bx.ok(&["sync", "now"]);
+        move_to(&machines.mac, &s2, "mac2");
+        machines.mac.ok(&["sync", "now"]);
+        machines.sync_all();
+        (machines, s2, s4)
+    }
+
+    /// Whether `env` lists a sync conflict holding `LINE`.
+    fn holds_the_line_in_a_conflict(env: &Env) -> bool {
+        conflicts_listed(env).iter().any(|conflict| {
+            conflict["id"]
+                .as_str()
+                .is_some_and(|id| data(env, &["sync", "show", id]).to_string().contains(LINE))
+        })
+    }
+
+    mod when_the_box_holds_a_copy {
+        use super::*;
+
+        #[test]
+        #[ignore = "#278: the mac, sharing unlinked from s4, names itself the owning machine"]
+        fn then_every_machine_holds_repo_as_the_pcs() {
+            let (machines, _s2, _s4) = act(false);
+
+            let owners: Vec<String> = [&machines.mac, &machines.pc, &machines.bx]
+                .into_iter()
+                .map(owner_of_repo)
+                .collect();
+            assert_eq!(owners, vec!["pc2", "pc2", "pc2"]);
+        }
+
+        #[test]
+        #[ignore = "#278: the mac's line from s4 is in no sync conflict"]
+        fn then_the_mac_lists_its_line_from_s4_in_a_conflict() {
+            let (machines, _s2, _s4) = act(false);
+
+            assert!(holds_the_line_in_a_conflict(&machines.mac));
+        }
+    }
+
+    mod when_the_box_links_repo {
+        use super::*;
+
+        #[test]
+        #[ignore = "#278: the mac, sharing unlinked from s4, names itself the owning machine"]
+        fn then_every_machine_names_the_pc_as_the_owning_machine() {
+            let (machines, _s2, _s4) = act(true);
+
+            let owners: Vec<String> = [&machines.mac, &machines.pc, &machines.bx]
+                .into_iter()
+                .map(owner_of_repo)
+                .collect();
+            assert_eq!(owners, vec!["pc2", "pc2", "pc2"]);
+        }
+
+        #[test]
+        #[ignore = "#278: the mac's line from s4 is in no sync conflict"]
+        fn then_the_mac_lists_its_line_from_s4_in_a_conflict() {
+            let (machines, _s2, _s4) = act(true);
+
+            assert!(holds_the_line_in_a_conflict(&machines.mac));
         }
     }
 }
