@@ -106,16 +106,18 @@ pub fn follows(prior: &[String], last: &str) -> bool {
 
 /// Whether a share naming the switches `prior`, itself the switch `op`, is
 /// of a switch made apart from the switches `held` a database holds the
-/// workspace by: it isn't one of them, and it isn't made from the last of
-/// them, so this database doesn't hold the workspace as the share's
-/// machine left it. Any such share counts, whichever switches before both
-/// name (round 15 of #268's review, L); [`went_on_here`] tells a later
-/// share of the switch this service numbered first from one made apart.
+/// workspace by: it names switches, it isn't one of them, and it isn't
+/// made from the last of them, so this database doesn't hold the
+/// workspace as the share's machine left it. Any such share counts,
+/// whichever switches before both name (round 15 of #268's review, L); a
+/// share naming none, of a workspace that never switched where it was
+/// made, is of no switch. [`went_on_here`] tells a later share of the
+/// switch this service numbered first from one made apart.
 pub fn diverged(prior: &[String], op: &str, held: &[String]) -> bool {
     let Some(last) = held.last() else {
         return false;
     };
-    !held.iter().any(|switch| switch == op) && !follows(prior, last)
+    !prior.is_empty() && !held.iter().any(|switch| switch == op) && !follows(prior, last)
 }
 
 /// Whether this database went on from the switch a share naming `prior`

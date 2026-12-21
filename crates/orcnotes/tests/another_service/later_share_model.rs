@@ -4500,6 +4500,16 @@ mod found {
             settles(Case::moving(2001815));
         }
 
+        /// Seed 2003521 as it draws with moves: the box, back on s4 as
+        /// the identity it had, shares `repo` naming no switch, and the
+        /// mac, its own share due on s1, took that share as one made
+        /// apart, naming the box as the owning machine while the pc and
+        /// the box named the mac (round 15 of #268's review, L).
+        #[test]
+        fn when_the_case_of_seed_2003521_moves_then_every_invariant_holds() {
+            settles(Case::moving(2003521));
+        }
+
         /// Seed 2002005 as it draws with moves.
         #[test]
         #[ignore = "#276: the pc's line from s2 is lost when every machine gathers on s2"]

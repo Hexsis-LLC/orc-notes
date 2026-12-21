@@ -108,6 +108,11 @@ mod given_a_database_holds_the_workspace_by_a_second_switch {
     }
 
     #[test]
+    fn when_a_share_names_no_switch_then_it_is_not_made_apart() {
+        assert!(!switch::diverged(&[], APART, &held()));
+    }
+
+    #[test]
     fn when_the_share_is_one_it_holds_by_then_it_is_not_made_apart() {
         let prior = switches(&[WORKSPACE, FIRST]);
 
