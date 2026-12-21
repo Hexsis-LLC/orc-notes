@@ -680,11 +680,13 @@ impl<'a> Own<'a> {
         // fetch there, is kept the same way: its share is recorded now, of
         // the switches it holds the workspace by, so it's a later share of
         // that switch on every machine (round 14 of #268's review, H-B).
+        // On a first move to a service, what it holds beyond goes to the
+        // backup alone, and no conflict holds it (FR-041; round 15, M1).
         let conn = self.store()?.connection();
         let due = match orcnotes_core::sync::switch::due(conn, gid)? {
             Some(due) => Some(due),
             None if orcnotes_core::sync::awaiting::of(conn, gid)?
-                .is_some_and(|awaiting| awaiting.snapshot.is_none()) =>
+                .is_some_and(|awaiting| awaiting.snapshot.is_none() && awaiting.returning) =>
             {
                 let mut theirs = body.args.clone();
                 let lacks = orcnotes_core::sync::snapshot::migrate(&mut theirs, snapshot.schema)
