@@ -114,3 +114,93 @@ mod given_a_database_holds_the_workspace_by_a_second_switch {
         assert!(!switch::diverged(&prior, SECOND, &held()));
     }
 }
+
+mod given_a_database_went_on_from_the_first_switch_by_the_second {
+    use super::*;
+
+    fn held() -> Vec<String> {
+        switches(&[WORKSPACE, FIRST, SECOND])
+    }
+
+    fn logged(conn: &Connection, op: &str, seq: i64) {
+        conn.execute(
+            "INSERT INTO sync_applied (seq, op, workspace, machine, kind, state, applied_at)
+             VALUES (?1, ?2, ?3, 'm', 'workspace.snapshot', 'applied', '2026-12-21T00:00:00.000Z')",
+            rusqlite::params![seq, op, WORKSPACE],
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn when_this_service_numbered_another_machines_second_share_then_it_went_on_here() {
+        let (_dir, conn) = database();
+        logged(&conn, SECOND, 7);
+
+        let went = switch::went_on_here(&conn, &switches(&[WORKSPACE, FIRST]), &held()).unwrap();
+
+        assert!(went);
+    }
+
+    #[test]
+    fn when_this_service_numbered_its_own_second_share_then_it_went_on_here() {
+        let (_dir, conn) = database();
+        switch::record_numbered(&conn, SECOND).unwrap();
+
+        let went = switch::went_on_here(&conn, &switches(&[WORKSPACE, FIRST]), &held()).unwrap();
+
+        assert!(went);
+    }
+
+    #[test]
+    fn when_an_earlier_service_numbered_the_second_share_then_it_did_not_go_on_here() {
+        let (_dir, conn) = database();
+        logged(&conn, SECOND, -7);
+
+        let went = switch::went_on_here(&conn, &switches(&[WORKSPACE, FIRST]), &held()).unwrap();
+
+        assert!(!went);
+    }
+
+    #[test]
+    fn when_the_share_is_made_from_a_switch_it_never_held_then_it_did_not_go_on_here() {
+        let (_dir, conn) = database();
+        logged(&conn, SECOND, 7);
+
+        let went = switch::went_on_here(&conn, &switches(&[WORKSPACE, APART]), &held()).unwrap();
+
+        assert!(!went);
+    }
+}
+
+mod given_a_copy_took_the_second_share_as_one_connection {
+    use super::*;
+
+    const MARK: &str = "service@2026-12-21T00:00:00.000Z";
+
+    fn act() -> (TempDir, Connection) {
+        let (dir, conn) = database();
+        switch::record_numbered_as(&conn, SECOND, MARK).unwrap();
+        (dir, conn)
+    }
+
+    #[test]
+    fn then_that_connection_decided_it() {
+        let (_dir, conn) = act();
+
+        assert!(switch::decided_as(&conn, &switches(&[WORKSPACE, FIRST, SECOND]), MARK).unwrap());
+    }
+
+    #[test]
+    fn then_another_connection_did_not_decide_it() {
+        let (_dir, conn) = act();
+
+        let decided = switch::decided_as(
+            &conn,
+            &switches(&[WORKSPACE, FIRST, SECOND]),
+            "service@2026-12-22T00:00:00.000Z",
+        )
+        .unwrap();
+
+        assert!(!decided);
+    }
+}

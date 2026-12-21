@@ -256,6 +256,24 @@ impl<'a> Own<'a> {
             if orcnotes_core::sync::switch::sent(tx, &gid)?.as_deref() == Some(id.as_str()) {
                 orcnotes_core::sync::switch::forget_sent(tx, &gid)?;
             }
+            // This machine's share, numbered before any other machine's
+            // replaced the workspace here, decides where every machine
+            // holds it, on a return too, when the catch-up reaches it again;
+            // a share another machine's replaced first is lost, or logged
+            // `noop` once it was (round 15 of #268's review, M2).
+            let share = match &whole {
+                Some(whole) => matches!(whole.operation, Operation::WorkspaceSnapshot(_)),
+                None => matches!(
+                    own_whole(tx, &id)?.operation,
+                    Operation::WorkspaceSnapshot(_)
+                ),
+            };
+            if share
+                && !orcnotes_core::sync::awaiting::is_lost(tx, &id)?
+                && undo::state_of(tx, &id)?.is_none()
+            {
+                orcnotes_core::sync::switch::record_numbered(tx, &id)?;
+            }
             let first = orcnotes_core::sync::awaiting::of(tx, &gid)?
                 .is_some_and(|awaiting| awaiting.snapshot.as_deref() == Some(id.as_str()));
             if first {
@@ -492,13 +510,14 @@ impl<'a> Own<'a> {
             // FR-041 has it, so one that waits for a share, or whose own is
             // still due, takes the other's, its own kept as a later share
             // (round 14 of #268's review, the model's move generator).
+            // One made from a switch this machine went on from by a share
+            // the service numbered first is a later share of that one
+            // (round 15, M2).
+            let held = orcnotes_core::sync::switch::held(conn, &gid)?;
             let takes = takes
                 || pending
-                    && orcnotes_core::sync::switch::diverged(
-                        &body.args.prior,
-                        &snapshot.op,
-                        &orcnotes_core::sync::switch::held(conn, &gid)?,
-                    );
+                    && orcnotes_core::sync::switch::diverged(&body.args.prior, &snapshot.op, &held)
+                    && !orcnotes_core::sync::switch::went_on_here(conn, &body.args.prior, &held)?;
             if takes {
                 let snapshot = snapshot.clone();
                 return self.replace(&gid, op, &snapshot, &applied_at);

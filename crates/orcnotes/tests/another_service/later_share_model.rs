@@ -422,6 +422,23 @@ pub struct Case {
 
 impl Case {
     pub fn of(seed: u64) -> Case {
+        let moves = match std::env::var("ORCNOTES_LATER_MOVES").as_deref() {
+            Ok("1") => Some(true),
+            Ok("0") => Some(false),
+            _ => None,
+        };
+        Case::drawn(seed, moves)
+    }
+
+    /// The case `seed` draws with moves, as `ORCNOTES_LATER_MOVES=1` draws
+    /// it.
+    pub fn moving(seed: u64) -> Case {
+        Case::drawn(seed, Some(true))
+    }
+
+    /// The case `seed` draws, with moves as `stepping` says, or as the
+    /// seed draws them.
+    fn drawn(seed: u64, stepping: Option<bool>) -> Case {
         let mut rng = Rng(seed);
         let mut text = 0;
         let box_links = rng.chance(50);
@@ -458,15 +475,10 @@ impl Case {
         };
         // The moves draw from a generator of their own, so a seed's writes
         // and paths are those it drew before them (round 14 of #268's
-        // review). `ORCNOTES_LATER_MOVES=1` gives every case moves, `0`
-        // none.
+        // review).
         let mut moving = Rng(seed ^ 0x6d6f_7665_735f_3134);
         let drawn = moving.chance(70);
-        let with_moves = match std::env::var("ORCNOTES_LATER_MOVES").as_deref() {
-            Ok("1") => true,
-            Ok("0") => false,
-            _ => drawn,
-        };
+        let with_moves = stepping.unwrap_or(drawn);
         let steps = if with_moves {
             Move::run_of(&mut moving, box_links, &mut text)
         } else {
@@ -4460,6 +4472,67 @@ mod found {
         #[ignore = "#276: a machine lists no workspace while the model reads repo's owning machine"]
         fn when_the_case_of_seed_2000226_settles_then_every_invariant_holds() {
             settles(Case::of(2000226));
+        }
+
+        /// Seed 2002571 as it draws with moves: back on s2, the mac took
+        /// the pc's later share of the switch s2 numbered first, the mac's
+        /// own, as one made apart, and named another owning machine than
+        /// the pc and the copy box (round 15 of #268's review, M2).
+        #[test]
+        fn when_the_case_of_seed_2002571_moves_then_every_invariant_holds() {
+            settles(Case::moving(2002571));
+        }
+
+        /// Seed 2002827 as it draws with moves: the mac named another
+        /// owning machine than the pc and the copy box, as in seed
+        /// 2002571.
+        #[test]
+        fn when_the_case_of_seed_2002827_moves_then_every_invariant_holds() {
+            settles(Case::moving(2002827));
+        }
+
+        /// Seed 2001815 as it draws with moves: the box's copy took the
+        /// pc's share s2 numbered first, then let the mac's later share,
+        /// made apart on s4 where only the mac linked `repo`, replace it,
+        /// so it lacked the pc's rename (round 15 of #268's review, M2).
+        #[test]
+        fn when_the_case_of_seed_2001815_moves_then_every_invariant_holds() {
+            settles(Case::moving(2001815));
+        }
+
+        /// Seed 2002005 as it draws with moves.
+        #[test]
+        #[ignore = "#276: the pc's line from s2 is lost when every machine gathers on s2"]
+        fn when_the_case_of_seed_2002005_moves_then_every_invariant_holds() {
+            settles(Case::moving(2002005));
+        }
+
+        /// Seed 2002676 as it draws with moves.
+        #[test]
+        #[ignore = "#276: an entry's body is lost when the machines gather on s3"]
+        fn when_the_case_of_seed_2002676_moves_then_every_invariant_holds() {
+            settles(Case::moving(2002676));
+        }
+
+        /// Seed 2001678 as it draws with moves.
+        #[test]
+        #[ignore = "#276: two lines are lost when the machines gather on s1"]
+        fn when_the_case_of_seed_2001678_moves_then_every_invariant_holds() {
+            settles(Case::moving(2001678));
+        }
+
+        /// Seed 2001998 as it draws with moves.
+        #[test]
+        #[ignore = "#276: a line is lost when the machines gather on s1"]
+        fn when_the_case_of_seed_2001998_moves_then_every_invariant_holds() {
+            settles(Case::moving(2001998));
+        }
+
+        /// Seed 2002754 as it draws with moves.
+        #[test]
+        #[ignore = "#276: a line is lost when the machines gather on s2"]
+        fn when_the_case_of_seed_2002754_moves_then_every_invariant_holds() {
+            settles(Case::moving(2002754));
         }
 
         /// Seed 2000405, shrunk: the copy box connects to s3 as a new

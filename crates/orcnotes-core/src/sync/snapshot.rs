@@ -1752,6 +1752,14 @@ fn follow_order_of(conn: &Connection, service: &str, current: &str) -> Result<()
             "DELETE FROM sync_state WHERE substr(key, 1, 14) = 'linked_cursor:'",
             [],
         )?;
+        // Only what this service numbered decides the workspace here.
+        conn.execute(
+            "DELETE FROM sync_state WHERE substr(key, 1, ?1) = ?2",
+            rusqlite::params![
+                crate::sync::switch::NUMBERED_PREFIX.len() as i64,
+                crate::sync::switch::NUMBERED_PREFIX
+            ],
+        )?;
         // `linked_floor:<gid>:<service>` gives `linked_cursor:<gid>`.
         conn.execute(
             "INSERT INTO sync_state (key, value)

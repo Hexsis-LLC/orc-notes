@@ -109,12 +109,91 @@ pub fn follows(prior: &[String], last: &str) -> bool {
 /// workspace by: it isn't one of them, and it isn't made from the last of
 /// them, so this database doesn't hold the workspace as the share's
 /// machine left it. Any such share counts, whichever switches before both
-/// name (round 15 of #268's review, L).
+/// name (round 15 of #268's review, L); [`went_on_here`] tells a later
+/// share of the switch this service numbered first from one made apart.
 pub fn diverged(prior: &[String], op: &str, held: &[String]) -> bool {
     let Some(last) = held.last() else {
         return false;
     };
     !held.iter().any(|switch| switch == op) && !follows(prior, last)
+}
+
+/// Whether this database went on from the switch a share naming `prior`
+/// was made from, the last of `prior`, by a share of the switches `held`
+/// it holds the workspace by that the service it's on numbered since it
+/// connected: another machine's, a `seq` above zero in `sync_applied`, or
+/// this machine's own ([`record_numbered`]). That share, numbered first,
+/// decided where every machine holds the workspace, and the other is a
+/// later share of the same switch (round 15 of #268's review, M2).
+pub fn went_on_here(conn: &Connection, prior: &[String], held: &[String]) -> Result<bool> {
+    let Some(from) = prior.last() else {
+        return Ok(false);
+    };
+    let Some(at) = held.iter().position(|switch| switch == from) else {
+        return Ok(false);
+    };
+    for switch in &held[at + 1..] {
+        let numbered = conn
+            .query_row(
+                "SELECT 1 FROM sync_applied WHERE op = ?1 AND seq > 0
+                 UNION ALL
+                 SELECT 1 FROM sync_state WHERE key = ?2",
+                rusqlite::params![switch, format!("{NUMBERED_PREFIX}{switch}")],
+                |_| Ok(()),
+            )
+            .optional()?;
+        if numbered.is_some() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The prefix of the keys [`record_numbered`] keeps, which a connect to
+/// another service than the one before forgets.
+pub const NUMBERED_PREFIX: &str = "switch_numbered:";
+
+/// Records that the service this machine is on numbered `op`, this
+/// machine's own share of a switch, before any other machine's share
+/// replaced the workspace here, which `sync_applied` doesn't log
+/// ([`went_on_here`]).
+pub fn record_numbered(conn: &Connection, op: &str) -> Result<()> {
+    conn.execute(
+        "INSERT INTO sync_state (key, value) VALUES (?1, '1')
+         ON CONFLICT(key) DO NOTHING",
+        [format!("{NUMBERED_PREFIX}{op}")],
+    )?;
+    Ok(())
+}
+
+/// Records, in a copy, that it took the share `op` as the connection
+/// `mark` names, the service's ID and when this machine connected to it,
+/// so the copy knows a share this service numbered decided it.
+pub fn record_numbered_as(conn: &Connection, op: &str, mark: &str) -> Result<()> {
+    conn.execute(
+        "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        rusqlite::params![format!("{NUMBERED_PREFIX}{op}"), mark],
+    )?;
+    Ok(())
+}
+
+/// Whether a copy holds the workspace by a switch, among `held`, that it
+/// took as the connection `mark` names ([`record_numbered_as`]).
+pub fn decided_as(conn: &Connection, held: &[String], mark: &str) -> Result<bool> {
+    for switch in held {
+        let numbered: Option<String> = conn
+            .query_row(
+                "SELECT value FROM sync_state WHERE key = ?1",
+                [format!("{NUMBERED_PREFIX}{switch}")],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if numbered.as_deref() == Some(mark) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 const SENT_PREFIX: &str = "switch_sent:";
