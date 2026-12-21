@@ -469,7 +469,7 @@ pub fn connect_with(
     let connected = client
         .connect(connect_token)
         .map_err(|failure| connect_failed(&url, failure))?;
-    let connection = Connection {
+    let mut connection = Connection {
         service: Service {
             url: url.as_str().to_owned(),
             id: connected.service.id,
@@ -482,6 +482,7 @@ pub fn connect_with(
         },
         machines: machines(&connected.machines),
         connected_at: clock::now(),
+        arrived_at: None,
         removed_at: None,
         machines_seq: Some(connected.service.last_seq),
     };
@@ -496,6 +497,13 @@ pub fn connect_with(
         .last_disconnect
         .as_ref()
         .and_then(|disconnect| disconnect.paused.as_ref()));
+    // Still on the same service, as after a pause, this machine stays
+    // where it came to it (round 16 of #268's review, H1).
+    if let Some(before) = before
+        && before.service.id == connection.service.id
+    {
+        connection.arrived_at = Some(before.arrived().to_owned());
+    }
     let leaving = || {
         if before.is_some_and(|before| before.service.id != connection.service.id) {
             Leaving::Switch {
@@ -1018,6 +1026,7 @@ mod tests {
                     machine: machine("pc", "pc", 1),
                     machines: vec![machine("pc", "pc", 1)],
                     connected_at: "2026-12-07T10:00:00.000Z".to_owned(),
+                    arrived_at: None,
                     removed_at: None,
                     machines_seq: Some(4),
                 }),

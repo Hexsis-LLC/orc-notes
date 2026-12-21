@@ -5984,6 +5984,130 @@ const ROUND_TRIP: [&str; 7] = [
     "The box, on s3.",
 ];
 
+/// The name of the machine `env` holds `repo` as: its owning machine when
+/// `env` links it, else the machine whose copy holds it.
+fn owner_of_repo(env: &Env) -> String {
+    let all = ["--json", "workspace", "list", "--all-machines"];
+    let listed = env.run_with(&env.outside(), &all, &[]).json();
+    let row = listed["data"]["workspaces"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{listed}"))
+        .iter()
+        .find(|row| row["name"] == "repo")
+        .unwrap_or_else(|| panic!("{listed}"))
+        .clone();
+    row["linked"]["owning_machine"]["name"]
+        .as_str()
+        .or(row["machine"]["name"].as_str())
+        .unwrap_or_else(|| panic!("{row}"))
+        .to_owned()
+}
+
+/// Round 16 of #268's review, H1, AC-036's case: s1 removes the paused
+/// mac, which doesn't hear of it; the pc moves to a new s2, shares `repo`
+/// first and logs a line; the box follows and catches up, then pauses and
+/// resumes on s2 as itself; then the mac connects to s2 and shares `repo`
+/// second. A pause and resume on the same service keeps what a copy took
+/// there as numbered first.
+mod given_the_box_pauses_and_resumes_on_s2_before_the_mac_shares_second {
+    use super::*;
+
+    const LINE: &str = "The pc, on s2.";
+
+    /// The machines, and s2, which they're all on.
+    fn act(box_links: bool) -> (OnS1, SyncService) {
+        let machines = on_s1(box_links);
+        machines
+            .mac
+            .ok(&["sync", "disconnect", "--reason", "A pause."]);
+        machines.s1.remove(&machines.mac_uid);
+        machines.pc.ok(&["sync", "status"]);
+        machines.bx.ok(&["sync", "status"]);
+        let s2 = SyncService::start();
+        move_to(&machines.pc, &s2, "pc2");
+        machines.pc.ok(&["sync", "now"]);
+        logs(&machines.pc, "p1", LINE);
+        machines.pc.ok(&["sync", "now"]);
+        let bx = move_to(&machines.bx, &s2, "box2");
+        machines.bx.ok(&["sync", "now"]);
+        machines.bx.ok(&["sync", "now"]);
+        machines
+            .bx
+            .ok(&["sync", "disconnect", "--reason", "A pause."]);
+        connect(&machines.bx, &s2, &s2.new_token(&bx));
+        machines.bx.ok(&["sync", "now"]);
+        let (_uid, token) = s2.add_machine("mac2");
+        connect(&machines.mac, &s2, &token);
+        machines.mac.ok(&["sync", "now"]);
+        machines.sync_all();
+        (machines, s2)
+    }
+
+    mod when_the_box_holds_a_copy {
+        use super::*;
+
+        #[test]
+        fn then_every_machine_holds_repo_as_the_pcs() {
+            let (machines, _s2) = act(false);
+
+            let owners: Vec<String> = [&machines.mac, &machines.pc, &machines.bx]
+                .into_iter()
+                .map(owner_of_repo)
+                .collect();
+            assert_eq!(owners, vec!["pc2", "pc2", "pc2"]);
+        }
+
+        #[test]
+        fn then_the_boxs_copy_holds_the_pcs_line() {
+            let (machines, _s2) = act(false);
+
+            assert!(copy_log_texts(&machines.bx, "pc2").contains(&LINE.to_owned()));
+        }
+
+        #[test]
+        fn then_every_database_holds_repo_alike() {
+            let (machines, _s2) = act(false);
+
+            assert_eq!(orderings::differences(&machines), Vec::<String>::new());
+        }
+    }
+
+    mod when_the_box_links_repo {
+        use super::*;
+
+        /// A guard: a linking machine keeps what s2 numbered across a pause
+        /// and resume without the fix too.
+        #[test]
+        fn then_every_machine_names_the_pc_as_the_owning_machine() {
+            let (machines, _s2) = act(true);
+
+            let owners: Vec<String> = [&machines.mac, &machines.pc, &machines.bx]
+                .into_iter()
+                .map(owner_of_repo)
+                .collect();
+            assert_eq!(owners, vec!["pc2", "pc2", "pc2"]);
+        }
+
+        /// A guard: a linking machine keeps what s2 numbered across a pause
+        /// and resume without the fix too.
+        #[test]
+        fn then_the_box_holds_the_pcs_line() {
+            let (machines, _s2) = act(true);
+
+            assert!(log_texts(&machines.bx).contains(&LINE.to_owned()));
+        }
+
+        /// A guard: a linking machine keeps what s2 numbered across a pause
+        /// and resume without the fix too.
+        #[test]
+        fn then_every_database_holds_repo_alike() {
+            let (machines, _s2) = act(true);
+
+            assert_eq!(orderings::differences(&machines), Vec::<String>::new());
+        }
+    }
+}
+
 /// Round 5 of #268's review, H5: the box links `repo`. The mac moves to
 /// s2; the pc logs a line on s1 and follows it, and the box too; each logs
 /// a line on s2; all three move to s3 and log a line each there; then they

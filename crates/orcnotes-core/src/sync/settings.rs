@@ -52,6 +52,14 @@ pub struct Connection {
     #[serde(default)]
     pub machines: Vec<Machine>,
     pub connected_at: String,
+    /// When this machine came to this service: the `connected_at` of its
+    /// first connect here since it was on another service or none. A pause
+    /// and resume here, or a new identity here, keeps it, so what a copy
+    /// took during this stay on the service stays decided ([`Connection::arrived`],
+    /// round 16 of #268's review, H1). None for a connection that began
+    /// the stay, or one written before 0.7.0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arrived_at: Option<String>,
     /// When the service said the admin removed this machine. While it's
     /// set, writes are refused with `SYNC_MACHINE_REMOVED` until the
     /// machine disconnects or connects again.
@@ -63,6 +71,13 @@ pub struct Connection {
     /// until the next hello (review round 3 of PR #142, N1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub machines_seq: Option<i64>,
+}
+
+impl Connection {
+    /// When this machine came to this service ([`Connection::arrived_at`]).
+    pub fn arrived(&self) -> &str {
+        self.arrived_at.as_deref().unwrap_or(&self.connected_at)
+    }
 }
 
 /// The last disconnect, kept so `sync status` can say why the machine

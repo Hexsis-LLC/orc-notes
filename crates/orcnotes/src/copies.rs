@@ -1456,13 +1456,14 @@ fn apart(
     )?))
 }
 
-/// What names this machine's connection, in the data folder `data`, to
-/// the service it's on: the service's ID and when it connected. A copy
-/// marks each share it takes with it ([`orcnotes_core::sync::switch::record_numbered_as`]).
+/// What names this machine's stay, in the data folder `data`, on the
+/// service it's on: the service's ID and when it came to it, which a pause
+/// and resume there keeps (round 16 of #268's review, H1). A copy marks
+/// each share it takes with it ([`orcnotes_core::sync::switch::record_numbered_as`]).
 fn connection_mark(data: &Path) -> Result<Option<String>> {
     Ok(orcnotes_core::sync::settings::Files::in_dir(data)
         .connection()?
-        .map(|connection| format!("{}@{}", connection.service.id, connection.connected_at)))
+        .map(|connection| format!("{}@{}", connection.service.id, connection.arrived())))
 }
 
 /// Gives up the workspace with global ID `gid` in the copy `store`, which

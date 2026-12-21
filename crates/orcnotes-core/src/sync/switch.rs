@@ -168,9 +168,9 @@ pub fn record_numbered(conn: &Connection, op: &str) -> Result<()> {
     Ok(())
 }
 
-/// Records, in a copy, that it took the share `op` as the connection
-/// `mark` names, the service's ID and when this machine connected to it,
-/// so the copy knows a share this service numbered decided it.
+/// Records, in a copy, that it took the share `op` during the stay `mark`
+/// names, the service's ID and when this machine came to it, so the copy
+/// knows a share this service numbered decided it.
 pub fn record_numbered_as(conn: &Connection, op: &str, mark: &str) -> Result<()> {
     conn.execute(
         "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
@@ -181,7 +181,7 @@ pub fn record_numbered_as(conn: &Connection, op: &str, mark: &str) -> Result<()>
 }
 
 /// Whether a copy holds the workspace by a switch, among `held`, that it
-/// took as the connection `mark` names ([`record_numbered_as`]).
+/// took during the stay `mark` names ([`record_numbered_as`]).
 pub fn decided_as(conn: &Connection, held: &[String], mark: &str) -> Result<bool> {
     for switch in held {
         let numbered: Option<String> = conn
