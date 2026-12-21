@@ -24,7 +24,6 @@ fn waiting(prior: Option<&str>) -> Awaiting {
         machine: Some("mac".to_owned()),
         snapshot: None,
         prior: prior.map(str::to_owned),
-        returning: false,
     }
 }
 

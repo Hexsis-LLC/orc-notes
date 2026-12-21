@@ -5666,16 +5666,18 @@ fn logs(env: &Env, session: &str, text: &str) {
     );
 }
 
-/// Round 15 of #268's review, M1: on a first move, a machine that waits
-/// for the owning machine's share keeps none of what the share lacks as a
-/// sync conflict, only in its backup (FR-041, AC-036). The mac moves to a
-/// new s2 and shares `repo`; the pc logs a line on s1 after the mac's last
-/// fetch there and follows it to s2, and so does the box.
+/// Round 15 of #268's review, M1, as the owner decided on 2026-12-21: on a
+/// first move, a machine that waits for the owning machine's share keeps
+/// what the share lacks of its writes as a later share of the switch, a
+/// `WORKSPACE_SHARED_FIRST` conflict on every machine, as on a return. The
+/// mac moves to a new s2 and shares `repo`; the pc logs a line on s1 after
+/// the mac's last fetch there and follows it to s2, and so does the box.
 mod given_the_pc_logs_on_s1_after_the_mac_moves_to_a_new_s2 {
     use super::*;
 
     const LINE: &str = "The pc, after the mac left.";
 
+    /// The machines, and s2, which they're all on.
     fn act(box_links: bool) -> (OnS1, SyncService) {
         let machines = on_s1(box_links);
         let s2 = SyncService::start();
@@ -5690,64 +5692,43 @@ mod given_the_pc_logs_on_s1_after_the_mac_moves_to_a_new_s2 {
         (machines, s2)
     }
 
-    fn conflicts_of(machines: &OnS1) -> Vec<Value> {
-        [&machines.mac, &machines.pc, &machines.bx]
+    /// The `WORKSPACE_SHARED_FIRST` conflict `env` lists, if it lists one.
+    fn shared_first(env: &Env) -> Option<Value> {
+        conflicts_listed_all(env)
             .into_iter()
-            .flat_map(conflicts_listed_all)
+            .find(|conflict| conflict["code"] == "WORKSPACE_SHARED_FIRST")
+    }
+
+    /// The pc settles its conflict `how`, and every machine syncs.
+    fn settle(machines: &OnS1, how: &str) {
+        let conflict = shared_first(&machines.pc).expect("the pc lists its share");
+        let id = conflict["id"].as_str().unwrap();
+        machines.pc.ok(&[
+            "sync",
+            "settle",
+            id,
+            how,
+            "--reason",
+            "The pc's line from s1.",
+        ]);
+        machines.sync_all();
+    }
+
+    /// Whether each of `envs` holds `LINE` in its log.
+    fn holding_the_line(envs: &[&Env]) -> Vec<bool> {
+        envs.iter()
+            .map(|env| log_texts(env).contains(&LINE.to_owned()))
             .collect()
     }
 
-    #[test]
-    fn when_the_box_links_repo_then_no_machine_lists_a_conflict() {
-        let (machines, _s2) = act(true);
-
-        assert_eq!(conflicts_of(&machines), Vec::<Value>::new());
-    }
-
-    #[test]
-    fn when_the_box_holds_a_copy_then_no_machine_lists_a_conflict() {
-        let (machines, _s2) = act(false);
-
-        assert_eq!(conflicts_of(&machines), Vec::<Value>::new());
-    }
-
-    /// A guard: the machines agreed before the fix too.
-    #[test]
-    fn when_the_box_links_repo_then_every_machine_holds_the_same_workspace() {
-        let (machines, _s2) = act(true);
-
-        assert_eq!(orderings::differences(&machines), Vec::<String>::new());
-    }
-
-    /// A guard: the backup the pc's replacement took holds its line.
-    #[test]
-    fn then_the_pcs_replacement_backup_holds_its_line() {
-        let (machines, _s2) = act(true);
-
-        let held = replace_backups(&machines.pc).iter().any(|backup| {
-            rusqlite::Connection::open(backup)
-                .unwrap()
-                .query_row(
-                    "SELECT COUNT(*) FROM log_lines WHERE text = ?1",
-                    [LINE],
-                    |row| row.get::<_, i64>(0),
-                )
-                .unwrap()
-                > 0
-        });
-        assert!(held);
-    }
-
-    #[test]
-    fn when_the_pc_moves_on_to_s3_then_its_connect_goes_ahead() {
-        let (machines, _s2) = act(true);
+    /// The pc leaves s2 and connects to a new s3; the envelope.
+    fn pc_connects_to_s3(machines: &OnS1) -> Value {
         machines
             .pc
             .ok(&["sync", "disconnect", "--reason", "Moving to s3."]);
         let s3 = SyncService::start();
         let (_uid, token) = s3.add_machine("pc3");
-
-        let connected = machines
+        machines
             .pc
             .run(&[
                 "--json",
@@ -5758,9 +5739,191 @@ mod given_the_pc_logs_on_s1_after_the_mac_moves_to_a_new_s2 {
                 &token,
                 "--share-workspaces",
             ])
-            .json();
+            .json()
+    }
 
-        assert_eq!(connected["ok"], true, "{connected}");
+    mod when_the_box_links_repo {
+        use super::*;
+
+        #[test]
+        fn then_every_machine_lists_the_pcs_share_as_shared_first() {
+            let (machines, _s2) = act(true);
+
+            let listed: Vec<bool> = [&machines.mac, &machines.pc, &machines.bx]
+                .into_iter()
+                .map(|env| shared_first(env).is_some())
+                .collect();
+            assert_eq!(listed, vec![true, true, true]);
+        }
+
+        #[test]
+        fn then_the_pcs_conflict_holds_its_line() {
+            let (machines, _s2) = act(true);
+
+            let conflict = shared_first(&machines.pc).expect("the pc lists its share");
+            let shown = data(
+                &machines.pc,
+                &["sync", "show", conflict["id"].as_str().unwrap()],
+            );
+            assert!(shown.to_string().contains(LINE), "{shown}");
+        }
+
+        #[test]
+        fn when_the_pc_redoes_it_then_every_machine_holds_the_line() {
+            let (machines, _s2) = act(true);
+
+            settle(&machines, "--redo");
+
+            assert_eq!(
+                holding_the_line(&[&machines.mac, &machines.pc, &machines.bx]),
+                vec![true, true, true]
+            );
+        }
+
+        #[test]
+        fn when_the_pc_redoes_it_then_every_database_holds_repo_alike() {
+            let (machines, _s2) = act(true);
+
+            settle(&machines, "--redo");
+
+            assert_eq!(orderings::differences(&machines), Vec::<String>::new());
+        }
+
+        #[test]
+        fn when_the_pc_drops_it_then_no_machine_holds_the_line() {
+            let (machines, _s2) = act(true);
+
+            settle(&machines, "--drop");
+
+            assert_eq!(
+                holding_the_line(&[&machines.mac, &machines.pc, &machines.bx]),
+                vec![false, false, false]
+            );
+        }
+
+        #[test]
+        fn when_the_pc_drops_it_then_every_database_holds_repo_alike() {
+            let (machines, _s2) = act(true);
+
+            settle(&machines, "--drop");
+
+            assert_eq!(orderings::differences(&machines), Vec::<String>::new());
+        }
+
+        #[test]
+        fn when_the_pc_moves_on_to_s3_unsettled_then_its_connect_is_refused_as_sync_conflict_pending()
+         {
+            let (machines, _s2) = act(true);
+
+            let connected = pc_connects_to_s3(&machines);
+
+            assert_eq!(
+                connected["error"]["code"], "SYNC_CONFLICT_PENDING",
+                "{connected}"
+            );
+        }
+
+        #[test]
+        fn when_the_pc_moves_on_to_s3_once_it_redid_it_then_its_connect_goes_ahead() {
+            let (machines, _s2) = act(true);
+            settle(&machines, "--redo");
+
+            let connected = pc_connects_to_s3(&machines);
+
+            assert_eq!(connected["ok"], true, "{connected}");
+        }
+    }
+
+    mod when_the_box_holds_a_copy {
+        use super::*;
+
+        #[test]
+        fn then_the_mac_and_the_pc_list_the_pcs_share_as_shared_first() {
+            let (machines, _s2) = act(false);
+
+            let listed: Vec<bool> = [&machines.mac, &machines.pc]
+                .into_iter()
+                .map(|env| shared_first(env).is_some())
+                .collect();
+            assert_eq!(listed, vec![true, true]);
+        }
+
+        #[test]
+        fn then_the_pcs_conflict_holds_its_line() {
+            let (machines, _s2) = act(false);
+
+            let conflict = shared_first(&machines.pc).expect("the pc lists its share");
+            let shown = data(
+                &machines.pc,
+                &["sync", "show", conflict["id"].as_str().unwrap()],
+            );
+            assert!(shown.to_string().contains(LINE), "{shown}");
+        }
+
+        #[test]
+        fn when_the_pc_redoes_it_then_every_database_holds_repo_alike() {
+            let (machines, _s2) = act(false);
+
+            settle(&machines, "--redo");
+
+            assert_eq!(orderings::differences(&machines), Vec::<String>::new());
+        }
+
+        #[test]
+        fn when_the_pc_redoes_it_then_the_mac_and_the_pc_hold_the_line() {
+            let (machines, _s2) = act(false);
+
+            settle(&machines, "--redo");
+
+            assert_eq!(
+                holding_the_line(&[&machines.mac, &machines.pc]),
+                vec![true, true]
+            );
+        }
+
+        #[test]
+        fn when_the_pc_drops_it_then_every_database_holds_repo_alike() {
+            let (machines, _s2) = act(false);
+
+            settle(&machines, "--drop");
+
+            assert_eq!(orderings::differences(&machines), Vec::<String>::new());
+        }
+
+        #[test]
+        fn when_the_pc_drops_it_then_neither_the_mac_nor_the_pc_holds_the_line() {
+            let (machines, _s2) = act(false);
+
+            settle(&machines, "--drop");
+
+            assert_eq!(
+                holding_the_line(&[&machines.mac, &machines.pc]),
+                vec![false, false]
+            );
+        }
+
+        #[test]
+        fn when_the_pc_moves_on_to_s3_unsettled_then_its_connect_is_refused_as_sync_conflict_pending()
+         {
+            let (machines, _s2) = act(false);
+
+            let connected = pc_connects_to_s3(&machines);
+
+            assert_eq!(
+                connected["error"]["code"], "SYNC_CONFLICT_PENDING",
+                "{connected}"
+            );
+        }
+
+        #[test]
+        fn when_the_pc_moves_on_to_s3_once_it_dropped_it_then_its_connect_goes_ahead() {
+            let (machines, _s2) = act(false);
+            settle(&machines, "--drop");
+
+            let connected = pc_connects_to_s3(&machines);
+
+            assert_eq!(connected["ok"], true, "{connected}");
+        }
     }
 }
 
@@ -5791,6 +5954,10 @@ fn round_trip_through_s3() -> OnS1 {
     machines.pc.ok(&["sync", "now"]);
     move_to(&machines.bx, &s2, "box");
     machines.sync_all();
+    // The pc's line on s1, which the mac's share lacks, is a later share on
+    // s2, which the pc redoes before it moves on, as "Settle first" asks
+    // (round 14 of #268's review, H-B).
+    redo_everything(&machines);
     logs(&machines.mac, "s1", ROUND_TRIP[1]);
     logs(&machines.pc, "p1", ROUND_TRIP[2]);
     logs(&machines.bx, "b1", ROUND_TRIP[3]);

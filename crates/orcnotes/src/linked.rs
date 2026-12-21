@@ -18,6 +18,13 @@
 //! operation whose change is already so applies as nothing, and one that
 //! clears a hold that's gone is moot; one that no longer fits is logged as
 //! a conflict.
+//!
+//! On another service, a share another machine made of a workspace linked
+//! here replaces it (`Own::replace`). What this machine holds beyond that
+//! share, its writes the share's machine hadn't fetched, is kept as a later
+//! share of the switch, a `WORKSPACE_SHARED_FIRST` conflict on every
+//! machine, on a first move to that service as on a return (the owner's
+//! decisions of 2026-12-17 and 2026-12-21).
 
 use crate::conflicts::{self, Applied};
 use crate::copies::{self, Outcome, Relayed};
@@ -693,19 +700,19 @@ impl<'a> Own<'a> {
         // only in the backup (the owner's decision of 2026-12-17; round 4
         // of #268's review, N2).
         //
-        // A machine back on a service that waited there for another
-        // machine's share owes none of its own, but what it holds beyond the
-        // share, written on the service it left after that machine's last
-        // fetch there, is kept the same way: its share is recorded now, of
-        // the switches it holds the workspace by, so it's a later share of
-        // that switch on every machine (round 14 of #268's review, H-B).
-        // On a first move to a service, what it holds beyond goes to the
-        // backup alone, and no conflict holds it (FR-041; round 15, M1).
+        // A machine that waited on a service for another machine's share,
+        // on a first move there or back on a service it was on before,
+        // owes none of its own, but what it holds beyond the share, written
+        // on the service it left after that machine's last fetch there, is
+        // kept the same way (the owner's decision of 2026-12-21): its share
+        // is recorded now, of the switches it holds the workspace by, so
+        // it's a later share of that switch on every machine (round 14 of
+        // #268's review, H-B).
         let conn = self.store()?.connection();
         let due = match orcnotes_core::sync::switch::due(conn, gid)? {
             Some(due) => Some(due),
             None if orcnotes_core::sync::awaiting::of(conn, gid)?
-                .is_some_and(|awaiting| awaiting.snapshot.is_none() && awaiting.returning) =>
+                .is_some_and(|awaiting| awaiting.snapshot.is_none()) =>
             {
                 let mut theirs = body.args.clone();
                 let lacks = orcnotes_core::sync::snapshot::migrate(&mut theirs, snapshot.schema)

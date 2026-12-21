@@ -38,14 +38,6 @@ pub struct Awaiting {
     /// which takes the first snapshot its catch-up reaches.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prior: Option<String>,
-    /// Whether the connect that began the wait came back to a service this
-    /// machine was on before, after another one (issue #266). Only then is
-    /// what this machine holds beyond the share it takes kept, as a later
-    /// share of the switch (round 14 of #268's review, H-B); on a first
-    /// move it goes to the replacement's backup, as FR-041 has it. `false`
-    /// in a wait recorded before it was kept.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub returning: bool,
 }
 
 impl Awaiting {

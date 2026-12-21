@@ -1049,7 +1049,6 @@ mod tests {
                         machine: Some("mac".to_owned()),
                         snapshot: None,
                         prior: None,
-                        returning: false,
                     },
                 )
             })

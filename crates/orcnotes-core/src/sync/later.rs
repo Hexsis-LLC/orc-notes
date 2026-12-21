@@ -6,7 +6,10 @@
 //! service's order, which every machine that replays that order raises
 //! alike and agents settle: `redo` merges what it holds into the
 //! workspace, and `drop` lets it go (the owner's decisions of 2026-12-17,
-//! rounds 4 and 5 of #268's review).
+//! rounds 4 and 5 of #268's review). A machine that waited for another
+//! machine's share, and holds rows it lacks, records its own share then,
+//! so it's a later share too, on a first move to a service as on a return
+//! (the owner's decision of 2026-12-21).
 //!
 //! The share and the workspace are held against each other row by row,
 //! each row named by its global ID, or, for a row with none, by what it

@@ -2288,7 +2288,6 @@ pub fn share_all_abandoning(
                             machine: None,
                             snapshot: Some(op.clone()),
                             prior: last,
-                            returning,
                         },
                     )?;
                     snapshots.push((id, gid, name, op, true, prior));
@@ -2300,7 +2299,6 @@ pub fn share_all_abandoning(
                             machine: Some(machine_name(tx, &sharer, &listed)?),
                             snapshot: None,
                             prior: last,
-                            returning,
                         },
                     )?;
                     tx.execute(
@@ -2719,8 +2717,6 @@ pub fn share_due(tx: &Connection, writer: &crate::sync::scope::Writer) -> Result
                     machine: None,
                     snapshot: Some(op.clone()),
                     prior: due.prior.last().cloned(),
-                    // A share is due only on a return.
-                    returning: true,
                 },
             )?;
         }
