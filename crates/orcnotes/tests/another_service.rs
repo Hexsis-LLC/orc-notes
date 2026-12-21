@@ -5834,6 +5834,52 @@ mod given_the_pc_logs_on_s1_after_the_mac_moves_to_a_new_s2 {
         }
     }
 
+    /// Seed 2005277 of the later-share model, with moves: the pc moves on
+    /// from s2 before its catch-up there reaches its own share, which only
+    /// the mac had raised as a conflict, so its line was left on no machine
+    /// but the mac.
+    mod when_the_pc_moves_on_before_its_share_comes_back {
+        use super::*;
+
+        /// The mac moves to a new s2 and syncs; the pc logs `LINE` on s1,
+        /// syncs, moves to s2 and syncs once; the box stays on s1. The
+        /// machines, s2, and the pc's identity there.
+        fn act() -> (OnS1, SyncService, String) {
+            let machines = on_s1(true);
+            let s2 = SyncService::start();
+            move_to(&machines.mac, &s2, "mac2");
+            machines.mac.ok(&["sync", "now"]);
+            logs(&machines.pc, "p1", LINE);
+            machines.pc.ok(&["sync", "now"]);
+            let pc = move_to(&machines.pc, &s2, "pc2");
+            machines.pc.ok(&["sync", "now"]);
+            (machines, s2, pc)
+        }
+
+        #[test]
+        fn then_its_connect_to_s3_is_refused_as_sync_conflict_pending() {
+            let (machines, _s2, _pc) = act();
+
+            let connected = pc_connects_to_s3(&machines);
+
+            assert_eq!(
+                connected["error"]["code"], "SYNC_CONFLICT_PENDING",
+                "{connected}"
+            );
+        }
+
+        #[test]
+        fn when_it_syncs_on_s2_again_then_it_lists_its_share_as_shared_first() {
+            let (machines, s2, pc) = act();
+            pc_connects_to_s3(&machines);
+            connect(&machines.pc, &s2, &s2.new_token(&pc));
+
+            machines.pc.ok(&["sync", "now"]);
+
+            assert!(shared_first(&machines.pc).is_some());
+        }
+    }
+
     mod when_the_box_holds_a_copy {
         use super::*;
 

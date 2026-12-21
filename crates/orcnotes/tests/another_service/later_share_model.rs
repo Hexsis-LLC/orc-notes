@@ -74,7 +74,7 @@
 //! A batch of random moves runs the same test, as:
 //!
 //! ```text
-//! ORCNOTES_LATER_CASES=1500 ORCNOTES_LATER_SEED=2004500 ORCNOTES_LATER_THREADS=10 \
+//! ORCNOTES_LATER_CASES=1500 ORCNOTES_LATER_SEED=2006000 ORCNOTES_LATER_THREADS=10 \
 //!   ORCNOTES_LATER_SHRINK=0 ORCNOTES_LATER_MOVES=1 cargo test -p orcnotes \
 //!   --test another_service -- \
 //!   later_share_model::when_more_cases_settle_then_every_invariant_holds --nocapture
@@ -84,8 +84,8 @@
 //! in ten draw them. 1,500 cases take about an hour on 10 threads. Each
 //! batch takes seeds no batch took before: #268's review ran 700000 to
 //! 765999, 820000 to 822999, 900000 to 905089, 950000 to 955999, 970000 to
-//! 970149, 980000 to 982999, 1990000 to 1990019 and 2000000 to 2004499, so
-//! the next starts at 2004500 or above. A failing seed then shrinks alone,
+//! 970149, 980000 to 982999, 1990000 to 1990019 and 2000000 to 2005999, so
+//! the next starts at 2006000 or above. A failing seed then shrinks alone,
 //! with `ORCNOTES_LATER_CASES=1`, its seed, `ORCNOTES_LATER_THREADS=1` and
 //! shrinking on.
 //!
@@ -4508,6 +4508,16 @@ mod found {
         #[test]
         fn when_the_case_of_seed_2003521_moves_then_every_invariant_holds() {
             settles(Case::moving(2003521));
+        }
+
+        /// Seed 2005277 as it draws with moves: the pc, waiting on s2 for
+        /// the mac's share, recorded its own as a later share and moved
+        /// back to s1 before its catch-up reached it, so only the mac raised
+        /// its conflict and the pc's line from s1 was left on the mac alone
+        /// (round 16 prep of #268's review).
+        #[test]
+        fn when_the_case_of_seed_2005277_moves_then_every_invariant_holds() {
+            settles(Case::moving(2005277));
         }
 
         /// Seed 2002005 as it draws with moves.

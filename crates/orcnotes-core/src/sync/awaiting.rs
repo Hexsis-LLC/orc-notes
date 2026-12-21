@@ -66,7 +66,7 @@ const PREFIX: &str = "awaiting:";
 /// The key under which this machine keeps the ID of its own snapshot of a
 /// workspace that another machine's snapshot replaced first: it applies as
 /// nothing when its catch-up reaches it.
-const LOST_PREFIX: &str = "snapshot_lost:";
+pub(crate) const LOST_PREFIX: &str = "snapshot_lost:";
 
 /// Records that the workspace `awaiting.workspace` waits.
 pub fn record(conn: &Connection, awaiting: &Awaiting) -> Result<()> {

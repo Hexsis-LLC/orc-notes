@@ -650,8 +650,9 @@ pub fn before_switch(conn: &Connection) -> Result<BeforeSwitch> {
 
 /// This machine's own operations that the service it's on hasn't sent back
 /// or numbered yet: sent and not back, or conflicting ahead of their
-/// number. Until they're back, this machine doesn't know whether they
-/// conflict there. A stop here keeps some from coming back until it's
+/// number, its own share of a workspace that another machine's replaced
+/// first included, whose conflict only its echo raises here. Until they're
+/// back, this machine doesn't know whether they conflict there. A stop here keeps some from coming back until it's
 /// lifted (round 3 of #251's review, L-2).
 #[derive(Debug, Default)]
 pub struct Unreturned {
@@ -709,11 +710,15 @@ pub fn unreturned(conn: &Connection) -> Result<Unreturned> {
              UNION
              SELECT c.op, w.gid FROM sync_conflicts c
                JOIN workspaces w ON w.id = c.workspace_id
-              WHERE c.number < 0 AND c.seq = 0 AND c.settled_at IS NULL)
+              WHERE c.number < 0 AND c.seq = 0 AND c.settled_at IS NULL
+             UNION
+             SELECT o.op, o.workspace FROM sync_outbox o
+               JOIN sync_state s ON s.key = ?1 || o.op
+              WHERE o.sent_at IS NOT NULL)
           GROUP BY workspace",
     )?;
     let counts = stmt
-        .query_map([], |row| {
+        .query_map([crate::sync::awaiting::LOST_PREFIX], |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
