@@ -1,8 +1,8 @@
 # Plan: Sync the owner's machines through a self-hosted service
 
 - Track: `sync-service`
-- Spec revision: 21
-- Plan revision: 24
+- Spec revision: 22
+- Plan revision: 25
 - Status: proposed
 
 The phases run in order, each on the last, except phase 4, which builds on phase 3's merged code and depends on phase 2 in the graph (below):
@@ -304,6 +304,7 @@ The agents verify the complete track against the approved specification and acce
 
 Pending. The owner pre-approved the plan on 2026-11-30; the orchestrator approves this track under that pre-approval.
 
+- Revision 25, 2026-12-21: spec revision 22 takes in the owner's decision of 2026-12-21, "Conflict, like a return": on a first move to another service, as on a return, what a machine that waited for another machine's snapshot holds beyond it is a `WORKSPACE_SHARED_FIRST` conflict on every machine, settled before the machine's next move ([PR #268](https://github.com/Hexsis-LLC/orc-notes/pull/268)). T6.18, which #268 delivers, builds it; its text is unchanged. Execution 2026-12-17T01-15-20-650Z is superseded at a quiescent boundary, no task running. The graph and every task's text, dependencies, commit groups and commits are unchanged. Approved by the orchestrator under the owner's standing rules.
 - Revision 24, 2026-12-17: spec revision 21 says that coming back to a service a machine was on before, after another one, keeps every machine's own sessions and one owning machine on every database ([#266](https://github.com/Hexsis-LLC/orc-notes/issues/266)). T6.13 and T6.17 are complete, with their commits from execution 2026-12-16T16-44-35-976Z, which is superseded. Phase 6 gains T6.18, #266's fix, in a new commit group, `round-trip-switch`, depending on T6.12 and T6.17, after the other tasks, so T6.14 to T6.16 keep their numbers; the manual verification becomes T6.19. T6.1 to T6.13 and T6.17 keep their text and commits. Approved by the orchestrator under the owner's standing rules.
 - Revision 23, 2026-12-16: spec revision 20 brings FR-041 and AC-036 up to the owner's "Settle first" of 2026-12-16 and the orchestrator's readings of it, as built in [PR #251](https://github.com/Hexsis-LLC/orc-notes/pull/251), adds [#248](https://github.com/Hexsis-LLC/orc-notes/issues/248)'s case, and adds two risks. T6.11 and T6.12 are complete, with their commits from execution 2026-12-15T13-11-32-700Z, which is superseded. Phase 6 gains T6.17, #248's fix, in a new commit group, `moved-session-switch`, depending on T6.9 and T6.12, after the pending tasks, so T6.13 to T6.16 keep their numbers; the manual verification becomes T6.18. T6.1 to T6.12 keep their text and commits. Approved by the orchestrator under the owner's standing rules.
 - Revision 22, 2026-12-15: spec revision 19 says T6.10 gives FR-021's notice for another machine's edit or removal of a pending global, harness, or machine instruction, and phase 7 for a workspace instruction in a linked workspace ([#242](https://github.com/Hexsis-LLC/orc-notes/issues/242)). T7.2 gains replay applying such an edit or removal, the acknowledgement moot, with the notice. T6.9 and T6.10 are complete, with their commits from execution 2026-12-14T13-08-27-929Z, which is superseded. The graph is unchanged. Approved by the orchestrator under the owner's standing rules.

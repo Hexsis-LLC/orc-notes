@@ -4,16 +4,19 @@
   "title": "Sync the owner's machines through a self-hosted service",
   "type": "feature",
   "status": "in_progress",
-  "checkpoint": "executing",
-  "revision": 24,
+  "checkpoint": "ready",
+  "revision": 25,
   "dependencies": [],
   "commits": {
-    "spec": "op:revise-a080a3780608100b5a44244ff05f3191",
-    "plan": "op:revise-a080a3780608100b5a44244ff05f3191",
-    "dependencyContext": "op:revise-a080a3780608100b5a44244ff05f3191"
+    "spec": "op:revise-b4f04888cf558ee0c397a1776eb8c752",
+    "plan": "op:revise-b4f04888cf558ee0c397a1776eb8c752",
+    "dependencyContext": "op:revise-b4f04888cf558ee0c397a1776eb8c752"
   },
   "artifactProgress": [],
-  "operation": {
+  "operation": null,
+  "lastExecution": {
+    "executionId": "2026-12-17T01-15-20-650Z",
+    "journal": "executions/execution-2026-12-17T01-15-20-650Z.json",
     "decisionAuthority": {
       "policyVersion": 1,
       "policy": "ask",
@@ -22,39 +25,10 @@
       "authorization": "Explicit implementation invocation",
       "baseline": "26b543a190116c84592012138f90928f521f0758e77c67cc678556fd8e1687ee"
     },
-    "action": "implement",
-    "checkpoint": "approved",
-    "baseCommit": "8477f6006b100bbc8ad7a7f522b12a5824511711",
-    "expectedCommit": "cadre(implement): start sync-service",
-    "approvedArtifacts": [
-      "executions/execution-2026-12-17T01-15-20-650Z.json",
-      "state.json"
-    ],
-    "artifactProgress": [],
-    "approvedAt": "2026-12-17T01:15:20.650Z",
-    "executionId": "2026-12-17T01-15-20-650Z",
-    "journal": "executions/execution-2026-12-17T01-15-20-650Z.json",
-    "mode": "sequential",
     "approvalMode": "phase",
     "approvalPolicyVersion": 2,
-    "graphDigest": "ddd15751ce68da9f8bf83dfeb5f81837551a12ea13e6058270b74e708405aec3",
-    "planRevision": 24
-  },
-  "lastExecution": {
-    "executionId": "2026-12-16T16-44-35-976Z",
-    "journal": "executions/execution-2026-12-16T16-44-35-976Z.json",
-    "decisionAuthority": {
-      "policyVersion": 1,
-      "policy": "ask",
-      "originExecutionId": "2026-12-16T16-44-35-976Z",
-      "authorizedAt": "2026-12-16T16:44:35.976Z",
-      "authorization": "Explicit implementation invocation",
-      "baseline": "868e5846f543b8f091af7db9a94aa061b8cf37795e9169805ef1b900e2f8e938"
-    },
-    "approvalMode": "phase",
-    "approvalPolicyVersion": 2,
-    "planRevision": 23,
-    "graphDigest": "ba1d90b59d7adffd47ca7602c2a85ff221bf422a03eff71dae0aef71defaa116"
+    "planRevision": 24,
+    "graphDigest": "ddd15751ce68da9f8bf83dfeb5f81837551a12ea13e6058270b74e708405aec3"
   },
   "reviewCycles": [],
   "history": [
@@ -622,6 +596,53 @@
         "approvalPolicyVersion": 2,
         "planRevision": 22,
         "graphDigest": "ecb1a5d32ccc6971c2ed28ae96aafa30809f0cfb8825a720b87ee160542bc613"
+      }
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-b4f04888cf558ee0c397a1776eb8c752",
+      "previousExecution": {
+        "decisionAuthority": {
+          "policyVersion": 1,
+          "policy": "ask",
+          "originExecutionId": "2026-12-17T01-15-20-650Z",
+          "authorizedAt": "2026-12-17T01:15:20.650Z",
+          "authorization": "Explicit implementation invocation",
+          "baseline": "26b543a190116c84592012138f90928f521f0758e77c67cc678556fd8e1687ee"
+        },
+        "action": "implement",
+        "checkpoint": "approved",
+        "baseCommit": "8477f6006b100bbc8ad7a7f522b12a5824511711",
+        "expectedCommit": "cadre(implement): start sync-service",
+        "approvedArtifacts": [
+          "executions/execution-2026-12-17T01-15-20-650Z.json",
+          "state.json"
+        ],
+        "artifactProgress": [],
+        "approvedAt": "2026-12-17T01:15:20.650Z",
+        "executionId": "2026-12-17T01-15-20-650Z",
+        "journal": "executions/execution-2026-12-17T01-15-20-650Z.json",
+        "mode": "sequential",
+        "approvalMode": "phase",
+        "approvalPolicyVersion": 2,
+        "graphDigest": "ddd15751ce68da9f8bf83dfeb5f81837551a12ea13e6058270b74e708405aec3",
+        "planRevision": 24
+      },
+      "previousLastExecution": {
+        "executionId": "2026-12-16T16-44-35-976Z",
+        "journal": "executions/execution-2026-12-16T16-44-35-976Z.json",
+        "decisionAuthority": {
+          "policyVersion": 1,
+          "policy": "ask",
+          "originExecutionId": "2026-12-16T16-44-35-976Z",
+          "authorizedAt": "2026-12-16T16:44:35.976Z",
+          "authorization": "Explicit implementation invocation",
+          "baseline": "868e5846f543b8f091af7db9a94aa061b8cf37795e9169805ef1b900e2f8e938"
+        },
+        "approvalMode": "phase",
+        "approvalPolicyVersion": 2,
+        "planRevision": 23,
+        "graphDigest": "ba1d90b59d7adffd47ca7602c2a85ff221bf422a03eff71dae0aef71defaa116"
       }
     }
   ]
