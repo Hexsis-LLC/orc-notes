@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-f3b89573aca390d2e3cda727a450882d",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "6e0caf96db7aba60c54732a99fe3c6b54d7f784398e44c5bf981748408c60dae",
+  "baseCommit": "b24b705be25810a67b86e4e12490eb7819d20aba",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/sync-unconfirmed-removal-refusal.json",
+      "sha256": "98a214571b7829c9955284f5499eaada153ca65dedf5f2b7d1f81ff4f8895aea"
+    }
+  ]
+}

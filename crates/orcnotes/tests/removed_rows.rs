@@ -768,6 +768,33 @@ mod given_a_conflict_holding_a_later_change_naming_a_status_the_pc_removes {
                 "{message}"
             );
         }
+
+        /// Review round 2 of PR #290: only the removal is in the redo's
+        /// way, and syncing may take it back.
+        #[test]
+        fn given_e1_restored_when_the_pc_redoes_it_then_the_refusal_says_to_sync_and_look_again() {
+            let machines = held();
+            write(&machines.mac, &["entry", "restore", "e1", "--reason", WHY]);
+            machines.sync_all();
+            remove_offline(&machines);
+            let id = conflict_of(&machines, "p1")["id"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+
+            let error = settle_of(&machines, "p1", "--redo")["error"].clone();
+
+            let message = error["message"].as_str().unwrap();
+            assert!(
+                message.contains("this machine's own removal isn't confirmed yet")
+                    && message.contains(&format!(
+                        "run `orcnotes sync now`, then `orcnotes sync show {id}`, before settling"
+                    ))
+                    && !message.contains("put right")
+                    && !message.contains("--drop"),
+                "{message}"
+            );
+        }
     }
 
     #[test]
