@@ -456,6 +456,10 @@ pub struct Error {
     /// rolled its transaction back, so it writes, counts, settles, and
     /// acknowledges nothing (issue #141). Never part of the output itself.
     pub repeat: bool,
+    /// Whether a constraint of the database refused the change: a rewind
+    /// that meets one can't be made ([`crate::sync::undo::rewind`]). Never
+    /// part of the output itself.
+    pub constraint: bool,
 }
 
 /// The hold a refusal is about: its fingerprint, the same for every
@@ -475,6 +479,7 @@ impl Error {
             details: None,
             hold: None,
             repeat: false,
+            constraint: false,
         }
     }
 
@@ -522,7 +527,10 @@ impl From<rusqlite::Error> for Error {
                 "the Orc Notes database stayed busy past the timeout; try the command again",
             );
         }
-        Error::new(ErrorCode::Storage, format!("database error: {error}"))
+        let mut storage = Error::new(ErrorCode::Storage, format!("database error: {error}"));
+        storage.constraint =
+            error.sqlite_error_code() == Some(rusqlite::ErrorCode::ConstraintViolation);
+        storage
     }
 }
 

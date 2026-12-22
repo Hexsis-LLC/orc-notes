@@ -369,7 +369,7 @@ pub fn rewind(
     let ops = unconfirmed(conn, gid)?;
     install(conn)?;
     conn.execute_batch("SAVEPOINT orcnotes_rewind")?;
-    match take_back(conn, &ops) {
+    match or_why(take_back(conn, &ops)) {
         Ok(None) => {
             conn.execute_batch("RELEASE orcnotes_rewind")?;
             Ok(Ok(ops))
@@ -456,7 +456,7 @@ pub fn abandon(conn: &Connection, gid: &str) -> Result<std::result::Result<Vec<S
         }
         Ok(why)
     });
-    match outcome {
+    match or_why(outcome) {
         Ok(None) => {
             conn.execute_batch("RELEASE orcnotes_abandon")?;
             Ok(Ok(unsent.into_iter().map(|(op, _)| op).collect()))
@@ -469,6 +469,15 @@ pub fn abandon(conn: &Connection, gid: &str) -> Result<std::result::Result<Vec<S
             conn.execute_batch("ROLLBACK TO orcnotes_abandon; RELEASE orcnotes_abandon")?;
             Err(error)
         }
+    }
+}
+
+/// Why operations couldn't be taken back, a constraint of the database met
+/// anywhere on the way included (issue #301).
+fn or_why(taken: Result<Option<String>>) -> Result<Option<String>> {
+    match taken {
+        Err(error) if error.constraint => Ok(Some(error.message)),
+        taken => taken,
     }
 }
 
@@ -763,12 +772,12 @@ struct Named {
 /// global instruction's pending row names a session this machine started
 /// ahead of the service's order (sync-service FR-019; review of PR #210,
 /// M1). A row naming it in a column that may be empty keeps its place with
-/// the column emptied; one that must name it is taken out whole. Each is
-/// put back by [`put_back`], naming the row by its global ID, so a row ID
-/// the arrival takes meanwhile never receives it. Why it can't be done, if
-/// it can't: a row it must find again has no global ID, or a name spans
-/// several columns. A row taken out whole that others name, as a
-/// checkpoint's items name it, has them set aside in turn. `gid` is the
+/// the column emptied; one that must name it, by a `NOT NULL` or a `CHECK`,
+/// is taken out whole. Each is put back by [`put_back`], naming the row by
+/// its global ID, so a row ID the arrival takes meanwhile never receives it.
+/// Why it can't be done, if it can't: a row it must find again has no global
+/// ID, or a name spans several columns. A row taken out whole that others
+/// name, as a checkpoint's items name it, has them set aside in turn. `gid` is the
 /// row's global ID, read before its undo log began. A row that `rest`, what
 /// the rewind has still to run, deletes itself isn't kept: another row may
 /// hold its ID by the time it would be put back (issue #295).
@@ -826,13 +835,8 @@ fn set_aside_naming(
             to: to.clone(),
             gid: gid.cloned().unwrap_or_default(),
         }])?;
-        let nullable = !not_null(conn, &child, &from)?;
         for (child_row, kept) in kept {
-            if nullable {
-                conn.execute(
-                    &format!("UPDATE main.\"{child}\" SET \"{from}\" = NULL WHERE rowid = ?1"),
-                    [child_row],
-                )?;
+            if empty(conn, &child, &from, child_row)? {
                 if kept {
                     conn.execute(
                         "INSERT INTO temp.orcnotes_set_aside (tbl, row, whole, refs) VALUES (?1, ?2, NULL, ?3)",
@@ -1052,9 +1056,20 @@ fn rowid_alias(conn: &Connection, table: &str) -> Result<Option<String>> {
 
 /// Forgets the rows set aside whose named rows never came back, once every
 /// operation a rewind took back is applied again: no machine holds what
-/// they named, so they go with it.
+/// they named, so they go with it. A checkpoint whose log mark goes is
+/// marked at its session's last line before it opened, so the next one
+/// doesn't ask again about every line of the session (issue #301).
 pub fn forget_set_aside(conn: &Connection) -> Result<()> {
     install(conn)?;
+    conn.execute(
+        "UPDATE main.checkpoints SET opened_log_mark =
+                (SELECT MAX(l.id) FROM main.log_lines l
+                  WHERE l.session_id = checkpoints.session_id AND l.written_at <= opened_at)
+          WHERE opened_log_mark IS NULL
+            AND id IN (SELECT row FROM temp.orcnotes_set_aside
+                        WHERE tbl = 'checkpoints' AND whole IS NULL)",
+        [],
+    )?;
     conn.execute("DELETE FROM temp.orcnotes_set_aside", [])?;
     Ok(())
 }
@@ -1150,12 +1165,19 @@ fn has_column(conn: &Connection, table: &str, column: &str) -> Result<bool> {
     )?)
 }
 
-fn not_null(conn: &Connection, table: &str, column: &str) -> Result<bool> {
-    Ok(conn.query_row(
-        "SELECT \"notnull\" OR pk > 0 FROM pragma_table_info(?1) WHERE name = ?2",
-        params![table, column],
-        |row| row.get(0),
-    )?)
+/// Empties the column `from` of the row `row` of `table`, if the row may do
+/// without it: not one a `NOT NULL` or a `CHECK` requires, as a checkpoint's
+/// `log_line` item must name its line (issue #301).
+fn empty(conn: &Connection, table: &str, from: &str, row: i64) -> Result<bool> {
+    let emptied = conn.execute(
+        &format!("UPDATE main.\"{table}\" SET \"{from}\" = NULL WHERE rowid = ?1"),
+        [row],
+    );
+    match emptied.map_err(Error::from) {
+        Ok(_) => Ok(true),
+        Err(error) if error.constraint => Ok(false),
+        Err(error) => Err(error),
+    }
 }
 
 /// Applies an undo log: its statements, in order. A row changed since is

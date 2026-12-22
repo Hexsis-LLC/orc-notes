@@ -627,6 +627,129 @@ mod given_a_checkpoint_with_items_naming_a_session_an_unconfirmed_write_started 
     }
 }
 
+/// Issue #301: a `CHECK` requires a reference the column's type lets be
+/// empty, by the row's kind, in a row that a write no rewound operation
+/// wrote made.
+mod given_rows_a_check_makes_name_what_an_unconfirmed_write_made {
+    use super::*;
+
+    /// What this machine's unconfirmed operation `op-made` makes in s1.
+    fn make(tx: &Connection) -> rusqlite::Result<()> {
+        tx.execute_batch(&format!(
+            "INSERT INTO entries (workspace_id, number, session_id, workflow_id, status_id,
+                                  title, version, created_at, updated_at, gid)
+                 VALUES (1, 1, 1, 1, 1, 'Test it', 1, '{AT}', '{AT}', 'gid-e');
+             INSERT INTO fog_items (workspace_id, number, session_id, title, created_at,
+                                    updated_at, gid)
+                 VALUES (1, 1, 1, 'Which way?', '{AT}', '{AT}', 'gid-f');
+             INSERT INTO log_lines (session_id, text, written_at, gid)
+                 VALUES (1, 'It will be done.', '{AT}', 'gid-l');"
+        ))
+    }
+
+    /// The rows naming them: a checkpoint's items, one of them settled, and
+    /// a retro's link.
+    fn named() -> (tempfile::TempDir, Store) {
+        let (dir, mut store) = seeded();
+        let undo_log = recorded(&mut store, make);
+        let conn = store.connection();
+        undo::log_unconfirmed(
+            conn, "op-made", "gid-w", "machine", "log.add", AT, &undo_log,
+        )
+        .unwrap();
+        conn.execute_batch(&format!(
+            "INSERT INTO checkpoints (session_id, number, opened_at, opened_by, opened_write_count, gid)
+                 VALUES (1, 1, '{AT}', 'cadence', 0, 'gid-cp');
+             INSERT INTO checkpoint_items (checkpoint_id, number, kind, entry_id, fog_id,
+                                           log_line_id, outcome, settled_at)
+                 VALUES (1, 1, 'overdue', (SELECT id FROM entries), NULL, NULL, NULL, NULL),
+                        (1, 2, 'open_fog', NULL, (SELECT id FROM fog_items), NULL, NULL, NULL),
+                        (1, 3, 'log_line', NULL, NULL, (SELECT id FROM log_lines), 'no-promise', '{AT}'),
+                        (1, 4, 'friction', NULL, NULL, NULL, NULL, NULL);
+             INSERT INTO retros (session_id, number, summary, since, recorded_at, gid)
+                 VALUES (1, 1, 'It went well.', '{AT}', '{AT}', 'gid-r');
+             INSERT INTO retro_links (retro_id, kind, entry_id)
+                 VALUES (1, 'entry', (SELECT id FROM entries));"
+        ))
+        .unwrap();
+        (dir, store)
+    }
+
+    /// Each checkpoint item and retro link, with what it names.
+    fn naming(conn: &Connection) -> Vec<String> {
+        let mut stmt = conn
+            .prepare(
+                "SELECT i.number || ' ' || COALESCE(e.gid, f.gid, l.gid, '') || ' '
+                        || IFNULL(i.outcome, 'pending')
+                   FROM checkpoint_items i LEFT JOIN entries e ON e.id = i.entry_id
+                   LEFT JOIN fog_items f ON f.id = i.fog_id
+                   LEFT JOIN log_lines l ON l.id = i.log_line_id
+                 UNION ALL
+                 SELECT 'retro ' || e.gid FROM retro_links r JOIN entries e ON e.id = r.entry_id
+                 ORDER BY 1",
+            )
+            .unwrap();
+        stmt.query_map([], |row| row.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    }
+
+    #[test]
+    fn when_it_is_rewound_then_only_what_names_nothing_it_made_stays() {
+        let (_dir, store) = named();
+
+        undo::rewind(store.connection(), "gid-w").unwrap().unwrap();
+
+        assert_eq!(naming(store.connection()), vec!["4  pending"]);
+    }
+
+    #[test]
+    fn when_it_is_rewound_and_made_again_then_each_names_its_row_as_before() {
+        let (_dir, mut store) = named();
+        let before = naming(store.connection());
+        undo::rewind(store.connection(), "gid-w").unwrap().unwrap();
+        store.write(|tx| Ok(make(tx)?)).unwrap();
+
+        undo::put_back(store.connection(), "op-made").unwrap();
+
+        assert_eq!(naming(store.connection()), before);
+    }
+
+    mod when_a_constraint_refuses_to_let_one_be_set_aside {
+        use super::*;
+
+        /// What they name before the rewind and after it, and what the
+        /// rewind answered.
+        fn act() -> (Vec<String>, Vec<String>, Result<(), String>) {
+            let (_dir, store) = named();
+            let conn = store.connection();
+            conn.execute_batch(
+                "CREATE TEMP TRIGGER kept BEFORE DELETE ON main.retro_links
+                 BEGIN SELECT RAISE(ABORT, 'it stays'); END;",
+            )
+            .unwrap();
+            let before = naming(conn);
+            let rewound = undo::rewind(conn, "gid-w").unwrap().map(drop);
+            (before, naming(conn), rewound)
+        }
+
+        #[test]
+        fn then_the_rewind_says_it_cant_be_made() {
+            let (_, _, rewound) = act();
+
+            assert!(rewound.is_err_and(|why| why.contains("it stays")));
+        }
+
+        #[test]
+        fn then_every_row_is_as_before() {
+            let (before, after, _) = act();
+
+            assert_eq!(after, before);
+        }
+    }
+}
+
 /// Issue #292: `op-move` moves an entry out of the status `doing`, and
 /// `op-remove` deletes that status and its transitions; then another
 /// workspace's rows take their IDs.

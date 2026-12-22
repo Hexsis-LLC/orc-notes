@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-010490c38c77db0c381176c964f15a9d",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "dd10e6ff75d7598390419944c8ebde10b7d685d76b7169927f0424985f1eb0f8",
+  "baseCommit": "acfc7b8b40fdfbf1c244bd169516ec8ec68aaea8",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/sync-checkpoint-rewind.json",
+      "sha256": "1c5d762f965eb8ccce6d2904590c5a70639c1ba88d743650e5dedd19dc503c13"
+    }
+  ]
+}

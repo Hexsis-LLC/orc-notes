@@ -584,6 +584,330 @@ mod given_a_pending_instruction_naming_what_the_same_rewind_takes_back {
     }
 }
 
+/// Issue #301: a global instruction's write opens a checkpoint in the pc's
+/// session with an item about a row the pc wrote offline, which the pc's
+/// next sync rewinds beneath the mac's earlier write.
+mod given_a_checkpoint_a_write_outside_the_workspace_opened_about_an_unconfirmed_row {
+    use super::*;
+
+    const LINE: &[&str] = &["log", "add", "I will check it."];
+    const FOG: &[&str] = &["fog", "add", "Which way?"];
+
+    /// The pc's p1 writes `about` offline, then a global instruction, which
+    /// opens the checkpoint c2: the time c1 was settled is set back, past
+    /// the least time between two checkpoints.
+    fn opened(about: &[&str]) -> Machines {
+        let machines = setup();
+        go_offline(&machines.pc);
+        write_in(&machines.pc, "p1", about);
+        open_checkpoint(&machines.pc, "Read the plan.");
+        machines
+    }
+
+    /// An entry whose deadline is an hour away.
+    fn entry() -> Vec<&'static str> {
+        let near = orcnotes_core::clock::seconds_ago(-3600);
+        let mut args = vec!["entry", "add", "Test it", "--workflow", "work"];
+        args.extend(["--status", "todo", "--deadline", near.leak()]);
+        args
+    }
+
+    fn open_checkpoint(pc: &Env, instruction: &str) {
+        pc.sql(
+            "UPDATE checkpoints SET settled_at = '2026-01-01T00:00:00.000Z',
+                    opened_write_count = opened_write_count - 1000",
+        );
+        let add = ["instructions", "add", instruction, "--layer", "global"];
+        write_in(pc, "p1", &[&add[..], &["--cadence", "close"]].concat());
+    }
+
+    /// The items of p1's checkpoint `id`.
+    fn items(pc: &Env, id: &str) -> Vec<Value> {
+        let shown = pc.json(&["checkpoint", "show", id, "--session", "p1"]);
+        shown["data"]["checkpoint"]["items"]
+            .as_array()
+            .unwrap_or_else(|| panic!("no items: {shown}"))
+            .clone()
+    }
+
+    /// [`items`], each by its ID and text.
+    fn listed(pc: &Env, id: &str) -> Vec<String> {
+        let line = |item: &Value| {
+            let text = |field: &str| item[field].as_str().unwrap().to_owned();
+            format!("{} {}", text("id"), text("text"))
+        };
+        items(pc, id).iter().map(line).collect()
+    }
+
+    fn settle_item(pc: &Env, item: &str, outcome: &str) {
+        let mut args = vec!["checkpoint", "settle", item, "--outcome", outcome];
+        if ["on-track", "still-open"].contains(&outcome) {
+            args.extend(["--note", "It waits on the mac."]);
+        }
+        write_in(pc, "p1", &args);
+    }
+
+    /// The mac's line reaches the service first, and every machine syncs
+    /// again after the pc's rewind.
+    fn rewind(machines: &Machines) {
+        write(&machines.mac, &["log", "add", "Before it."]);
+        machines.sync_all();
+        machines.sync_all();
+    }
+
+    macro_rules! about {
+        ($module:ident, $about:expr, $outcome:expr, $resolve:expr) => {
+            mod $module {
+                use super::*;
+
+                /// The machines after the rewind, and the checkpoint's items
+                /// before it, once `settle` ran.
+                fn act(settle: impl Fn(&Env)) -> (Machines, Vec<Value>) {
+                    let machines = opened($about);
+                    settle(&machines.pc);
+                    let before = items(&machines.pc, "c2");
+                    rewind(&machines);
+                    (machines, before)
+                }
+
+                #[test]
+                fn then_the_workspaces_sync_goes_on() {
+                    let (machines, _) = act(|_| {});
+
+                    assert_eq!(stopped(&machines.pc), json!([]));
+                }
+
+                #[test]
+                fn then_the_checkpoint_has_the_same_items() {
+                    let (machines, before) = act(|_| {});
+
+                    assert_eq!(items(&machines.pc, "c2"), before);
+                }
+
+                #[test]
+                fn then_the_agent_can_settle_it_and_write_on() {
+                    let (machines, _) = act(|_| {});
+
+                    settle_item(&machines.pc, "c2.1", $outcome);
+                    settle_item(&machines.pc, "c2.2", "none");
+
+                    write_in(&machines.pc, "p1", LINE);
+                }
+
+                #[test]
+                fn given_the_item_settled_then_it_stays_settled_the_same_way() {
+                    let (machines, before) = act(|pc| settle_item(pc, "c2.1", $outcome));
+
+                    assert_eq!(items(&machines.pc, "c2"), before);
+                }
+
+                #[test]
+                fn given_the_item_settled_by_a_write_then_it_names_the_same_write() {
+                    let (machines, before) = act(|pc| {
+                        let subject = items(pc, "c2")[0]["subject"].clone();
+                        let subject = subject.as_str().unwrap_or_default();
+                        let resolve: Vec<&str> = $resolve
+                            .iter()
+                            .map(|arg| if *arg == "SUBJECT" { subject } else { *arg })
+                            .collect();
+                        write_in(pc, "p1", &resolve);
+                        assert_eq!(items(pc, "c2")[0]["state"], "settled");
+                    });
+
+                    assert_eq!(items(&machines.pc, "c2"), before);
+                }
+            }
+        };
+    }
+
+    about!(
+        when_a_log_line_is_rewound,
+        LINE,
+        "no-promise",
+        [
+            "checkpoint",
+            "settle",
+            "c2.1",
+            "--outcome",
+            "follow-up",
+            "--follow-up",
+            "Check it",
+            "--follow-up-next",
+            "Check it.",
+            "--follow-up-by",
+            "agent",
+            "--follow-up-workflow",
+            "work",
+            "--follow-up-status",
+            "todo"
+        ]
+    );
+    about!(
+        when_an_entry_is_rewound,
+        &entry(),
+        "on-track",
+        ["entry", "deadline", "clear", "SUBJECT", "--reason", WHY]
+    );
+    about!(
+        when_a_fog_item_is_rewound,
+        FOG,
+        "still-open",
+        ["fog", "dismiss", "SUBJECT", "--reason", WHY]
+    );
+
+    /// The mac's o1, in a workspace the pc doesn't link, starts after the
+    /// pc's rewind.
+    fn receives_another_workspace(machines: &Machines) -> bool {
+        let Machines { mac, pc, .. } = machines;
+        in_other_repo(mac, &["init"]);
+        in_other_repo(mac, &["session", "start", "o1", "--harness", "codex"]);
+        mac.ok(&["sync", "now"]);
+        pc.run(&["sync", "now"]);
+        let copies = std::fs::read_dir(pc.data.join("sync").join("machines"));
+        copies
+            .unwrap()
+            .map(|dir| dir.unwrap().path().join("orcnotes.db"))
+            .filter(|path| path.exists())
+            .any(|path| {
+                open(&path)
+                    .query_row(
+                        "SELECT EXISTS (SELECT 1 FROM sessions WHERE name = 'o1')",
+                        [],
+                        |row| row.get(0),
+                    )
+                    .unwrap()
+            })
+    }
+
+    #[test]
+    fn when_the_row_is_rewound_then_another_workspace_still_syncs() {
+        let machines = opened(LINE);
+        rewind(&machines);
+
+        assert!(receives_another_workspace(&machines));
+    }
+
+    /// A constraint the rewind can't get past, which no table has: nothing
+    /// may delete a checkpoint's item.
+    mod when_the_item_cant_be_set_aside {
+        use super::*;
+
+        fn act() -> (Machines, Vec<Value>) {
+            let machines = opened(LINE);
+            machines.pc.sql(
+                "CREATE TRIGGER kept BEFORE DELETE ON checkpoint_items
+                 BEGIN SELECT RAISE(ABORT, 'it stays'); END",
+            );
+            let before = items(&machines.pc, "c2");
+            rewind(&machines);
+            (machines, before)
+        }
+
+        #[test]
+        fn then_the_workspaces_sync_stops_saying_why() {
+            let (machines, _) = act();
+
+            let status = machines.pc.json(&["sync", "status"]);
+            let stopped = &status["data"]["stopped_workspaces"];
+            assert_eq!(stopped[0]["workspace"], "repo");
+            assert!(stopped.to_string().contains("it stays"), "{stopped}");
+        }
+
+        #[test]
+        fn then_another_workspace_still_syncs() {
+            assert!(receives_another_workspace(&act().0));
+        }
+
+        #[test]
+        fn then_the_checkpoint_is_as_it_was() {
+            let (machines, before) = act();
+
+            assert_eq!(items(&machines.pc, "c2"), before);
+        }
+    }
+
+    /// The line names e1, which the mac deleted first, so it comes back in
+    /// a sync conflict; p1 answered for an older line in c2 before.
+    mod when_the_line_comes_back_in_a_conflict {
+        use super::*;
+
+        fn act(settled: bool) -> Machines {
+            let machines = setup();
+            let pc = &machines.pc;
+            write_in(pc, "p1", &["log", "add", "An older line."]);
+            open_checkpoint(pc, "Read the plan.");
+            settle_item(pc, "c2.1", "no-promise");
+            settle_item(pc, "c2.2", "none");
+            machines.sync_all();
+            go_offline(pc);
+            write_in(pc, "p1", &["log", "add", "About e1.", "--entry", "e1"]);
+            open_checkpoint(pc, "Read it again.");
+            if settled {
+                settle_item(pc, "c3.1", "no-promise");
+                settle_item(pc, "c3.2", "none");
+            }
+            delete_e1(&machines);
+            machines.sync_all();
+            machines
+        }
+
+        /// What the checkpoint after c3 asks about, once c3 is settled.
+        fn asked_next(machines: &Machines) -> Vec<String> {
+            settle_item(&machines.pc, "c3.2", "none");
+            open_checkpoint(&machines.pc, "Read it once more.");
+            listed(&machines.pc, "c4")
+        }
+
+        const FRICTION: &str = "Any friction since the last check?";
+
+        #[test]
+        fn then_the_checkpoint_keeps_its_other_item() {
+            assert_eq!(
+                listed(&act(false).pc, "c3"),
+                vec![format!("c3.2 {FRICTION}")]
+            );
+        }
+
+        #[test]
+        fn given_it_was_settled_then_its_other_item_is_pending_until_the_conflict_is_settled() {
+            let machines = act(true);
+
+            assert_eq!(items(&machines.pc, "c3")[0]["state"], "pending");
+        }
+
+        #[test]
+        fn given_the_conflict_dropped_then_the_next_checkpoint_asks_about_no_older_line() {
+            let machines = act(true);
+            assert_eq!(settle(&machines, "--drop")["ok"], true);
+
+            assert_eq!(asked_next(&machines), vec![format!("c4.1 {FRICTION}")]);
+        }
+
+        #[test]
+        fn given_the_conflict_redone_then_the_next_checkpoint_asks_about_the_line() {
+            let machines = act(false);
+            write(&machines.mac, &["entry", "restore", "e1", "--reason", WHY]);
+            machines.sync_all();
+            assert_eq!(settle(&machines, "--redo")["ok"], true);
+
+            assert_eq!(
+                asked_next(&machines),
+                vec!["c4.1 About e1.".to_owned(), format!("c4.2 {FRICTION}")]
+            );
+        }
+
+        #[test]
+        fn given_it_was_settled_and_the_conflict_redone_then_it_is_settled_again() {
+            let machines = act(true);
+            write(&machines.mac, &["entry", "restore", "e1", "--reason", WHY]);
+            machines.sync_all();
+            assert_eq!(settle(&machines, "--redo")["ok"], true);
+
+            write_in(&machines.pc, "p1", LINE);
+        }
+    }
+}
+
 /// Issue #277: the pc's change names what the mac took away first.
 mod given_a_change_naming_what_another_machine_took_away {
     use super::*;
