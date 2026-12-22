@@ -183,6 +183,14 @@ fn commands(listed: &Listed, holdings: &Holdings) -> Vec<String> {
 
 fn to_json(listed: &Listed, holdings: &Holdings) -> Value {
     let conflict = &listed.conflict;
+    // Why only the drop is left, beside the refusal of what conflicted.
+    let message = match conflict.removed_unsaid() {
+        Some(removed) => format!(
+            "{}; and it can't be redone, as it holds an operation that names {removed}, which never comes back",
+            conflict.refusal()
+        ),
+        None => conflict.refusal(),
+    };
     json!({
         "id": conflict.id(),
         "workspace": conflict.workspace_name,
@@ -190,7 +198,7 @@ fn to_json(listed: &Listed, holdings: &Holdings) -> Value {
         "machine": machine_of(holdings, conflict),
         "kind": conflict.kind,
         "code": conflict.code,
-        "message": conflict.refusal(),
+        "message": message,
         "held": conflict.held.iter().map(|held| json!({"op": held.op, "kind": held.kind})).collect::<Vec<_>>(),
         "raised_at": conflict.raised_at,
         "settled": conflict.settled_at.as_ref().map(|at| json!({
@@ -300,6 +308,14 @@ fn to_text(listed: &Listed, shown: &Value) -> String {
         lines.push(format!("  settle: {}", commands.join(" or ")));
         if conflict.is_taken_name() {
             lines.push("  then start the session under another name".to_owned());
+        } else if conflict.removed.is_some() {
+            let why = conflict
+                .removed_unsaid()
+                .map(|removed| format!(", as it holds an operation that names {removed}"))
+                .unwrap_or_default();
+            lines.push(format!(
+                "  it can't be redone{why}: drop it, then make the change again on what's there now"
+            ));
         }
     }
     lines.join("\n")
@@ -398,6 +414,23 @@ pub fn settle(id: &str, redo: bool, reason: &str, ctx: &mut Context) -> CommandR
             format!(
                 "{id} holds this machine's start of the session '{}', whose name another machine's session holds, deleted or not, so it never applies and can't be redone; run `orcnotes sync settle {id} --drop --reason <why>`, then start the session under another name",
                 conflict.session_name.as_deref().unwrap_or("?")
+            ),
+        )
+        .with_details(json!({ "conflict": id, "session": conflict.session_name }))
+        .into());
+    }
+    if redo && let Some(removed) = &conflict.removed {
+        let later = match conflict.held.len() - 1 {
+            0 => String::new(),
+            n => format!(
+                ", letting go the {n} later {} held with it, which `orcnotes sync show {id}` lists",
+                if n == 1 { "operation" } else { "operations" }
+            ),
+        };
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            format!(
+                "{id} holds an operation that names {removed}. What was deleted, removed or merged never comes back, so the operation never applies and can't be redone; run `orcnotes sync settle {id} --drop --reason <why>`{later}, then make the change again on what's there now"
             ),
         )
         .with_details(json!({ "conflict": id, "session": conflict.session_name }))

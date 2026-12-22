@@ -120,6 +120,11 @@ impl Drop for Recording<'_> {
 /// changed since (review of PR #210, L), and a delete the insert that puts
 /// the row back, with an update of every column after it in case one of
 /// the database's own triggers changes the row it inserts.
+///
+/// A delete is logged after it, once its foreign keys have acted: the rows
+/// it cascades to, and those it clears a reference in, are logged before
+/// it, so the undo, newest first, puts the row back before the rows that
+/// name it (issue #271).
 fn install(conn: &Connection) -> Result<()> {
     let installed: bool = conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM temp.sqlite_master WHERE name = 'orcnotes_undo_on')",
@@ -192,7 +197,7 @@ fn install(conn: &Connection) -> Result<()> {
              CREATE TEMP TRIGGER \"orcnotes_undo_update_{table}\" AFTER UPDATE ON main.\"{table}\" {when} AND ({any_changed})
              BEGIN INSERT INTO {LOG} (statement)
                  VALUES ('UPDATE main.\"{table}\" SET ' || substr({changed}, 3) || ' WHERE rowid = ' || NEW.rowid); END;
-             CREATE TEMP TRIGGER \"orcnotes_undo_delete_{table}\" BEFORE DELETE ON main.\"{table}\" {when}
+             CREATE TEMP TRIGGER \"orcnotes_undo_delete_{table}\" AFTER DELETE ON main.\"{table}\" {when}
              BEGIN INSERT INTO {LOG} (statement)
                  VALUES ('INSERT INTO main.\"{table}\" (rowid, {names}) VALUES (' || OLD.rowid || ', ' || {values} || '); '
                          || 'UPDATE main.\"{table}\" SET ' || {old} || ' WHERE rowid = ' || OLD.rowid); END;",
@@ -893,6 +898,24 @@ fn run_undo(conn: &Connection, statement: &str) -> rusqlite::Result<()> {
         )?;
     }
     conn.execute_batch(statement)
+}
+
+/// Whether a rewind here would take back the insert of the row `rowid` of
+/// `table`: an operation of this machine the service hasn't numbered made
+/// it, itself or as a settle that applied again what its conflict held. Its
+/// undo log goes once it's confirmed, and the row is then final. A log that
+/// can't be read takes nothing back.
+pub fn takes_back(conn: &Connection, table: &str, rowid: i64) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (
+             SELECT 1 FROM sync_undo u,
+                    json_each(CASE WHEN json_valid(u.undo) THEN u.undo ELSE '[]' END) s
+              WHERE s.value = ?1)",
+        [format!(
+            "DELETE FROM main.\"{table}\" WHERE rowid = {rowid}"
+        )],
+        |row| row.get(0),
+    )?)
 }
 
 /// Confirms this machine's operation `op`: the service numbered it `seq`,

@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-4efeeb7d6c0c33e1b9b1fa7b77cb9e28",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "1bede803426c6949e4d6905c4c0868da13d446fca14d159361dd22dfd6da9fbe",
+  "baseCommit": "7323f53a742a23b913957d268116c425a26f2fb5",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/sync-removed-workflow-rows.json",
+      "sha256": "d39b9d97a9234ac0b4c62bc0b5fc27166a5f447eda4ef8adc7e2100329ec9eb7"
+    }
+  ]
+}

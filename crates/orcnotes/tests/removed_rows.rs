@@ -1,0 +1,996 @@
+//! A status or workflow one machine removes while another writes, in a
+//! linked workspace (sync-service FR-019, FR-020; ADR 0028; issues #271 and
+//! #277), through the in-process sync service: the mac, whose workspace
+//! `repo` is, with the session s1; the pc, which links it, with the session
+//! p1; and the box, which holds it in its read-only copy of the mac.
+//!
+//! A write that doesn't touch what went stays, and so does the removal: a
+//! machine rewinds its own removal beneath an earlier arrival. One that
+//! names what went is a sync conflict that says what took it away, which
+//! only a drop settles.
+
+mod support;
+
+use serde_json::{Value, json};
+use support::Env;
+use support::sync_service::SyncService;
+
+const WHY: &str = "The other machine took it away.";
+
+/// The changes that take a row away, each with what it leaves: an unused
+/// workflow; one with an entry; and a status with an entry, removed or
+/// merged.
+const DELETE_EMPTY: &[&str] = &["workflow", "delete", "spare"];
+const DELETE: &[&str] = &[
+    "workflow",
+    "delete",
+    "side",
+    "--move-to",
+    "work:todo",
+    "--reason",
+    WHY,
+];
+const REMOVE: &[&str] = &[
+    "workflow",
+    "status",
+    "remove",
+    "side",
+    "held",
+    "--move-to",
+    "open",
+    "--reason",
+    WHY,
+];
+const MERGE: &[&str] = &[
+    "workflow", "status", "merge", "side", "held", "--into", "open", "--reason", WHY,
+];
+
+/// A change of the status `held`, which the removals above take away.
+const SET_GROUP: &[&str] = &[
+    "workflow", "status", "set", "side", "held", "--group", "todo",
+];
+
+/// Issue #271: the service orders one machine's log line before the other's
+/// removal, which the other machine rewinds beneath the line.
+mod given_a_removal_the_service_orders_after_the_other_machines_line {
+    use super::*;
+
+    /// `$remover` makes the change `$removal` before it receives the line
+    /// `$writer` wrote, and every machine catches up.
+    macro_rules! race {
+        ($module:ident, $remover:ident, $writer:ident, $removal:expr) => {
+            mod $module {
+                use super::*;
+
+                fn act() -> Machines {
+                    let machines = setup();
+                    write(&machines.$writer, &["log", "add", "Before the removal."]);
+                    write(&machines.$remover, $removal);
+                    machines.sync_all();
+                    machines
+                }
+
+                #[test]
+                fn then_every_machine_still_takes_writes_to_the_workspace() {
+                    let machines = act();
+
+                    assert_eq!(refused_writes(&machines), Vec::<Value>::new());
+                }
+
+                #[test]
+                fn then_every_database_holds_the_line_and_the_removal() {
+                    let machines = act();
+
+                    assert_eq!(
+                        holding(&machines, &["Before the removal."], $removal),
+                        vec![(true, true); 3]
+                    );
+                }
+
+                #[test]
+                fn then_every_database_holds_the_workspace_alike() {
+                    assert_eq!(differences(&act()), Vec::<String>::new());
+                }
+            }
+        };
+    }
+
+    race!(
+        when_the_pc_deletes_an_unused_workflow,
+        pc,
+        mac,
+        DELETE_EMPTY
+    );
+    race!(
+        when_the_mac_deletes_an_unused_workflow,
+        mac,
+        pc,
+        DELETE_EMPTY
+    );
+    race!(
+        when_the_pc_deletes_a_workflow_moving_its_entry,
+        pc,
+        mac,
+        DELETE
+    );
+    race!(when_the_pc_removes_a_status, pc, mac, REMOVE);
+    race!(when_the_pc_merges_a_status, pc, mac, MERGE);
+
+    /// Both machines wrote several operations offline, the removal among
+    /// the pc's, and the mac's reach the service first.
+    macro_rules! backlog {
+        ($module:ident, $removal:expr) => {
+            mod $module {
+                use super::*;
+
+                const LINES: [&str; 4] = ["Mac one.", "Mac two.", "Pc one.", "Pc two."];
+
+                fn act() -> Machines {
+                    let machines = setup();
+                    let Machines { mac, pc, .. } = &machines;
+                    go_offline(mac);
+                    go_offline(pc);
+                    write(mac, &["log", "add", LINES[0]]);
+                    write(pc, &["log", "add", LINES[2]]);
+                    write(pc, $removal);
+                    write(pc, &["log", "add", LINES[3]]);
+                    write(mac, &["log", "add", LINES[1]]);
+                    machines.sync_all();
+                    machines
+                }
+
+                #[test]
+                fn then_every_machine_still_takes_writes_to_the_workspace() {
+                    let machines = act();
+
+                    assert_eq!(refused_writes(&machines), Vec::<Value>::new());
+                }
+
+                #[test]
+                fn then_every_database_holds_every_line_and_the_removal() {
+                    let machines = act();
+
+                    assert_eq!(holding(&machines, &LINES, $removal), vec![(true, true); 3]);
+                }
+
+                #[test]
+                fn then_every_database_holds_the_workspace_alike() {
+                    assert_eq!(differences(&act()), Vec::<String>::new());
+                }
+            }
+        };
+    }
+
+    backlog!(
+        when_the_pc_deletes_a_workflow_among_other_offline_writes,
+        DELETE
+    );
+    backlog!(
+        when_the_pc_merges_a_status_among_other_offline_writes,
+        MERGE
+    );
+}
+
+/// Issue #277: the pc's change names what the mac took away first.
+mod given_a_change_naming_what_another_machine_took_away {
+    use super::*;
+
+    const ADD_ENTRY: &[&str] = &[
+        "entry",
+        "add",
+        "Check the parser",
+        "--workflow",
+        "side",
+        "--status",
+        "held",
+    ];
+    /// It names the status alone, not the workflow.
+    const MOVE_ENTRY: &[&str] = &["entry", "status", "e12", "held"];
+    const FOLLOW_UP: &[&str] = &[
+        "log",
+        "add",
+        "Read the parser.",
+        "--follow-up",
+        "Check the parser",
+        "--follow-up-next",
+        "Run it",
+        "--follow-up-by",
+        "agent",
+        "--follow-up-workflow",
+        "side",
+        "--follow-up-status",
+        "held",
+    ];
+
+    /// The mac makes the change `$removal`; before receiving it, the pc
+    /// makes `$change`, naming what went, and a line after it; and every
+    /// machine catches up. The conflict has the code `$code`, and its
+    /// refusal says `$says`.
+    macro_rules! names {
+        ($module:ident, $removal:expr, $change:expr, $code:expr, $says:expr) => {
+            mod $module {
+                use super::*;
+
+                fn act() -> Machines {
+                    let machines = setup();
+                    write(&machines.mac, $removal);
+                    write(&machines.pc, $change);
+                    write(&machines.pc, &["log", "add", "Written after it."]);
+                    machines.sync_all();
+                    machines
+                }
+
+                #[test]
+                fn then_every_machine_lists_it_by_its_code_saying_what_took_it_away() {
+                    let machines = act();
+
+                    let listed: Vec<(Value, bool)> = [&machines.mac, &machines.pc, &machines.bx]
+                        .into_iter()
+                        .flat_map(conflicts)
+                        .map(|conflict| {
+                            let says = conflict["message"].as_str().unwrap().contains($says);
+                            (conflict["code"].clone(), says)
+                        })
+                        .collect();
+                    assert_eq!(
+                        listed,
+                        vec![(json!($code), true); 3],
+                        "{:?}",
+                        conflicts(&machines.pc)
+                    );
+                }
+
+                #[test]
+                fn then_the_pc_is_offered_only_the_drop() {
+                    let machines = act();
+
+                    let conflict = the_conflict(&machines);
+                    assert_eq!(
+                        conflict["commands"],
+                        json!([format!(
+                            "orcnotes sync settle {} --drop --reason <why>",
+                            conflict["id"].as_str().unwrap()
+                        )])
+                    );
+                }
+
+                #[test]
+                fn when_the_pc_redoes_it_then_the_refusal_says_what_took_it_away() {
+                    let machines = act();
+
+                    let error = settle(&machines, "--redo")["error"].clone();
+
+                    assert_eq!(error["code"], "INVALID_INPUT", "{error}");
+                    assert!(
+                        error["message"].as_str().unwrap().contains($says),
+                        "{error}"
+                    );
+                }
+
+                #[test]
+                fn when_the_pc_drops_it_then_no_machine_lists_a_conflict() {
+                    let machines = act();
+
+                    settle(&machines, "--drop");
+                    machines.sync_all();
+
+                    let listed: Vec<Value> = [&machines.mac, &machines.pc, &machines.bx]
+                        .into_iter()
+                        .flat_map(conflicts)
+                        .collect();
+                    assert_eq!(listed, Vec::<Value>::new());
+                }
+
+                #[test]
+                fn when_the_pc_drops_it_then_every_database_holds_the_workspace_alike() {
+                    let machines = act();
+
+                    settle(&machines, "--drop");
+                    machines.sync_all();
+
+                    assert_eq!(differences(&machines), Vec::<String>::new());
+                }
+            }
+        };
+    }
+
+    names!(
+        when_a_status_it_regroups_was_merged,
+        MERGE,
+        SET_GROUP,
+        "STATUS_NOT_FOUND",
+        "merged into 'open'"
+    );
+    names!(
+        when_a_status_it_regroups_was_removed,
+        REMOVE,
+        SET_GROUP,
+        "STATUS_NOT_FOUND",
+        "removed, its entries moved to 'open'"
+    );
+    names!(
+        when_a_workflow_it_changes_was_deleted,
+        DELETE,
+        SET_GROUP,
+        "WORKFLOW_NOT_FOUND",
+        "workflow 'side'"
+    );
+    names!(
+        when_an_entry_moves_to_a_status_of_a_deleted_workflow,
+        DELETE,
+        MOVE_ENTRY,
+        "STATUS_NOT_FOUND",
+        "deleted with its workflow 'side'"
+    );
+    names!(
+        when_an_entry_is_added_in_a_merged_status,
+        MERGE,
+        ADD_ENTRY,
+        "STATUS_NOT_FOUND",
+        "merged into 'open'"
+    );
+    names!(
+        when_a_follow_up_is_added_in_a_removed_status,
+        REMOVE,
+        FOLLOW_UP,
+        "STATUS_NOT_FOUND",
+        "removed, its entries moved to 'open'"
+    );
+}
+
+/// A conflict over something else holds a later change that names what went
+/// since: a redo would be refused at that change every time.
+mod given_a_conflict_holding_a_later_change_naming_a_merged_status {
+    use super::*;
+
+    fn act() -> Machines {
+        let machines = setup();
+        delete_e1(&machines);
+        write(&machines.mac, MERGE);
+        write_about_e1_and_held(&machines);
+        machines.sync_all();
+        machines
+    }
+
+    #[test]
+    fn when_the_pc_redoes_it_then_the_refusal_says_what_took_it_away() {
+        let error = settle(&act(), "--redo")["error"].clone();
+
+        assert!(
+            error["message"]
+                .as_str()
+                .unwrap()
+                .contains("merged into 'open'"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn then_every_machine_lists_it_with_its_own_refusal_and_what_took_the_status_away() {
+        let machines = act();
+
+        let said: Vec<(bool, usize)> = [&machines.mac, &machines.pc, &machines.bx]
+            .into_iter()
+            .flat_map(conflicts)
+            .map(|conflict| {
+                let message = conflict["message"].as_str().unwrap();
+                (
+                    message.contains("e1 is deleted"),
+                    message.matches("merged into 'open'").count(),
+                )
+            })
+            .collect();
+        assert_eq!(said, vec![(true, 1); 3], "{:?}", conflicts(&machines.pc));
+    }
+
+    #[test]
+    fn then_the_pc_reads_what_took_the_status_away_once() {
+        let text = act().pc.ok(&["sync", "show"]).stdout;
+
+        assert_eq!(text.matches("merged into 'open'").count(), 1, "{text}");
+    }
+}
+
+/// The conflict's own refusal says what took the row away.
+mod given_a_conflict_over_a_change_naming_a_merged_status {
+    use super::*;
+
+    fn act() -> Machines {
+        let machines = setup();
+        write(&machines.mac, MERGE);
+        write(&machines.pc, SET_GROUP);
+        machines.sync_all();
+        machines
+    }
+
+    #[test]
+    fn then_the_pc_reads_what_took_the_status_away_once() {
+        let text = act().pc.ok(&["sync", "show"]).stdout;
+
+        assert_eq!(text.matches("merged into 'open'").count(), 1, "{text}");
+    }
+
+    #[test]
+    fn then_its_message_says_what_took_the_status_away_once() {
+        let conflict = the_conflict(&act());
+
+        let message = conflict["message"].as_str().unwrap();
+        assert_eq!(
+            message.matches("merged into 'open'").count(),
+            1,
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn when_its_session_writes_then_the_refusal_says_what_took_the_status_away_once() {
+        let error = attempt(&act().pc, &["log", "add", "Written later."])["error"].clone();
+
+        let message = error["message"].as_str().unwrap();
+        assert_eq!(
+            message.matches("merged into 'open'").count(),
+            1,
+            "{message}"
+        );
+    }
+}
+
+/// Review round 1 of PR #290: the pc's own removal isn't final until the
+/// service numbers it, as it may itself conflict where it's ordered, and
+/// the row is back.
+mod given_a_conflict_holding_a_later_change_naming_a_status_the_pc_removes {
+    use super::*;
+
+    /// p1's conflict over e1 holds its later change of `held`, and the pc
+    /// has a second session, p2.
+    fn held() -> Machines {
+        let machines = setup();
+        machines
+            .pc
+            .ok(&["session", "start", "p2", "--harness", "codex"]);
+        machines.pc.ack_pending("p2");
+        delete_e1(&machines);
+        write_about_e1_and_held(&machines);
+        machines.sync_all();
+        machines
+    }
+
+    /// The pc's p2 removes `held` while the pc can't reach the service.
+    fn remove_offline(machines: &Machines) {
+        go_offline(&machines.pc);
+        write_in(&machines.pc, "p2", REMOVE);
+        go_offline(&machines.pc);
+    }
+
+    mod when_the_service_has_not_numbered_the_removal {
+        use super::*;
+
+        #[test]
+        fn then_the_pc_is_offered_the_redo_and_the_drop() {
+            let machines = held();
+
+            remove_offline(&machines);
+
+            assert_eq!(offered(&machines), ["--redo", "--drop"]);
+        }
+
+        #[test]
+        fn when_the_pc_redoes_it_then_the_refusal_leaves_both_settles() {
+            let machines = held();
+            remove_offline(&machines);
+
+            let error = settle_of(&machines, "p1", "--redo")["error"].clone();
+
+            let message = error["message"].as_str().unwrap();
+            assert!(
+                message.contains("redo it again") && !message.contains("never comes back"),
+                "{message}"
+            );
+        }
+
+        /// Review round 2 of PR #290: only the removal is in the redo's
+        /// way, and syncing may take it back.
+        #[test]
+        fn given_e1_restored_when_the_pc_redoes_it_then_the_refusal_says_to_sync_and_look_again() {
+            let machines = held();
+            write(&machines.mac, &["entry", "restore", "e1", "--reason", WHY]);
+            machines.sync_all();
+            remove_offline(&machines);
+            let id = conflict_of(&machines, "p1")["id"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+
+            let error = settle_of(&machines, "p1", "--redo")["error"].clone();
+
+            let message = error["message"].as_str().unwrap();
+            assert!(
+                message.contains("this machine's own removal isn't confirmed yet")
+                    && message.contains(&format!(
+                        "run `orcnotes sync now`, then `orcnotes sync show {id}`, before settling"
+                    ))
+                    && !message.contains("put right")
+                    && !message.contains("--drop"),
+                "{message}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_the_service_numbers_the_removal_then_the_pc_is_offered_only_the_drop() {
+        let machines = held();
+        remove_offline(&machines);
+
+        machines.sync_all();
+
+        assert_eq!(offered(&machines), ["--drop"]);
+    }
+
+    #[test]
+    fn when_the_removal_conflicts_itself_then_the_pc_is_offered_the_redo_and_the_drop() {
+        let machines = held();
+        write(
+            &machines.mac,
+            &[
+                "workflow",
+                "status",
+                "remove",
+                "side",
+                "open",
+                "--move-to",
+                "held",
+                "--reason",
+                WHY,
+            ],
+        );
+        remove_offline(&machines);
+
+        machines.sync_all();
+
+        assert_eq!(offered(&machines), ["--redo", "--drop"]);
+    }
+
+    /// The removal is numbered, but waited in a conflict of p2's, whose
+    /// redo applied it and isn't numbered: rewinding that redo takes the
+    /// removal back too.
+    mod given_the_removal_waited_in_a_conflict_the_pc_redoes {
+        use super::*;
+
+        fn redone_offline() -> Machines {
+            let machines = setup();
+            let Machines { mac, pc, .. } = &machines;
+            pc.ok(&["session", "start", "p2", "--harness", "codex"]);
+            pc.ack_pending("p2");
+            delete_e1(&machines);
+            write_about_e1_and_held(&machines);
+            write_in(
+                pc,
+                "p2",
+                &[
+                    "log",
+                    "add",
+                    "Also about e1.",
+                    "--entry",
+                    "e1",
+                    "--no-promise",
+                ],
+            );
+            write_in(pc, "p2", REMOVE);
+            machines.sync_all();
+            write(mac, &["entry", "restore", "e1", "--reason", WHY]);
+            machines.sync_all();
+            go_offline(pc);
+            let redone = settle_of(&machines, "p2", "--redo");
+            assert_eq!(redone["ok"], true, "{redone}");
+            go_offline(pc);
+            machines
+        }
+
+        #[test]
+        fn when_the_service_has_not_numbered_the_redo_then_the_pc_is_offered_both_settles() {
+            let machines = redone_offline();
+
+            assert_eq!(offered(&machines), ["--redo", "--drop"]);
+        }
+
+        #[test]
+        fn when_the_service_numbers_the_redo_then_the_pc_is_offered_only_the_drop() {
+            let machines = redone_offline();
+
+            machines.sync_all();
+
+            assert_eq!(offered(&machines), ["--drop"]);
+        }
+    }
+}
+
+/// The mac drops and deletes e1.
+fn delete_e1(machines: &Machines) {
+    let mac = &machines.mac;
+    write(mac, &["entry", "status", "e1", "dropped", "--reason", WHY]);
+    write(mac, &["entry", "delete", "e1", "--reason", WHY]);
+}
+
+/// The pc's p1 writes a line about e1, then changes `side`'s `held`.
+fn write_about_e1_and_held(machines: &Machines) {
+    let pc = &machines.pc;
+    write(pc, &["log", "add", "About e1.", "--entry", "e1"]);
+    write(pc, SET_GROUP);
+}
+
+/// The settles the pc is offered for p1's conflict.
+fn offered(machines: &Machines) -> Vec<&'static str> {
+    let conflict = conflict_of(machines, "p1");
+    conflict["commands"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|command| match command.as_str().unwrap() {
+            redo if redo.contains(" --redo ") => "--redo",
+            _ => "--drop",
+        })
+        .collect()
+}
+
+/// The three machines, caught up.
+struct Machines {
+    _service: SyncService,
+    mac: Env,
+    pc: Env,
+    bx: Env,
+}
+
+impl Machines {
+    /// Each machine syncs, the mac first, then the mac and pc again, so
+    /// every machine has received every operation.
+    fn sync_all(&self) {
+        for env in [&self.mac, &self.pc, &self.mac, &self.pc, &self.bx] {
+            env.ok(&["sync", "now"]);
+        }
+    }
+}
+
+/// The mac, with `repo`, its session s1 and the entry e1 in `work`, the
+/// workflow `spare` with one status and no entries, and the workflow `side`, whose statuses
+/// `held`, with the entry e2, and `open` lead to its `shut`; the pc, linked
+/// to it, with its session p1 and the entry e12 in `side`'s `open`; and the
+/// box; all caught up.
+fn setup() -> Machines {
+    let service = SyncService::start();
+    let checkout = || {
+        let env = Env::new();
+        std::fs::write(
+            env.repo.join(".git/config"),
+            "[core]\n\tbare = false\n[remote \"origin\"]\n\turl = git@github.com:Acme/App.git\n",
+        )
+        .unwrap();
+        env
+    };
+    let join = |env: &Env, name: &str| {
+        let (_, token) = service.add_machine(name);
+        let url = service.url();
+        env.ok(&[
+            "sync",
+            "connect",
+            &url,
+            "--token",
+            &token,
+            "--share-workspaces",
+        ]);
+        env.ok(&["sync", "now"]);
+    };
+    let mac = checkout();
+    mac.ok(&["init"]);
+    mac.ok(&["session", "start", "s1", "--harness", "claude-code"]);
+    mac.ack_pending("s1");
+    write(
+        &mac,
+        &[
+            "entry",
+            "add",
+            "Ship the parser",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ],
+    );
+    for name in ["spare", "side"] {
+        write(&mac, &["workflow", "create", name]);
+        let status = |status: &str, group: &str| {
+            write(
+                &mac,
+                &["workflow", "status", "add", name, status, "--group", group],
+            );
+        };
+        let transition = |from: &str, to: &str| {
+            write(
+                &mac,
+                &[
+                    "workflow",
+                    "transition",
+                    "add",
+                    name,
+                    "--from",
+                    from,
+                    "--to",
+                    to,
+                ],
+            );
+        };
+        status("shut", "done");
+        transition("any", "shut");
+        if name == "spare" {
+            continue;
+        }
+        status("open", "in_progress");
+        status("held", "waiting");
+        transition("open", "held");
+        transition("held", "open");
+    }
+    write(
+        &mac,
+        &[
+            "entry",
+            "add",
+            "Hold the parser",
+            "--workflow",
+            "side",
+            "--status",
+            "held",
+        ],
+    );
+    join(&mac, "mac");
+    let pc = checkout();
+    join(&pc, "pc");
+    pc.ok(&[
+        "workspace",
+        "link",
+        "repo",
+        "--reason",
+        "Work on it here too.",
+    ]);
+    pc.ok(&["session", "start", "p1", "--harness", "codex"]);
+    pc.ack_pending("p1");
+    write(
+        &pc,
+        &[
+            "entry",
+            "add",
+            "Open the parser",
+            "--workflow",
+            "side",
+            "--status",
+            "open",
+        ],
+    );
+    let bx = checkout();
+    join(&bx, "box");
+    let machines = Machines {
+        _service: service,
+        mac,
+        pc,
+        bx,
+    };
+    machines.sync_all();
+    machines
+}
+
+/// The session `env` writes in: the mac's s1, or the pc's p1.
+fn session_of(env: &Env) -> &'static str {
+    let mine: bool = open(&env.data.join("orcnotes.db"))
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM sessions s JOIN machines m ON m.id = s.machine_id
+                             WHERE s.name = 'p1' AND m.gid = (SELECT value FROM sync_state
+                                                               WHERE key = 'this_machine'))",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    if mine { "p1" } else { "s1" }
+}
+
+/// Runs a write with `--json` in `env`'s own session, whatever its outcome,
+/// and returns its envelope.
+fn attempt(env: &Env, args: &[&str]) -> Value {
+    let mut all = args.to_vec();
+    if args[0] == "log" && !args.contains(&"--follow-up") {
+        all.push("--no-promise");
+    }
+    attempt_in(env, session_of(env), &all)
+}
+
+/// [`attempt`] in `session`, with `args` as they are.
+fn attempt_in(env: &Env, session: &str, args: &[&str]) -> Value {
+    let mut all = vec!["--json", "--session", session];
+    all.extend_from_slice(args);
+    env.run(&all).json()
+}
+
+/// [`attempt`], requiring success.
+fn write(env: &Env, args: &[&str]) {
+    let answer = attempt(env, args);
+    assert_eq!(answer["ok"], true, "{args:?}: {answer}");
+}
+
+/// [`attempt_in`], requiring success.
+fn write_in(env: &Env, session: &str, args: &[&str]) {
+    let answer = attempt_in(env, session, args);
+    assert_eq!(answer["ok"], true, "{args:?}: {answer}");
+}
+
+/// The refusals of a line the mac and the pc each write now.
+fn refused_writes(machines: &Machines) -> Vec<Value> {
+    [&machines.mac, &machines.pc]
+        .into_iter()
+        .map(|env| attempt(env, &["log", "add", "Written later."])["error"].clone())
+        .filter(|error| !error.is_null())
+        .collect()
+}
+
+/// Marks `env` unable to reach its service, so its writes wait unsent until
+/// it runs `sync now`.
+fn go_offline(env: &Env) {
+    env.sql(&format!(
+        "INSERT INTO sync_state (key, value) VALUES ('{}', '{}')
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        orcnotes_core::sync::outbox::SEND_FAILED_KEY,
+        orcnotes_core::clock::now()
+    ));
+}
+
+/// The sync conflicts `env` lists.
+fn conflicts(env: &Env) -> Vec<Value> {
+    env.json(&["sync", "show"])["data"]["conflicts"]
+        .as_array()
+        .unwrap()
+        .clone()
+}
+
+/// The one sync conflict the pc lists.
+fn the_conflict(machines: &Machines) -> Value {
+    let listed = conflicts(&machines.pc);
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    listed[0].clone()
+}
+
+/// The pc's conflict holding its session `session`.
+fn conflict_of(machines: &Machines, session: &str) -> Value {
+    let listed = conflicts(&machines.pc);
+    listed
+        .iter()
+        .find(|conflict| conflict["session"] == session)
+        .unwrap_or_else(|| panic!("no conflict holds {session}: {listed:?}"))
+        .clone()
+}
+
+/// The pc settles its one conflict `how`, whatever its outcome: the
+/// settle's envelope.
+fn settle(machines: &Machines, how: &str) -> Value {
+    settle_as(machines, &the_conflict(machines), how)
+}
+
+/// The pc settles the conflict holding `session` `how`, as [`settle`] does.
+fn settle_of(machines: &Machines, session: &str, how: &str) -> Value {
+    settle_as(machines, &conflict_of(machines, session), how)
+}
+
+fn settle_as(machines: &Machines, conflict: &Value, how: &str) -> Value {
+    let id = conflict["id"].as_str().unwrap();
+    machines
+        .pc
+        .run(&["--json", "sync", "settle", id, how, "--reason", WHY])
+        .json()
+}
+
+fn open(path: &std::path::Path) -> rusqlite::Connection {
+    rusqlite::Connection::open(path).unwrap()
+}
+
+/// The databases that hold `repo`: the mac's, the pc's, and the box's copy.
+fn databases(machines: &Machines) -> [rusqlite::Connection; 3] {
+    let copies = machines.bx.data.join("sync").join("machines");
+    let copy = std::fs::read_dir(copies)
+        .unwrap()
+        .map(|dir| dir.unwrap().path().join("orcnotes.db"))
+        .find(|path| {
+            path.exists()
+                && open(path)
+                    .query_row("SELECT COUNT(*) FROM workspaces", [], |row| {
+                        row.get::<_, i64>(0)
+                    })
+                    .unwrap()
+                    > 0
+        })
+        .expect("the box holds no copy of the mac");
+    [
+        open(&machines.mac.data.join("orcnotes.db")),
+        open(&machines.pc.data.join("orcnotes.db")),
+        open(&copy),
+    ]
+}
+
+/// Whether each database holds every line of `lines`, and whether what
+/// `removal` took away is gone from it.
+fn holding(machines: &Machines, lines: &[&str], removal: &[&str]) -> Vec<(bool, bool)> {
+    let gone = if removal[1] == "delete" {
+        format!(
+            "SELECT COUNT(*) = 0 FROM workflows WHERE name = '{}'",
+            removal[2]
+        )
+    } else {
+        format!(
+            "SELECT COUNT(*) = 0 FROM statuses s JOIN workflows w ON w.id = s.workflow_id
+              WHERE w.name = '{}' AND s.name = '{}'",
+            removal[3], removal[4]
+        )
+    };
+    databases(machines)
+        .iter()
+        .map(|conn| {
+            let holds = lines.iter().all(|line| {
+                conn.query_row(
+                    "SELECT COUNT(*) = 1 FROM log_lines WHERE text = ?1",
+                    [line],
+                    |row| row.get(0),
+                )
+                .unwrap()
+            });
+            (holds, conn.query_row(&gone, [], |row| row.get(0)).unwrap())
+        })
+        .collect()
+}
+
+/// How the pc's database and the box's copy differ from the mac's: each row
+/// of the workspace's work, workflows, history and sync conflicts only one
+/// of the two holds, named by global ID, local row IDs aside.
+fn differences(machines: &Machines) -> Vec<String> {
+    let rows = |conn: &rusqlite::Connection| -> Vec<String> {
+        let mut rows = Vec::new();
+        for sql in [
+            "SELECT json_array('workflow', gid, name) FROM workflows",
+            "SELECT json_array('status', s.gid, w.gid, s.name, s.status_group, s.position)
+               FROM statuses s JOIN workflows w ON w.id = s.workflow_id",
+            "SELECT json_array('transition', t.gid, w.gid, f.gid, o.gid, t.requires_reason)
+               FROM transitions t JOIN workflows w ON w.id = t.workflow_id
+               LEFT JOIN statuses f ON f.id = t.from_status_id
+               JOIN statuses o ON o.id = t.to_status_id",
+            "SELECT json_array('change', w.gid, c.workflow_name, s.gid, c.change, c.changed_at)
+               FROM workflow_changes c LEFT JOIN workflows w ON w.id = c.workflow_id
+               LEFT JOIN sessions s ON s.id = c.session_id",
+            "SELECT json_array('entry', e.gid, e.number, e.title, st.gid, s.gid, e.version)
+               FROM entries e JOIN statuses st ON st.id = e.status_id
+               JOIN sessions s ON s.id = e.session_id",
+            "SELECT json_array('version', e.gid, v.version, v.changed, v.snapshot)
+               FROM entry_versions v JOIN entries e ON e.id = v.entry_id",
+            "SELECT json_array('line', l.gid, s.gid, l.text)
+               FROM log_lines l JOIN sessions s ON s.id = l.session_id",
+            "SELECT json_array('session', gid, name, write_count) FROM sessions",
+            "SELECT json_array('conflict', number, code, message, settlement) FROM sync_conflicts",
+        ] {
+            let mut stmt = conn.prepare(sql).unwrap();
+            rows.extend(
+                stmt.query_map([], |row| row.get::<_, String>(0))
+                    .unwrap()
+                    .map(Result::unwrap),
+            );
+        }
+        rows
+    };
+    let [mac, pc, copy] = databases(machines).map(|conn| rows(&conn));
+    let mut found = Vec::new();
+    for (name, other) in [("the pc", &pc), ("the box's copy", &copy)] {
+        found.extend(
+            mac.iter()
+                .filter(|row| !other.contains(row))
+                .map(|row| format!("only the mac, not {name}: {row}")),
+        );
+        found.extend(
+            other
+                .iter()
+                .filter(|row| !mac.contains(row))
+                .map(|row| format!("only {name}, not the mac: {row}")),
+        );
+    }
+    found
+}
