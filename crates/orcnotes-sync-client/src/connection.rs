@@ -497,12 +497,13 @@ pub fn connect_with(
         .last_disconnect
         .as_ref()
         .and_then(|disconnect| disconnect.paused.as_ref()));
-    // Still on the same service, as after a pause, this machine stays
-    // where it came to it (round 16 of #268's review, H1).
-    if let Some(before) = before
-        && before.service.id == connection.service.id
+    // Still on the same service, as after a pause, or back on the one it
+    // left sync from, this machine stays where it came to it, as its copies
+    // do (rounds 16 and 17 of #268's review).
+    if let Some(stay) = current.stay()
+        && stay.service_id == connection.service.id
     {
-        connection.arrived_at = Some(before.arrived().to_owned());
+        connection.arrived_at = Some(stay.arrived_at);
     }
     let leaving = || {
         if before.is_some_and(|before| before.service.id != connection.service.id) {
@@ -941,6 +942,13 @@ pub fn disconnect(files: &Files, reason: &str, unsent: UnsentDeletes) -> Result<
         reason: reason.as_str().to_owned(),
         service_url: connection.service.url.clone(),
         machine_name: connection.machine.name.clone(),
+        // Left, the machine keeps its copies, and so its stay on the
+        // service for when it connects there again (round 17 of #268's
+        // review).
+        left: connection.removed_at.is_some().then(|| settings::Stay {
+            service_id: connection.service.id.clone(),
+            arrived_at: connection.arrived().to_owned(),
+        }),
         paused: connection.removed_at.is_none().then_some(connection),
     };
     // A machine that leaves sync gets no snapshot on its service any more,

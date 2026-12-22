@@ -5898,12 +5898,12 @@ mod given_the_pc_logs_on_s1_after_the_mac_moves_to_a_new_s2 {
         fn then_the_box_lists_the_pcs_share_as_shared_first_in_its_copy_of_the_mac() {
             let (machines, _s2) = act(false);
 
-            let listed: Vec<Value> = conflicts_listed(&machines.bx)
+            let listed: Vec<(Value, Value)> = conflicts_listed(&machines.bx)
                 .into_iter()
                 .filter(|conflict| conflict["code"] == "WORKSPACE_SHARED_FIRST")
-                .map(|conflict| conflict["copy"].clone())
+                .map(|conflict| (conflict["machine"].clone(), conflict["copy"].clone()))
                 .collect();
-            assert_eq!(listed, vec![Value::from("mac2")]);
+            assert_eq!(listed, vec![(Value::from("pc2"), Value::from("mac2"))]);
         }
 
         #[test]
@@ -6134,6 +6134,230 @@ mod given_the_box_pauses_and_resumes_on_s2_before_the_mac_shares_second {
             let (machines, _s2) = act(true);
 
             assert_eq!(orderings::differences(&machines), Vec::<String>::new());
+        }
+    }
+}
+
+/// Round 17 of #268's review, H: H1's case, but s2 removes the box once
+/// it caught up there, and the box leaves sync, then joins s2 again as a
+/// new machine, box2c. The mac connects to s2 and shares `repo` second,
+/// after the box joins again or while it's out of sync. Leaving sync and
+/// joining the same service again keeps what a copy took there as numbered
+/// first, as it keeps the copy.
+mod given_the_box_leaves_sync_on_s2_and_joins_it_again {
+    use super::*;
+
+    const LINE: &str = "The pc, on s2.";
+
+    /// The machines, s2, which they're all on, and when the box came to s2
+    /// before it left, as its `sync.json` said.
+    fn act(box_links: bool, mac_while_out: bool) -> (OnS1, SyncService, String) {
+        let machines = on_s1(box_links);
+        machines
+            .mac
+            .ok(&["sync", "disconnect", "--reason", "A pause."]);
+        machines.s1.remove(&machines.mac_uid);
+        machines.pc.ok(&["sync", "status"]);
+        machines.bx.ok(&["sync", "status"]);
+        let s2 = SyncService::start();
+        move_to(&machines.pc, &s2, "pc2");
+        machines.pc.ok(&["sync", "now"]);
+        logs(&machines.pc, "p1", LINE);
+        machines.pc.ok(&["sync", "now"]);
+        let bx = move_to(&machines.bx, &s2, "box2");
+        machines.bx.ok(&["sync", "now"]);
+        machines.bx.ok(&["sync", "now"]);
+        let arrived = arrived(&machines.bx);
+        s2.remove(&bx);
+        machines.bx.run(&["sync", "status"]);
+        machines
+            .bx
+            .ok(&["sync", "disconnect", "--reason", "Leaving."]);
+        let mac_shares = || {
+            let (_uid, token) = s2.add_machine("mac2");
+            connect(&machines.mac, &s2, &token);
+            machines.mac.ok(&["sync", "now"]);
+        };
+        if mac_while_out {
+            mac_shares();
+            machines.pc.ok(&["sync", "now"]);
+            machines.mac.ok(&["sync", "now"]);
+        }
+        let (_uid, token) = s2.add_machine("box2c");
+        connect(&machines.bx, &s2, &token);
+        machines.bx.ok(&["sync", "now"]);
+        if !mac_while_out {
+            mac_shares();
+        }
+        machines.sync_all();
+        (machines, s2, arrived)
+    }
+
+    /// When the machine in `env` came to the service it's on, as its
+    /// `sync.json` says.
+    fn arrived(env: &Env) -> String {
+        orcnotes_core::sync::settings::Files::in_dir(&env.data)
+            .connection()
+            .unwrap()
+            .unwrap()
+            .arrived()
+            .to_owned()
+    }
+
+    fn owners(machines: &OnS1) -> Vec<String> {
+        [&machines.mac, &machines.pc, &machines.bx]
+            .into_iter()
+            .map(owner_of_repo)
+            .collect()
+    }
+
+    mod when_the_box_holds_a_copy {
+        use super::*;
+
+        #[test]
+        fn then_the_box_stays_where_it_came_to_s2() {
+            let (machines, _s2, before) = act(false, false);
+
+            assert_eq!(arrived(&machines.bx), before);
+        }
+
+        #[test]
+        fn then_every_machine_holds_repo_as_the_pcs() {
+            let (machines, _s2, _) = act(false, false);
+
+            assert_eq!(owners(&machines), vec!["pc2", "pc2", "pc2"]);
+        }
+
+        #[test]
+        fn then_the_boxs_copy_holds_the_pcs_line() {
+            let (machines, _s2, _) = act(false, false);
+
+            assert!(copy_log_texts(&machines.bx, "pc2").contains(&LINE.to_owned()));
+        }
+
+        #[test]
+        fn then_every_database_holds_repo_alike() {
+            let (machines, _s2, _) = act(false, false);
+
+            assert_eq!(orderings::differences(&machines), Vec::<String>::new());
+        }
+
+        mod when_the_mac_shares_while_the_box_is_out {
+            use super::*;
+
+            #[test]
+            fn then_every_machine_holds_repo_as_the_pcs() {
+                let (machines, _s2, _) = act(false, true);
+
+                assert_eq!(owners(&machines), vec!["pc2", "pc2", "pc2"]);
+            }
+
+            #[test]
+            fn then_the_boxs_copy_holds_the_pcs_line() {
+                let (machines, _s2, _) = act(false, true);
+
+                assert!(copy_log_texts(&machines.bx, "pc2").contains(&LINE.to_owned()));
+            }
+
+            #[test]
+            fn then_every_database_holds_repo_alike() {
+                let (machines, _s2, _) = act(false, true);
+
+                assert_eq!(orderings::differences(&machines), Vec::<String>::new());
+            }
+        }
+    }
+
+    mod when_the_box_links_repo {
+        use super::*;
+
+        /// A guard: a linking machine keeps what s2 numbered across leaving
+        /// sync and joining s2 again without the fix too.
+        #[test]
+        fn then_every_machine_names_the_pc_as_the_owning_machine() {
+            let (machines, _s2, _) = act(true, false);
+
+            assert_eq!(owners(&machines), vec!["pc2", "pc2", "pc2"]);
+        }
+
+        /// A guard: a linking machine keeps what s2 numbered across leaving
+        /// sync and joining s2 again without the fix too.
+        #[test]
+        fn then_the_box_holds_the_pcs_line() {
+            let (machines, _s2, _) = act(true, false);
+
+            assert!(log_texts(&machines.bx).contains(&LINE.to_owned()));
+        }
+
+        /// A guard: a linking machine keeps what s2 numbered across leaving
+        /// sync and joining s2 again without the fix too.
+        #[test]
+        fn then_every_database_holds_repo_alike() {
+            let (machines, _s2, _) = act(true, false);
+
+            assert_eq!(orderings::differences(&machines), Vec::<String>::new());
+        }
+
+        mod when_the_mac_shares_while_the_box_is_out {
+            use super::*;
+
+            /// A guard: a linking machine keeps what s2 numbered across
+            /// leaving sync and joining s2 again without the fix too.
+            #[test]
+            fn then_every_machine_names_the_pc_as_the_owning_machine() {
+                let (machines, _s2, _) = act(true, true);
+
+                assert_eq!(owners(&machines), vec!["pc2", "pc2", "pc2"]);
+            }
+
+            /// A guard: a linking machine keeps what s2 numbered across
+            /// leaving sync and joining s2 again without the fix too.
+            #[test]
+            fn then_the_box_holds_the_pcs_line() {
+                let (machines, _s2, _) = act(true, true);
+
+                assert!(log_texts(&machines.bx).contains(&LINE.to_owned()));
+            }
+
+            /// A guard: a linking machine keeps what s2 numbered across
+            /// leaving sync and joining s2 again without the fix too.
+            #[test]
+            fn then_every_database_holds_repo_alike() {
+                let (machines, _s2, _) = act(true, true);
+
+                assert_eq!(orderings::differences(&machines), Vec::<String>::new());
+            }
+        }
+    }
+
+    /// The box leaves sync on s2 and joins a new s3 instead, which begins
+    /// a new stay there.
+    mod when_the_box_joins_a_new_s3_instead {
+        use super::*;
+
+        /// A guard: the stay the box left on s2 isn't carried to another
+        /// service.
+        #[test]
+        fn then_the_box_comes_to_s3_when_it_connects_there() {
+            let machines = on_s1(false);
+            let s2 = SyncService::start();
+            let bx = move_to(&machines.bx, &s2, "box2");
+            machines.bx.ok(&["sync", "now"]);
+            s2.remove(&bx);
+            machines.bx.run(&["sync", "status"]);
+            machines
+                .bx
+                .ok(&["sync", "disconnect", "--reason", "Leaving."]);
+            let s3 = SyncService::start();
+            let (_uid, token) = s3.add_machine("box3");
+
+            connect(&machines.bx, &s3, &token);
+
+            let connection = orcnotes_core::sync::settings::Files::in_dir(&machines.bx.data)
+                .connection()
+                .unwrap()
+                .unwrap();
+            assert_eq!(connection.arrived(), connection.connected_at);
         }
     }
 }
