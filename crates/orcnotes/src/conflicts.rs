@@ -197,7 +197,21 @@ pub(crate) fn redo(
             continue;
         }
         match operations::verdict(&held.kind, result) {
-            Verdict::Conflict(error) => return (store, Err(refused_again(conflict, error))),
+            Verdict::Conflict(error) => {
+                // A check that fails leaves the refusal its usual words.
+                let unconfirmed = conflicts::refused_by_unconfirmed_removal(
+                    store.connection(),
+                    &envelope,
+                    &error,
+                )
+                .unwrap_or(false);
+                let refused = if unconfirmed {
+                    refused_for_now(conflict, error)
+                } else {
+                    refused_again(conflict, error)
+                };
+                return (store, Err(refused));
+            }
             verdict => {
                 let state = verdict.state();
                 let logged = store.write_unscoped(|tx| {
@@ -223,6 +237,20 @@ fn refused_again(conflict: &Conflict, error: Error) -> Error {
     Error {
         message: format!(
             "applying again what {id} holds was refused: {}; {id} stays, so put right what refused it and redo it again, or let the operations go with `orcnotes sync settle {id} --drop --reason <why>`",
+            error.message
+        ),
+        ..error
+    }
+}
+
+/// [`refused_again`] over a row this machine removed itself, while the
+/// service hasn't confirmed that: nothing here can put the row back, but
+/// syncing may, so it doesn't advise a drop (review round 2 of PR #290, L).
+fn refused_for_now(conflict: &Conflict, error: Error) -> Error {
+    let id = conflict.id().unwrap_or_else(|| "the conflict".to_owned());
+    Error {
+        message: format!(
+            "applying again what {id} holds was refused: {}; {id} stays, and this machine's own removal isn't confirmed yet, so run `orcnotes sync now`, then `orcnotes sync show {id}`, before settling it",
             error.message
         ),
         ..error

@@ -642,6 +642,28 @@ fn with_removed(conn: &Connection, mut conflict: Conflict) -> Result<Conflict> {
     Ok(conflict)
 }
 
+/// Whether `refusal`, met applying `envelope` again, is over a removed row it
+/// names whose removal isn't final here ([`crate::workflow::final_removal_of`]):
+/// the service may order that removal where it conflicts, and the row is
+/// then back.
+pub fn refused_by_unconfirmed_removal(
+    conn: &Connection,
+    envelope: &Envelope,
+    refusal: &Error,
+) -> Result<bool> {
+    let mut gids = Vec::new();
+    named(&arguments(envelope)?, &mut gids);
+    for gid in gids {
+        let refused = crate::workflow::removal_of(conn, &gid)?.is_some_and(|removal| {
+            removal.code == refusal.code && refusal.message.contains(&removal.what)
+        });
+        if refused {
+            return Ok(crate::workflow::final_removal_of(conn, &gid)?.is_none());
+        }
+    }
+    Ok(false)
+}
+
 /// The arguments of the command `envelope` records: its body without the
 /// fields every body shares ([`Body`](crate::sync::operation::Body)), which
 /// name what the write saw rather than what it asks for.
