@@ -11697,5 +11697,450 @@ mod given_two_later_shares_redone_on_s1_and_every_machine_back_on_s2 {
     }
 }
 
+/// Issue #279: the mac, back on s1 after a stay on s2, pauses there, or
+/// leaves sync, before it has caught up, so its share of `repo` is still
+/// due. Out of sync it writes to `repo` as any machine does, and the share
+/// waits all the same until it has caught up (the owner's decision of
+/// 2026-12-17), then carries what it wrote.
+mod given_the_mac_goes_out_of_sync_before_it_shares_on_its_return_to_s1 {
+    use super::*;
+
+    const PC_BEFORE: &str = "The pc, on s1 before the mac paused.";
+    const MAC_OUT: &str = "The mac, out of sync.";
+    const PC_DURING: &str = "The pc, on s1 while the mac was out of sync.";
+    /// Every line the machines log in these cases.
+    const LINES: [&str; 4] = [MAC_ON_S2, PC_BEFORE, MAC_OUT, PC_DURING];
+
+    /// The mac alone goes to s2, logs a line there, and connects to s1
+    /// again, without catching up, while the pc and the box stay and the
+    /// pc logs a line. The machines, s2, and the mac's identity on s1.
+    fn setup(box_links: bool) -> (OnS1, SyncService, String) {
+        let machines = on_s1(box_links);
+        let s2 = SyncService::start();
+        move_to(&machines.mac, &s2, "mac");
+        machines.mac.ok(&["sync", "now"]);
+        logs(&machines.mac, "s1", MAC_ON_S2);
+        machines.mac.ok(&["sync", "now"]);
+        logs(&machines.pc, "p1", PC_BEFORE);
+        machines.pc.ok(&["sync", "now"]);
+        let uid = move_to(&machines.mac, &machines.s1, "mac2");
+        (machines, s2, uid)
+    }
+
+    /// Pauses `env`.
+    fn pause(env: &Env) {
+        env.ok(&["sync", "disconnect", "--reason", "A pause."]);
+    }
+
+    /// `service` removes `env`, its machine `uid`, which leaves sync.
+    fn leave(env: &Env, service: &SyncService, uid: &str) {
+        service.remove(uid);
+        env.run(&["sync", "status"]);
+        env.ok(&["sync", "disconnect", "--reason", "Leaving."]);
+    }
+
+    /// The mac logs a line out of sync, and the pc one on s1.
+    fn both_write(machines: &OnS1) {
+        logs(&machines.mac, "s1", MAC_OUT);
+        logs(&machines.pc, "p1", PC_DURING);
+        machines.pc.ok(&["sync", "now"]);
+    }
+
+    /// The lines of `lines` each database that holds `repo` lacks.
+    fn lacked(machines: &OnS1, box_links: bool, mac: &str, lines: &[&str]) -> Vec<String> {
+        let bx = if box_links {
+            log_texts(&machines.bx)
+        } else {
+            copy_log_texts(&machines.bx, mac)
+        };
+        [
+            ("mac", log_texts(&machines.mac)),
+            ("pc", log_texts(&machines.pc)),
+            ("box", bx),
+        ]
+        .into_iter()
+        .flat_map(|(name, held)| {
+            lines
+                .iter()
+                .filter(move |line| !held.contains(&(**line).to_owned()))
+                .map(move |line| format!("{name}: {line}"))
+        })
+        .collect()
+    }
+
+    fn owners(machines: &OnS1) -> Vec<String> {
+        [&machines.mac, &machines.pc, &machines.bx]
+            .into_iter()
+            .map(owner_of_repo)
+            .collect()
+    }
+
+    /// The mac's outcome of logging [`MAC_OUT`] in s1.
+    fn mac_logs(machines: &OnS1) -> Value {
+        envelope(
+            &machines.mac,
+            &["--session", "s1", "log", "add", MAC_OUT, "--no-promise"],
+        )
+    }
+
+    #[test]
+    fn when_it_pauses_and_logs_a_line_then_it_is_written() {
+        let (machines, _s2, _uid) = setup(true);
+        pause(&machines.mac);
+
+        let written = mac_logs(&machines);
+
+        assert_eq!(written["ok"], true, "{written}");
+    }
+
+    #[test]
+    fn when_s1_stops_answering_and_it_pauses_and_logs_a_line_then_it_is_written() {
+        let (mut machines, _s2, _uid) = setup(true);
+        machines.s1.stop();
+        pause(&machines.mac);
+
+        let written = mac_logs(&machines);
+
+        assert_eq!(written["ok"], true, "{written}");
+    }
+
+    #[test]
+    fn when_it_leaves_sync_and_logs_a_line_then_it_is_written() {
+        let (machines, _s2, uid) = setup(true);
+        leave(&machines.mac, &machines.s1, &uid);
+
+        let written = mac_logs(&machines);
+
+        assert_eq!(written["ok"], true, "{written}");
+    }
+
+    /// The owner's decision of 2026-12-17: connected, it still waits.
+    #[test]
+    fn when_it_stays_connected_and_logs_a_line_then_it_waits_for_the_catch_up() {
+        let (machines, _s2, _uid) = setup(true);
+
+        let refused = mac_logs(&machines);
+
+        assert_eq!(
+            refused["error"]["details"]["waiting_for"], "catch_up",
+            "{refused}"
+        );
+    }
+
+    /// The owner's decision of 2026-12-17: a pause doesn't share early,
+    /// and what the share will carry isn't sent before it.
+    #[test]
+    fn when_it_pauses_and_logs_a_line_then_it_queues_neither_a_share_nor_the_line() {
+        let (machines, _s2, uid) = setup(true);
+        let gid = repo_gid(&machines.mac);
+        pause(&machines.mac);
+        logs(&machines.mac, "s1", MAC_OUT);
+
+        let queued: i64 = rusqlite::Connection::open(machines.mac.data.join("orcnotes.db"))
+            .unwrap()
+            .query_row(
+                "SELECT COUNT(*) FROM sync_outbox
+                  WHERE machine = ?1 AND workspace = ?2 AND kind <> 'workspace.locate'",
+                [uid, gid],
+                |row| row.get(0),
+            )
+            .unwrap();
+
+        assert_eq!(queued, 0);
+    }
+
+    /// Generates, for the case `act` makes, the box linking `repo` or
+    /// holding it in a copy, the three checks: no database lacks a line,
+    /// every machine names the mac the owning machine, and every database
+    /// holds `repo` alike.
+    macro_rules! ends_alike {
+        ($box_links:expr, $act:expr) => {
+            ends_alike!($box_links, $act, LINES);
+        };
+        ($box_links:expr, $act:expr, $lines:expr) => {
+            #[test]
+            fn then_no_database_lacks_a_line() {
+                let (machines, _services, mac) = $act($box_links);
+
+                assert_eq!(
+                    lacked(&machines, $box_links, mac, &$lines),
+                    Vec::<String>::new()
+                );
+            }
+
+            #[test]
+            fn then_every_machine_names_the_mac_the_owning_machine() {
+                let (machines, _services, mac) = $act($box_links);
+
+                assert_eq!(owners(&machines), [mac, mac, mac]);
+            }
+
+            #[test]
+            fn then_every_database_holds_repo_alike() {
+                let (machines, _services, _mac) = $act($box_links);
+
+                assert_eq!(orderings::differences(&machines), Vec::<String>::new());
+            }
+        };
+    }
+
+    /// The machines, the services kept running, and the mac's name.
+    type Ended = (OnS1, Vec<SyncService>, &'static str);
+
+    fn pauses_writes_and_resumes(box_links: bool) -> Ended {
+        let (machines, s2, uid) = setup(box_links);
+        pause(&machines.mac);
+        both_write(&machines);
+        connect(&machines.mac, &machines.s1, &machines.s1.new_token(&uid));
+        machines.sync_all();
+        (machines, vec![s2], "mac2")
+    }
+
+    mod when_it_pauses_writes_and_resumes {
+        use super::*;
+        ends_alike!(true, pauses_writes_and_resumes);
+    }
+
+    mod when_it_pauses_writes_and_resumes_while_the_box_holds_a_copy {
+        use super::*;
+        ends_alike!(false, pauses_writes_and_resumes);
+    }
+
+    fn leaves_writes_and_joins_s1_again(box_links: bool) -> Ended {
+        let (machines, s2, uid) = setup(box_links);
+        leave(&machines.mac, &machines.s1, &uid);
+        both_write(&machines);
+        let (_uid, token) = machines.s1.add_machine("mac3");
+        connect(&machines.mac, &machines.s1, &token);
+        machines.sync_all();
+        (machines, vec![s2], "mac3")
+    }
+
+    mod when_it_leaves_sync_writes_and_joins_s1_again {
+        use super::*;
+        ends_alike!(true, leaves_writes_and_joins_s1_again);
+    }
+
+    mod when_it_leaves_sync_writes_and_joins_s1_again_while_the_box_holds_a_copy {
+        use super::*;
+        ends_alike!(false, leaves_writes_and_joins_s1_again);
+    }
+
+    /// Removed from s1 while it's paused and added there again, the mac
+    /// connects as a new machine, its share still due.
+    fn pauses_writes_and_is_added_again(box_links: bool) -> Ended {
+        let (machines, s2, uid) = setup(box_links);
+        pause(&machines.mac);
+        both_write(&machines);
+        machines.s1.remove(&uid);
+        let (_uid, token) = machines.s1.add_machine("mac3");
+        connect(&machines.mac, &machines.s1, &token);
+        machines.sync_all();
+        (machines, vec![s2], "mac3")
+    }
+
+    mod when_it_pauses_writes_and_s1_adds_it_again {
+        use super::*;
+        ends_alike!(true, pauses_writes_and_is_added_again);
+    }
+
+    /// The mac leaves s1 for a new s3, and the pc and the box follow it.
+    fn leaves_writes_and_joins_s3(box_links: bool) -> Ended {
+        let (machines, s2, uid) = setup(box_links);
+        leave(&machines.mac, &machines.s1, &uid);
+        both_write(&machines);
+        let s3 = SyncService::start();
+        let (_uid, token) = s3.add_machine("mac3");
+        connect(&machines.mac, &s3, &token);
+        machines.mac.ok(&["sync", "now"]);
+        for (env, name) in [(&machines.pc, "pc3"), (&machines.bx, "box3")] {
+            move_to(env, &s3, name);
+            env.ok(&["sync", "now"]);
+        }
+        machines.sync_all();
+        (machines, vec![s2, s3], "mac3")
+    }
+
+    /// The mac's lines only: what the pc wrote on s1 that the mac never
+    /// fetched stays in the pc's backup alone, as it does when the mac goes
+    /// from s2 to s3 without returning to s1.
+    mod when_it_leaves_sync_writes_and_every_machine_joins_s3 {
+        use super::*;
+        ends_alike!(false, leaves_writes_and_joins_s3, [MAC_ON_S2, MAC_OUT]);
+    }
+
+    /// Every machine goes to s2 and back to s1; the mac, whose share the
+    /// others wait for, pauses before it has caught up, writes and resumes.
+    fn returns_with_every_machine_pauses_and_resumes(box_links: bool) -> Ended {
+        let machines = on_s1(box_links);
+        let s2 = SyncService::start();
+        for (env, name) in [
+            (&machines.mac, "mac"),
+            (&machines.pc, "pc"),
+            (&machines.bx, "box"),
+        ] {
+            move_to(env, &s2, name);
+            env.ok(&["sync", "now"]);
+        }
+        machines.sync_all();
+        logs(&machines.mac, "s1", MAC_ON_S2);
+        logs(&machines.pc, "p1", PC_BEFORE);
+        machines.sync_all();
+        let uid = move_to(&machines.mac, &machines.s1, "mac2");
+        move_to(&machines.pc, &machines.s1, "pc2");
+        move_to(&machines.bx, &machines.s1, "box2");
+        pause(&machines.mac);
+        logs(&machines.mac, "s1", MAC_OUT);
+        for env in [&machines.pc, &machines.bx] {
+            env.ok(&["sync", "now"]);
+        }
+        connect(&machines.mac, &machines.s1, &machines.s1.new_token(&uid));
+        machines.sync_all();
+        logs(&machines.pc, "p1", PC_DURING);
+        machines.sync_all();
+        (machines, vec![s2], "mac2")
+    }
+
+    mod when_every_machine_returns_and_it_pauses_writes_and_resumes {
+        use super::*;
+        ends_alike!(true, returns_with_every_machine_pauses_and_resumes);
+    }
+
+    mod when_every_machine_returns_and_it_pauses_writes_and_resumes_while_the_box_holds_a_copy {
+        use super::*;
+        ends_alike!(false, returns_with_every_machine_pauses_and_resumes);
+    }
+}
+
+/// Issue #279: one machine alone goes from s1 to s2 and back, and pauses
+/// before it has caught up on s1.
+mod given_a_single_machine_pauses_before_it_shares_on_its_return_to_s1 {
+    use super::*;
+
+    const OUT: &str = "Written while paused.";
+    const AFTER: &str = "Written once resumed.";
+
+    /// The machine, s1, s2, and its identity on s1.
+    fn setup() -> (Env, SyncService, SyncService, String) {
+        let (s1, s2) = (SyncService::start(), SyncService::start());
+        let env = Env::with_session();
+        connect(&env, &s1, &s1.add_machine("mac").1);
+        env.ok(&["sync", "now"]);
+        move_to(&env, &s2, "mac");
+        env.ok(&["sync", "now"]);
+        let uid = move_to(&env, &s1, "mac2");
+        env.ok(&["sync", "disconnect", "--reason", "A pause."]);
+        (env, s1, s2, uid)
+    }
+
+    mod when_it_logs_a_line_and_resumes {
+        use super::*;
+
+        fn act() -> (Env, SyncService, SyncService, String) {
+            let (env, s1, s2, uid) = setup();
+            logs(&env, "s1", OUT);
+            connect(&env, &s1, &s1.new_token(&uid));
+            env.ok(&["sync", "now"]);
+            (env, s1, s2, uid)
+        }
+
+        #[test]
+        fn then_it_sends_s1_one_share_carrying_the_line() {
+            let (env, s1, _s2, uid) = act();
+
+            let shares = sent(&s1, &uid, "workspace.snapshot", &repo_gid(&env));
+
+            assert_eq!(
+                shares
+                    .iter()
+                    .map(|share| share.to_string().contains(OUT))
+                    .collect::<Vec<_>>(),
+                [true]
+            );
+        }
+
+        #[test]
+        fn then_it_writes_again() {
+            let (env, _s1, _s2, _uid) = act();
+
+            logs(&env, "s1", AFTER);
+
+            assert!(log_texts(&env).contains(&AFTER.to_owned()));
+        }
+    }
+}
+
+/// Issue #280: back on s1, the mac refuses writes to `repo` until `sync
+/// now`, so `sync connect` says that comes next.
+mod given_the_mac_comes_back_to_s1_with_a_share_due {
+    use super::*;
+
+    const NEXT: &str = "Run `orcnotes sync now` next";
+
+    /// The mac on s2, to connect to s1 with the token given.
+    fn setup() -> (OnS1, SyncService, String) {
+        let machines = on_s1(false);
+        let s2 = SyncService::start();
+        move_to(&machines.mac, &s2, "mac");
+        machines.mac.ok(&["sync", "now"]);
+        machines
+            .mac
+            .ok(&["sync", "disconnect", "--reason", "Moving back."]);
+        let (_uid, token) = machines.s1.add_machine("mac2");
+        (machines, s2, token)
+    }
+
+    fn connected(machines: &OnS1, token: &str, json: bool) -> support::Run {
+        let url = machines.s1.url();
+        let mut args = vec!["sync", "connect", &url, "--token", token];
+        args.push("--share-workspaces");
+        if json {
+            args.insert(0, "--json");
+        }
+        machines.mac.ok(&args)
+    }
+
+    #[test]
+    fn when_it_connects_then_it_says_sync_now_comes_next() {
+        let (machines, _s2, token) = setup();
+
+        let run = connected(&machines, &token, false);
+
+        assert!(run.stdout.contains(NEXT), "{}", run.stdout);
+    }
+
+    #[test]
+    fn when_it_connects_with_json_then_it_names_repo_as_waiting_for_the_catch_up() {
+        let (machines, _s2, token) = setup();
+
+        let run = connected(&machines, &token, true);
+
+        assert_eq!(
+            run.json()["data"]["waiting_for_catch_up"],
+            serde_json::json!(["repo"])
+        );
+    }
+
+    /// A first connect leaves no share due.
+    #[test]
+    fn when_a_machine_first_connects_then_it_doesnt_say_sync_now_comes_next() {
+        let s1 = SyncService::start();
+        let env = Env::with_session();
+        let (_uid, token) = s1.add_machine("mac");
+        let url = s1.url();
+
+        let run = env.ok(&[
+            "sync",
+            "connect",
+            &url,
+            "--token",
+            &token,
+            "--share-workspaces",
+        ]);
+
+        assert!(!run.stdout.contains(NEXT), "{}", run.stdout);
+    }
+}
+
 #[path = "another_service/later_share_model.rs"]
 mod later_share_model;

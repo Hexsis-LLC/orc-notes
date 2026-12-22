@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-92844f6987914bd0db218e88f8063c70",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "a042813dad325041b12b2be7a90962e18e91bc7ff22d81a660feeb46e1946844",
+  "baseCommit": "acd1fb94222275edf38b3e304d7a6720318a790e",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/sync-return-write-access.json",
+      "sha256": "9fe602f362629b40a1be32339740f67dd4c72e9b4a21df38e7cabec9f7c48c1a"
+    }
+  ]
+}

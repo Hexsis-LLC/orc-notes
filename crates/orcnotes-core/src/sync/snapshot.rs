@@ -1398,6 +1398,9 @@ pub struct Preview {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Shared {
     pub workspaces: Vec<String>,
+    /// The workspaces whose share is due once this machine has caught up on
+    /// the service ([`crate::sync::switch::Due`]), by name.
+    pub due: Vec<String>,
     pub machine: MachineShare,
     pub renumbered: Vec<crate::instruction::Renumbered>,
     pub backup: Option<std::path::PathBuf>,
@@ -2171,6 +2174,18 @@ pub fn share_all_abandoning(
         // with the share (round 14 of #268's review, the model's move
         // generator).
         let returning = switching && (!earlier.is_empty() || had_here);
+        // The shares still due on `service`, which this machine left before
+        // it caught up there: they stay due on its return (issue #279). A
+        // connect to another service has forgotten what `service` holds, so
+        // none stays due there.
+        let still_due: Vec<crate::sync::switch::Due> = if fresh {
+            crate::sync::switch::all_due(tx)?
+                .into_iter()
+                .filter(|due| held_there.contains(&due.workspace))
+                .collect()
+        } else {
+            Vec::new()
+        };
         if fresh {
             // What this machine waited for on the service it was on goes;
             // the new one's is worked out below.
@@ -2179,6 +2194,15 @@ pub fn share_all_abandoning(
             follow_order_of(tx, service, &writer.this.gid)?;
         }
         for (id, gid, name) in to_share {
+            if let Some(due) = still_due.iter().find(|due| due.workspace == gid) {
+                crate::sync::switch::record_due(tx, due)?;
+                tx.execute(
+                    "INSERT INTO sync_state (key, value) VALUES (?1, ?2)",
+                    rusqlite::params![format!("shared:{service}:{gid}"), crate::clock::now()],
+                )?;
+                shared.push(name);
+                continue;
+            }
             // Only a workspace `service` held already is linked again: one
             // this machine shared there, or linked there under an earlier
             // identity. Any other is shared as on another service, though
@@ -2389,8 +2413,20 @@ pub fn share_all_abandoning(
             }
         }
         crate::sync::locate::record_unlocated(tx)?;
+        let mut due = Vec::new();
+        for share in crate::sync::switch::all_due(tx)? {
+            let name: Option<String> = tx
+                .query_row(
+                    "SELECT name FROM workspaces WHERE gid = ?1",
+                    [&share.workspace],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            due.extend(name);
+        }
         Ok(Shared {
             workspaces: shared,
+            due,
             machine: machine.clone(),
             renumbered: renumbered.clone(),
             backup: backup.clone(),
@@ -2800,7 +2836,8 @@ pub fn migrate(snapshot: &mut WorkspaceSnapshot, schema: i64) -> Result<()> {
             12 => step_12_to_13(snapshot)?,
             13 => step_13_to_14(snapshot)?,
             // Schema 15 adds no column: a share's history rows from before
-            // carry no `ids`, which a later share's redo matches by name
+            // carry no `ids`, and a later share's redo holds back as unsure
+            // what it can't judge without them, never matching by name
             // (ADR 0030).
             14 => {}
             _ => {

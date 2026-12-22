@@ -256,7 +256,9 @@ const DUE_PREFIX: &str = "switch_due:";
 /// missed there, so it carries what the machines that stayed wrote
 /// meanwhile, and a clash with what this machine wrote away is an ordinary
 /// sync conflict (the owner's decision of 2026-12-17). Until it's recorded,
-/// a write to the workspace is refused, as while it waits for a share.
+/// a write to the workspace is refused, as while it waits for a share, unless
+/// this machine has paused or left sync: the share then carries it (issue
+/// #279).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Due {
     /// The workspace's global ID.

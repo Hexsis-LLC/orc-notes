@@ -158,8 +158,10 @@ pub fn clear_all(conn: &Connection) -> Result<()> {
 
 /// The refusal of a write to the workspace with global ID `gid` while it
 /// waits here, if it does: `WORKSPACE_NOT_LINKED`, naming the machine it
-/// waits for.
-pub fn refusal(conn: &Connection, gid: &str) -> Result<Option<Error>> {
+/// waits for. While this machine isn't `connected`, a share still due
+/// refuses nothing: no catch-up can come, and the share carries the write
+/// once this machine is back and has caught up (issue #279).
+pub fn refusal(conn: &Connection, gid: &str, connected: bool) -> Result<Option<Error>> {
     let name = || -> Result<String> {
         Ok(conn
             .query_row("SELECT name FROM workspaces WHERE gid = ?1", [gid], |row| {
@@ -170,7 +172,7 @@ pub fn refusal(conn: &Connection, gid: &str) -> Result<Option<Error>> {
     };
     // Back on a service this machine was on before, its share waits until
     // it has caught up there (the owner's decision of 2026-12-17).
-    if crate::sync::switch::due(conn, gid)?.is_some() {
+    if connected && crate::sync::switch::due(conn, gid)?.is_some() {
         let name = name()?;
         return Ok(Some(
             Error::new(

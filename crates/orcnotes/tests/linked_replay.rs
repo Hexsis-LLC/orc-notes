@@ -1051,6 +1051,43 @@ mod given_the_pcs_write_sent_in_parts {
             assert_eq!(applied(&pc, &op), ("applied".to_owned(), Some(seq)));
         }
     }
+
+    /// Issue #280: the pc's database, restored from a backup taken before
+    /// the write, holds nothing of the operation the service sends back.
+    #[test]
+    fn when_a_backup_from_before_it_is_restored_then_the_pc_syncs() {
+        let (_service, _mac, pc) = setup();
+        let backup = pc.root.path().join("before.db");
+        connection(&pc)
+            .execute("VACUUM INTO ?1", [backup.to_str().unwrap()])
+            .unwrap();
+        let body = pc.root.path().join("big.md");
+        std::fs::write(&body, "x".repeat(300 * 1024)).unwrap();
+        write_in(
+            &pc,
+            "p1",
+            &[
+                "entry",
+                "add",
+                "Big from the pc",
+                "--workflow",
+                "work",
+                "--status",
+                "todo",
+                "--body-file",
+                body.to_str().unwrap(),
+            ],
+        );
+        pc.ok(&["sync", "now"]);
+        for journal in ["orcnotes.db-wal", "orcnotes.db-shm"] {
+            let _ = std::fs::remove_file(pc.data.join(journal));
+        }
+        std::fs::copy(&backup, pc.data.join("orcnotes.db")).unwrap();
+
+        let run = pc.run(&["sync", "now"]);
+
+        assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    }
 }
 
 mod given_more_of_the_macs_writes_than_one_transaction_applies {

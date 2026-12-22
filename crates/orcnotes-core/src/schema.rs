@@ -1277,5 +1277,6 @@ ALTER TABLE entry_versions ADD COLUMN human_note_unchanged INTEGER NOT NULL DEFA
 /// name: each new history row records them in its change's `ids`. This
 /// step adds no column; its Rust step, `after`, gives each history row from
 /// before the global IDs it can resolve unambiguously, and leaves the rest
-/// to be matched by name ([ADR 0030](../../../docs/adr/0030-workflow-changes-name-rows-by-global-id.md)).
+/// without them, which a later share's redo holds back as unsure rather
+/// than match by name ([ADR 0030](../../../docs/adr/0030-workflow-changes-name-rows-by-global-id.md)).
 const MIGRATION_15: &str = "-- Schema 15 backfills workflow_changes.change in Rust (`after`).";

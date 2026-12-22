@@ -20,6 +20,9 @@ pub struct Connected {
     pub connection: Connection,
     /// The workspaces whose snapshots it recorded to send, by name.
     pub shared: Vec<String>,
+    /// The workspaces it shares only once this machine has caught up on the
+    /// service, and which take no write until then, by name.
+    pub waiting_for_catch_up: Vec<String>,
     /// This machine's own instructions and policies it shared, once.
     pub shared_machine: orcnotes_core::sync::snapshot::MachineShare,
     /// The instructions it gave new numbers, so this machine's global and
@@ -592,6 +595,7 @@ pub fn connect_with(
     Ok(Connected {
         connection,
         shared: shared.workspaces,
+        waiting_for_catch_up: shared.due,
         shared_machine: shared.machine,
         renumbered: shared.renumbered,
         backup: shared.backup,

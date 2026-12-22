@@ -2163,7 +2163,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "sync connect",
-        "{abandon_backup:_,connection:{connected_at:_,machine:{id:_,name:_,slot:_},removed_at:_,service:{id:_,url:_}},renumbered:[{from:_,to:_}],shared:[_],shared_machine:{friction_policies:[],instructions:[]}}",
+        "{abandon_backup:_,connection:{connected_at:_,machine:{id:_,name:_,slot:_},removed_at:_,service:{id:_,url:_}},renumbered:[{from:_,to:_}],shared:[_],shared_machine:{friction_policies:[],instructions:[]},waiting_for_catch_up:[]}",
     ),
     (
         "machine add",
