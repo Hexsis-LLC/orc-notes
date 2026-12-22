@@ -452,6 +452,138 @@ mod given_a_write_outside_the_workspace_took_an_acknowledged_instructions_id {
     }
 }
 
+/// Review round 1 of PR #299: the same rewind takes back what the pending
+/// row a global instruction's write made names, so the row must follow it to
+/// its new ID.
+mod given_a_pending_instruction_naming_what_the_same_rewind_takes_back {
+    use super::*;
+
+    fn add(env: &Env, session: &str, text: &str, layer: &str, cadence: &str) {
+        let args = [
+            "instructions",
+            "add",
+            text,
+            "--layer",
+            layer,
+            "--cadence",
+            cadence,
+        ];
+        write_in(env, session, &args);
+    }
+
+    fn line(env: &Env, session: &str) {
+        write_in(env, session, &["log", "add", "It counts.", "--no-promise"]);
+    }
+
+    fn start(env: &Env, session: &str) {
+        env.ok(&["session", "start", session, "--harness", "codex"]);
+        env.ack_pending(session);
+    }
+
+    /// Each pending instruction the pc holds in `repo`, with its session,
+    /// but for the mac's s1.
+    fn pending(machines: &Machines) -> Vec<String> {
+        let conn = open(&machines.pc.data.join("orcnotes.db"));
+        let mut stmt = conn
+            .prepare(
+                "SELECT s.name || ': ' || i.text FROM pending_instructions p
+                   JOIN sessions s ON s.id = p.session_id
+                   JOIN instructions i ON i.id = p.instruction_id
+                  WHERE s.name <> 's1' ORDER BY 1",
+            )
+            .unwrap();
+        stmt.query_map([], |row| row.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    }
+
+    #[test]
+    fn when_the_pc_made_and_acknowledged_the_instruction_then_it_is_pending_again() {
+        let machines = setup();
+        let pc = &machines.pc;
+        go_offline(pc);
+        add(pc, "p1", "Check it.", "workspace", "every:1");
+        line(pc, "p1");
+        pc.ack_pending("p1");
+        add(pc, "p1", "Read the plan.", "global", "close");
+        line(&machines.mac, "s1");
+
+        machines.sync_all();
+
+        assert_eq!(pending(&machines), vec!["p1: Check it."]);
+    }
+
+    #[test]
+    fn when_the_macs_session_takes_the_sessions_id_then_it_stays_with_the_pcs() {
+        let machines = setup();
+        let pc = &machines.pc;
+        add(pc, "p1", "Check it.", "workspace", "every:1");
+        machines.sync_all();
+        go_offline(pc);
+        start(pc, "p2");
+        line(pc, "p2");
+        pc.ack_pending("p2");
+        add(pc, "p2", "Read the plan.", "global", "close");
+        start(&machines.mac, "m2");
+
+        machines.sync_all();
+
+        assert_eq!(pending(&machines), vec!["p2: Check it."]);
+    }
+
+    /// No acknowledgement: the row is set aside for the instruction it
+    /// names, taken back before its session.
+    #[test]
+    fn when_the_pc_made_both_the_session_and_the_instruction_then_it_stays_with_that_session() {
+        let machines = setup();
+        let pc = &machines.pc;
+        go_offline(pc);
+        start(pc, "p2");
+        add(pc, "p2", "Check it.", "workspace", "every:1");
+        add(pc, "p2", "Read the plan.", "global", "close");
+        start(&machines.mac, "m2");
+
+        machines.sync_all();
+
+        assert_eq!(pending(&machines), vec!["p2: Check it."]);
+    }
+
+    /// The pc's write into a status the mac removed carries the instruction
+    /// out, so its acknowledgement is part of a sync conflict, and the line
+    /// before it makes the instruction pending again.
+    #[test]
+    fn when_the_acknowledgement_comes_back_in_a_conflict_then_it_is_pending_once() {
+        let machines = setup();
+        let pc = &machines.pc;
+        add(pc, "p1", "Check it.", "workspace", "every:1");
+        machines.sync_all();
+        go_offline(pc);
+        start(pc, "p2");
+        line(pc, "p2");
+        let listed = pc.json(&["--session", "p2", "instructions", "pending"]);
+        let id = listed["data"]["pending_instructions"][0]["id"].as_str();
+        let entry = [
+            "entry",
+            "add",
+            "Hold it",
+            "--workflow",
+            "side",
+            "--status",
+            "held",
+        ];
+        write_in(pc, "p2", &[&entry[..], &["--for", id.unwrap()]].concat());
+        add(pc, "p2", "Read the plan.", "global", "close");
+        start(&machines.mac, "m2");
+        write(&machines.mac, REMOVE);
+
+        machines.sync_all();
+
+        conflict_of(&machines, "p2");
+        assert_eq!(pending(&machines), vec!["p2: Check it."]);
+    }
+}
+
 /// Issue #277: the pc's change names what the mac took away first.
 mod given_a_change_naming_what_another_machine_took_away {
     use super::*;

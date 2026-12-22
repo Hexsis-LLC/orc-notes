@@ -592,16 +592,21 @@ fn take_back(conn: &Connection, ops: &[Unconfirmed]) -> Result<Option<String>> {
             rest = &rest[1..];
             let mut run = statement.clone();
             if let Some((does, table, row)) = addressed(statement) {
-                if does == Does::Restore
-                    && let Some((from, by)) = shifts.get(table)
-                    && row >= *from
-                {
+                if does == Does::Restore {
+                    // Whatever row had the ID until now is gone, so where it
+                    // had moved says nothing of this one.
                     conn.execute(
-                        &format!(
-                            "INSERT OR REPLACE INTO {MOVED} (tbl, was, now) VALUES (?1, ?2, ?3)"
-                        ),
-                        params![table, row, row + by],
+                        &format!("DELETE FROM {MOVED} WHERE tbl = ?1 AND was = ?2"),
+                        params![table, row],
                     )?;
+                    if let Some((from, by)) = shifts.get(table)
+                        && row >= *from
+                    {
+                        conn.execute(
+                            &format!("INSERT INTO {MOVED} (tbl, was, now) VALUES (?1, ?2, ?3)"),
+                            params![table, row, row + by],
+                        )?;
+                    }
                 }
                 let now = now_at(conn, table, row)?;
                 if does == Does::Delete
@@ -733,7 +738,7 @@ fn displace(conn: &Connection, statement: &str, op: &str) -> Result<()> {
         )
         .optional()?;
     if let Some(held) = held {
-        keep_whole(conn, table, held, "[]", Some(op))?;
+        keep_whole(conn, table, held, None, Some(op))?;
         conn.execute(
             &format!("DELETE FROM main.\"{table}\" WHERE rowid = ?1"),
             [held],
@@ -842,7 +847,8 @@ fn set_aside_naming(
                 )));
             }
             if kept {
-                keep_whole(conn, &child, child_row, &named, None)?;
+                let gone = gid.map(|gid| (table, row, gid));
+                keep_whole(conn, &child, child_row, gone, None)?;
             }
             let child_gid: Option<String> = if has_column(conn, &child, "gid")? {
                 conn.query_row(
@@ -867,16 +873,55 @@ fn set_aside_naming(
     Ok(None)
 }
 
-/// Keeps the row `row` of `table` whole, to put back once what `refs` names
-/// is back, and once the operation `after` is applied again, if one is
-/// given.
+/// Keeps the row `row` of `table` whole, to put back once every row it names
+/// is there, and once the operation `after` is applied again, if one is
+/// given. It names each by its global ID, since the same rewind may take
+/// back any of them (round 1 of PR #299's review). `gone` is the row the
+/// rewind is deleting, if it names it: its table, row ID, and global ID,
+/// which its undo log has emptied by now. A row without a global ID stays
+/// named by its row ID.
 fn keep_whole(
     conn: &Connection,
     table: &str,
     row: i64,
-    refs: &str,
+    gone: Option<(&str, i64, &String)>,
     after: Option<&str>,
 ) -> Result<()> {
+    let keys: Vec<(String, String, String)> = {
+        let mut stmt = conn.prepare(
+            "SELECT \"from\", \"table\", COALESCE(\"to\", 'rowid') FROM pragma_foreign_key_list(?1)",
+        )?;
+        stmt.query_map([table], |key| Ok((key.get(0)?, key.get(1)?, key.get(2)?)))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    let mut refs = Vec::new();
+    for (column, of, to) in keys {
+        if !has_column(conn, &of, "gid")? {
+            continue;
+        }
+        let named: Option<(i64, Option<String>)> = conn
+            .query_row(
+                &format!(
+                    "SELECT t.rowid, t.gid FROM main.\"{table}\" c
+                       JOIN main.\"{of}\" t ON t.\"{to}\" = c.\"{column}\" WHERE c.rowid = ?1"
+                ),
+                [row],
+                |found| Ok((found.get(0)?, found.get(1)?)),
+            )
+            .optional()?;
+        let gid = named.and_then(|(at, gid)| match gone {
+            Some((table, row, gone)) if table == of && row == at => Some(gone.clone()),
+            _ => gid,
+        });
+        if let Some(gid) = gid {
+            refs.push(Named {
+                column,
+                table: of,
+                to,
+                gid,
+            });
+        }
+    }
     let values = columns_of(conn, table)?
         .iter()
         .map(|column| format!("'{column}', \"{column}\""))
@@ -887,7 +932,7 @@ fn keep_whole(
             "INSERT INTO temp.orcnotes_set_aside (tbl, row, whole, refs, after)
              SELECT ?1, rowid, json_object({values}), ?3, ?4 FROM main.\"{table}\" WHERE rowid = ?2"
         ),
-        params![table, row, refs, after],
+        params![table, row, serde_json::to_string(&refs)?, after],
     )?;
     Ok(())
 }

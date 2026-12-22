@@ -947,6 +947,58 @@ mod given_an_abandoned_delete_put_a_row_back_under_another_id {
             ]
         );
     }
+
+    /// Review round 1 of PR #299: an unsent operation makes a status under
+    /// the ID of the one `op-sent` deleted, and another deletes it. The
+    /// other workspace has that ID while they're abandoned, and the ID they
+    /// were moved to when `op-sent` is rewound.
+    #[test]
+    fn when_only_the_moved_rows_id_is_taken_then_the_row_the_sent_operation_deleted_is_back() {
+        let (_dir, mut store) = seeded();
+        store
+            .connection()
+            .execute_batch(&format!(
+                "{DOING}
+                 INSERT INTO workspaces (name, repo_root, created_at, gid)
+                     VALUES ('other', '/repos/other', '{AT}', 'gid-o');
+                 INSERT INTO workflows (workspace_id, name, created_at, gid)
+                     VALUES (2, 'theirs', '{AT}', 'gid-owf');"
+            ))
+            .unwrap();
+        let delete = "DELETE FROM statuses WHERE id = 2;";
+        log_op(&mut store, "op-sent", Some(AT), delete);
+        log_op(
+            &mut store,
+            "op-makes",
+            None,
+            "INSERT INTO statuses (workflow_id, name, status_group, position, gid)
+                 VALUES (1, 'brief', 'waiting', 2, 'gid-brief');",
+        );
+        log_op(&mut store, "op-deletes", None, delete);
+        let conn = store.connection();
+        let theirs = |name: &str| {
+            conn.execute(
+                "INSERT INTO statuses (workflow_id, name, status_group, position, gid)
+                     VALUES (2, ?1, 'todo', 1, 'gid-' || ?1)",
+                [name],
+            )
+            .unwrap();
+        };
+        theirs("shut");
+        undo::abandon(conn, "gid-w").unwrap().unwrap();
+        conn.execute(
+            "INSERT INTO statuses (id, workflow_id, name, status_group, position, gid)
+                 VALUES (3, 2, 'open', 'todo', 2, 'gid-open')",
+            [],
+        )
+        .unwrap();
+        conn.execute("DELETE FROM statuses WHERE gid = 'gid-shut'", [])
+            .unwrap();
+
+        undo::rewind(conn, "gid-w").unwrap().unwrap();
+
+        assert_eq!(held(&store), vec!["gid-doing doing of gid-wf", OPEN, TODO]);
+    }
 }
 
 /// The titles of the entries `store` holds, in order.
