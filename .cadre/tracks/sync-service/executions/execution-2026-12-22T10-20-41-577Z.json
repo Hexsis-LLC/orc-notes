@@ -14,7 +14,7 @@
   "executionId": "2026-12-22T10-20-41-577Z",
   "trackId": "sync-service",
   "status": "in_progress",
-  "checkpoint": "P6:running",
+  "checkpoint": "T6.19:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "phase",
@@ -2959,16 +2959,72 @@
         "T6.11",
         "T6.18"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "c3fe196bcf31e7a63c36903385f2b1086bb8624e",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Test first (issues #285 and #275), commit c3fe196bcf31e7a63c36903385f2b1086bb8624e. crates/orcnotes/tests/same_service_return.rs drives an owning machine, a linking machine and a machine with a read-only copy against an in-process service. Run on the unchanged code of ad9e6cb9, 44 of the 74 tests it then held failed: one only because its helper doesn't exist there, the others from the two bugs: mostly no machine listed a conflict, the writes stayed on their writer alone, or the returning owning machine named its new identity. With the change all 77 pass, for the owning and the linking machine each: with and without a clash, the others writing meanwhile or not, --redo and --drop, no writes, a second removal and return, leaving again before the share comes back, a share in parts, a pause and resume, and writes unsent at the disconnect with more written after it (refused with SYNC_LINKED_UNSENT; once a person abandons them, both are in the conflict). A paused machine removed and connected afresh, and a removed one connected with no disconnect, are refused with SYNC_LINKED_UNSENT, as on the unchanged code. Run locally at this commit's content: orcnotes-core and orcnotes-sync-client (2650 passed), fresh_connect (80), another_service (818 passed, 21 ignored), linked_replay (114), sync_conflicts (123), session_moves (77), workspace_link (100) and 27 more CLI suites, all green except one timing test of replay (another machine's catch-up in under 10 s), which took 23 s while the Mac's load average was in the hundreds and passed three times out of three afterwards, as fast as on the unchanged code; the desktop crate's sync tests (78 of 79 passed, the one failure a wrong column name in the new test, which passes corrected); clippy with warnings denied, fmt, docs lint and check-names. Not run: later_share_model.rs, by the brief, and the rest of task check, which CI runs on the push.",
+      "approval": "Phase approval mode: regular phase-6 task work runs under the persisted mode; the orchestrator's brief asked for T6.19's completion to be staged with its digest, and the orchestrator approves this exact complete_group request by its SHA-256, under the owner's standing rules, before it is applied.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Owner, 2026-12-22, 'Fix the four (Recommended)': #285's lost writes show up as a conflict, the rule already chosen for moves between services.",
+          "As a machine leaves sync it keeps each linked workspace without its unconfirmed operations (sync_state key left:<gid>), in the transaction that ends its waits. A machine that left with nothing kept still joins, and what it wrote stays on it alone.",
+          "Back on the same service, the workspace as held goes out as a workspace.snapshot marked `left`, at body version 2, recorded before the catch-up applies anything; it applies as nothing everywhere and raises WORKSPACE_SHARED_FIRST.",
+          "A returning owning machine records a first workspace_links row for the identity that first shared the workspace, so every database names the same owning machine.",
+          "When a person abandons unsent writes in a workspace the machine also wrote to after leaving, they aren't taken back, since later writes may rest on them: they go into the same conflict."
+        ],
+        "failedApproaches": [
+          "Rebuilding the workspace from the service instead of keeping it: a returning owning machine has no copy of its own workspace, rebuilding one workspace is T6.16, unbuilt, and it would replay the whole history on every return."
+        ],
+        "openQuestions": [
+          "#288, an owning machine removed before it receives another machine's first link, is left open.",
+          "Seen and left alone: on a linking machine `instructions pending` opens a session's first checkpoint, which no operation carries, so a later move to another service raises a WORKSPACE_SHARED_FIRST conflict over it; the unchanged code does the same.",
+          "A workspace whose unconfirmed operations can't be taken back as the machine leaves is kept out."
+        ],
+        "nextAction": "Commit the journal as cadre(implement): record T6.19 of sync-service once this request is approved, push, and open the pull request; then its review.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/sync/left.rs",
+            "sha256": "05c4eb4b5f2e4eda8a759dc9278d571527fc12b4374403d41c1caf5340a8bc35"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/snapshot.rs",
+            "sha256": "d6e2711cf3d461b2d3059d668090241007f23578c1ca02cb8843a3ca1cdd3f19"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/later.rs",
+            "sha256": "10ab371c29c2460fc904154bfb7e5af14581671f2beabaaab13def0eec398dc1"
+          },
+          {
+            "path": "crates/orcnotes/src/linked.rs",
+            "sha256": "73d0bdfbbd1b6c208a38c0b6c525bd044f5d1d9ef863b0f6cdc7d93c841659d4"
+          },
+          {
+            "path": "crates/orcnotes/src/copies.rs",
+            "sha256": "39be217d6f53db707485e76c68959cec7d2ca9b1a73d55b99c575d76aecd0bbf"
+          },
+          {
+            "path": "crates/orcnotes-sync-client/src/connection.rs",
+            "sha256": "df9afd7e35841b41d38dfbeee7aa4c0922c1626d62df8672cbdada95b30a14bc"
+          },
+          {
+            "path": "crates/orcnotes/tests/same_service_return.rs",
+            "sha256": "375639b5f708fd412fdd0d5cebeeaf3fcdfde4e57d0bb0c964691546db026d04"
+          },
+          {
+            "path": "docs/product-decisions.md",
+            "sha256": "79f4e229f36ef22a2a9f5f26cc3805f3d6f04dd8718579f3fbdde570db08f3ba"
+          },
+          {
+            "path": "docs/adr/0028-two-way-replay.md",
+            "sha256": "4d3753f0fea233b8e3878c9d2753e96c773dfc00fecb293e6e596ce699b53652"
+          }
+        ]
+      }
     },
     "T6.20": {
       "id": "T6.20",
