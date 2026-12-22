@@ -1,0 +1,366 @@
+{
+  "schemaVersion": 1,
+  "quickId": "sync-removed-workflow-rows",
+  "title": "Rewind beneath a workflow's delete, and say what took away a row an offline change names",
+  "intent": "Rewind beneath a workflow's delete, and make a change naming a status or workflow another machine removed an ordinary sync conflict (issues #271 and #277)",
+  "outcome": "The undo log records a delete after its foreign keys have acted, so a workflow's delete rewinds beneath another machine's earlier write and no workspace stops (#271). An operation that names a workflow or status another machine deleted, removed or merged is a sync conflict with the existing code WORKFLOW_NOT_FOUND or STATUS_NOT_FOUND, saying what took it away. Such a conflict, or one of any code that holds such an operation, offers only --drop, and --redo is refused with INVALID_INPUT, the reason, and what to do instead (#277). A workflow's delete also records the global IDs of its statuses in its history row's ids. No new error code, and the JSON shape is unchanged.",
+  "acceptance": [
+    "Either machine deletes a workflow while the other has an unsent write that doesn't touch it: both writes stay, neither machine stops, and every database is alike. The same holds with several unsent writes on both machines.",
+    "The same race for workflow status remove and workflow status merge, which already rewound, stays covered.",
+    "A change naming a removed status, a merged status or a deleted workflow is listed on every machine as STATUS_NOT_FOUND or WORKFLOW_NOT_FOUND, saying what took it away.",
+    "Its --redo is refused, saying why, and its --drop leaves no conflict and every database alike.",
+    "A conflict over something else that holds a later change naming a merged status refuses --redo the same way."
+  ],
+  "affectedPaths": [
+    "crates/orcnotes-core/src/sync/conflicts.rs",
+    "crates/orcnotes-core/src/sync/undo.rs",
+    "crates/orcnotes-core/src/workflow.rs",
+    "crates/orcnotes-core/tests/undo_log.rs",
+    "crates/orcnotes-core/tests/workflow_change_ids.rs",
+    "crates/orcnotes/src/commands/conflict.rs",
+    "crates/orcnotes/src/context.rs",
+    "crates/orcnotes/src/operations/map.rs",
+    "crates/orcnotes/tests/removed_rows.rs",
+    "docs/adr/0028-two-way-replay.md",
+    "docs/adr/0030-workflow-changes-name-rows-by-global-id.md",
+    "skills/orcnotes/SKILL.md"
+  ],
+  "verification": [
+    {
+      "check": "The new tests against the original code",
+      "result": "passed",
+      "evidence": "As they should, the new undo_log test and 31 of the 52 tests in removed_rows failed: 12 with a workspace stopped (#271) and 19 on a STORAGE conflict or an --redo that can't work (#277). The other 21 passed: 9 of status remove and merge races, 12 of --drop. One case's 5 tests were run apart, against a clean build of the original code, after a wrong entry name in them was corrected."
+    },
+    {
+      "check": "cargo test -p orcnotes: removed_rows, sync_conflicts, linked_replay, linked_history, fresh_connect, operations, replay, copies, contract, skill_text, workflow, session_moves, sync_notices, on the final diff",
+      "result": "passed",
+      "evidence": "726 passed, 0 failed. In an earlier run at a load average of 136, replay's 10-second catch-up test took 13.5 s; side by side the original code took 10.9 s and this one 10.7 s, and it passed in the final run."
+    },
+    {
+      "check": "cargo test -p orcnotes --test another_service, the tests named for workflows, statuses, transitions, merges and removals, on the final diff",
+      "result": "passed",
+      "evidence": "162 passed, 0 failed. The rest of the file, its random later-share model included, is left to CI."
+    },
+    {
+      "check": "cargo test -p orcnotes-core: undo_log, workflow_change_ids, schema_15, workflow, snapshot_apply",
+      "result": "passed",
+      "evidence": "89 passed, 0 failed, 1 ignored as on main."
+    },
+    {
+      "check": "cargo fmt --all --check, cargo clippy --all-targets -D warnings for the core, CLI, sync client and sync server crates, Prettier on the two ADRs, scripts/check-names.sh after git add",
+      "result": "passed",
+      "evidence": "All clean. The desktop crate's clippy and tests are left to CI."
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "e39c72a55d872c6b44af15d7d525cf84736b8d6dc1eb288889ea01811aab4daa"
+    },
+    {
+      "path": ".cadre/patterns/actionable-refusals.md",
+      "sha256": "4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"
+    },
+    {
+      "path": ".cadre/patterns/core-invariant-guards.md",
+      "sha256": "1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "a4b270f582052015fc33fba26a7e6afd211183400cec5e923882b9d580a9c4dc"
+    },
+    {
+      "path": ".cadre/patterns/scope-guards-to-the-change.md",
+      "sha256": "cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "bc2fde63512c8c86c1e124bcd31e338663abad90cbbd41ca52f30eda72a360b8"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "69c02486a9333698465765d213f7d261f2e4d44ba6e332cb2db38587299ce102"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "4d7a1c48748c7e97182318d7d03c9cf5d2f780aa39866632844387cf9a6f5cc0"
+    },
+    {
+      "path": ".cadre/tracks/agent-friction/state.json",
+      "sha256": "b2fa23ad00a743916bbd5f8299d27189f3167f8ad13fd00fdc7ff6bf9125b9e4"
+    },
+    {
+      "path": ".cadre/tracks/close-to-menu-bar/executions/execution-2026-12-11T19-34-24-567Z.json",
+      "sha256": "e0f7847aa51993b16913882c342e8cd4ed5b6b719b905720bce46cdcc2e19813"
+    },
+    {
+      "path": ".cadre/tracks/close-to-menu-bar/plan.md",
+      "sha256": "c987549c39986e9f455eda763812afd538bc7f40576466e7d164880697fc24cc"
+    },
+    {
+      "path": ".cadre/tracks/close-to-menu-bar/spec.md",
+      "sha256": "46ef219f4230ed60241ead81f2ef21cf326cca30161fad09a81cc8a344f13073"
+    },
+    {
+      "path": ".cadre/tracks/close-to-menu-bar/state.json",
+      "sha256": "fab3f3d91773cbb132a50962de9f4f08435f8256256b92e7829ac6c8fefdf878"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/state.json",
+      "sha256": "9441d7ee3f25706d09872bc0710c7e037cbe70eac9dbfe8f87bd376cdb5a90f6"
+    },
+    {
+      "path": ".cadre/tracks/harness-agent-skills/plan.md",
+      "sha256": "9298d36f76b3f1c948ede21f6f94662db367e2bed3f964a7982d7898feb9d72f"
+    },
+    {
+      "path": ".cadre/tracks/harness-agent-skills/spec.md",
+      "sha256": "bd77cc7afd61b62a31062fad6aa9faa1999cb053e08c5eafc0f5511dbc3663f9"
+    },
+    {
+      "path": ".cadre/tracks/harness-agent-skills/state.json",
+      "sha256": "58c32964ad0610b458583f3e327c66e1c7a50f2ca78c3354c18fc6261136b4fa"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/state.json",
+      "sha256": "89e3d9bfcc06c3d6545ab18562066b338241b7f2037f00caa758d07c67189b6f"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/state.json",
+      "sha256": "7d63f566d6927d07dec94d506a3b7de75280c22fc6d1afaca2a53a220aa74590"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/executions/execution-2026-12-02T12-33-35-318Z.json",
+      "sha256": "a38de0cc4c6c0ca43c9f0e5b18354569518eead4b00e20eac4e0da760b7d09d5"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/plan.md",
+      "sha256": "0b7412f0a7feb1f2ff3e414841a7c97bb39083e70c77e0aec8ee369593a3e81f"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/spec.md",
+      "sha256": "6892b17ad3923683922564554ab855da1b964cf154dc809d37de4766f085a20e"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/state.json",
+      "sha256": "eb2cb3c19d2a5472f589612279de76bdb17706d075615fc52734ae77dd59a2e7"
+    },
+    {
+      "path": ".cadre/tracks/session-overview-harness/state.json",
+      "sha256": "70eb5d102a673ea0fed685d0e70ba2012ecfd44e1f2997cfaa0e0ff262526649"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/executions/execution-2026-12-22T02-32-37-826Z.json",
+      "sha256": "4b17aaeba70798b8ae2ab79188b01bf509cb207aedc9421e476f5ccd6de6544c"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/plan.md",
+      "sha256": "e49bb9e8e906932f781d303ed84d1e42d9ac7c014bdb45bddf0914584dd731a8"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/spec.md",
+      "sha256": "8521ad2912849a50bde53b4f367fef47593fcd8a79bdf5f61f998f3b5ba77c01"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/state.json",
+      "sha256": "914350426d763bd2c478e49fd90207d48e2a8baf5a8392db090292fa9e677d78"
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/state.json",
+      "sha256": "d44e099c6a1313787b52249b60e1563c98d7371e6a9a277eceffe31c0e9dc0b7"
+    },
+    {
+      "path": ".cadre/tracks/wake-triggers-deadlines/state.json",
+      "sha256": "c92df944a21437ec0d6e2509e5100f2c36ed6212472ee2fda1ed9256ab318179"
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/state.json",
+      "sha256": "2b655a9ba1ae186035db35aebc05ed82fd298e91346fcbc2de6da1dab7df31a8"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/executions/execution-2026-12-04T13-49-51-750Z.json",
+      "sha256": "b97908f9cec7b860c573668a0e38d0c751d162065042be7cce72f6ae0f50012f"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/plan.md",
+      "sha256": "3423d413a8dbef03bf26009dec0a676bd42a6c4c41642e783f6f28ce6dee346f"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/spec.md",
+      "sha256": "47f2e57a80c09fa1215cfee5c6ba03810f629ce6cf1362c084ad43fcaa0adf8c"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/state.json",
+      "sha256": "14ea422e5a400dbbe631686e51feb7457a78ab05974b6e35a5aec531e24baf1e"
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/state.json",
+      "sha256": "e5383f10605f7c3926990b2f4a2ca1e3734b089cbfcbe5fb4fd9d1207be12f88"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [
+    "An undo log that a trigger writes must log a delete after its foreign keys act: SQLite runs BEFORE DELETE triggers ahead of the cascade, so the reversed log would put the children back before their parent."
+  ],
+  "relatedQuickIds": [],
+  "operation": "op:quick-4efeeb7d6c0c33e1b9b1fa7b77cb9e28",
+  "product": {
+    "baseCommit": "7323f53a742a23b913957d268116c425a26f2fb5",
+    "verificationDigest": "7abc2281159ba84675b11e2530e18a27159d2bf903e574b50ae02b2c94ffc402",
+    "changes": [
+      {
+        "path": "crates/orcnotes-core/src/sync/conflicts.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "d7d99f22d6b8e2dc29a5fe456dcef2ac5227c278e5901b55121e50258ea0cba2"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "25ccf42f5fdefb781ab1cc4543a68c8e84237d36e995eb871cfa07cf98ccd909"
+        }
+      },
+      {
+        "path": "crates/orcnotes-core/src/sync/undo.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "bba13415dad56f34cbbbbc03b4d77d97860d63d425fb8715642ab0a673a39722"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "e8860d63e4a9308f4d7e60c39b1b965fb6026b6980a3a9b5d12c9f978fdece04"
+        }
+      },
+      {
+        "path": "crates/orcnotes-core/src/workflow.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "072b782af5ef2604ed1d72f97a26d62e8fdb3302623ab032d1c0ed111ab6298f"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "c2b97abed5ed26e7c410f15f7ab131fcd0b735dd2f560f799dff31eef99d8d3c"
+        }
+      },
+      {
+        "path": "crates/orcnotes-core/tests/undo_log.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "4887cef83f6e6ff06bad2c14c1d796edc590edd29b3f4d39cafa900b5886029c"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "e8c5d00326aae126897bc05b768703c9c6e3a5090b975006b50b4239ef79d3dc"
+        }
+      },
+      {
+        "path": "crates/orcnotes-core/tests/workflow_change_ids.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "d472dc14c931efcd664094fda6083e61878b9170907d69b85791a20479ad2093"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "0ff92915b6bf0729bc35d258d46967e6d793c1692fe930679f017b295039e3ca"
+        }
+      },
+      {
+        "path": "crates/orcnotes/src/commands/conflict.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "53700022b29413f4e1630b21094ae26dc0a2930048a54529c8b121c3851e5de0"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "734d8c633fa848b783b8c4251a2d620622f1ba56aaebea4c7e7421da6231933a"
+        }
+      },
+      {
+        "path": "crates/orcnotes/src/context.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "362e5ff6eac8c4fa46fc1f2f537ac3a2d3300667277c836be169f5786fa4e850"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "5b52d488530d1f9ac4e644ffbbad638156e74ac6314ec68d7f41af93f0dbe336"
+        }
+      },
+      {
+        "path": "crates/orcnotes/src/operations/map.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "1b58be2e9c8cb8282815176a1ac4f2116e7f65f7f339d4b2b1ef2c1bcfd38de2"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "4f574343683060187723e2be51d96af9730853a972fd26ad3e700d66b94e4752"
+        }
+      },
+      {
+        "path": "crates/orcnotes/tests/removed_rows.rs",
+        "before": null,
+        "after": {
+          "mode": "100644",
+          "sha256": "e29d1862805c22609de1747f09b79bb36b1ee0a2f4137e83987200a96bc6b763"
+        }
+      },
+      {
+        "path": "docs/adr/0028-two-way-replay.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "e97718a85c9003a8ee96bad0aabe22c7c0c7105afc2bf613139a170d0f8218fb"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "8c00a68acb807f35f096131f8725e17de570c09fd14e379e0ec2ec2fff28d5c3"
+        }
+      },
+      {
+        "path": "docs/adr/0030-workflow-changes-name-rows-by-global-id.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "458052f0dbb5e706b6dd1c21e5f910733e43b75fac9bb676b8824c76e9c9d92b"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "6486f7e09ef2b10040de366c8bbca540bf65c52382866d37b7494ebb81ac2346"
+        }
+      },
+      {
+        "path": "skills/orcnotes/SKILL.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "30b85f450d8a9589379b5dc7adf4b3f14927f977d3a7fb090655a9ca3334be43"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "745bc33d67f98a358f33813f12544b5e6f3ae0beff473771da5fc740875b3a71"
+        }
+      }
+    ]
+  }
+}

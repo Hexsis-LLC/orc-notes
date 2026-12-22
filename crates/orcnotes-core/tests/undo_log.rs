@@ -147,6 +147,59 @@ mod given_a_write_that_deletes_a_row {
     }
 }
 
+/// Issue #271: a workflow's delete takes its statuses, their transitions and
+/// its history rows' names of it with it, through its foreign keys.
+mod given_a_write_that_deletes_a_row_others_go_with {
+    use super::*;
+
+    /// The workflow, its statuses and transitions, and the workflow its
+    /// history row names.
+    fn workflow(conn: &Connection) -> Vec<String> {
+        let mut rows = Vec::new();
+        for sql in [
+            "SELECT id || ':' || gid || ':' || name FROM workflows ORDER BY id",
+            "SELECT id || ':' || gid || ':' || workflow_id FROM statuses ORDER BY id",
+            "SELECT id || ':' || gid || ':' || IFNULL(from_status_id, 0) || ':' || to_status_id
+               FROM transitions ORDER BY id",
+            "SELECT id || ':' || IFNULL(workflow_id, 0) FROM workflow_changes ORDER BY id",
+        ] {
+            let mut stmt = conn.prepare(sql).unwrap();
+            rows.extend(
+                stmt.query_map([], |row| row.get::<_, String>(0))
+                    .unwrap()
+                    .map(Result::unwrap),
+            );
+        }
+        rows
+    }
+
+    #[test]
+    fn when_its_undo_log_is_applied_then_every_row_is_back_as_before() {
+        let (_dir, mut store) = seeded();
+        store
+            .connection()
+            .execute_batch(&format!(
+                "INSERT INTO statuses (workflow_id, name, status_group, position, gid)
+                     VALUES (1, 'done', 'done', 2, 'gid-done');
+                 INSERT INTO transitions (workflow_id, from_status_id, to_status_id, gid)
+                     VALUES (1, 1, 2, 'gid-t1'), (1, NULL, 1, 'gid-t2');
+                 INSERT INTO workflow_changes (workspace_id, workflow_id, workflow_name, change,
+                                               changed_at)
+                     VALUES (1, 1, 'work', '{{}}', '{AT}');"
+            ))
+            .unwrap();
+        let before = workflow(store.connection());
+        let undo_log = recorded(&mut store, |tx| {
+            tx.execute("DELETE FROM workflows WHERE id = 1", [])
+                .map(|_| ())
+        });
+
+        apply(&store, &undo_log);
+
+        assert_eq!(workflow(store.connection()), before);
+    }
+}
+
 mod given_a_write_that_also_changes_this_machines_own_tables {
     use super::*;
 

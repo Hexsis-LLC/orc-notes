@@ -46,6 +46,21 @@ fn status_gid(test: &TestWorkspace, name: &str) -> String {
         .unwrap()
 }
 
+/// The global IDs of the statuses of `work`, sorted.
+fn sorted_status_gids(test: &TestWorkspace) -> Vec<String> {
+    let conn = test.test.store.connection();
+    let mut stmt = conn
+        .prepare(
+            "SELECT s.gid FROM statuses s JOIN workflows w ON w.id = s.workflow_id
+              WHERE w.name = 'work' ORDER BY s.gid",
+        )
+        .unwrap();
+    stmt.query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+}
+
 /// The global IDs of the transitions of `work` from or to the status
 /// `name`, sorted.
 fn transition_gids(test: &TestWorkspace, name: &str) -> Vec<String> {
@@ -170,6 +185,16 @@ mod given_the_baseline_work_workflow {
             last_ids(&test)["kept_requires_reason"],
             serde_json::json!([])
         );
+    }
+
+    #[test]
+    fn when_the_workflow_is_deleted_then_its_change_names_each_status_it_took_away() {
+        let (mut test, workspace, session) = setup();
+        let statuses = sorted_status_gids(&test);
+
+        test.write(|tx| workflow::delete(tx, &workspace, &session, "work", None));
+
+        assert_eq!(sorted(&last_ids(&test)["statuses"]), statuses);
     }
 
     #[test]

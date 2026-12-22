@@ -1171,6 +1171,19 @@ impl Names<'_> {
         )
     }
 
+    /// Refuses a workflow or status that was deleted, removed or merged,
+    /// saying which: its row never comes back, so what names it never
+    /// applies (issue #277).
+    fn ensure_not_removed(&self, gid: &Ref) -> Result<()> {
+        match orcnotes_core::workflow::removal_of(self.conn, &gid.gid)? {
+            Some(removal) => Err(Error::new(
+                removal.code,
+                format!("the operation names {}", removal.what),
+            )),
+            None => Ok(()),
+        }
+    }
+
     fn elsewhere(gid: &Ref, what: &str) -> Error {
         Error::new(
             ErrorCode::Storage,
@@ -1278,6 +1291,7 @@ impl Names<'_> {
     }
 
     fn workflow(&self, r: &Ref) -> Result<String> {
+        self.ensure_not_removed(r)?;
         self.scoped(
             "SELECT name, workspace_id FROM workflows WHERE gid = ?1",
             r,
@@ -1286,6 +1300,7 @@ impl Names<'_> {
     }
 
     fn status(&self, r: &Ref) -> Result<String> {
+        self.ensure_not_removed(r)?;
         self.scoped(
             "SELECT s.name, w.workspace_id FROM statuses s JOIN workflows w ON w.id = s.workflow_id
              WHERE s.gid = ?1",

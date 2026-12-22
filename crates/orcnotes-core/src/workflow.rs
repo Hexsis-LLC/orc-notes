@@ -471,6 +471,105 @@ fn with_transitions(conn: &Connection, mut ids: Value, removed: &[i64]) -> Resul
     Ok(ids)
 }
 
+/// `ids` with `statuses`, the global IDs of the statuses `workflow`'s
+/// delete takes away with it, so an operation that names one of them alone,
+/// as an entry's move to a status does, is refused saying what took it
+/// away ([`removal_of`]).
+fn with_statuses(conn: &Connection, mut ids: Value, workflow: &Workflow) -> Result<Value> {
+    let mut stmt = conn.prepare(
+        "SELECT gid FROM statuses WHERE workflow_id = ?1 AND gid IS NOT NULL ORDER BY position, id",
+    )?;
+    let gids = stmt
+        .query_map([workflow.id], |row| row.get::<_, String>(0))?
+        .map(|gid| gid.map(Value::from))
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    if let Some(fields) = ids.as_object_mut() {
+        fields.insert("statuses".to_owned(), Value::Array(gids));
+    }
+    Ok(ids)
+}
+
+/// What took a workflow or status away for good.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Removal {
+    /// `WORKFLOW_NOT_FOUND` or `STATUS_NOT_FOUND`: which of the two went.
+    pub code: ErrorCode,
+    /// The row and what took it away, to follow a verb: "the status 'held'
+    /// of the workflow 'side', which was merged into 'open'".
+    pub what: String,
+}
+
+/// What took away the workflow or status with the global ID `gid`, from
+/// the workflow history here: a workflow's delete, which takes its statuses
+/// too, or a status's removal or merge. None for a row that's here, and for
+/// one no history row's `ids` name, such as one this machine hasn't
+/// received.
+pub fn removal_of(conn: &Connection, gid: &str) -> Result<Option<Removal>> {
+    let here: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM workflows WHERE gid = ?1)
+             OR EXISTS (SELECT 1 FROM statuses WHERE gid = ?1)",
+        [gid],
+        |row| row.get(0),
+    )?;
+    if here {
+        return Ok(None);
+    }
+    let mut stmt = conn.prepare(
+        "SELECT workflow_name, change FROM workflow_changes
+          WHERE instr(change, ?1) > 0 ORDER BY id DESC",
+    )?;
+    let rows = stmt
+        .query_map([gid], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for (workflow, text) in rows {
+        let Ok(change) = serde_json::from_str::<Value>(&text) else {
+            continue;
+        };
+        let text_of = |field: &str| change.get(field).and_then(Value::as_str);
+        let id_is = |field: &str| change["ids"][field].as_str() == Some(gid);
+        let (code, what) = match text_of("action") {
+            Some("delete") if id_is("workflow") => (
+                ErrorCode::WorkflowNotFound,
+                format!("the workflow '{workflow}', which was deleted"),
+            ),
+            Some("delete")
+                if change["ids"]["statuses"]
+                    .as_array()
+                    .is_some_and(|gids| gids.iter().any(|status| status.as_str() == Some(gid))) =>
+            {
+                (
+                    ErrorCode::StatusNotFound,
+                    format!("a status that was deleted with its workflow '{workflow}'"),
+                )
+            }
+            Some("remove_status") if id_is("status") => (
+                ErrorCode::StatusNotFound,
+                format!(
+                    "the status '{}' of the workflow '{workflow}', which was removed{}",
+                    text_of("status").unwrap_or("?"),
+                    match text_of("move_to") {
+                        Some(to) => format!(", its entries moved to '{to}'"),
+                        None => String::new(),
+                    }
+                ),
+            ),
+            Some("merge_status") if id_is("from") => (
+                ErrorCode::StatusNotFound,
+                format!(
+                    "the status '{}' of the workflow '{workflow}', which was merged into '{}'",
+                    text_of("from").unwrap_or("?"),
+                    text_of("into").unwrap_or("?")
+                ),
+            ),
+            _ => continue,
+        };
+        return Ok(Some(Removal { code, what }));
+    }
+    Ok(None)
+}
+
 /// A workflow change's text without the global IDs of the rows it touches,
 /// which its history row records for sync alone, so what a person or agent
 /// reads of it is as before
@@ -1429,7 +1528,11 @@ pub fn delete_with(
         session,
         with_ids(
             json!({"action": "delete", "name": workflow.name}),
-            ids(conn, &[("workflow", "workflows", Some(workflow.id))])?,
+            with_statuses(
+                conn,
+                ids(conn, &[("workflow", "workflows", Some(workflow.id))])?,
+                &workflow,
+            )?,
         ),
         options.reason,
     )?;
