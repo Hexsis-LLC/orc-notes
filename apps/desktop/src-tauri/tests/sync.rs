@@ -784,6 +784,49 @@ mod given_a_live_machine_whose_share_waits_for_its_catch_up {
         assert_eq!(sent.len(), 2, "{sent:?}");
     }
 
+    /// Issue #285: linked, left, written to, and joined again, the workspace
+    /// goes out as the share of what this machine wrote since it left.
+    #[test]
+    fn when_it_wrote_after_it_left_sync_then_the_service_numbers_that_share() {
+        use orcnotes_core::sync::{left, links, switch};
+        let (connected, gid) = setup();
+        orcnotes_core::Store::open(connected.state.dir())
+            .unwrap()
+            .write(|tx| {
+                switch::forget_due(tx, &gid)?;
+                let id =
+                    tx.query_row("SELECT id FROM workspaces WHERE gid = ?1", [&gid], |row| {
+                        row.get(0)
+                    })?;
+                let at = orcnotes_core::clock::now();
+                links::add(tx, id, &connected.uid, true, None, &at, None)?;
+                left::keep(tx)?;
+                tx.execute(
+                    "UPDATE workspaces SET session_idle_after_secs = 420 WHERE id = ?1",
+                    [id],
+                )?;
+                switch::record_due(
+                    tx,
+                    &switch::Due {
+                        workspace: gid.clone(),
+                        linked: false,
+                        prior: Vec::new(),
+                    },
+                )
+            })
+            .unwrap();
+
+        start_worker(&connected.state);
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut sent = snapshots_sent(&connected.service, &connected.uid, &gid);
+        while sent.len() < 2 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+            sent = snapshots_sent(&connected.service, &connected.uid, &gid);
+        }
+        assert_eq!(sent.len(), 2, "{sent:?}");
+    }
+
     /// Round 4 of #268's review, N7: a share that keeps failing, as while
     /// the database refuses it, is logged once, not on every keep-alive.
     #[test]

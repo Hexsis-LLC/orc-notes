@@ -371,6 +371,12 @@ const NUMBERED: &[(&str, &str, bool)] = &[
 /// The entry's field a version records outside its snapshot.
 const HUMAN_NOTE: &str = "human_note";
 
+/// The number [`merge`] takes when it isn't a redo, but puts this machine's
+/// own share back into the workspace as it leaves sync ([`crate::sync::left`]).
+/// No conflict has it: the service numbers from 1, and one it hasn't numbered
+/// is below 0.
+pub(crate) const PUT_BACK: i64 = 0;
+
 /// What a later share holds beyond the workspace here.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Beyond {
@@ -445,8 +451,14 @@ impl Beyond {
         self.lacked.is_empty() && self.changed.is_empty()
     }
 
-    /// What it holds, for a conflict's message.
-    pub fn message(&self, workspace: &str, machine: &str) -> String {
+    /// What it holds, for a conflict's message; `left` when the share is of
+    /// what its machine wrote after it left sync.
+    pub fn message(&self, workspace: &str, machine: &str, left: bool) -> String {
+        let came = if left {
+            "is of what it wrote while it was out of sync"
+        } else {
+            "came after another machine's share of the same switch, which decided it"
+        };
         let unsure = self.lacked.iter().filter(|lacked| lacked.unsure).count()
             + self.changed.iter().filter(|change| change.unsure).count();
         let clashes = self
@@ -470,7 +482,7 @@ impl Beyond {
             ));
         }
         format!(
-            "{machine}'s share of the workspace '{workspace}' came after another machine's share of the same switch, which decided it, and holds {} the workspace lacks and {} it doesn't hold{clashing}; `orcnotes sync show` lists them; redo it to add them and take its changes, or drop it to let them go",
+            "{machine}'s share of the workspace '{workspace}' {came}, and holds {} the workspace lacks and {} it doesn't hold{clashing}; `orcnotes sync show` lists them; redo it to add them and take its changes, or drop it to let them go",
             plural(
                 self.lacked.iter().filter(|lacked| !lacked.unsure).count(),
                 "row"
@@ -513,7 +525,14 @@ fn later_share(conn: &Connection, envelope: &Envelope) -> Result<Option<Workspac
     let Some(gid) = envelope.workspace.as_deref() else {
         return Ok(None);
     };
-    if body.args.prior.is_empty() || !of_this_switch(conn, gid, &body.args.prior)? {
+    // The share of what a machine wrote after it left sync names the switch
+    // it held the workspace by then, which this one went on from or still
+    // holds it by.
+    let later = match &body.args.left {
+        Some(left) => crate::sync::switch::held(conn, gid)?.contains(left),
+        None => !body.args.prior.is_empty() && of_this_switch(conn, gid, &body.args.prior)?,
+    };
+    if !later {
         return Ok(None);
     }
     let mut snapshot = body.args.clone();
@@ -553,7 +572,7 @@ pub fn raise_if_beyond(
         })?;
     let error = Error::new(
         ErrorCode::WorkspaceSharedFirst,
-        found.message(&name, &body.writer.name),
+        found.message(&name, &body.writer.name, body.args.left.is_some()),
     );
     crate::sync::conflicts::raise(conn, envelope, Some(seq), &error, raised_at)?;
     Ok(true)
@@ -1210,6 +1229,28 @@ struct EntryMerge {
     /// The fields both changed, which a redo leaves as here, each with the
     /// share's value.
     clashes: Vec<(String, Value)>,
+    /// With [`PUT_BACK`], the fields both changed. The share's value goes in
+    /// for each in `take`.
+    both: BTreeMap<String, Both>,
+}
+
+/// A field of an entry both this machine's share and the workspace it goes
+/// back into changed.
+struct Both {
+    here: Value,
+    /// The workspace's versions that set it.
+    set: Vec<usize>,
+    /// Whether one of those is this machine's own, so the workspace's value
+    /// stays, as the newer.
+    own: bool,
+}
+
+impl EntryMerge {
+    /// The fields the share's value goes in over the workspace's.
+    fn taken_over(&self) -> impl Iterator<Item = (&String, &Both)> {
+        let both = self.both.iter();
+        both.filter(|(field, _)| self.take.contains(*field))
+    }
 }
 
 /// A row both hold whose columns a redo takes from the share.
@@ -1364,6 +1405,7 @@ struct Version {
     human_note: Value,
     changed: Vec<String>,
     op: Option<String>,
+    written_on: Option<String>,
 }
 
 /// The operations of `side`'s workflow changes that write an entry's
@@ -1428,6 +1470,10 @@ fn versions(side: &Side, entry: i64) -> Vec<Version> {
                 .unwrap_or_default(),
             op: rows
                 .value(at, "op")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            written_on: rows
+                .value(at, "written_on")
                 .and_then(Value::as_str)
                 .map(str::to_owned),
         })
@@ -2096,7 +2142,11 @@ fn plan(
         machines_of(conn, snapshot)?,
         Some(key_of(conn, writer)?),
     )?;
-    let covered = covered(conn, workspace_id, number)?;
+    // A share put back has all it needs itself, or doesn't go back.
+    let putting_back = number == PUT_BACK;
+    let below = if putting_back { i64::MIN } else { number };
+    let covered = covered(conn, workspace_id, below)?;
+    let own = crate::sync::identity::own(conn, writer)?;
     // The share's rows the workspace lacks, and no earlier share holds.
     let mut lacked: BTreeSet<(String, usize)> = BTreeSet::new();
     for (table, named) in &theirs.named {
@@ -2150,16 +2200,31 @@ fn plan(
     // entry holds once merged, its own workflow changes' side effects
     // included: the versions it took name the moves (R10-M5).
     let mut our_side_effects = side_effect_ops(&ours, true);
-    {
+    let redone = {
         let mut stmt = conn.prepare(
             "SELECT op FROM sync_conflicts
               WHERE workspace_id = ?1 AND code = 'WORKSPACE_SHARED_FIRST'",
         )?;
-        let redone = stmt
-            .query_map([workspace_id], |row| row.get::<_, String>(0))?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        our_side_effects.extend(redone);
-    }
+        stmt.query_map([workspace_id], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<BTreeSet<_>>>()?
+    };
+    our_side_effects.extend(redone.iter().cloned());
+    // What `setters`, versions the share lacks, changed too, as this
+    // machine's own share is put back. Whether a version is its own, and so
+    // newer than the share, is by who wrote it and that the share lacks it,
+    // never by a time. A redo writes the version of a clash it kept, which
+    // sets nothing.
+    let both_changed = |here: &Value, setters: &[&&Version]| {
+        (putting_back && !setters.is_empty()).then(|| Both {
+            here: here.clone(),
+            set: setters.iter().map(|version| version.at).collect(),
+            own: setters.iter().any(|version| {
+                let wrote = version.written_on.as_ref();
+                wrote.is_some_and(|machine| own.contains(machine))
+                    && version.op.as_ref().is_none_or(|op| !redone.contains(op))
+            }),
+        })
+    };
     for (at, row) in theirs
         .named
         .get("entries")
@@ -2203,6 +2268,7 @@ fn plan(
         );
         let mut take = BTreeSet::new();
         let mut clashes = Vec::new();
+        let mut both = BTreeMap::new();
         let fields = crate::version::FIELDS
             .iter()
             .copied()
@@ -2255,10 +2321,10 @@ fn plan(
             // a change back to the base after it, count, so a later redo
             // never writes the share's value over them (round 9 of #268's
             // review, R9-H1).
-            let here_changed = ours_new
+            let setters: Vec<&&Version> = ours_new
                 .iter()
                 .filter(|version| written(version, &our_side_effects))
-                .any(|version| {
+                .filter(|version| {
                     let before = our_list
                         .iter()
                         .rfind(|earlier| earlier.number < version.number);
@@ -2266,10 +2332,20 @@ fn plan(
                         Some(before) => before.field(field) != version.field(field),
                         None => base.is_none_or(|base| base.field(field) != version.field(field)),
                     }
-                });
+                })
+                .collect();
             if !share_changed {
                 continue;
             }
+            let changed = both_changed(&here, &setters);
+            // A status goes in only with its workflow.
+            let fits = field != "status"
+                || take.contains("workflow")
+                || theirs.named["entries"][at].held.get("workflow_id")
+                    == ours.named["entries"][mine].held.get("workflow_id");
+            let goes_over = fits && changed.as_ref().is_some_and(|both| !both.own);
+            let here_changed = !setters.is_empty() && !goes_over;
+            both.extend(changed.map(|changed| (field.to_owned(), changed)));
             if here_changed {
                 clashes.push((field.to_owned(), share.clone()));
             } else {
@@ -2299,12 +2375,18 @@ fn plan(
         if new.iter().any(|version| version.names_step())
             && runs_on(&theirs, at) != runs_on(&ours, mine)
         {
-            let clash = ours_new.iter().any(|version| version.names_step());
+            let setters: Vec<&&Version> = ours_new
+                .iter()
+                .filter(|version| version.names_step())
+                .collect();
             let raw = |side: &Side, at: usize| {
                 side.rows("entries")
                     .value(at, "runs_on")
                     .map_or(Value::Null, |value| side.machine_name(value))
             };
+            let changed = both_changed(&raw(&ours, mine), &setters);
+            let clash = !setters.is_empty() && changed.as_ref().is_none_or(|both| both.own);
+            both.extend(changed.map(|changed| ("runs_on".to_owned(), changed)));
             if clash {
                 clashes.push(("runs_on".to_owned(), raw(&theirs, at)));
             } else {
@@ -2333,6 +2415,7 @@ fn plan(
             versions,
             what,
             clashes,
+            both,
         });
     }
     // An entry's checklist items and links are fields of the entries both
@@ -4078,6 +4161,7 @@ pub fn merge(
         entries,
         takes,
         deletes,
+        changes,
         left: lefts,
         waits,
         mapped,
@@ -4088,6 +4172,22 @@ pub fn merge(
         return Err(refused(format!(
             "its {what}, which only the share sc{earlier} holds, and sc{earlier} is still unsettled: settle sc{earlier} first, then redo this one again"
         )));
+    }
+    if number == PUT_BACK {
+        // All of it goes in, or none: the caller rolls back.
+        let unsure = changes.iter().any(|change| change.unsure);
+        if unsure || !lefts.is_empty() || !deferred.is_empty() {
+            return Err(refused("some of it can't go into the workspace"));
+        }
+        // Without the versions that set what the share's values go over, this
+        // machine's next share still clashes with them, rather than following
+        // from them.
+        let over = entries.iter().flat_map(EntryMerge::taken_over);
+        for at in over.flat_map(|(_, both)| &both.set) {
+            if let Some(id) = ours.rows("entry_versions").id(*at) {
+                conn.execute("DELETE FROM entry_versions WHERE id = ?1", [id])?;
+            }
+        }
     }
     let leaving: BTreeSet<(String, usize)> =
         lefts.iter().filter_map(|left| left.row.clone()).collect();
@@ -4616,26 +4716,40 @@ pub fn merge(
         // it keeps a clash the last version doesn't name, so redoing never
         // writes the same thing twice (round 9 of #268's review).
         let wrote = !merge.take.is_empty() || !merge.versions.is_empty();
-        if merge.clashes.is_empty() {
+        if merge.clashes.is_empty() && merge.taken_over().next().is_none() {
             if wrote {
                 crate::version::write_version(conn, our_id, session)?;
             }
         } else {
-            let kept: Vec<String> = merge
-                .clashes
-                .iter()
-                .map(|(field, share)| {
-                    let share = match share {
-                        Value::String(text) => text.clone(),
-                        other => other.to_string(),
-                    };
-                    format!("{field} (the share's: {share})")
-                })
+            let named = |(field, value): (&String, &Value), whose: &str| {
+                let value = match value {
+                    Value::String(text) => text.clone(),
+                    other => other.to_string(),
+                };
+                format!("{field} (the {whose}'s: {value})")
+            };
+            let clashes = merge.clashes.iter().map(|(field, share)| (field, share));
+            let kept: Vec<String> = clashes.map(|clash| named(clash, "share")).collect();
+            let over: Vec<String> = merge
+                .taken_over()
+                .map(|(field, both)| named((field, &both.here), "workspace"))
                 .collect();
-            let reason = format!(
-                "The redo of sc{number} kept this workspace's {}",
-                kept.join(", ")
-            );
+            let reason = [
+                if number == PUT_BACK {
+                    ("Leaving sync kept the workspace's ".to_owned(), kept)
+                } else {
+                    (
+                        format!("The redo of sc{number} kept this workspace's "),
+                        kept,
+                    )
+                },
+                ("Leaving sync kept this machine's ".to_owned(), over),
+            ]
+            .into_iter()
+            .filter(|(_, fields)| !fields.is_empty())
+            .map(|(said, fields)| said + &fields.join(", "))
+            .collect::<Vec<_>>()
+            .join(". ");
             let last: Option<String> = conn
                 .query_row(
                     "SELECT reason FROM entry_versions WHERE entry_id = ?1
@@ -4650,6 +4764,7 @@ pub fn merge(
                 .iter()
                 .map(|(field, _)| field.as_str())
                 .filter(|field| *field == "runs_on")
+                .chain(merge.taken_over().map(|(field, _)| field.as_str()))
                 .collect();
             if wrote || last.as_deref() != Some(reason.as_str()) {
                 crate::version::write_version_with(
@@ -4709,6 +4824,22 @@ pub fn merge(
         own_key(conn)?,
     )?;
     let mut left = left.into_inner();
+    if number == PUT_BACK {
+        if !left.is_empty() {
+            return Err(refused("some of it can't go into the workspace"));
+        }
+        // What the share alone holds now: every value it clashes with but
+        // those this machine wrote a newer one of.
+        let newer = |change: &Change| {
+            entries.iter().any(|merge| {
+                let both = merge.both.get(&change.field);
+                merge.what == change.what && both.is_some_and(|both| both.own)
+            })
+        };
+        let alone = changes.iter().filter(|c| c.clash && !newer(c));
+        left.extend(alone.map(|change| format!("{} {}", change.what, change.field)));
+        return Ok(left);
+    }
     for (text, of) in left.iter_mut().zip(&lefts) {
         let Some(key) = of.of.as_deref().filter(|_| of.row.is_none()) else {
             continue;

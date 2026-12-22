@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-2373647a51c214d67bbde9c34aa93110",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "d1e70ec8f0d7800a006ca73cc64b31397e3ea61c8102fc680684e29c98fb2e01",
+  "baseCommit": "6582a53a4db49012bf544256c484b20b2865d3c1",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/sync-left-share-nothing-lost.json",
+      "sha256": "c5f4124e76edb13f56195438c8a721f60954d246900610e255f91775925d43af"
+    }
+  ]
+}

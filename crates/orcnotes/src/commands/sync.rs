@@ -389,20 +389,36 @@ fn unsent_writes(
             .to_owned())
     };
     if !unsent.is_empty() {
+        let store = orcnotes_core::Store::open(files.dir())?;
         let mut stdout = std::io::stdout().lock();
-        writeln!(
-            stdout,
-            "Writes to these linked workspaces haven't reached the sync service this machine was on. Connecting afresh drops them: the other machines holding these workspaces never get them. Back on that service as a new machine, this machine takes back what they did, after backing the database up, so it holds each workspace as the other machines do; on another service, it keeps them, and shares them there with the workspace. If this is the service it was paused on, moved to a new address, it drops nothing and sends them there: {}.",
-            unsent
-                .iter()
-                .map(|(_, name)| name.as_str())
-                .collect::<Vec<_>>()
-                .join(", ")
-        )
-        .map_err(io)?;
+        let mut say = |what: &str, of: &[(String, String)]| {
+            let names: Vec<&str> = of.iter().map(|(_, name)| name.as_str()).collect();
+            writeln!(stdout, "{what}{}.", names.join(", ")).map_err(io)
+        };
+        let waiting = orcnotes_core::sync::snapshot::linked_unsent(store.connection())?;
+        if !waiting.is_empty() {
+            say(
+                "Writes to these linked workspaces haven't reached the sync service this machine was on. Connecting afresh drops them: the other machines holding these workspaces never get them. Back on that service as a new machine, this machine takes back what they did, after backing the database up, so it holds each workspace as the other machines do; on another service, it keeps them, and shares them there with the workspace. If this is the service it was paused on, moved to a new address, it drops nothing and sends them there: ",
+                &waiting,
+            )?;
+        }
+        // A share of what it wrote after it left sync (issue #285).
+        if orcnotes_core::sync::left::any_unsent(store.connection())? {
+            say(
+                "Among them is what this machine wrote while it was out of sync before. It goes back into the workspace, unless it can't, or clashes with what the workspace holds: then either service drops what didn't go in, and only the backup taken first keeps it",
+                &[],
+            )?;
+        }
+        let alone = orcnotes_core::sync::left::alone(store.connection())?;
+        if !alone.is_empty() {
+            say(
+                "What this machine wrote to these linked workspaces while it was out of sync before reached the sync service it was on, but isn't settled there, and the workspaces here don't hold all of it. On another service, the machines holding them never get the rest, and only the backup taken first keeps it. Back on that service, even at a new address, nothing of it is lost: ",
+                &alone,
+            )?;
+        }
         drop(stdout);
         for (_, workspace) in &unsent {
-            let typed = ask(&format!("Type '{workspace}' to drop its unsent writes: "))?;
+            let typed = ask(&format!("Type '{workspace}' to go ahead without them: "))?;
             if typed != *workspace {
                 return Err(orcnotes_core::Error::new(
                     orcnotes_core::ErrorCode::DeleteNotConfirmed,

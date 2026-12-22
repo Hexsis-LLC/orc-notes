@@ -208,7 +208,16 @@ pub fn take(conn: &Connection, workspace: i64) -> Result<WorkspaceSnapshot> {
         prior: Vec::new(),
         conflicts: Vec::new(),
         ops: Vec::new(),
+        left: None,
     })
+}
+
+/// [`take`] of the workspace with global ID `gid`.
+pub(crate) fn take_by_gid(conn: &Connection, gid: &str) -> Result<WorkspaceSnapshot> {
+    let id = conn.query_row("SELECT id FROM workspaces WHERE gid = ?1", [gid], |row| {
+        row.get(0)
+    })?;
+    take(conn, id)
 }
 
 /// The rows each of `selects` picks, with `param` as its `?1` when given. A
@@ -1025,6 +1034,51 @@ pub fn replace(conn: &Connection, snapshot: &WorkspaceSnapshot) -> Result<Lacked
     Ok(lacked)
 }
 
+/// [`replace`] with a state this machine held the workspace `gid` in before,
+/// keeping what isn't the service's to say: the links it has now, whether it
+/// was received, the numbers this machine gave out since, and the numbers its
+/// instructions had before (round 1 of PR #294's review).
+pub(crate) fn put_back(conn: &Connection, gid: &str, snapshot: &WorkspaceSnapshot) -> Result<()> {
+    for (kept, rows) in [
+        ("row", "SELECT * FROM workspaces WHERE gid = ?1"),
+        (
+            "links",
+            "SELECT l.* FROM workspace_links l JOIN workspaces w ON w.id = l.workspace_id
+              WHERE w.gid = ?1 ORDER BY l.id",
+        ),
+        (
+            "renumbers",
+            "SELECT r.from_number, r.renumbered_at, i.gid FROM instruction_renumbers r
+               JOIN instructions i ON i.id = r.instruction_id
+               JOIN workspaces w ON w.id = r.workspace_id WHERE w.gid = ?1",
+        ),
+    ] {
+        conn.execute_batch(&format!("DROP TABLE IF EXISTS temp.orcnotes_kept_{kept}"))?;
+        conn.execute(
+            &format!("CREATE TEMP TABLE orcnotes_kept_{kept} AS {rows}"),
+            [gid],
+        )?;
+    }
+    replace(conn, snapshot)?;
+    for sql in [
+        "UPDATE workspaces SET received_at = k.received_at,
+                next_entry_number = MAX(workspaces.next_entry_number, k.next_entry_number),
+                next_fog_number = MAX(workspaces.next_fog_number, k.next_fog_number),
+                instruction_floor = MAX(workspaces.instruction_floor, k.instruction_floor)
+           FROM temp.orcnotes_kept_row k WHERE workspaces.gid = ?1",
+        "INSERT INTO workspace_links (workspace_id, machine, first, reason, linked_at, op)
+         SELECT (SELECT id FROM workspaces WHERE gid = ?1), machine, first, reason, linked_at, op
+           FROM temp.orcnotes_kept_links ORDER BY rowid",
+        "INSERT INTO instruction_renumbers (workspace_id, from_number, instruction_id, renumbered_at)
+         SELECT i.workspace_id, k.from_number, i.id, k.renumbered_at
+           FROM temp.orcnotes_kept_renumbers k JOIN instructions i ON i.gid = k.gid
+           JOIN workspaces w ON w.id = i.workspace_id AND w.gid = ?1",
+    ] {
+        conn.execute(sql, [gid])?;
+    }
+    Ok(())
+}
+
 /// Whether this machine holds anything of the workspace `snapshot` is of
 /// that the snapshot lacks, as a replacement by it would count
 /// ([`Lacked`]): none when the workspace isn't here.
@@ -1541,7 +1595,34 @@ pub fn linked_unsent(conn: &Connection) -> Result<Vec<(String, String)>> {
 /// it, and the other machines that hold the workspace never get it
 /// (sync-service FR-041).
 pub fn refuse_linked_unsent(conn: &Connection, abandoned: &[String]) -> Result<()> {
-    let names: Vec<String> = linked_unsent(conn)?
+    refuse_unsent(linked_unsent(conn)?, abandoned, |names| {
+        format!(
+            "writes to the linked workspaces {names} haven't reached the service this machine was on, and this connect, which makes it a new machine there or moves it to another service, would drop them, so the other machines holding those workspaces would never get them; nothing was shared or changed. Only the user can drop them: don't do it yourself, ask the user whether to run the connect again with `--abandon-unsent` in their own terminal"
+        )
+    })
+}
+
+/// `SYNC_LINKED_UNSENT` when a linked workspace whose global ID isn't in
+/// `abandoned` doesn't hold all of a share of this machine's that the service
+/// it was on has ([`crate::sync::left::alone`]): on another service nobody
+/// can settle it (the owner's "Settle first", for a machine that left sync).
+pub fn refuse_alone(conn: &Connection, abandoned: &[String]) -> Result<()> {
+    let found = crate::sync::left::alone(conn)?;
+    refuse_unsent(found, abandoned, |names| {
+        format!(
+            "what this machine wrote to the linked workspaces {names} while it was out of sync before reached the service it was on, but isn't settled there, and the workspaces here don't hold all of it, so another service would never get the rest; nothing was shared or changed. If that service is still there, connect to it again, run `orcnotes sync now`, settle the conflict `orcnotes sync show` lists there, run `orcnotes sync now` again to send the settle, then connect to this one. If it's gone, only the user can go ahead without the rest, which then stays only in the backup taken first: don't do it yourself, ask the user whether to run the connect again with `--abandon-unsent` in their own terminal"
+        )
+    })
+}
+
+/// `SYNC_LINKED_UNSENT`, saying `why` of the names of those of the workspaces
+/// `found`, by global ID and name, that `abandoned` lacks, if any.
+fn refuse_unsent(
+    found: Vec<(String, String)>,
+    abandoned: &[String],
+    why: impl Fn(&str) -> String,
+) -> Result<()> {
+    let names: Vec<String> = found
         .into_iter()
         .filter(|(gid, _)| !abandoned.contains(gid))
         .map(|(_, name)| name)
@@ -1549,18 +1630,16 @@ pub fn refuse_linked_unsent(conn: &Connection, abandoned: &[String]) -> Result<(
     if names.is_empty() {
         return Ok(());
     }
-    Err(Error::new(
-        ErrorCode::SyncLinkedUnsent,
-        format!(
-            "writes to the linked workspaces {} haven't reached the service this machine was on, and this connect, which makes it a new machine there or moves it to another service, would drop them, so the other machines holding those workspaces would never get them; nothing was shared or changed. Only the user can drop them: don't do it yourself, ask the user whether to run the connect again with `--abandon-unsent` in their own terminal",
-            names.iter().map(|name| format!("'{name}'")).collect::<Vec<_>>().join(", ")
+    let quoted: Vec<String> = names.iter().map(|name| format!("'{name}'")).collect();
+    Err(
+        Error::new(ErrorCode::SyncLinkedUnsent, why(&quoted.join(", "))).with_details(
+            serde_json::json!({
+                "workspaces": names,
+                "step": "connect",
+                "token_used": false,
+            }),
         ),
     )
-    .with_details(serde_json::json!({
-        "workspaces": names,
-        "step": "connect",
-        "token_used": false,
-    })))
 }
 
 /// The workspaces, by global ID, this machine shared with `service`, as
@@ -1853,11 +1932,14 @@ fn taken_back(
 /// (global IDs and names, from [`taken_back`]) did here, as a person's
 /// `--abandon-unsent` drops them. One that can't be taken back refuses the
 /// connect, changing nothing, in words that don't send the person back to
-/// `--abandon-unsent`, which just failed (round 2 of #245's review, M2). The
+/// `--abandon-unsent`, which just failed (round 2 of #245's review, M2). In
+/// a workspace in `written`, which this machine wrote to after it left sync,
+/// they stay, to go into the sync conflict with those writes. The
 /// unsent `workspace.link`s among them, by operation ID.
 fn abandon_linked_unsent(
     conn: &Connection,
     taken: &[(String, String)],
+    written: &BTreeSet<String>,
 ) -> Result<BTreeSet<String>> {
     let mut links = BTreeSet::new();
     for (gid, name) in taken {
@@ -1869,6 +1951,13 @@ fn abandon_linked_unsent(
             stmt.query_map([gid], |row| row.get::<_, String>(0))?
                 .collect::<rusqlite::Result<Vec<_>>>()?,
         );
+        // Written on since this machine left sync, the workspace keeps them:
+        // taking them back from under the later writes could undo those too,
+        // so they go with them into the sync conflict (issue #285).
+        if written.contains(gid) {
+            crate::sync::undo::forget_unsent(conn, gid)?;
+            continue;
+        }
         if let Err(why) = crate::sync::undo::abandon(conn, gid)? {
             return Err(Error::new(
                 ErrorCode::SyncLinkedUnsent,
@@ -1885,6 +1974,20 @@ fn abandon_linked_unsent(
         }
     }
     Ok(links)
+}
+
+/// The identity whose share this database holds the workspace `gid` by, when
+/// this machine sent it: none for one no switch of service set up.
+fn shared_by(conn: &Connection, gid: &str) -> Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT machine FROM sync_outbox
+              WHERE workspace = ?1 AND (op = ?2 OR json_extract(envelope, '$.body.of') = ?2)
+              LIMIT 1",
+            [gid, &crate::sync::switch::last(conn, gid)?],
+            |row| row.get(0),
+        )
+        .optional()?)
 }
 
 /// The reason this machine records its link of the workspace `id` again
@@ -1982,14 +2085,19 @@ pub fn share_all_abandoning(
     // the database is backed up first, as a renumbering is (the final review
     // of #245, L2).
     let fresh = *backlog == crate::sync::outbox::Backlog::Fresh;
+    // So is a share that can't go back into its workspace, which is dropped,
+    // or stays behind on the service it reached.
     let abandon_backup = if fresh
-        && !taken_back(
+        && (!taken_back(
             store.connection(),
             service,
             &writer.this.gid,
             abandoned_unsent,
         )?
         .is_empty()
+            || crate::sync::left::any_unsent(store.connection())?
+            || !abandoned_unsent.is_empty()
+                && !crate::sync::left::alone(store.connection())?.is_empty())
     {
         Some(store.back_up("abandon")?)
     } else {
@@ -2029,9 +2137,25 @@ pub fn share_all_abandoning(
         // which the relink below records again under the new identity, in
         // place of their rows (round 2 of #245's review, M2).
         let mut unsent_links = BTreeSet::new();
+        // The linked workspaces this machine wrote to after it left sync,
+        // before the renumbering below changes any (issue #285).
+        let written = if fresh {
+            // One that never disconnected, or paused, hasn't kept them yet.
+            crate::sync::left::keep(tx)?;
+            crate::sync::left::written(tx)?
+        } else {
+            BTreeSet::new()
+        };
         if fresh {
             refuse_unsent_deletes(tx, &dir, abandoned)?;
             refuse_linked_unsent(tx, abandoned_unsent)?;
+            if tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM sync_state WHERE key = ?1 AND value <> ?2)",
+                [ORDER_SERVICE_KEY, service],
+                |row| row.get(0),
+            )? {
+                refuse_alone(tx, abandoned_unsent)?;
+            }
             let taken = taken_back(tx, service, &writer.this.gid, abandoned_unsent)?;
             if !taken.is_empty() && abandon_backup.is_none() {
                 return Err(Error::new(
@@ -2039,7 +2163,7 @@ pub fn share_all_abandoning(
                     "a write was recorded while connecting, so there's now something to take back that wasn't backed up first; nothing was changed, so connect again",
                 ));
             }
-            unsent_links = abandon_linked_unsent(tx, &taken)?;
+            unsent_links = abandon_linked_unsent(tx, &taken, &written)?;
         }
         crate::sync::outbox::settle_backlog(tx, backlog)?;
         // Whether this machine had this identity on `service` before, as on
@@ -2179,9 +2303,11 @@ pub fn share_all_abandoning(
         // connect to another service has forgotten what `service` holds, so
         // none stays due there.
         let still_due: Vec<crate::sync::switch::Due> = if fresh {
+            let left = crate::sync::left::due(tx)?;
             crate::sync::switch::all_due(tx)?
                 .into_iter()
                 .filter(|due| held_there.contains(&due.workspace))
+                .filter(|due| !left.iter().any(|left| left.workspace == due.workspace))
                 .collect()
         } else {
             Vec::new()
@@ -2222,16 +2348,29 @@ pub fn share_all_abandoning(
                 // row once the link names that identity, or the one it now
                 // resolves to, in `former`.
                 let first = crate::sync::links::first(tx, id)?;
+                let now = crate::sync::scope::time().unwrap_or_else(crate::clock::now);
                 let owning = match first {
                     Some(machine) if earlier.contains(&machine) => Some(machine),
                     Some(_) => None,
-                    None => crate::sync::identity::earlier_identity(
-                        tx,
-                        &gid,
-                        &writer.this.gid,
-                        service,
-                    )?
-                    .or_else(|| earlier.first().cloned()),
+                    None => {
+                        let shared_as = match shared_by(tx, &gid)? {
+                            Some(machine) if earlier.contains(&machine) => Some(machine),
+                            _ => crate::sync::identity::earlier_identity(
+                                tx,
+                                &gid,
+                                &writer.this.gid,
+                                service,
+                            )?
+                            .or_else(|| earlier.first().cloned()),
+                        };
+                        // Every other database names the identity that
+                        // shared it as the owning machine, so this one does
+                        // too, from now on (issue #275).
+                        if let Some(owning) = &shared_as {
+                            crate::sync::links::add(tx, id, owning, true, None, &now, None)?;
+                        }
+                        shared_as
+                    }
                 };
                 let adds_row = match owning {
                     Some(owning) => {
@@ -2253,7 +2392,7 @@ pub fn share_all_abandoning(
                         &writer.this.gid,
                         false,
                         Some(&reason),
-                        &crate::sync::scope::time().unwrap_or_else(crate::clock::now),
+                        &now,
                         Some(&op),
                     )?;
                 }
@@ -2271,6 +2410,19 @@ pub fn share_all_abandoning(
                     "INSERT INTO sync_state (key, value) VALUES (?1, ?2)",
                     rusqlite::params![format!("shared:{service}:{gid}"), crate::clock::now()],
                 )?;
+                // What it wrote there since it left sync goes in a share,
+                // recorded before its next catch-up applies anything.
+                if written.contains(&gid) {
+                    crate::sync::switch::record_due(
+                        tx,
+                        &crate::sync::switch::Due {
+                            workspace: gid.clone(),
+                            linked: false,
+                            prior: Vec::new(),
+                        },
+                    )?;
+                    shared.push(name);
+                }
                 continue;
             }
             // A workspace linked on another service is shared there only by
@@ -2475,6 +2627,42 @@ pub fn record_late_share(
     Ok(Some(op))
 }
 
+/// [`take`], with the workspace's sync conflicts the service numbered.
+pub(crate) fn take_with_conflicts(
+    conn: &Connection,
+    id: i64,
+    gid: &str,
+) -> Result<WorkspaceSnapshot> {
+    Ok(WorkspaceSnapshot {
+        conflicts: shared_conflicts(conn, gid)?,
+        ..take(conn, id)?
+    })
+}
+
+/// Records, written by `writer`, this machine's share of the workspace
+/// `left` keeps, as it holds it with what it wrote after it left sync,
+/// logged as lost: it applies as nothing where the service numbers it, and
+/// what it holds beyond the workspace is a sync conflict on every machine
+/// (sync-service FR-041, issue #285).
+pub fn record_left_share(
+    tx: &Connection,
+    writer: &crate::sync::scope::Writer,
+    left: &crate::sync::left::Left,
+) -> Result<()> {
+    let gid = &left.workspace;
+    let id: i64 = tx.query_row("SELECT id FROM workspaces WHERE gid = ?1", [gid], |row| {
+        row.get(0)
+    })?;
+    let args = WorkspaceSnapshot {
+        left: Some(left.switch.clone()),
+        ..take(tx, id)?
+    };
+    let op = crate::sync::scope::new_gid();
+    let operation = snapshot_operation(writer, args);
+    crate::sync::outbox::record_with_op(tx, Some(gid.clone()), operation, op.clone())?;
+    crate::sync::awaiting::mark_lost(tx, &op, gid)
+}
+
 /// The operations of the workspace `gid` this machine applied since the
 /// switch `last` it holds the workspace by, or every one when it holds no
 /// record of that switch, oldest first, for its share
@@ -2523,19 +2711,28 @@ fn share_operation(
     linked: bool,
     prior: Vec<String>,
 ) -> Result<crate::sync::operation::Operation> {
+    let args = WorkspaceSnapshot {
+        linked,
+        ops: shared_ops(tx, gid, prior.last())?,
+        prior,
+        conflicts: shared_conflicts(tx, gid)?,
+        ..take(tx, id)?
+    };
+    Ok(snapshot_operation(writer, args))
+}
+
+/// The operation of the share `args`, written by `writer`.
+fn snapshot_operation(
+    writer: &crate::sync::scope::Writer,
+    args: WorkspaceSnapshot,
+) -> crate::sync::operation::Operation {
     use crate::sync::operation::{self, Body, MachineInfo, New, Operation, Writer};
     let body = Body {
         scrubbed: None,
         v: operation::BODY_VERSION,
         session: None,
         carry_out: Vec::new(),
-        args: WorkspaceSnapshot {
-            linked,
-            ops: shared_ops(tx, gid, prior.last())?,
-            prior,
-            conflicts: shared_conflicts(tx, gid)?,
-            ..take(tx, id)?
-        },
+        args,
         new: New::default(),
         writer: Writer {
             name: writer.this.name.clone(),
@@ -2555,7 +2752,7 @@ fn share_operation(
     };
     let mut operation = Operation::WorkspaceSnapshot(body);
     operation.set_body_version();
-    Ok(operation)
+    operation
 }
 
 /// Records this machine's share of the workspace `id`, global ID `gid`, as
