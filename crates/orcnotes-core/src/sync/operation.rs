@@ -680,7 +680,8 @@ impl Operation {
                 body.v = if new { version } else { version - 1 };
             }
             Operation::WorkspaceSnapshot(body) => {
-                body.v = if body.args.linked || !body.args.prior.is_empty() {
+                let args = &body.args;
+                body.v = if args.linked || !args.prior.is_empty() || args.left.is_some() {
                     version
                 } else {
                     version - 1
@@ -1861,6 +1862,13 @@ pub struct WorkspaceSnapshot {
     /// what the workspace holds since (round 10 of #268's review, R10-H1).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ops: Vec<SharedOp>,
+    /// For the share of what a machine wrote after it left sync, once it
+    /// joined the same service again, the switch it held the workspace by
+    /// when it left. The share never replaces the workspace or decides where
+    /// a machine holds it: it applies as nothing, and what it holds beyond
+    /// the workspace is a sync conflict (sync-service FR-041, issue #285).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left: Option<String>,
 }
 
 /// An operation a share holds ([`WorkspaceSnapshot::ops`]).

@@ -93,15 +93,22 @@ impl UnsentWrites {
 }
 
 /// The linked workspaces with a write waiting unsent in this machine's
-/// outbox, by global ID and name, which a fresh connect would drop; none
-/// when there's no database.
+/// outbox, by global ID and name, which a fresh connect would drop, and those
+/// with a share only the service this machine was on holds all of
+/// ([`orcnotes_core::sync::left::alone`]); none when there's no database.
 pub fn unsent_linked(files: &Files) -> Result<Vec<(String, String)>> {
     let database = files.dir().join(orcnotes_core::store::DATABASE_FILE);
     if !database.exists() {
         return Ok(Vec::new());
     }
     let store = orcnotes_core::Store::open(files.dir())?;
-    orcnotes_core::sync::snapshot::linked_unsent(store.connection())
+    let mut unsent = orcnotes_core::sync::snapshot::linked_unsent(store.connection())?;
+    for workspace in orcnotes_core::sync::left::alone(store.connection())? {
+        if !unsent.contains(&workspace) {
+            unsent.push(workspace);
+        }
+    }
+    Ok(unsent)
 }
 
 /// The deletes this machine recorded and hasn't sent: the service they wait
@@ -456,6 +463,18 @@ pub fn connect_with(
             store.connection(),
             writes.abandoned(),
         )?;
+        // Another service at the same address is known only once the token
+        // is used, and the share itself refuses it then.
+        let was = match &current.connection {
+            Some(removed) => Some(&removed.service.url),
+            None => current
+                .last_disconnect
+                .as_ref()
+                .map(|last| &last.service_url),
+        };
+        if was.is_some_and(|was| was != url.as_str()) {
+            orcnotes_core::sync::snapshot::refuse_alone(store.connection(), writes.abandoned())?;
+        }
     }
     let planned = preview(files)?;
     let nothing = planned.workspaces.is_empty()
@@ -958,15 +977,20 @@ pub fn disconnect(files: &Files, reason: &str, unsent: UnsentDeletes) -> Result<
     // A machine that leaves sync gets no snapshot on its service any more,
     // so none of its workspaces waits for one (#251's review, L2); a paused
     // one still gets it when it connects again. Here, so the app's
-    // disconnect does it too (round 2, L3).
+    // disconnect does it too (round 2, L3). In the same write it keeps each
+    // linked workspace as the service has it, so what it writes there from
+    // now on reaches the others once it joins that service again (issue
+    // #285).
     if disconnect.paused.is_none()
         && files
             .dir()
             .join(orcnotes_core::store::DATABASE_FILE)
             .exists()
     {
-        orcnotes_core::Store::open(files.dir())?
-            .write_unscoped(orcnotes_core::sync::awaiting::clear_all)?;
+        orcnotes_core::Store::open(files.dir())?.write_unscoped(|tx| {
+            orcnotes_core::sync::left::keep(tx)?;
+            orcnotes_core::sync::awaiting::clear_all(tx)
+        })?;
     }
     files.remove_token()?;
     files.write(&settings::Settings {

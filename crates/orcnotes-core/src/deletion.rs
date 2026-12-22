@@ -535,11 +535,13 @@ const REMOVE: &[&str] = &[
     // SQLite may give a later workspace this one's id.
     "DELETE FROM refusals WHERE workspace_id = ?1",
     // Where it lives here, where this machine last said it lives, and where
-    // its sending machine said it lives, by its global ID (revision 16).
+    // its sending machine said it lives, by its global ID (revision 16), and
+    // what this machine kept of it as it left sync, which holds its text
+    // (issue #285).
     "DELETE FROM sync_state WHERE key IN (
         SELECT prefix || gid FROM workspaces,
                (SELECT 'folder:' AS prefix UNION ALL SELECT 'located:' UNION ALL SELECT 'location:'
-                UNION ALL SELECT 'linked_cursor:')
+                UNION ALL SELECT 'linked_cursor:' UNION ALL SELECT 'left:')
          WHERE id = ?1 AND gid IS NOT NULL)",
     // Where on each service its link here took it up (round 14 of #268's
     // review, H-A).

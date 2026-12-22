@@ -30,11 +30,22 @@ use crate::conflicts::{self, Applied};
 use crate::copies::{self, Outcome, Relayed};
 use crate::operations::{self, Verdict};
 use orcnotes_core::sync::operation::{Envelope, Operation};
-use orcnotes_core::sync::{stopped, undo};
+use orcnotes_core::sync::{outbox, stopped, undo};
 use orcnotes_core::{Error, ErrorCode, Result, Store};
 use rusqlite::OptionalExtension;
 use std::collections::BTreeMap;
 use std::path::Path;
+
+/// Records, before a catch-up applies anything, the share of each workspace
+/// this machine wrote to after it left sync, now that it has joined the same
+/// service again, and puts the workspace back as it was when it left
+/// ([`orcnotes_core::sync::left`]): how many shares it recorded.
+pub fn rejoin(data: &Path) -> Result<usize> {
+    let mut own = Own::new(data);
+    let recorded = own.rejoin()?;
+    own.finish(None)?;
+    Ok(recorded)
+}
 
 /// Records the shares due once this machine has caught up on a service
 /// it was on before, and shares again each workspace whose share the
@@ -134,6 +145,55 @@ impl<'a> Own<'a> {
         let mut own = Own::new(data);
         own.rebuilding = Some(gid.to_owned());
         own
+    }
+
+    /// [`rejoin`], as part of this catch-up.
+    pub(crate) fn rejoin(&mut self) -> Result<usize> {
+        let due = |data| match copies::open_read_only(data) {
+            Some(conn) => orcnotes_core::sync::left::due(&conn),
+            None => Ok(Vec::new()),
+        };
+        let kept = match copies::open_read_only(self.data) {
+            Some(conn) => orcnotes_core::sync::left::any(&conn)?,
+            None => false,
+        };
+        if !kept {
+            return Ok(0);
+        }
+        let files = orcnotes_core::sync::settings::Files::in_dir(self.data);
+        let Some(writer) = orcnotes_core::sync::settings::writer(&files)? else {
+            return Ok(0);
+        };
+        // Read again under the lock: another applier may have done it. The
+        // backup is taken outside any transaction.
+        self.commit_so_far()?;
+        self.hold()?;
+        let kept = due(self.data)?;
+        if !kept.is_empty() {
+            Store::open(self.data)?.back_up("replace")?;
+        }
+        let mut shares = 0;
+        for left in &kept {
+            let store = self.store()?;
+            store.set_writer(Some(writer.clone()));
+            let recorded = store.write(|tx| {
+                let written = left.is_written(tx)?;
+                if written {
+                    orcnotes_core::sync::snapshot::record_left_share(tx, &writer, left)?;
+                }
+                Ok((written, orcnotes_core::sync::left::restore(tx, left)?))
+            });
+            store.set_writer(None);
+            let (written, rewound) = recorded?;
+            shares += usize::from(written);
+            self.taken += rewound.len();
+            self.replays += rewound.len();
+            self.rewound.insert(left.workspace.clone(), rewound);
+        }
+        self.store()?
+            .write_unscoped(orcnotes_core::sync::left::forget_all)?;
+        self.commit_so_far()?;
+        Ok(shares)
     }
 
     /// Whether the workspace `gid`'s sync stopped here, so its operations
@@ -248,9 +308,23 @@ impl<'a> Own<'a> {
         // without its unconfirmed operations, which the service orders
         // after the share, as every other machine judges it (round 5 of
         // #268's review, L4).
-        if orcnotes_core::sync::awaiting::is_lost(self.store()?.connection(), &id)?
-            && let Some(why) = self.rewind_once(&gid)?
-        {
+        let share = match &op.envelope.operation {
+            // Every part of a snapshot names its workspace, and no other
+            // operation's does.
+            Operation::OperationPart(body) => body.args.workspace_name.is_some(),
+            operation => matches!(operation, Operation::WorkspaceSnapshot(_)),
+        };
+        let conn = self.store()?.connection();
+        // The share of what it wrote after it left sync is one too, though
+        // it left again before its catch-up reached it, which forgot that
+        // (issue #285).
+        let lost = orcnotes_core::sync::awaiting::is_lost(conn, &id)?
+            || share
+                && undo::state_of(conn, &id)?.is_none()
+                && outbox::whole(conn, &id).is_ok_and(|whole| {
+                    matches!(whole.operation, Operation::WorkspaceSnapshot(body) if body.args.left.is_some())
+                });
+        if lost && let Some(why) = self.rewind_once(&gid)? {
             return self.stop(&gid, op, why).map(drop);
         }
         // This machine's own snapshot of a linked workspace on another
@@ -268,31 +342,24 @@ impl<'a> Own<'a> {
             // holds it, on a return too, when the catch-up reaches it again;
             // a share another machine's replaced first is lost, or logged
             // `noop` once it was (round 15 of #268's review, M2).
-            // Every part of a snapshot names its workspace, and no other
-            // operation's does, so this reads nothing from the outbox, which
-            // lacks the operation in a database restored from a backup taken
-            // before it was written (issue #280).
-            let share = match &op.envelope.operation {
-                Operation::OperationPart(body) => body.args.workspace_name.is_some(),
-                operation => matches!(operation, Operation::WorkspaceSnapshot(_)),
-            };
-            if share
-                && !orcnotes_core::sync::awaiting::is_lost(tx, &id)?
-                && undo::state_of(tx, &id)?.is_none()
-            {
+            // This reads nothing from the outbox, which lacks the operation
+            // in a database restored from a backup taken before it was
+            // written (issue #280).
+            if share && !lost && undo::state_of(tx, &id)?.is_none() {
                 orcnotes_core::sync::switch::record_numbered(tx, &id)?;
             }
             let first = orcnotes_core::sync::awaiting::of(tx, &gid)?
                 .is_some_and(|awaiting| awaiting.snapshot.as_deref() == Some(id.as_str()));
             if first {
                 orcnotes_core::sync::awaiting::clear(tx, &gid, false)?;
-            } else if orcnotes_core::sync::awaiting::take_lost(tx, &id)? {
+            } else if lost {
+                orcnotes_core::sync::awaiting::take_lost(tx, &id)?;
                 // What it holds beyond the share that decided the workspace
                 // is a sync conflict, as on every machine (round 4 of #268's
                 // review, N2).
                 let share = match &whole {
                     Some(whole) => whole.clone(),
-                    None => own_whole(tx, &id)?,
+                    None => outbox::whole(tx, &id)?,
                 };
                 let now = orcnotes_core::clock::now();
                 orcnotes_core::sync::later::raise_if_beyond(tx, &share, op.seq, &now)?;
@@ -339,7 +406,7 @@ impl<'a> Own<'a> {
                     Some(_) => {
                         let whole = match whole {
                             Some(whole) => whole,
-                            None => own_whole(self.store()?.connection(), &id)?,
+                            None => outbox::whole(self.store()?.connection(), &id)?,
                         };
                         let applied = self.apply(&whole, Some(op.seq), &applied_at)?;
                         self.store()?.write_unscoped(|tx| undo::put_back(tx, &id))?;
@@ -745,6 +812,8 @@ impl<'a> Own<'a> {
         // as a former owner, so a reference qualified with it still
         // resolves here (sync-service FR-041), as a share's connect keeps
         // it on a waiting machine.
+        // Never this machine itself, which keeps a row for the identity it
+        // first shared the workspace as (issue #275).
         let former_owner: Option<String> = self
             .store()?
             .connection()
@@ -752,7 +821,8 @@ impl<'a> Own<'a> {
                 "SELECT m.name FROM workspace_links l
                    JOIN workspaces w ON w.id = l.workspace_id
                    JOIN machines m ON m.gid = l.machine
-                  WHERE w.gid = ?1 AND l.first = 1 AND l.machine <> ?2",
+                  WHERE w.gid = ?1 AND l.first = 1 AND l.machine <> ?2
+                    AND 'identity:' || l.machine NOT IN (SELECT key FROM sync_state)",
                 rusqlite::params![gid, snapshot.machine],
                 |row| row.get(0),
             )
@@ -1111,7 +1181,7 @@ impl<'a> Own<'a> {
             [&unconfirmed.op],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
-        let envelope = own_whole(self.store()?.connection(), &unconfirmed.op)?;
+        let envelope = outbox::whole(self.store()?.connection(), &unconfirmed.op)?;
         self.store()?.capture_undo();
         let applied = self.apply(&envelope, None, &applied_at);
         let undo = self.store()?.take_undo()?;
@@ -1313,36 +1383,6 @@ pub(crate) fn rebuild(
         from,
         applied,
     })
-}
-
-/// This machine's own operation `op`, whole, from its outbox: one split into
-/// parts to send is put back together from them, since its row under `op`
-/// then holds only its first part (review of PR #210, H).
-fn own_whole(conn: &rusqlite::Connection, op: &str) -> Result<Envelope> {
-    let text: String = conn.query_row(
-        "SELECT envelope FROM sync_outbox WHERE op = ?1",
-        [op],
-        |row| row.get(0),
-    )?;
-    let envelope = Envelope::from_json(&text)?;
-    if !matches!(envelope.operation, Operation::OperationPart(_)) {
-        return Ok(envelope);
-    }
-    let mut stmt = conn.prepare(
-        "SELECT envelope FROM sync_outbox
-          WHERE kind = 'operation.part' AND json_extract(envelope, '$.body.of') = ?1
-          ORDER BY machine_seq",
-    )?;
-    let parts = stmt
-        .query_map([op], |row| row.get::<_, String>(0))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    let mut whole = String::new();
-    for text in parts {
-        if let Operation::OperationPart(body) = Envelope::from_json(&text)?.operation {
-            whole.push_str(&body.args.text);
-        }
-    }
-    Envelope::from_json(&whole)
 }
 
 impl Drop for Own<'_> {

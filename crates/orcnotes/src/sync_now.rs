@@ -136,6 +136,9 @@ pub fn sync_now(files: &Files, timeouts: Timeouts) -> Result<Synced> {
         &connection.machine.id,
         &connection.machine.name,
     )?;
+    // What this machine wrote after it left sync goes in a share before
+    // anything arrives (issue #285).
+    crate::linked::rejoin(files.dir())?;
     // What the service lost, as after a restore from an earlier backup, is
     // sent again, even with nothing new queued (review round 2 of PR #101).
     let resent = send::recover_lost(files, timeouts)
