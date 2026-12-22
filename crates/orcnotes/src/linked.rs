@@ -342,7 +342,7 @@ impl<'a> Own<'a> {
                             None => own_whole(self.store()?.connection(), &id)?,
                         };
                         let applied = self.apply(&whole, Some(op.seq), &applied_at)?;
-                        self.store()?.write_unscoped(undo::put_back)?;
+                        self.store()?.write_unscoped(|tx| undo::put_back(tx, &id))?;
                         applied.state().to_owned()
                     }
                     None if state == "unconfirmed" => "applied".to_owned(),
@@ -1118,7 +1118,8 @@ impl<'a> Own<'a> {
         let applied = applied?;
         // What the rewind set aside, naming a row this applied again, goes
         // back, outside its new undo log.
-        self.store()?.write_unscoped(undo::put_back)?;
+        self.store()?
+            .write_unscoped(|tx| undo::put_back(tx, &unconfirmed.op))?;
         self.store()?.write_unscoped(|tx| match applied {
             Applied::Verdict(Verdict::Applied) => undo::log_unconfirmed(
                 tx,

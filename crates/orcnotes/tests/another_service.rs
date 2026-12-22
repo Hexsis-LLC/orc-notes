@@ -10415,6 +10415,201 @@ mod given_the_mac_renames_repo_on_s2_after_the_pc_returns_to_s1_and_shows_its_sh
     }
 }
 
+/// Issue #291: e1 is in `waiting` when the pc removes that status on s2. Back
+/// on s1 the pc redoes its share, which takes `waiting` away and moves e1 to
+/// `doing`, and before that reaches s1 the mac logs a line, which the pc
+/// rewinds its redo beneath.
+mod given_the_mac_logs_a_line_before_the_pcs_redo_of_a_removed_status_is_numbered {
+    use super::*;
+
+    const FIRST: &str = "Before the redo is numbered.";
+
+    fn act() -> (OnS1, Shares) {
+        let (machines, _s2, shares) = after_s2_removes_the_mac(Removal {
+            prepare: &mac_moves_e1_to_waiting,
+            on_s2: &|machines, _| {
+                let mut args = vec!["--session", "p1"];
+                args.extend_from_slice(REMOVE_WAITING);
+                data(&machines.pc, &args);
+                machines.pc.ok(&["sync", "now"]);
+            },
+            ..Removal::default()
+        });
+        machines.mac.write(&["log", "add", FIRST, "--no-promise"]);
+        settle_share(&machines, &machines.pc, &shares.pc, "--redo");
+        (machines, shares)
+    }
+
+    #[test]
+    fn then_the_pc_still_takes_writes_to_the_workspace() {
+        let (machines, _) = act();
+
+        let written = envelope(
+            &machines.pc,
+            &["--session", "p1", "log", "add", "Later.", "--no-promise"],
+        );
+
+        assert_eq!(written["ok"], true, "{written}");
+    }
+
+    #[test]
+    fn then_its_conflict_is_settled_on_every_machine() {
+        let (machines, shares) = act();
+
+        assert_eq!(
+            settled_everywhere(&machines, &shares.pc),
+            vec![Value::from("redo"); 3]
+        );
+    }
+
+    #[test]
+    fn then_every_machine_holds_the_line_and_e1_in_doing() {
+        let (machines, _) = act();
+
+        let held = write_kinds::everywhere(
+            &machines,
+            &format!(
+                "SELECT s.name || ' ' || (SELECT COUNT(*) FROM log_lines WHERE text = '{FIRST}')
+                   FROM entries e JOIN statuses s ON s.id = e.status_id
+                   JOIN workspaces w ON w.id = e.workspace_id
+                  WHERE e.number = 1 AND w.name = 'repo'"
+            ),
+        );
+        assert!(held.iter().all(|(_, held)| held == "doing 1"), "{held:?}");
+    }
+
+    /// The redo holds the removed status under a name of its own until it
+    /// deletes it.
+    #[test]
+    fn then_no_machine_holds_the_name_the_redo_gave_the_status_meanwhile() {
+        let (machines, _) = act();
+
+        let mut held = Vec::new();
+        for env in [&machines.mac, &machines.pc, &machines.bx] {
+            for database in orderings::databases_with(env, &repo_gid_of(&machines.mac)) {
+                held.extend(texts_with(&database, "\u{1}redo "));
+                held.extend(texts_with(&database, "\\u0001redo "));
+            }
+        }
+        assert_eq!(held, Vec::<String>::new());
+    }
+}
+
+/// Issue #295: the pc's share holds two entries the workspace lacks, the first part of
+/// the second, so its redo adds the first before the one it names. The mac
+/// adds an entry before the redo is numbered, which takes the first's row ID
+/// on the pc.
+mod given_the_mac_adds_an_entry_before_the_pcs_redo_of_a_linked_pair_is_numbered {
+    use super::*;
+
+    #[test]
+    fn when_every_machine_syncs_then_each_entry_has_the_parent_it_was_given() {
+        let (machines, _s2, shares) = after_s2_removes_the_mac(Removal {
+            on_s2: &|machines, _| {
+                let add = |title: &str| {
+                    let args = [
+                        "--session",
+                        "p1",
+                        "entry",
+                        "add",
+                        title,
+                        "--workflow",
+                        "work",
+                        "--status",
+                        "todo",
+                    ];
+                    data(&machines.pc, &args)["entry"]["id"]
+                        .as_str()
+                        .unwrap()
+                        .to_owned()
+                };
+                let part = add("The part");
+                data(
+                    &machines.pc,
+                    &[
+                        "--session",
+                        "p1",
+                        "checkpoint",
+                        "settle",
+                        "c1.1",
+                        "--outcome",
+                        "none",
+                    ],
+                );
+                let whole = add("The whole");
+                data(
+                    &machines.pc,
+                    &[
+                        "--session",
+                        "p1",
+                        "entry",
+                        "link",
+                        &part,
+                        "--part-of",
+                        &whole,
+                    ],
+                );
+                machines.pc.ok(&["sync", "now"]);
+            },
+            ..Removal::default()
+        });
+        machines.mac.write(&[
+            "entry",
+            "add",
+            "The mac's",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ]);
+        settle_share(&machines, &machines.pc, &shares.pc, "--redo");
+
+        let parents = write_kinds::everywhere(
+            &machines,
+            "SELECT group_concat(what, ', ') FROM (
+                 SELECT e.title || ' in ' || IFNULL(p.title, 'none') AS what
+                   FROM entries e LEFT JOIN entries p ON p.id = e.parent_id
+                   JOIN workspaces w ON w.id = e.workspace_id
+                  WHERE w.name = 'repo' ORDER BY e.title)",
+        );
+        assert!(
+            parents.iter().all(|(_, parents)| parents
+                == "Ship the parser in none, The mac's in none, The part in The whole, The whole in none"),
+            "{parents:?}"
+        );
+    }
+}
+
+/// The columns of the tables of `database` that hold `text`, with how many
+/// rows do.
+fn texts_with(database: &std::path::Path, text: &str) -> Vec<String> {
+    let conn = rusqlite::Connection::open(database).unwrap();
+    let mut stmt = conn
+        .prepare(
+            "SELECT m.name, c.name FROM sqlite_master m, pragma_table_info(m.name) c
+              WHERE m.type = 'table'",
+        )
+        .unwrap();
+    let columns: Vec<(String, String)> = stmt
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    columns
+        .into_iter()
+        .filter_map(|(table, column)| {
+            let rows: i64 = conn
+                .query_row(
+                    &format!("SELECT COUNT(*) FROM \"{table}\" WHERE instr(\"{column}\", ?1) > 0"),
+                    [text],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            (rows > 0).then(|| format!("{table}.{column}: {rows}"))
+        })
+        .collect()
+}
+
 /// How each machine lists the conflict the pc's share `share` on s1 raised
 /// as settled: `redo` or `drop`, or null while it's open.
 fn settled_everywhere(machines: &OnS1, share: &str) -> Vec<Value> {

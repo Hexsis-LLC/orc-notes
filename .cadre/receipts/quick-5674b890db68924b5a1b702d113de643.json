@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-5674b890db68924b5a1b702d113de643",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "4729bfe627d4f7e4e3bdf06016bbf0c5d423a6a23fc8ca74dd94ede42da2150f",
+  "baseCommit": "b24b705be25810a67b86e4e12490eb7819d20aba",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/sync-reused-row-ids.json",
+      "sha256": "385519243c66781871701792d00bfffa39660ee8bde161006d0237ff25a21c69"
+    }
+  ]
+}
