@@ -36,6 +36,17 @@ use rusqlite::OptionalExtension;
 use std::collections::BTreeMap;
 use std::path::Path;
 
+/// Records, before a catch-up applies anything, the share of each workspace
+/// this machine wrote to after it left sync, now that it has joined the same
+/// service again, and puts the workspace back as it was when it left
+/// ([`orcnotes_core::sync::left`]): how many shares it recorded.
+pub fn rejoin(data: &Path) -> Result<usize> {
+    let mut own = Own::new(data);
+    let recorded = own.rejoin()?;
+    own.finish(None)?;
+    Ok(recorded)
+}
+
 /// Records the shares due once this machine has caught up on a service
 /// it was on before, and shares again each workspace whose share the
 /// service numbered after another machine's operation of it
@@ -134,6 +145,44 @@ impl<'a> Own<'a> {
         let mut own = Own::new(data);
         own.rebuilding = Some(gid.to_owned());
         own
+    }
+
+    /// [`rejoin`], as part of this catch-up.
+    pub(crate) fn rejoin(&mut self) -> Result<usize> {
+        let due = |data| match copies::open_read_only(data) {
+            Some(conn) => orcnotes_core::sync::left::due(&conn),
+            None => Ok(Vec::new()),
+        };
+        if due(self.data)?.is_empty() {
+            return Ok(0);
+        }
+        let files = orcnotes_core::sync::settings::Files::in_dir(self.data);
+        let Some(writer) = orcnotes_core::sync::settings::writer(&files)? else {
+            return Ok(0);
+        };
+        // Read again under the lock: another applier may have done it. The
+        // backup is taken outside any transaction.
+        self.commit_so_far()?;
+        self.hold()?;
+        let kept = due(self.data)?;
+        if !kept.is_empty() {
+            Store::open(self.data)?.back_up("replace")?;
+        }
+        for left in &kept {
+            let store = self.store()?;
+            store.set_writer(Some(writer.clone()));
+            let recorded = store.write(|tx| {
+                orcnotes_core::sync::snapshot::record_left_share(tx, &writer, left)?;
+                orcnotes_core::sync::left::restore(tx, left)
+            });
+            store.set_writer(None);
+            let rewound = recorded?;
+            self.taken += rewound.len();
+            self.replays += rewound.len();
+            self.rewound.insert(left.workspace.clone(), rewound);
+        }
+        self.commit_so_far()?;
+        Ok(kept.len())
     }
 
     /// Whether the workspace `gid`'s sync stopped here, so its operations
@@ -248,9 +297,23 @@ impl<'a> Own<'a> {
         // without its unconfirmed operations, which the service orders
         // after the share, as every other machine judges it (round 5 of
         // #268's review, L4).
-        if orcnotes_core::sync::awaiting::is_lost(self.store()?.connection(), &id)?
-            && let Some(why) = self.rewind_once(&gid)?
-        {
+        let share = match &op.envelope.operation {
+            // Every part of a snapshot names its workspace, and no other
+            // operation's does.
+            Operation::OperationPart(body) => body.args.workspace_name.is_some(),
+            operation => matches!(operation, Operation::WorkspaceSnapshot(_)),
+        };
+        let conn = self.store()?.connection();
+        // The share of what it wrote after it left sync is one too, though
+        // it left again before its catch-up reached it, which forgot that
+        // (issue #285).
+        let lost = orcnotes_core::sync::awaiting::is_lost(conn, &id)?
+            || share
+                && undo::state_of(conn, &id)?.is_none()
+                && own_whole(conn, &id).is_ok_and(|whole| {
+                    matches!(whole.operation, Operation::WorkspaceSnapshot(body) if body.args.left.is_some())
+                });
+        if lost && let Some(why) = self.rewind_once(&gid)? {
             return self.stop(&gid, op, why).map(drop);
         }
         // This machine's own snapshot of a linked workspace on another
@@ -268,25 +331,18 @@ impl<'a> Own<'a> {
             // holds it, on a return too, when the catch-up reaches it again;
             // a share another machine's replaced first is lost, or logged
             // `noop` once it was (round 15 of #268's review, M2).
-            // Every part of a snapshot names its workspace, and no other
-            // operation's does, so this reads nothing from the outbox, which
-            // lacks the operation in a database restored from a backup taken
-            // before it was written (issue #280).
-            let share = match &op.envelope.operation {
-                Operation::OperationPart(body) => body.args.workspace_name.is_some(),
-                operation => matches!(operation, Operation::WorkspaceSnapshot(_)),
-            };
-            if share
-                && !orcnotes_core::sync::awaiting::is_lost(tx, &id)?
-                && undo::state_of(tx, &id)?.is_none()
-            {
+            // This reads nothing from the outbox, which lacks the operation
+            // in a database restored from a backup taken before it was
+            // written (issue #280).
+            if share && !lost && undo::state_of(tx, &id)?.is_none() {
                 orcnotes_core::sync::switch::record_numbered(tx, &id)?;
             }
             let first = orcnotes_core::sync::awaiting::of(tx, &gid)?
                 .is_some_and(|awaiting| awaiting.snapshot.as_deref() == Some(id.as_str()));
             if first {
                 orcnotes_core::sync::awaiting::clear(tx, &gid, false)?;
-            } else if orcnotes_core::sync::awaiting::take_lost(tx, &id)? {
+            } else if lost {
+                orcnotes_core::sync::awaiting::take_lost(tx, &id)?;
                 // What it holds beyond the share that decided the workspace
                 // is a sync conflict, as on every machine (round 4 of #268's
                 // review, N2).
@@ -745,6 +801,8 @@ impl<'a> Own<'a> {
         // as a former owner, so a reference qualified with it still
         // resolves here (sync-service FR-041), as a share's connect keeps
         // it on a waiting machine.
+        // Never this machine itself, which keeps a row for the identity it
+        // first shared the workspace as (issue #275).
         let former_owner: Option<String> = self
             .store()?
             .connection()
@@ -752,7 +810,8 @@ impl<'a> Own<'a> {
                 "SELECT m.name FROM workspace_links l
                    JOIN workspaces w ON w.id = l.workspace_id
                    JOIN machines m ON m.gid = l.machine
-                  WHERE w.gid = ?1 AND l.first = 1 AND l.machine <> ?2",
+                  WHERE w.gid = ?1 AND l.first = 1 AND l.machine <> ?2
+                    AND 'identity:' || l.machine NOT IN (SELECT key FROM sync_state)",
                 rusqlite::params![gid, snapshot.machine],
                 |row| row.get(0),
             )

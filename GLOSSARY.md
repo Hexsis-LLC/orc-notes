@@ -197,7 +197,7 @@ The ID every synced row has beside its short ID or name, the same on every **Mac
 _Avoid_: UUID (alone), remote ID, sync ID
 
 **Workspace snapshot**:
-The **Operation** connecting records for each workspace a **Machine** already has, carrying its rows and their history, so the operations that follow have a starting point on the owner's other machines: once per **Sync service**, and again after a fresh connect, as when the machine left sync or went to another service and back. A newer one replaces the workspace in each **Read-only copy**.
+The **Operation** connecting records for each workspace a **Machine** already has, carrying its rows and their history, so the operations that follow have a starting point on the owner's other machines: once per **Sync service**, and again after a fresh connect, as when the machine left sync or went to another service and back. A newer one replaces the workspace in each **Read-only copy**. One a machine records of what it wrote while it was out of sync replaces nothing: what it holds beyond the workspace is a **Sync conflict**.
 _Avoid_: Snapshot (alone), dump, export
 
 **Machine share**:

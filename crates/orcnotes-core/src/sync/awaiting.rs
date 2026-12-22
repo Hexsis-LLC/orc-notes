@@ -51,6 +51,9 @@ impl Awaiting {
     /// this track before it, is still taken, as before: no release sent
     /// one (F8).
     pub fn takes(&self, snapshot: &crate::sync::operation::WorkspaceSnapshot) -> bool {
+        if snapshot.left.is_some() {
+            return false;
+        }
         let Some(held) = &self.prior else {
             return true;
         };

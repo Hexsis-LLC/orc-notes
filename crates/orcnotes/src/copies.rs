@@ -483,6 +483,7 @@ pub(crate) fn advance(tx: &rusqlite::Connection, key: &str, seq: i64) -> Result<
 pub fn apply(data: &Path, this_machine: &str, ops: &[Relayed]) -> Result<Applied> {
     let mut applied = Applied::default();
     let mut own = crate::linked::Own::new(data);
+    own.rejoin()?;
     let mut done = ops.len();
     // This machine's own, under the identity it connects as or an earlier
     // one the admin removed (issue #235).
@@ -864,7 +865,7 @@ fn linked_here(data: &Path, gid: &str) -> bool {
 
 /// A read-only connection to the database in `dir`, which never creates or
 /// migrates it; `None` when there's none, or it can't be opened.
-fn open_read_only(dir: &Path) -> Option<rusqlite::Connection> {
+pub(crate) fn open_read_only(dir: &Path) -> Option<rusqlite::Connection> {
     let path = dir.join(orcnotes_core::store::DATABASE_FILE);
     if !path.exists() {
         return None;
@@ -1497,6 +1498,14 @@ fn later_snapshot(dir: &Path, applying: &Envelope) -> Result<Option<String>> {
     let Some(gid) = applying.workspace.as_deref() else {
         return Ok(None);
     };
+    // The share of what a machine wrote after it left sync never replaces
+    // the workspace, nor makes one here (issue #285).
+    if body.args.left.is_some() {
+        return Ok(Some(format!(
+            "the snapshot {} from {} of the workspace {gid} applied as nothing: it holds what {} wrote after it left sync, and what the workspace lacks of it is a sync conflict",
+            applying.op, body.writer.name, body.writer.name
+        )));
+    }
     if copy == applying.machine || holds_workspace(dir, gid, true) != Some(true) {
         return Ok(None);
     }

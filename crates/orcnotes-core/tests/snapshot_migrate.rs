@@ -12,6 +12,7 @@ fn snapshot(tables: &[&str]) -> WorkspaceSnapshot {
         prior: Vec::new(),
         conflicts: Vec::new(),
         ops: Vec::new(),
+        left: None,
         name: "repo".to_owned(),
         remote_url: None,
         tables: tables

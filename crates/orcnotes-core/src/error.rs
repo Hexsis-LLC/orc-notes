@@ -106,7 +106,9 @@ pub enum ErrorCode {
     /// workspace came after another machine's share of the same switch of
     /// service, which decided it, and holds rows the workspace lacks or
     /// holds differently (sync-service FR-041; the owner's decision of
-    /// 2026-12-17).
+    /// 2026-12-17). Or a machine's share of what it wrote after it left
+    /// sync does, now that it has joined the same service again (the
+    /// owner's decision of 2026-12-22).
     WorkspaceSharedFirst,
     /// This machine stopped at the first operation the sync service relayed
     /// that this build can't read: an unknown kind, or an envelope or body

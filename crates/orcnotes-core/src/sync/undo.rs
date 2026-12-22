@@ -433,6 +433,22 @@ pub fn abandon(conn: &Connection, gid: &str) -> Result<std::result::Result<Vec<S
     }
 }
 
+/// Forgets this machine's unsent operations of the workspace `gid`, leaving
+/// what they wrote here.
+pub fn forget_unsent(conn: &Connection, gid: &str) -> Result<()> {
+    for table in ["sync_undo", "sync_applied"] {
+        conn.execute(
+            &format!(
+                "DELETE FROM {table} WHERE op IN (
+                     SELECT IFNULL(json_extract(envelope, '$.body.of'), op) FROM sync_outbox
+                      WHERE sent_at IS NULL AND workspace = ?1)"
+            ),
+            [gid],
+        )?;
+    }
+    Ok(())
+}
+
 /// Applies the undo logs of `ops`, newest first: why one doesn't fit, if
 /// one doesn't.
 fn take_back(conn: &Connection, ops: &[Unconfirmed]) -> Result<Option<String>> {

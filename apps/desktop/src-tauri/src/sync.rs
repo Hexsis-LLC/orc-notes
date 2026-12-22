@@ -565,10 +565,17 @@ impl SyncWorker {
         let share_due = |hello_seq: Option<i64>| {
             let caught_up =
                 hello_seq.is_some_and(|seq| copies::cursor(dir).is_ok_and(|cursor| cursor >= seq));
-            if !caught_up {
-                return;
-            }
-            match orcnotes::linked::share_due(dir) {
+            // What this machine wrote after it left sync goes in a share
+            // before anything arrives (issue #285).
+            let recorded = orcnotes::linked::rejoin(dir).and_then(|rejoined| {
+                Ok(rejoined
+                    + if caught_up {
+                        orcnotes::linked::share_due(dir)?
+                    } else {
+                        0
+                    })
+            });
+            match recorded {
                 Ok(recorded) => {
                     share_failed.replace(None);
                     if recorded > 0 {

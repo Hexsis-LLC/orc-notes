@@ -445,8 +445,14 @@ impl Beyond {
         self.lacked.is_empty() && self.changed.is_empty()
     }
 
-    /// What it holds, for a conflict's message.
-    pub fn message(&self, workspace: &str, machine: &str) -> String {
+    /// What it holds, for a conflict's message; `left` when the share is of
+    /// what its machine wrote after it left sync.
+    pub fn message(&self, workspace: &str, machine: &str, left: bool) -> String {
+        let came = if left {
+            "is of what it wrote while it was out of sync"
+        } else {
+            "came after another machine's share of the same switch, which decided it"
+        };
         let unsure = self.lacked.iter().filter(|lacked| lacked.unsure).count()
             + self.changed.iter().filter(|change| change.unsure).count();
         let clashes = self
@@ -470,7 +476,7 @@ impl Beyond {
             ));
         }
         format!(
-            "{machine}'s share of the workspace '{workspace}' came after another machine's share of the same switch, which decided it, and holds {} the workspace lacks and {} it doesn't hold{clashing}; `orcnotes sync show` lists them; redo it to add them and take its changes, or drop it to let them go",
+            "{machine}'s share of the workspace '{workspace}' {came}, and holds {} the workspace lacks and {} it doesn't hold{clashing}; `orcnotes sync show` lists them; redo it to add them and take its changes, or drop it to let them go",
             plural(
                 self.lacked.iter().filter(|lacked| !lacked.unsure).count(),
                 "row"
@@ -513,7 +519,14 @@ fn later_share(conn: &Connection, envelope: &Envelope) -> Result<Option<Workspac
     let Some(gid) = envelope.workspace.as_deref() else {
         return Ok(None);
     };
-    if body.args.prior.is_empty() || !of_this_switch(conn, gid, &body.args.prior)? {
+    // The share of what a machine wrote after it left sync names the switch
+    // it held the workspace by then, which this one went on from or still
+    // holds it by.
+    let later = match &body.args.left {
+        Some(left) => crate::sync::switch::held(conn, gid)?.contains(left),
+        None => !body.args.prior.is_empty() && of_this_switch(conn, gid, &body.args.prior)?,
+    };
+    if !later {
         return Ok(None);
     }
     let mut snapshot = body.args.clone();
@@ -553,7 +566,7 @@ pub fn raise_if_beyond(
         })?;
     let error = Error::new(
         ErrorCode::WorkspaceSharedFirst,
-        found.message(&name, &body.writer.name),
+        found.message(&name, &body.writer.name, body.args.left.is_some()),
     );
     crate::sync::conflicts::raise(conn, envelope, Some(seq), &error, raised_at)?;
     Ok(true)
