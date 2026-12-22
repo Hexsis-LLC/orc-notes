@@ -205,7 +205,7 @@ The **Operation** connecting records, once per **Sync service** and again after 
 _Avoid_: Machine snapshot (outside code), global sync
 
 **Outbox**:
-The **Operations** a **Machine** has recorded, kept in its database: those not yet sent to the **Sync service**, and those sent, which it keeps. A paused machine keeps adding to it, to send when it connects again to the same service; a machine that left sync, after the admin removed it, adds nothing, and a fresh connect drops what's unsent, since its snapshots carry it. Deleting a shared **Workspace** turns its rows there into **Erased operations**.
+The **Operations** a **Machine** has recorded, kept in its database: those not yet sent to the **Sync service**, and those sent, which it keeps. A paused machine keeps adding to it, to send when it connects again to the same service, but not its writes in a **Workspace** whose **Workspace snapshot** waits until the machine has caught up on a service it came back to, since that snapshot carries them; a machine that left sync, after the admin removed it, adds nothing, and a fresh connect drops what's unsent, since its snapshots carry it. Deleting a shared **Workspace** turns its rows there into **Erased operations**.
 _Avoid_: Queue (alone), pending changes
 
 **Read-only copy**:

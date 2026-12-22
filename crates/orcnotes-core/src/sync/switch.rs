@@ -311,6 +311,23 @@ pub fn all_due(conn: &Connection) -> Result<Vec<Due>> {
         .collect())
 }
 
+/// The names of the workspaces whose share is due, in the order the connect
+/// kept them.
+pub fn due_names(conn: &Connection) -> Result<Vec<String>> {
+    let mut names = Vec::new();
+    for due in all_due(conn)? {
+        let name: Option<String> = conn
+            .query_row(
+                "SELECT name FROM workspaces WHERE gid = ?1",
+                [&due.workspace],
+                |row| row.get(0),
+            )
+            .optional()?;
+        names.extend(name);
+    }
+    Ok(names)
+}
+
 /// Forgets the share of the workspace `gid` that was due, once it's
 /// recorded, or once another machine's share of the switch replaced the
 /// workspace here.

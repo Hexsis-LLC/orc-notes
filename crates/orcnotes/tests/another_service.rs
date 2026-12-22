@@ -11783,6 +11783,31 @@ mod given_the_mac_goes_out_of_sync_before_it_shares_on_its_return_to_s1 {
         )
     }
 
+    /// What a paused mac says of its writes in `repo`, whose share is due.
+    const WITH_THE_SHARE: &str =
+        "What it writes in these workspaces isn't queued: it goes with the share of each";
+
+    #[test]
+    fn when_it_pauses_then_it_says_its_writes_in_repo_go_with_the_share() {
+        let (machines, _s2, _uid) = setup(true);
+
+        let run = machines
+            .mac
+            .ok(&["sync", "disconnect", "--reason", "A pause."]);
+
+        assert!(run.stdout.contains(WITH_THE_SHARE), "{}", run.stdout);
+    }
+
+    #[test]
+    fn when_it_pauses_and_reads_its_status_then_it_says_its_writes_in_repo_go_with_the_share() {
+        let (machines, _s2, _uid) = setup(true);
+        pause(&machines.mac);
+
+        let run = machines.mac.ok(&["sync", "status"]);
+
+        assert!(run.stdout.contains(WITH_THE_SHARE), "{}", run.stdout);
+    }
+
     #[test]
     fn when_it_pauses_and_logs_a_line_then_it_is_written() {
         let (machines, _s2, _uid) = setup(true);
