@@ -23,6 +23,7 @@ use crate::error::{Error, Result};
 use crate::sync::scope;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// The tables an undo log never records: what stays on this machine, so
 /// rewinding an operation never takes back this machine's own bookkeeping.
@@ -63,6 +64,14 @@ pub fn rewindable(kind: &str) -> bool {
 const LOG: &str = "temp.orcnotes_undo";
 /// The temporary one-row table whose flag turns the recording triggers on.
 const ON: &str = "temp.orcnotes_undo_on";
+/// The temporary table of the rows the rewind in progress restored under
+/// another row ID, a row outside it having taken theirs: each one's table,
+/// the row ID the undo logs name it by, and the one it has now.
+const MOVED: &str = "temp.orcnotes_moved";
+/// What an undo log's statement ends in before the row ID of its row.
+const BY_ROW: &str = " WHERE rowid = ";
+/// And before the primary key of a row whose table's key isn't its row ID.
+const BY_KEY: &str = " WHERE TRUE AND ";
 
 /// Records every change on `conn` from now, outside [`LOCAL_TABLES`], until
 /// [`Recording::changes`] or the recording is dropped. The connection's
@@ -125,6 +134,11 @@ impl Drop for Recording<'_> {
 /// it cascades to, and those it clears a reference in, are logged before
 /// it, so the undo, newest first, puts the row back before the rows that
 /// name it (issue #271).
+///
+/// The database gives a deleted row's ID to the next row it adds, so what
+/// restores a row, and what puts back a reference to one, looks each row ID
+/// up in [`MOVED`] as it runs; and a row of a table whose primary key isn't
+/// its row ID is named by that key (issue #292).
 fn install(conn: &Connection) -> Result<()> {
     let installed: bool = conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM temp.sqlite_master WHERE name = 'orcnotes_undo_on')",
@@ -145,24 +159,40 @@ fn install(conn: &Connection) -> Result<()> {
     let mut sql = format!(
         "CREATE TEMP TABLE orcnotes_undo (id INTEGER PRIMARY KEY, statement TEXT NOT NULL);
          CREATE TEMP TABLE orcnotes_undo_on (recording INTEGER NOT NULL);
-         CREATE TEMP TABLE orcnotes_set_aside (id INTEGER PRIMARY KEY, tbl TEXT NOT NULL, row INTEGER NOT NULL, whole TEXT, refs TEXT NOT NULL);
+         CREATE TEMP TABLE orcnotes_set_aside (id INTEGER PRIMARY KEY, tbl TEXT NOT NULL, row INTEGER NOT NULL, whole TEXT, refs TEXT NOT NULL, after TEXT);
+         CREATE TEMP TABLE orcnotes_moved (tbl TEXT NOT NULL, was INTEGER NOT NULL, now INTEGER NOT NULL, PRIMARY KEY (tbl, was));
          INSERT INTO {ON} (recording) VALUES (0);"
     );
     for table in tables
         .iter()
         .filter(|table| !LOCAL_TABLES.contains(&table.as_str()))
     {
-        let columns: Vec<String> = {
-            let mut stmt = conn.prepare("SELECT name FROM pragma_table_info(?1) ORDER BY cid")?;
+        let columns = columns_of(conn, table)?;
+        let alias = rowid_alias(conn, table)?;
+        // The columns that hold a row ID, and the table each is of.
+        let mut row_ids = references(conn, table)?;
+        row_ids.extend(alias.clone().map(|alias| (alias, table.clone())));
+        let value = |row: &str, column: &str| match row_ids.get(column) {
+            Some(of) => format!(
+                "replace('IFNULL((SELECT now FROM {MOVED} WHERE tbl = ''{of}'' AND was = @), @)', '@', quote({row}.\"{column}\"))"
+            ),
+            None => format!("quote({row}.\"{column}\")"),
+        };
+        let equal = |row: &str, columns: &[String], between: &str| {
+            columns
+                .iter()
+                .map(|column| format!("'\"{column}\" = ' || {}", value(row, column)))
+                .collect::<Vec<_>>()
+                .join(&format!(" || '{between}' || "))
+        };
+        let key: Vec<String> = {
+            let mut stmt = conn.prepare("SELECT name FROM pragma_table_info(?1) WHERE pk > 0")?;
             stmt.query_map([table], |row| row.get(0))?
                 .collect::<rusqlite::Result<_>>()?
         };
-        let set = |row: &str| {
-            columns
-                .iter()
-                .map(|column| format!("'\"{column}\" = ' || quote({row}.\"{column}\")"))
-                .collect::<Vec<_>>()
-                .join(" || ', ' || ")
+        let at = |row: &str| match &alias {
+            Some(_) => format!("'{BY_ROW}' || {row}.rowid"),
+            None => format!("'{BY_KEY}' || {}", equal(row, &key, " AND ")),
         };
         let names = columns
             .iter()
@@ -171,7 +201,7 @@ fn install(conn: &Connection) -> Result<()> {
             .join(", ");
         let values = columns
             .iter()
-            .map(|column| format!("quote(OLD.\"{column}\")"))
+            .map(|column| value("OLD", column))
             .collect::<Vec<_>>()
             .join(" || ', ' || ");
         let changed = columns
@@ -179,7 +209,8 @@ fn install(conn: &Connection) -> Result<()> {
             .map(|column| {
                 format!(
                     "CASE WHEN OLD.\"{column}\" IS NOT NEW.\"{column}\" \
-                     THEN ', \"{column}\" = ' || quote(OLD.\"{column}\") ELSE '' END"
+                     THEN ', \"{column}\" = ' || {} ELSE '' END",
+                    value("OLD", column)
                 )
             })
             .collect::<Vec<_>>()
@@ -193,15 +224,17 @@ fn install(conn: &Connection) -> Result<()> {
         sql.push_str(&format!(
             "CREATE TEMP TRIGGER \"orcnotes_undo_insert_{table}\" AFTER INSERT ON main.\"{table}\" {when}
              BEGIN INSERT INTO {LOG} (statement)
-                 VALUES ('DELETE FROM main.\"{table}\" WHERE rowid = ' || NEW.rowid); END;
+                 VALUES ('DELETE FROM main.\"{table}\"' || {new}); END;
              CREATE TEMP TRIGGER \"orcnotes_undo_update_{table}\" AFTER UPDATE ON main.\"{table}\" {when} AND ({any_changed})
              BEGIN INSERT INTO {LOG} (statement)
-                 VALUES ('UPDATE main.\"{table}\" SET ' || substr({changed}, 3) || ' WHERE rowid = ' || NEW.rowid); END;
+                 VALUES ('UPDATE main.\"{table}\" SET ' || substr({changed}, 3) || {new}); END;
              CREATE TEMP TRIGGER \"orcnotes_undo_delete_{table}\" AFTER DELETE ON main.\"{table}\" {when}
              BEGIN INSERT INTO {LOG} (statement)
-                 VALUES ('INSERT INTO main.\"{table}\" (rowid, {names}) VALUES (' || OLD.rowid || ', ' || {values} || '); '
-                         || 'UPDATE main.\"{table}\" SET ' || {old} || ' WHERE rowid = ' || OLD.rowid); END;",
-            old = set("OLD"),
+                 VALUES ('INSERT INTO main.\"{table}\" ({names}) VALUES (' || {values} || '); '
+                         || 'UPDATE main.\"{table}\" SET ' || {all} || {old}); END;",
+            new = at("NEW"),
+            old = at("OLD"),
+            all = equal("OLD", &columns, ", "),
         ));
     }
     conn.execute_batch(&sql)?;
@@ -415,6 +448,7 @@ pub fn abandon(conn: &Connection, gid: &str) -> Result<std::result::Result<Vec<S
     let outcome = take_back(conn, taken).and_then(|why| {
         if why.is_none() {
             forget_set_aside(conn)?;
+            keep_moved(conn, &ops[..first])?;
             for op in taken {
                 conn.execute("DELETE FROM sync_applied WHERE op = ?1", [&op.op])?;
                 conn.execute("DELETE FROM sync_undo WHERE op = ?1", [&op.op])?;
@@ -454,15 +488,52 @@ pub fn forget_unsent(conn: &Connection, gid: &str) -> Result<()> {
     Ok(())
 }
 
+/// How the statement [`keep_moved`] puts first in an undo log starts.
+const KEPT_MOVED: &str = "INSERT OR REPLACE INTO temp.orcnotes_moved ";
+
+/// Keeps where [`abandon`] moved rows ([`MOVED`]) for the undo logs of
+/// `kept`, the older operations it leaves, which name those rows by the IDs
+/// they had: the newest log starts by saying it again, so a rewind that
+/// comes to it follows them there. A row the rewind moved once more by then
+/// is followed to where it is now.
+fn keep_moved(conn: &Connection, kept: &[Unconfirmed]) -> Result<()> {
+    let moved: String = conn.query_row(
+        &format!("SELECT json_group_array(json_array(tbl, was, now)) FROM {MOVED}"),
+        [],
+        |row| row.get(0),
+    )?;
+    let newest = kept.iter().rev().find(|op| op.state == "unconfirmed");
+    let (Some(newest), true) = (newest, moved != "[]") else {
+        return Ok(());
+    };
+    let first = format!(
+        "{KEPT_MOVED}(tbl, was, now)
+         SELECT value ->> 0, value ->> 1,
+                IFNULL((SELECT now FROM {MOVED} WHERE tbl = value ->> 0 AND was = value ->> 2), value ->> 2)
+           FROM json_each('{moved}')"
+    );
+    // A log that can't be read stops the rewind that comes to it.
+    conn.execute(
+        "UPDATE sync_undo
+            SET undo = '[' || json_quote(?2) || iif(json_array_length(undo) = 0, '', ',')
+                       || substr(json(undo), 2)
+          WHERE op = ?1 AND json_valid(undo)",
+        params![newest.op, first],
+    )?;
+    Ok(())
+}
+
 /// Applies the undo logs of `ops`, newest first: why one doesn't fit, if
-/// one doesn't.
+/// one doesn't. A row whose ID another row took since is restored under a
+/// free one, which the rest of the logs then name it by ([`MOVED`]).
 fn take_back(conn: &Connection, ops: &[Unconfirmed]) -> Result<Option<String>> {
+    conn.execute(&format!("DELETE FROM {MOVED}"), [])?;
+    let mut logs: Vec<(&Unconfirmed, Vec<String>)> = Vec::new();
     for op in ops.iter().rev() {
         // Applied as nothing, or held or logged as a conflict ahead of its
-        // number, it changed no row: only the conflict it raised, or the
-        // place a conflict held it in, is taken back.
+        // number, it changed no row.
         if op.state != "unconfirmed" {
-            crate::sync::conflicts::release(conn, &op.op)?;
+            logs.push((op, Vec::new()));
             continue;
         }
         let undo: Option<String> = conn
@@ -478,28 +549,52 @@ fn take_back(conn: &Connection, ops: &[Unconfirmed]) -> Result<Option<String>> {
                 op.op
             )));
         };
-        let statements: Vec<String> = match serde_json::from_str(&undo) {
-            Ok(statements) => statements,
+        match serde_json::from_str(&undo) {
+            Ok(statements) => logs.push((op, statements)),
             Err(error) => {
                 return Ok(Some(format!(
                     "this machine's operation {} has an undo log that can't be read: {error}",
                     op.op
                 )));
             }
-        };
+        }
+    }
+    let all: Vec<&str> = logs
+        .iter()
+        .flat_map(|(_, statements)| statements.iter().map(String::as_str))
+        .collect();
+    let shifts = shifts(conn, &all)?;
+    let mut rest = all.as_slice();
+    for (op, statements) in &logs {
+        // Only the conflict it raised, or the place a conflict held it in,
+        // is taken back.
+        if op.state != "unconfirmed" {
+            crate::sync::conflicts::release(conn, &op.op)?;
+            continue;
+        }
+        let (moved, statements) = statements.split_at(
+            statements
+                .iter()
+                .take_while(|text| text.starts_with(KEPT_MOVED))
+                .count(),
+        );
+        for statement in moved {
+            rest = &rest[1..];
+            conn.execute_batch(statement)?;
+        }
         // The global ID of each row the log deletes, read before any of its
         // statements runs: the log empties a row's global ID, which a trigger
         // filled in after the insert, before it deletes the row.
-        let mut gids = std::collections::BTreeMap::new();
-        for (table, row) in statements
-            .iter()
-            .filter_map(|statement| deleted_row(statement))
-        {
-            if !LOCAL_TABLES.contains(&table.as_str()) && has_column(conn, &table, "gid")? {
+        let mut gids = BTreeMap::new();
+        for (does, table, row) in statements.iter().filter_map(|text| addressed(text)) {
+            if does == Does::Delete
+                && !LOCAL_TABLES.contains(&table)
+                && has_column(conn, table, "gid")?
+            {
                 let gid: Option<String> = conn
                     .query_row(
                         &format!("SELECT gid FROM main.\"{table}\" WHERE rowid = ?1"),
-                        [row],
+                        [now_at(conn, table, row)?],
                         |found| found.get(0),
                     )
                     .optional()?
@@ -510,15 +605,40 @@ fn take_back(conn: &Connection, ops: &[Unconfirmed]) -> Result<Option<String>> {
             }
         }
         for statement in statements {
-            if let Some((table, row)) = deleted_row(&statement)
-                && let Some(why) = set_aside(conn, &table, row, gids.get(&(table.clone(), row)))?
-            {
-                return Ok(Some(format!(
-                    "this machine's operation {} couldn't be rewound: {why}",
-                    op.op
-                )));
+            rest = &rest[1..];
+            let mut run = statement.clone();
+            if let Some((does, table, row)) = addressed(statement) {
+                if does == Does::Restore {
+                    // Whatever row had the ID until now is gone, so where it
+                    // had moved says nothing of this one.
+                    conn.execute(
+                        &format!("DELETE FROM {MOVED} WHERE tbl = ?1 AND was = ?2"),
+                        params![table, row],
+                    )?;
+                    if let Some((from, by)) = shifts.get(table)
+                        && row >= *from
+                    {
+                        conn.execute(
+                            &format!("INSERT INTO {MOVED} (tbl, was, now) VALUES (?1, ?2, ?3)"),
+                            params![table, row, row + by],
+                        )?;
+                    }
+                }
+                let now = now_at(conn, table, row)?;
+                if does == Does::Delete
+                    && let Some(why) = set_aside(conn, table, now, gids.get(&(table, row)), rest)?
+                {
+                    return Ok(Some(format!(
+                        "this machine's operation {} couldn't be rewound: {why}",
+                        op.op
+                    )));
+                }
+                run.truncate(run.len() - row.to_string().len());
+                run.push_str(&now.to_string());
+            } else {
+                displace(conn, statement, &op.op)?;
             }
-            match run_undo(conn, &statement) {
+            match run_undo(conn, &run) {
                 Ok(()) => {}
                 Err(rusqlite::Error::SqliteFailure(failure, message))
                     if failure.code == rusqlite::ErrorCode::ConstraintViolation =>
@@ -542,13 +662,105 @@ fn take_back(conn: &Connection, ops: &[Unconfirmed]) -> Result<Option<String>> {
     Ok(None)
 }
 
-/// The table and row ID an undo log's statement deletes, if it deletes one:
-/// what takes back an insert.
-fn deleted_row(statement: &str) -> Option<(String, i64)> {
-    let rest = statement.strip_prefix("DELETE FROM main.\"")?;
-    let (table, rest) = rest.split_once('"')?;
-    let row = rest.strip_prefix(" WHERE rowid = ")?.trim().parse().ok()?;
-    Some((table.to_owned(), row))
+/// What an undo log's statement does to the row it names.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Does {
+    /// Takes back an insert.
+    Delete,
+    /// Takes back a delete.
+    Restore,
+    /// Takes back an update.
+    Update,
+}
+
+/// What an undo log's statement does, and the table and row ID of its row,
+/// when it names the row by its ID.
+fn addressed(statement: &str) -> Option<(Does, &str, i64)> {
+    let (does, rest) = [
+        (Does::Delete, "DELETE FROM main.\""),
+        (Does::Restore, "INSERT INTO main.\""),
+        (Does::Update, "UPDATE main.\""),
+    ]
+    .into_iter()
+    .find_map(|(does, start)| Some((does, statement.strip_prefix(start)?)))?;
+    let row = statement.rsplit_once(BY_ROW)?.1.parse().ok()?;
+    Some((does, rest.split_once('"')?.0, row))
+}
+
+/// The row ID the row the undo logs name `row` of `table` has now.
+fn now_at(conn: &Connection, table: &str, row: i64) -> Result<i64> {
+    Ok(conn.query_row(
+        &format!("SELECT IFNULL((SELECT now FROM {MOVED} WHERE tbl = ?1 AND was = ?2), ?2)"),
+        params![table, row],
+        |found| found.get(0),
+    )?)
+}
+
+/// For each table a row ID that `statements` restore a row under is taken
+/// in: the lowest such ID, and how far above it and every later one the
+/// rows go back, past every row there, so they keep their order.
+fn shifts(conn: &Connection, statements: &[&str]) -> Result<BTreeMap<String, (i64, i64)>> {
+    let mut shifts = BTreeMap::new();
+    for (does, table, row) in statements.iter().filter_map(|text| addressed(text)) {
+        if does != Does::Restore || shifts.get(table).is_some_and(|(from, _)| *from <= row) {
+            continue;
+        }
+        let highest: Option<i64> = conn.query_row(
+            &format!(
+                "SELECT MAX(rowid) FROM main.\"{table}\"
+                  WHERE EXISTS (SELECT 1 FROM main.\"{table}\" WHERE rowid = ?1)"
+            ),
+            [row],
+            |found| found.get(0),
+        )?;
+        if let Some(highest) = highest {
+            shifts.insert(table.to_owned(), (row, highest + 1 - row));
+        }
+    }
+    Ok(shifts)
+}
+
+/// Whether `rest`, the undo statements a rewind has still to run, deletes
+/// the row that has the row ID `row` of `table` now.
+fn goes(conn: &Connection, rest: &[&str], table: &str, row: i64) -> Result<bool> {
+    for (does, of, was) in rest.iter().filter_map(|text| addressed(text)) {
+        if of == table && does != Does::Update && now_at(conn, table, was)? == row {
+            return Ok(does == Does::Delete);
+        }
+    }
+    Ok(false)
+}
+
+/// Sets aside whole the row holding the primary key that `statement`, of
+/// the undo log of `op`, restores a row under, if a write outside the
+/// rewind made one since, as a global instruction's change makes a pending
+/// row an acknowledgement removed again: [`put_back`] puts it back once
+/// `op` is applied again (issue #292).
+fn displace(conn: &Connection, statement: &str, op: &str) -> Result<()> {
+    let Some((table, rest)) = statement
+        .strip_prefix("INSERT INTO main.\"")
+        .and_then(|rest| rest.split_once('"'))
+    else {
+        return Ok(());
+    };
+    let Some((_, key)) = rest.rsplit_once(BY_KEY) else {
+        return Ok(());
+    };
+    let held: Option<i64> = conn
+        .query_row(
+            &format!("SELECT rowid FROM main.\"{table}\" WHERE {key}"),
+            [],
+            |found| found.get(0),
+        )
+        .optional()?;
+    if let Some(held) = held {
+        keep_whole(conn, table, held, None, Some(op))?;
+        conn.execute(
+            &format!("DELETE FROM main.\"{table}\" WHERE rowid = ?1"),
+            [held],
+        )?;
+    }
+    Ok(())
 }
 
 /// One column of a row set aside, and the row it named: its table and
@@ -573,17 +785,20 @@ struct Named {
 /// it can't: a row it must find again has no global ID, or a name spans
 /// several columns. A row taken out whole that others name, as a
 /// checkpoint's items name it, has them set aside in turn. `gid` is the
-/// row's global ID, read before its undo log began.
+/// row's global ID, read before its undo log began. A row that `rest`, what
+/// the rewind has still to run, deletes itself isn't kept: another row may
+/// hold its ID by the time it would be put back (issue #295).
 fn set_aside(
     conn: &Connection,
     table: &str,
     row: i64,
     gid: Option<&String>,
+    rest: &[&str],
 ) -> Result<Option<String>> {
     if LOCAL_TABLES.contains(&table) {
         return Ok(None);
     }
-    set_aside_naming(conn, table, row, gid, 0)
+    set_aside_naming(conn, table, row, gid, rest, 0)
 }
 
 /// How deep [`set_aside_naming`] follows rows taken out whole that other
@@ -599,6 +814,7 @@ fn set_aside_naming(
     table: &str,
     row: i64,
     gid: Option<&String>,
+    rest: &[&str],
     depth: usize,
 ) -> Result<Option<String>> {
     for (child, from, to, columns) in naming(conn, table)? {
@@ -611,28 +827,34 @@ fn set_aside_naming(
                 "a row of {child} names the {table} row it takes back through several columns"
             )));
         }
-        let Some(gid) = gid.cloned() else {
+        let mut kept = Vec::new();
+        for child_row in rows {
+            kept.push((child_row, !goes(conn, rest, &child, child_row)?));
+        }
+        if gid.is_none() && kept.iter().any(|(_, kept)| *kept) {
             return Ok(Some(format!(
                 "a row of {child} names the {table} row it takes back, which has no global ID to name it by again"
             )));
-        };
+        }
         let named = serde_json::to_string(&[Named {
             column: from.clone(),
             table: table.to_owned(),
             to: to.clone(),
-            gid,
+            gid: gid.cloned().unwrap_or_default(),
         }])?;
         let nullable = !not_null(conn, &child, &from)?;
-        for child_row in rows {
+        for (child_row, kept) in kept {
             if nullable {
                 conn.execute(
                     &format!("UPDATE main.\"{child}\" SET \"{from}\" = NULL WHERE rowid = ?1"),
                     [child_row],
                 )?;
-                conn.execute(
-                    "INSERT INTO temp.orcnotes_set_aside (tbl, row, whole, refs) VALUES (?1, ?2, NULL, ?3)",
-                    params![child, child_row, named],
-                )?;
+                if kept {
+                    conn.execute(
+                        "INSERT INTO temp.orcnotes_set_aside (tbl, row, whole, refs) VALUES (?1, ?2, NULL, ?3)",
+                        params![child, child_row, named],
+                    )?;
+                }
                 continue;
             }
             if depth + 1 >= SET_ASIDE_DEPTH {
@@ -640,22 +862,10 @@ fn set_aside_naming(
                     "a row of {child} names the {table} row it takes back, through more rows naming each other than it follows"
                 )));
             }
-            let whole: String = conn.query_row(
-                &format!(
-                    "SELECT json_object({}) FROM main.\"{child}\" WHERE rowid = ?1",
-                    columns_of(conn, &child)?
-                        .iter()
-                        .map(|column| format!("'{column}', \"{column}\""))
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                ),
-                [child_row],
-                |found| found.get(0),
-            )?;
-            conn.execute(
-                "INSERT INTO temp.orcnotes_set_aside (tbl, row, whole, refs) VALUES (?1, ?2, ?3, ?4)",
-                params![child, child_row, whole, named],
-            )?;
+            if kept {
+                let gone = gid.map(|gid| (table, row, gid));
+                keep_whole(conn, &child, child_row, gone, None)?;
+            }
             let child_gid: Option<String> = if has_column(conn, &child, "gid")? {
                 conn.query_row(
                     &format!("SELECT gid FROM main.\"{child}\" WHERE rowid = ?1"),
@@ -666,7 +876,7 @@ fn set_aside_naming(
                 None
             };
             if let Some(why) =
-                set_aside_naming(conn, &child, child_row, child_gid.as_ref(), depth + 1)?
+                set_aside_naming(conn, &child, child_row, child_gid.as_ref(), rest, depth + 1)?
             {
                 return Ok(Some(why));
             }
@@ -679,19 +889,85 @@ fn set_aside_naming(
     Ok(None)
 }
 
+/// Keeps the row `row` of `table` whole, to put back once every row it names
+/// is there, and once the operation `after` is applied again, if one is
+/// given. It names each by its global ID, since the same rewind may take
+/// back any of them (round 1 of PR #299's review). `gone` is the row the
+/// rewind is deleting, if it names it: its table, row ID, and global ID,
+/// which its undo log has emptied by now. A row without a global ID stays
+/// named by its row ID.
+fn keep_whole(
+    conn: &Connection,
+    table: &str,
+    row: i64,
+    gone: Option<(&str, i64, &String)>,
+    after: Option<&str>,
+) -> Result<()> {
+    let keys: Vec<(String, String, String)> = {
+        let mut stmt = conn.prepare(
+            "SELECT \"from\", \"table\", COALESCE(\"to\", 'rowid') FROM pragma_foreign_key_list(?1)",
+        )?;
+        stmt.query_map([table], |key| Ok((key.get(0)?, key.get(1)?, key.get(2)?)))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    let mut refs = Vec::new();
+    for (column, of, to) in keys {
+        if !has_column(conn, &of, "gid")? {
+            continue;
+        }
+        let named: Option<(i64, Option<String>)> = conn
+            .query_row(
+                &format!(
+                    "SELECT t.rowid, t.gid FROM main.\"{table}\" c
+                       JOIN main.\"{of}\" t ON t.\"{to}\" = c.\"{column}\" WHERE c.rowid = ?1"
+                ),
+                [row],
+                |found| Ok((found.get(0)?, found.get(1)?)),
+            )
+            .optional()?;
+        let gid = named.and_then(|(at, gid)| match gone {
+            Some((table, row, gone)) if table == of && row == at => Some(gone.clone()),
+            _ => gid,
+        });
+        if let Some(gid) = gid {
+            refs.push(Named {
+                column,
+                table: of,
+                to,
+                gid,
+            });
+        }
+    }
+    let values = columns_of(conn, table)?
+        .iter()
+        .map(|column| format!("'{column}', \"{column}\""))
+        .collect::<Vec<_>>()
+        .join(", ");
+    conn.execute(
+        &format!(
+            "INSERT INTO temp.orcnotes_set_aside (tbl, row, whole, refs, after)
+             SELECT ?1, rowid, json_object({values}), ?3, ?4 FROM main.\"{table}\" WHERE rowid = ?2"
+        ),
+        params![table, row, serde_json::to_string(&refs)?, after],
+    )?;
+    Ok(())
+}
+
 /// Puts back each row [`set_aside`] set aside whose named rows are back,
-/// naming each by its global ID: called after each operation a rewind took
-/// back is applied again. A row taken out whole goes back in its old row ID
-/// when that's free, and otherwise in a new one, never replacing a row
-/// that's there (review round 2 of PR #210, L); one that no longer fits, as
-/// one whose global ID another row holds, is left out, as no machine then
-/// holds what it named.
-pub fn put_back(conn: &Connection) -> Result<()> {
+/// naming each by its global ID, and each [`displace`] did for `op`: called
+/// after each operation `op` a rewind took back is applied again. A row
+/// taken out whole goes back in its old row ID when that's free, and
+/// otherwise in a new one, never replacing a row that's there (review round
+/// 2 of PR #210, L); one that no longer fits, as one whose global ID another
+/// row holds, is left out, as no machine then holds what it named.
+pub fn put_back(conn: &Connection, op: &str) -> Result<()> {
     install(conn)?;
     let aside: Vec<(i64, String, i64, Option<String>, String)> = {
-        let mut stmt = conn
-            .prepare("SELECT id, tbl, row, whole, refs FROM temp.orcnotes_set_aside ORDER BY id")?;
-        stmt.query_map([], |row| {
+        let mut stmt = conn.prepare(
+            "SELECT id, tbl, row, whole, refs FROM temp.orcnotes_set_aside
+              WHERE IFNULL(after, ?1) = ?1 ORDER BY id",
+        )?;
+        stmt.query_map([op], |row| {
             Ok((
                 row.get(0)?,
                 row.get(1)?,
@@ -864,6 +1140,24 @@ fn columns_of(conn: &Connection, table: &str) -> Result<Vec<String>> {
     Ok(columns)
 }
 
+/// The columns of `table` that name another row by its row ID, and the
+/// table each names.
+fn references(conn: &Connection, table: &str) -> Result<BTreeMap<String, String>> {
+    let mut stmt =
+        conn.prepare("SELECT \"from\", \"table\", \"to\" FROM pragma_foreign_key_list(?1)")?;
+    let keys = stmt
+        .query_map([table], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+        .collect::<rusqlite::Result<Vec<(String, String, Option<String>)>>>()?;
+    let mut references = BTreeMap::new();
+    for (from, of, to) in keys {
+        let alias = rowid_alias(conn, &of)?;
+        if alias.is_some() && (to.is_none() || to == alias) {
+            references.insert(from, of);
+        }
+    }
+    Ok(references)
+}
+
 fn has_column(conn: &Connection, table: &str, column: &str) -> Result<bool> {
     Ok(conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2)",
@@ -900,10 +1194,7 @@ pub fn apply_undo(conn: &Connection, undo: &str) -> Result<()> {
 /// context check's prints, and the conflicts naming its row, which still
 /// name it by global ID.
 fn run_undo(conn: &Connection, statement: &str) -> rusqlite::Result<()> {
-    if let Some(session) = statement
-        .strip_prefix("DELETE FROM main.\"sessions\" WHERE rowid = ")
-        .and_then(|rowid| rowid.trim().parse::<i64>().ok())
-    {
+    if let Some((Does::Delete, "sessions", session)) = addressed(statement) {
         conn.execute(
             "DELETE FROM session_check_prints WHERE session_id = ?1",
             [session],
@@ -927,9 +1218,7 @@ pub fn takes_back(conn: &Connection, table: &str, rowid: i64) -> Result<bool> {
              SELECT 1 FROM sync_undo u,
                     json_each(CASE WHEN json_valid(u.undo) THEN u.undo ELSE '[]' END) s
               WHERE s.value = ?1)",
-        [format!(
-            "DELETE FROM main.\"{table}\" WHERE rowid = {rowid}"
-        )],
+        [format!("DELETE FROM main.\"{table}\"{BY_ROW}{rowid}")],
         |row| row.get(0),
     )?)
 }
@@ -1005,7 +1294,7 @@ mod tests {
         fn when_it_is_put_back_then_the_row_holding_that_id_stays() {
             let conn = aside();
 
-            put_back(&conn).unwrap();
+            put_back(&conn, "op").unwrap();
 
             let held: String = conn
                 .query_row("SELECT gid FROM child WHERE id = 5", [], |row| row.get(0))
@@ -1017,7 +1306,7 @@ mod tests {
         fn when_it_is_put_back_then_it_goes_back_under_another_id_naming_its_row() {
             let conn = aside();
 
-            put_back(&conn).unwrap();
+            put_back(&conn, "op").unwrap();
 
             assert_eq!(
                 notes(&conn),
@@ -1043,7 +1332,7 @@ mod tests {
             )
             .unwrap();
 
-            put_back(&conn).unwrap();
+            put_back(&conn, "op").unwrap();
 
             assert_eq!(
                 notes(&conn),

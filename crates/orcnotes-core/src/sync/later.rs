@@ -4551,10 +4551,31 @@ pub fn merge(
     };
     // The workspace's rows the share removed, children first, before what
     // it adds, which may take a removed row's name (round 9 of #268's
-    // review, R9-H2).
-    for (table, at) in &deletes {
+    // review, R9-H2). A workflow or status goes last, once no entry is in
+    // it, so the redo's undo log puts it back before the entries that go
+    // back into it (issue #291): until then it holds a name no other row
+    // can, which only this transaction sees.
+    let (last, first): (Vec<_>, Vec<_>) = deletes
+        .iter()
+        .partition(|(table, _)| table == "workflows" || table == "statuses");
+    let remove = |rows: &[&(String, usize)]| -> Result<()> {
+        for (table, at) in rows {
+            if let Some(id) = ours.rows(table).id(*at) {
+                conn.execute(&format!("DELETE FROM \"{table}\" WHERE id = ?1"), [id])?;
+            }
+        }
+        Ok(())
+    };
+    let rename = |table: &str, id: i64| {
+        conn.execute(
+            &format!("UPDATE \"{table}\" SET name = char(1) || 'redo ' || id WHERE id = ?1"),
+            [id],
+        )
+    };
+    remove(&first)?;
+    for (table, at) in &last {
         if let Some(id) = ours.rows(table).id(*at) {
-            conn.execute(&format!("DELETE FROM \"{table}\" WHERE id = ?1"), [id])?;
+            rename(table, id)?;
         }
     }
     // Takes the share's values of `columns` for the row `mine` of `table`.
@@ -4616,13 +4637,7 @@ pub fn merge(
         if take.columns.iter().any(|column| column == "name")
             && let Some(id) = ours.rows(&take.table).id(take.ours)
         {
-            conn.execute(
-                &format!(
-                    "UPDATE \"{}\" SET name = char(1) || 'redo ' || id WHERE id = ?1",
-                    take.table
-                ),
-                [id],
-            )?;
+            rename(&take.table, id)?;
         }
     }
     for take in takes.iter().filter(naming) {
@@ -4781,6 +4796,7 @@ pub fn merge(
             )?;
         }
     }
+    remove(&last)?;
     // The workspace's counters stay past every number it holds now.
     let rows = theirs.rows("workspaces");
     if let Some(row) = rows.rows.first() {
