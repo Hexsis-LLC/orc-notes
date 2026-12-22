@@ -14,7 +14,7 @@
   "executionId": "2026-12-22T02-32-37-826Z",
   "trackId": "sync-service",
   "status": "in_progress",
-  "checkpoint": "P6:running",
+  "checkpoint": "T6.18:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "phase",
@@ -2855,16 +2855,98 @@
         "T6.12",
         "T6.17"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "acd1fb94222275edf38b3e304d7a6720318a790e",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Test first (PR #268, issue #266), merged as acd1fb94222275edf38b3e304d7a6720318a790e, whose tree is identical to the PR head f46b91ae8ce300770c308947149043d3e602e4fc. 288bb3e6 holds the reproduction alone, 9 of whose 10 tests fail on main as its commit records: after every machine moves s1 to s2 and back to s1, connecting as new machines while s1 still lists their earlier identities, the pc's own session p1 is gone and the pc and the box name another owning machine than the mac. 98554e1e is the first fix; 17 review rounds followed. As merged: a share names its switch in `prior`, and a waiting machine, a machine that stayed and a copy take only a share of the switch they hold the workspace by (sync::switch, Awaiting::takes, copies::from_earlier_switch); a fresh connect keeps every identity the new service lists as itself (identity::keep_listed_whole, ADR 0028); a returning machine catches up before it shares; what a later share holds beyond the workspace is a WORKSPACE_SHARED_FIRST conflict on every machine, on a first move as on a return (spec revision 22). Each move stays a fresh first connect to another service. ADRs 0004, 0019, 0027 and 0028 carry the notes, ADR 0030 is new, and docs/development/cli.md and the skill are updated. Round 17 (1 High, 1 Low), f46b91ae8ce300770c308947149043d3e602e4fc: Disconnect::left keeps the stay a removed machine leaves and Settings::stay carries it into the next connect to the same service, so a copy keeps its marks; 7 copy tests in given_the_box_leaves_sync_on_s2_and_joins_it_again fail without the product change and pass with it, and the module's other 7 tests are guards; the box's listing test now checks whose share it lists. Run locally on the content committed as f46b91ae8ce300770c308947149043d3e602e4fc: another_service (782 passed, 21 ignored); cargo test -p orcnotes-core -p orcnotes-sync-client (2650); scripts/test-desktop.sh (37 binaries, 462), on its second run: the first failed when_its_share_keeps_failing_then_the_worker_logs_why_once, which sleeps a fixed 1.5 s, on an overloaded machine, and it then passed 5 of 5 alone; cargo clippy --workspace --all-targets -D warnings, cargo fmt --all --check, pnpm lint:docs, scripts/check-names.sh after git add. CI run 50951610498 (task check, all 7 jobs) is green at f46b91ae8ce300770c308947149043d3e602e4fc.",
+      "approval": "Phase approval mode: regular phase-6 task work runs under the persisted mode; the orchestrator's brief asked for T6.18 to be recorded in its own pull request after #268 merged, with this commit and CI run as evidence, and the orchestrator approves this exact complete_group request by its SHA-256, under the owner's standing rules, before it is applied.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "A share names the switches its machine holds the workspace by in `prior`, at body version 2, each switch named by the operation ID of the share that set the workspace up on a service; machines and copies take only a share of the switch they hold it by, and the first one the service numbers decides.",
+          "Owner, 2026-12-17: a machine returning to a service catches up before it shares, so its share carries what the machines that stayed wrote meanwhile.",
+          "Owner, 'Keep these too': what a later share of the same switch holds beyond the workspace is a WORKSPACE_SHARED_FIRST conflict on every machine, settled by redo or drop. Owner, 2026-12-21, 'Conflict, like a return': the same holds on a first move (spec revision 22).",
+          "A copy's marks last for its machine's stay on a service: a pause and resume, a new identity, or leaving sync and connecting there again keeps the stay, and another service begins a new one.",
+          "Workflow changes name the rows they touch by global ID, in schema 15 (ADR 0030)."
+        ],
+        "failedApproaches": [
+          "Naming a switch by the owning machine's identity: machines hold different identities for it, and a share of an earlier switch could still decide the workspace, so each switch got its own ID (cacfbaea).",
+          "Sharing on a return at connect, before catching up: it lost what the machines that stayed wrote (6c02abc3).",
+          "Marking a copy's shares with service@connected_at: a pause and resume (round 16), or leaving sync and rejoining (round 17), changed it, and the copy then took a later share as the first."
+        ],
+        "openQuestions": [
+          "#279, a regression from #268: a machine that returns to a service, then pauses or leaves sync before `sync now`, can't write to its workspaces. The owner chose to merge #268 and fix it before 0.7.0 is released; another agent is on it.",
+          "Left open by #268: #276 (random orderings of moves still lose writes, eight classes), #277 (a conflict whose redo fails with STORAGE), #278 (an owning machine removed while away names itself the owning machine on a new service).",
+          "Related and open: #269, #270, #271, #274, #275, and #280 (small findings from the final check)."
+        ],
+        "nextAction": "Commit the journal as cadre(implement): record T6.18 of sync-service once this request is approved, and open its pull request; then the next phase-6 task the orchestrator assigns (T6.14 to T6.16).",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/sync/switch.rs",
+            "sha256": "7af58aba0b129e82998c0693a863001045429c8a98254b2fa396dfc551b609a8"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/awaiting.rs",
+            "sha256": "deaa240952b38bdb0229b9d519f0b854130cc2e77de5f435cc4d696bf357637a"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/identity.rs",
+            "sha256": "08f0211c9114a0ad8732bc8ceba0be3c0117f45077748db480c6629c0db72370"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/later.rs",
+            "sha256": "4cfe3181ece7856da07613eb7c0388ecd6579152c10187df5f1ab2e51db40d8b"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/snapshot.rs",
+            "sha256": "f19f59b0a9c23ff68d0da87ff45553e8141b647d7338625f5a236742edf14b0d"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/settings.rs",
+            "sha256": "c70ec005ba0fb4c2bcb7300f5252ce85265782dbbc1e6b27c02b045040a6e500"
+          },
+          {
+            "path": "crates/orcnotes-sync-client/src/connection.rs",
+            "sha256": "ddd696f4ec44ca8030ea86700e65e8a8179736ae8d176483dfd5c75eac0f81e4"
+          },
+          {
+            "path": "crates/orcnotes/src/linked.rs",
+            "sha256": "55032cd7d72da8a056668ff0ce319fa8a77fb7a35e8bf60ad5276c34636e9b75"
+          },
+          {
+            "path": "crates/orcnotes/src/copies.rs",
+            "sha256": "bc12da0683dd61ec2aa0f00a94be05380e5a7bd499aad23e30c1594bbccd2f1e"
+          },
+          {
+            "path": "crates/orcnotes/tests/another_service.rs",
+            "sha256": "57205cec657cb25a0a776e730da9fa3bb37e791d0b9efd27f4b1037fe1a6cc29"
+          },
+          {
+            "path": "crates/orcnotes/tests/another_service/later_share_model.rs",
+            "sha256": "12ebe7eccaafcc4e284118f48f4c01a2eb997bc212c40741da2eb9a9d2df1f23"
+          },
+          {
+            "path": "docs/adr/0028-two-way-replay.md",
+            "sha256": "35be1fbc54dcc0bbd385127e8aae1a3ea40d15a27d484709364851535e91de43"
+          },
+          {
+            "path": "docs/adr/0030-workflow-changes-name-rows-by-global-id.md",
+            "sha256": "458052f0dbb5e706b6dd1c21e5f910733e43b75fac9bb676b8824c76e9c9d92b"
+          },
+          {
+            "path": "docs/development/cli.md",
+            "sha256": "83cd0d6c4338320be16c916147a6e7c6392aba55f67e8c64d8cc16e11941aa47"
+          },
+          {
+            "path": "skills/orcnotes/SKILL.md",
+            "sha256": "32b0b3c62ed342faedafd99f265ed688a64400905f69958fa7a37d54139bd91c"
+          }
+        ]
+      }
     },
     "T6.19": {
       "id": "T6.19",
