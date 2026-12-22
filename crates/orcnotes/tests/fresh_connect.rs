@@ -1101,6 +1101,97 @@ mod given_the_mac_comes_back_to_s2_after_the_pc_linked_repo_on_s1 {
     }
 }
 
+/// The pc's workflow `newest` reaches the service after a line of the mac's,
+/// and the pc hears of neither before it goes offline. It deletes `newest`
+/// unsent, its other repository's workflows take the freed IDs, and it
+/// connects afresh abandoning the delete, which puts `newest` back under
+/// another ID. The line then rewinds the pc's sent writes, whose undo logs
+/// name `newest` by its old one.
+mod given_the_pc_abandons_a_delete_of_a_workflow_it_sent_but_never_heard_back_about {
+    use super::*;
+
+    /// The machines, and the pc's other repository's workflows before the
+    /// connect.
+    fn act() -> (Machines, Vec<String>) {
+        let machines = setup();
+        let pc = &machines.pc;
+        go_offline(pc);
+        data_in(pc, "p1", &["workflow", "create", "newest"]);
+        data_in(
+            pc,
+            "p1",
+            &[
+                "workflow", "status", "add", "newest", "over", "--group", "done",
+            ],
+        );
+        data_in(&machines.mac, "s1", &["log", "add", LINE]);
+        let sent = orcnotes_sync_client::send::send(
+            &orcnotes_core::sync::settings::Files::in_dir(&pc.data),
+            orcnotes_sync_client::INTERACTIVE,
+            true,
+        );
+        assert_eq!(sent.waiting, 0, "{sent:?}");
+        go_offline(pc);
+        data_in(
+            pc,
+            "p1",
+            &[
+                "workflow",
+                "delete",
+                "newest",
+                "--move-to",
+                "work:todo",
+                "--reason",
+                WHY,
+            ],
+        );
+        let other = pc.root.path().join("other");
+        std::fs::create_dir_all(other.join(".git")).unwrap();
+        let run = pc.run_with(&other, &["init"], &[]);
+        assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+        let others = workflows(pc, "other");
+        let (token, _) = remove_and_add_again(&machines, pc, &machines.pc_uid, "pc");
+        let run = abandon_at(pc, &machines.service, &token, "repo");
+        assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+        machines.sync_all();
+        (machines, others)
+    }
+
+    /// The workflows of `workspace` on `env` and their statuses.
+    fn workflows(env: &Env, workspace: &str) -> Vec<String> {
+        let conn = rusqlite::Connection::open(env.data.join("orcnotes.db")).unwrap();
+        let mut stmt = conn
+            .prepare(
+                "SELECT f.gid || ' ' || f.name || ' ' || IFNULL(group_concat(s.gid || s.name), '')
+                   FROM workflows f LEFT JOIN statuses s ON s.workflow_id = f.id
+                   JOIN workspaces w ON w.id = f.workspace_id
+                  WHERE w.name = ?1 GROUP BY f.id ORDER BY 1",
+            )
+            .unwrap();
+        stmt.query_map([workspace], |row| row.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    }
+
+    #[test]
+    fn then_its_other_workspace_is_as_it_was() {
+        let (machines, others) = act();
+
+        assert_eq!(workflows(&machines.pc, "other"), others);
+    }
+
+    #[test]
+    fn then_it_holds_the_workflows_the_mac_holds() {
+        let (machines, _) = act();
+
+        assert_eq!(
+            workflows(&machines.pc, "repo"),
+            workflows(&machines.mac, "repo")
+        );
+    }
+}
+
 /// Round 1 of #245's review: the pc logs a line and adds an entry in p1
 /// while it can't reach the service, then the admin removes it and adds it
 /// again, and a person connects it afresh, abandoning those writes.

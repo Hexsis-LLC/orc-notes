@@ -476,7 +476,7 @@ mod given_a_pending_row_naming_a_session_an_unconfirmed_write_started {
                 [AT],
             )
             .unwrap();
-            undo::put_back(conn).unwrap();
+            undo::put_back(conn, "op-s2").unwrap();
             (dir, store)
         }
 
@@ -498,7 +498,7 @@ mod given_a_pending_row_naming_a_session_an_unconfirmed_write_started {
             let conn = store.connection();
             undo::rewind(conn, "gid-w").unwrap().unwrap();
 
-            undo::put_back(conn).unwrap();
+            undo::put_back(conn, "op-s2").unwrap();
             undo::forget_set_aside(conn).unwrap();
 
             assert_eq!(
@@ -614,7 +614,7 @@ mod given_a_checkpoint_with_items_naming_a_session_an_unconfirmed_write_started 
                 [AT],
             )
             .unwrap();
-            undo::put_back(conn).unwrap();
+            undo::put_back(conn, "op-s2").unwrap();
             (dir, store)
         }
 
@@ -624,6 +624,328 @@ mod given_a_checkpoint_with_items_naming_a_session_an_unconfirmed_write_started 
 
             assert_eq!(items(store.connection()), vec!["gid-s2".to_owned()]);
         }
+    }
+}
+
+/// Issue #292: `op-move` moves an entry out of the status `doing`, and
+/// `op-remove` deletes that status and its transitions; then another
+/// workspace's rows take their IDs.
+mod given_another_workspace_took_the_ids_of_a_status_unconfirmed_writes_emptied_and_removed {
+    use super::*;
+
+    fn taken() -> (tempfile::TempDir, Store) {
+        let (dir, mut store) = seeded();
+        store
+            .connection()
+            .execute_batch(&format!(
+                "INSERT INTO statuses (workflow_id, name, status_group, position, gid)
+                     VALUES (1, 'doing', 'in_progress', 2, 'gid-doing');
+                 INSERT INTO transitions (workflow_id, from_status_id, to_status_id, gid)
+                     VALUES (1, 1, 2, 'gid-t1'), (1, 2, 1, 'gid-t2'), (1, NULL, 2, 'gid-t3');
+                 INSERT INTO entries (workspace_id, number, session_id, workflow_id, status_id, title,
+                                      version, created_at, updated_at, gid)
+                     VALUES (1, 1, 1, 1, 2, 'entry 1', 1, '{AT}', '{AT}', 'gid-e1');
+                 INSERT INTO workspaces (name, repo_root, created_at, gid)
+                     VALUES ('other', '/repos/other', '{AT}', 'gid-o');"
+            ))
+            .unwrap();
+        log(
+            &mut store,
+            "op-move",
+            "gid-w",
+            "UPDATE entries SET status_id = 1 WHERE gid = 'gid-e1'",
+        );
+        log(
+            &mut store,
+            "op-remove",
+            "gid-w",
+            "DELETE FROM statuses WHERE gid = 'gid-doing'",
+        );
+        store
+            .connection()
+            .execute_batch(&format!(
+                "INSERT INTO workflows (workspace_id, name, created_at, gid)
+                     VALUES (2, 'theirs', '{AT}', 'gid-owf');
+                 INSERT INTO statuses (workflow_id, name, status_group, position, gid)
+                     VALUES (2, 'open', 'todo', 1, 'gid-open');
+                 INSERT INTO transitions (workflow_id, from_status_id, to_status_id, gid)
+                     VALUES (2, NULL, 2, 'gid-ot');"
+            ))
+            .unwrap();
+        (dir, store)
+    }
+
+    /// Runs `sql` as the unconfirmed operation `op` of the workspace `gid`.
+    fn log(store: &mut Store, op: &str, gid: &str, sql: &str) {
+        let undo_log = recorded(store, |tx| tx.execute_batch(sql));
+        undo::log_unconfirmed(
+            store.connection(),
+            op,
+            gid,
+            "machine",
+            "entry.move",
+            AT,
+            &undo_log,
+        )
+        .unwrap();
+    }
+
+    fn listed(store: &Store, sql: &str) -> Vec<String> {
+        let mut stmt = store.connection().prepare(sql).unwrap();
+        stmt.query_map([], |row| row.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    }
+
+    mod when_they_are_rewound {
+        use super::*;
+
+        fn act() -> (tempfile::TempDir, Store) {
+            let (dir, store) = taken();
+            undo::rewind(store.connection(), "gid-w").unwrap().unwrap();
+            (dir, store)
+        }
+
+        #[test]
+        fn then_the_entry_is_back_in_the_status() {
+            let (_dir, store) = act();
+
+            assert_eq!(
+                listed(
+                    &store,
+                    "SELECT s.gid FROM entries e JOIN statuses s ON s.id = e.status_id"
+                ),
+                vec!["gid-doing"]
+            );
+        }
+
+        #[test]
+        fn then_the_transitions_name_it_in_the_order_they_had() {
+            let (_dir, store) = act();
+
+            assert_eq!(
+                listed(
+                    &store,
+                    "SELECT t.gid || ':' || IFNULL(f.gid, 'any') || ':' || o.gid
+                       FROM transitions t LEFT JOIN statuses f ON f.id = t.from_status_id
+                       JOIN statuses o ON o.id = t.to_status_id
+                      WHERE t.workflow_id = 1 ORDER BY t.id"
+                ),
+                vec![
+                    "gid-t1:gid-todo:gid-doing",
+                    "gid-t2:gid-doing:gid-todo",
+                    "gid-t3:any:gid-doing",
+                ]
+            );
+        }
+
+        #[test]
+        fn then_the_other_workspaces_rows_keep_their_ids() {
+            let (_dir, store) = act();
+
+            assert_eq!(
+                listed(
+                    &store,
+                    "SELECT s.gid || ':' || s.id || ':' || t.id || ':' || t.to_status_id
+                       FROM statuses s JOIN transitions t ON t.workflow_id = s.workflow_id
+                      WHERE s.workflow_id = 2"
+                ),
+                vec!["gid-open:2:1:2"]
+            );
+        }
+    }
+
+    /// The other workspace's own rewind names its row by the ID it took,
+    /// which the first rewind had moved a row away from.
+    #[test]
+    fn when_the_other_workspace_is_rewound_after_them_then_its_own_row_is_changed_back() {
+        let (_dir, mut store) = taken();
+        log(
+            &mut store,
+            "op-other",
+            "gid-o",
+            "UPDATE statuses SET name = 'renamed' WHERE gid = 'gid-open'",
+        );
+        undo::rewind(store.connection(), "gid-w").unwrap().unwrap();
+
+        undo::rewind(store.connection(), "gid-o").unwrap().unwrap();
+
+        assert_eq!(
+            listed(
+                &store,
+                "SELECT gid || ':' || name FROM statuses ORDER BY gid"
+            ),
+            vec!["gid-doing:doing", "gid-open:open", "gid-todo:todo"]
+        );
+    }
+}
+
+/// A fresh connect takes back only the unsent operations, so one sent and
+/// not confirmed keeps its undo log. Here `op-sent` changes the workflow of
+/// `bench`, `op-unsent` deletes the status `doing`, another workspace's
+/// status takes its ID, and the connect abandons `op-unsent`.
+mod given_an_abandoned_delete_put_a_row_back_under_another_id {
+    use super::*;
+
+    /// `doing` is made before `op-sent` unless `op-sent` itself makes it.
+    fn abandoned(before: &str, sent: &str) -> (tempfile::TempDir, Store) {
+        let (dir, mut store) = seeded();
+        store
+            .connection()
+            .execute_batch(&format!(
+                "{before}
+                 INSERT INTO workspaces (name, repo_root, created_at, gid)
+                     VALUES ('other', '/repos/other', '{AT}', 'gid-o');
+                 INSERT INTO workflows (workspace_id, name, created_at, gid)
+                     VALUES (2, 'theirs', '{AT}', 'gid-owf');"
+            ))
+            .unwrap();
+        log_op(&mut store, "op-sent", Some(AT), sent);
+        log_op(
+            &mut store,
+            "op-unsent",
+            None,
+            "UPDATE entries SET status_id = 1;
+             DELETE FROM statuses WHERE gid = 'gid-doing';",
+        );
+        let conn = store.connection();
+        conn.execute_batch(
+            "INSERT INTO statuses (workflow_id, name, status_group, position, gid)
+                 VALUES (2, 'open', 'todo', 1, 'gid-open');",
+        )
+        .unwrap();
+        undo::abandon(conn, "gid-w").unwrap().unwrap();
+        (dir, store)
+    }
+
+    /// Runs `sql` as this machine's unconfirmed operation `op` of `bench`,
+    /// sent at `sent`.
+    fn log_op(store: &mut Store, op: &str, sent: Option<&str>, sql: &str) {
+        let undo_log = recorded(store, |tx| tx.execute_batch(sql));
+        let conn = store.connection();
+        conn.execute(
+            "INSERT INTO sync_outbox (op, machine, machine_seq, workspace, kind, envelope,
+                                      recorded_at, sent_at)
+             VALUES (?1, 'machine', (SELECT COUNT(*) + 1 FROM sync_outbox), 'gid-w',
+                     'workflow.status', '{}', ?2, ?3)",
+            params![op, AT, sent],
+        )
+        .unwrap();
+        undo::log_unconfirmed(
+            conn,
+            op,
+            "gid-w",
+            "machine",
+            "workflow.status",
+            AT,
+            &undo_log,
+        )
+        .unwrap();
+    }
+
+    const DOING: &str = "INSERT INTO statuses (workflow_id, name, status_group, position, gid)
+                             VALUES (1, 'doing', 'in_progress', 2, 'gid-doing');";
+    const ENTRY: &str = "INSERT INTO entries (workspace_id, number, session_id, workflow_id,
+                                              status_id, title, version, created_at, updated_at, gid)
+                             VALUES (1, 1, 1, 1, 2, 'entry 1', 1, '2026-12-12', '2026-12-12', 'gid-e1');";
+
+    /// Each status, and the status each entry is in.
+    fn held(store: &Store) -> Vec<String> {
+        let mut stmt = store
+            .connection()
+            .prepare(
+                "SELECT s.gid || ' ' || s.name || ' of ' || w.gid
+                   FROM statuses s JOIN workflows w ON w.id = s.workflow_id
+                  UNION ALL
+                 SELECT e.gid || ' in ' || s.gid
+                   FROM entries e JOIN statuses s ON s.id = e.status_id
+                  ORDER BY 1",
+            )
+            .unwrap();
+        stmt.query_map([], |row| row.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    }
+
+    const TODO: &str = "gid-todo todo of gid-wf";
+    const OPEN: &str = "gid-open open of gid-owf";
+
+    #[test]
+    fn when_the_sent_operation_that_made_the_row_is_rewound_then_only_that_row_goes() {
+        let (_dir, store) = abandoned("", DOING);
+
+        undo::rewind(store.connection(), "gid-w").unwrap().unwrap();
+
+        assert_eq!(held(&store), vec![OPEN, TODO]);
+    }
+
+    #[test]
+    fn when_the_sent_operation_that_renamed_the_row_is_rewound_then_that_row_has_its_name_back() {
+        let (_dir, store) = abandoned(
+            DOING,
+            "UPDATE statuses SET name = 'begun' WHERE gid = 'gid-doing';",
+        );
+
+        undo::rewind(store.connection(), "gid-w").unwrap().unwrap();
+
+        assert_eq!(held(&store), vec!["gid-doing doing of gid-wf", OPEN, TODO]);
+    }
+
+    #[test]
+    fn when_the_sent_operation_that_moved_an_entry_out_of_the_row_is_rewound_then_it_is_back_in_it()
+    {
+        let (_dir, store) = abandoned(
+            &format!("{DOING}{ENTRY}"),
+            "UPDATE entries SET status_id = 1 WHERE gid = 'gid-e1';",
+        );
+
+        undo::rewind(store.connection(), "gid-w").unwrap().unwrap();
+
+        assert_eq!(
+            held(&store),
+            vec![
+                "gid-doing doing of gid-wf",
+                "gid-e1 in gid-doing",
+                OPEN,
+                TODO
+            ]
+        );
+    }
+
+    /// The row's new ID is taken too, once a later operation deletes it
+    /// again, so the rewind moves it a second time.
+    #[test]
+    fn when_the_rewind_moves_the_row_again_then_the_sent_operation_follows_it() {
+        let (_dir, mut store) = abandoned(
+            DOING,
+            "UPDATE statuses SET name = 'begun' WHERE gid = 'gid-doing';",
+        );
+        log_op(
+            &mut store,
+            "op-later",
+            None,
+            "DELETE FROM statuses WHERE gid = 'gid-doing';",
+        );
+        let conn = store.connection();
+        conn.execute_batch(
+            "INSERT INTO statuses (workflow_id, name, status_group, position, gid)
+                 VALUES (2, 'shut', 'done', 2, 'gid-shut');",
+        )
+        .unwrap();
+
+        undo::rewind(conn, "gid-w").unwrap().unwrap();
+
+        assert_eq!(
+            held(&store),
+            vec![
+                "gid-doing doing of gid-wf",
+                OPEN,
+                "gid-shut shut of gid-owf",
+                TODO
+            ]
+        );
     }
 }
 

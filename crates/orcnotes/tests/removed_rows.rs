@@ -8,6 +8,9 @@
 //! machine rewinds its own removal beneath an earlier arrival. One that
 //! names what went is a sync conflict that says what took it away, which
 //! only a drop settles.
+//!
+//! The rewind works whatever another workspace on the same machine did since,
+//! a row that took a removed row's ID included (issue #292).
 
 mod support;
 
@@ -169,6 +172,284 @@ mod given_a_removal_the_service_orders_after_the_other_machines_line {
         when_the_pc_merges_a_status_among_other_offline_writes,
         MERGE
     );
+}
+
+/// Issue #292: SQLite gives a removed row's ID out again, so a row another
+/// workspace on the pc makes takes it before the pc rewinds the removal
+/// beneath the mac's line.
+mod given_another_workspace_took_a_removed_rows_id {
+    use super::*;
+
+    const LINE: &str = "Before the removal.";
+
+    /// The pc runs `$removes` in `repo`, then `$takes` in its other
+    /// repository, whose rows take the freed IDs of `$table`, before it
+    /// receives the line the mac wrote first; and every machine catches up.
+    macro_rules! taken {
+        ($module:ident, $table:literal, $prepare:expr, $removes:expr, $takes:expr) => {
+            mod $module {
+                use super::*;
+
+                fn act() -> (Machines, Vec<String>) {
+                    let machines = setup();
+                    let pc = &machines.pc;
+                    $prepare(pc);
+                    machines.sync_all();
+                    write(&machines.mac, &["log", "add", LINE]);
+                    let before = row_ids(pc, $table);
+                    $removes(pc);
+                    let freed: Vec<i64> = before
+                        .into_iter()
+                        .filter(|id| !row_ids(pc, $table).contains(id))
+                        .collect();
+                    $takes(pc);
+                    let now = row_ids(pc, $table);
+                    assert!(
+                        freed.iter().any(|id| now.contains(id)),
+                        "no freed ID of {} was taken: {freed:?}, {now:?}",
+                        $table
+                    );
+                    let others = other_rows(pc);
+                    machines.sync_all();
+                    (machines, others)
+                }
+
+                #[test]
+                fn then_every_machine_still_takes_writes_to_the_workspace() {
+                    let (machines, _) = act();
+
+                    assert_eq!(refused_writes(&machines), Vec::<Value>::new());
+                }
+
+                #[test]
+                fn then_every_database_holds_the_workspace_alike() {
+                    let (machines, _) = act();
+
+                    assert_eq!(differences(&machines), Vec::<String>::new());
+                }
+
+                #[test]
+                fn then_the_other_workspace_is_as_it_was() {
+                    let (machines, others) = act();
+
+                    assert_eq!(other_rows(&machines.pc), others);
+                }
+            }
+        };
+    }
+
+    taken!(
+        when_a_session_started_elsewhere_takes_an_acknowledged_instructions_id,
+        "pending_instructions",
+        |pc: &Env| {
+            in_other_repo(pc, &["init"]);
+            pc.ok(&["session", "start", "p2", "--harness", "codex"]);
+        },
+        |pc: &Env| pc.ack_pending("p2"),
+        |pc: &Env| {
+            in_other_repo(pc, &["session", "start", "o1", "--harness", "codex"]);
+        }
+    );
+    taken!(
+        when_a_workspace_made_elsewhere_takes_a_deleted_workflows_id,
+        "workflows",
+        |pc: &Env| {
+            write(pc, &["workflow", "create", "newest"]);
+            for args in [
+                &["status", "add", "newest", "over", "--group", "done"][..],
+                &[
+                    "transition",
+                    "add",
+                    "newest",
+                    "--from",
+                    "any",
+                    "--to",
+                    "over",
+                ],
+                &["status", "add", "newest", "begun", "--group", "in_progress"],
+            ] {
+                write(pc, &[&["workflow"], args].concat());
+            }
+            write(
+                pc,
+                &[
+                    "entry",
+                    "add",
+                    "Begin the parser",
+                    "--workflow",
+                    "newest",
+                    "--status",
+                    "begun",
+                ],
+            );
+        },
+        |pc: &Env| {
+            write(
+                pc,
+                &[
+                    "workflow",
+                    "delete",
+                    "newest",
+                    "--move-to",
+                    "work:todo",
+                    "--reason",
+                    WHY,
+                ],
+            );
+        },
+        |pc: &Env| in_other_repo(pc, &["init"])
+    );
+    taken!(
+        when_a_workflow_made_after_it_and_then_two_workspaces_take_a_deleted_workflows_id,
+        "workflows",
+        |pc: &Env| {
+            workflow(pc, "newest");
+            workflow(pc, "newer");
+        },
+        |pc: &Env| {
+            // Each delete frees an ID the next workflow takes, all unsent.
+            delete_workflow(pc, "newer");
+            workflow(pc, "between");
+            delete_workflow(pc, "between");
+            delete_workflow(pc, "newest");
+        },
+        |pc: &Env| {
+            in_other_repo(pc, &["init"]);
+            in_repo(pc, "third", &["init"]);
+        }
+    );
+    taken!(
+        when_a_workflow_is_made_and_deleted_before_it_is_sent,
+        "statuses",
+        |pc: &Env| workflow(pc, "newest"),
+        |pc: &Env| {
+            write(
+                pc,
+                &[
+                    "workflow", "status", "add", "newest", "late", "--group", "done",
+                ],
+            );
+            workflow(pc, "brief");
+            delete_workflow(pc, "brief");
+            delete_workflow(pc, "newest");
+        },
+        |pc: &Env| in_other_repo(pc, &["init"])
+    );
+}
+
+/// Issue #292, in one workspace: a workflow the pc makes takes the ID of one
+/// it deleted, both unsent when the mac's line arrives before them.
+mod given_a_workflow_took_the_id_of_one_deleted_in_the_same_workspace {
+    use super::*;
+
+    fn act() -> Machines {
+        let machines = setup();
+        workflow(&machines.pc, "newest");
+        machines.sync_all();
+        write(&machines.mac, &["log", "add", "Before the removal."]);
+        delete_workflow(&machines.pc, "newest");
+        workflow(&machines.pc, "after");
+        machines.sync_all();
+        machines
+    }
+
+    #[test]
+    fn then_every_machine_still_takes_writes_to_the_workspace() {
+        assert_eq!(refused_writes(&act()), Vec::<Value>::new());
+    }
+
+    #[test]
+    fn then_every_database_holds_the_workspace_alike() {
+        assert_eq!(differences(&act()), Vec::<String>::new());
+    }
+}
+
+/// Issue #292, in one workspace: a global instruction's change belongs to no
+/// workspace, so a rewind of `repo` never takes back the pending instruction
+/// its write made in the pc's session, which takes the ID of one the pc
+/// acknowledged before it.
+mod given_a_write_outside_the_workspace_took_an_acknowledged_instructions_id {
+    use super::*;
+
+    /// The pc's p1 has the workspace instruction `Check it.`, due every
+    /// `every` writes, and acknowledges what its line brings due; then its
+    /// global instruction's write brings `Check it.` due again, which it
+    /// acknowledges too when `twice`. The mac's line comes first.
+    fn act(twice: bool) -> Machines {
+        let machines = setup();
+        let pc = &machines.pc;
+        write(
+            pc,
+            &[
+                "instructions",
+                "add",
+                "Check it.",
+                "--layer",
+                "workspace",
+                "--cadence",
+                "every:1",
+            ],
+        );
+        machines.sync_all();
+        write(&machines.mac, &["log", "add", "Before the removal."]);
+        write(pc, &["log", "add", "It brings the instruction due."]);
+        pc.ack_pending("p1");
+        write(
+            pc,
+            &[
+                "instructions",
+                "add",
+                "Read the plan.",
+                "--layer",
+                "global",
+                "--cadence",
+                "close",
+            ],
+        );
+        if twice {
+            pc.ack_pending("p1");
+        }
+        machines.sync_all();
+        machines
+    }
+
+    /// The global instruction's write is held until it's acknowledged.
+    fn pending(env: &Env) -> Vec<Value> {
+        env.json(&["--session", "p1", "instructions", "pending"])["data"]["pending_instructions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|pending| pending["text"].clone())
+            .collect()
+    }
+
+    #[test]
+    fn when_the_pc_acknowledges_both_then_its_sync_goes_on() {
+        let machines = act(true);
+
+        assert_eq!(stopped(&machines.pc), json!([]));
+    }
+
+    #[test]
+    fn when_the_pc_acknowledges_both_then_nothing_is_pending() {
+        let machines = act(true);
+
+        assert_eq!(pending(&machines.pc), Vec::<Value>::new());
+    }
+
+    #[test]
+    fn when_the_pc_acknowledges_only_the_first_then_its_sync_goes_on() {
+        let machines = act(false);
+
+        assert_eq!(stopped(&machines.pc), json!([]));
+    }
+
+    #[test]
+    fn when_the_pc_acknowledges_only_the_first_then_the_second_is_still_pending() {
+        let machines = act(false);
+
+        assert_eq!(pending(&machines.pc), vec![json!("Check it.")]);
+    }
 }
 
 /// Issue #277: the pc's change names what the mac took away first.
@@ -801,6 +1082,99 @@ fn refused_writes(machines: &Machines) -> Vec<Value> {
         .collect()
 }
 
+/// The workspaces whose sync stopped on `env`.
+fn stopped(env: &Env) -> Value {
+    let conn = open(&env.data.join("orcnotes.db"));
+    let mut stmt = conn
+        .prepare("SELECT value FROM sync_state WHERE key LIKE '%stopped:%'")
+        .unwrap();
+    stmt.query_map([], |row| row.get::<_, String>(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .map(Value::from)
+        .collect()
+}
+
+/// Makes the workflow `name` of `repo` on `env`, with one status an entry can
+/// end in.
+fn workflow(env: &Env, name: &str) {
+    write(env, &["workflow", "create", name]);
+    write(
+        env,
+        &["workflow", "status", "add", name, "over", "--group", "done"],
+    );
+}
+
+/// Deletes the workflow `name` of `repo`, which holds no entry, on `env`.
+fn delete_workflow(env: &Env, name: &str) {
+    write(
+        env,
+        &[
+            "workflow",
+            "delete",
+            name,
+            "--move-to",
+            "work:todo",
+            "--reason",
+            WHY,
+        ],
+    );
+}
+
+/// Runs a command in `env`'s other repository, a workspace of its own,
+/// requiring success.
+fn in_other_repo(env: &Env, args: &[&str]) {
+    in_repo(env, "other", args);
+}
+
+/// Runs a command in `env`'s repository `name`, requiring success.
+fn in_repo(env: &Env, name: &str, args: &[&str]) {
+    let other = env.root.path().join(name);
+    std::fs::create_dir_all(other.join(".git")).unwrap();
+    let run = env.run_with(&other, args, &[]);
+    assert_eq!(run.code, 0, "{args:?}: {}{}", run.stdout, run.stderr);
+}
+
+/// The row IDs `table` holds in `env`'s database.
+fn row_ids(env: &Env, table: &str) -> Vec<i64> {
+    let conn = open(&env.data.join("orcnotes.db"));
+    let mut stmt = conn
+        .prepare(&format!("SELECT rowid FROM {table} ORDER BY rowid"))
+        .unwrap();
+    stmt.query_map([], |row| row.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
+/// The workflows, statuses, transitions and pending instructions of `env`'s
+/// other repository, with their row IDs.
+fn other_rows(env: &Env) -> Vec<String> {
+    let conn = open(&env.data.join("orcnotes.db"));
+    let mut rows = Vec::new();
+    for sql in [
+        "SELECT json_array('workflow', f.id, f.gid, f.name)
+           FROM workflows f JOIN workspaces w ON w.id = f.workspace_id WHERE w.name = 'other'",
+        "SELECT json_array('status', s.id, s.gid, s.workflow_id, s.name)
+           FROM statuses s JOIN workflows f ON f.id = s.workflow_id
+           JOIN workspaces w ON w.id = f.workspace_id WHERE w.name = 'other'",
+        "SELECT json_array('transition', t.id, t.gid, t.from_status_id, t.to_status_id)
+           FROM transitions t JOIN workflows f ON f.id = t.workflow_id
+           JOIN workspaces w ON w.id = f.workspace_id WHERE w.name = 'other'",
+        "SELECT json_array('pending', p.rowid, s.gid, p.instruction_id)
+           FROM pending_instructions p JOIN sessions s ON s.id = p.session_id
+           JOIN workspaces w ON w.id = s.workspace_id WHERE w.name = 'other'",
+    ] {
+        let mut stmt = conn.prepare(sql).unwrap();
+        rows.extend(
+            stmt.query_map([], |row| row.get::<_, String>(0))
+                .unwrap()
+                .map(Result::unwrap),
+        );
+    }
+    rows
+}
+
 /// Marks `env` unable to reach its service, so its writes wait unsent until
 /// it runs `sync now`.
 fn go_offline(env: &Env) {
@@ -869,9 +1243,11 @@ fn databases(machines: &Machines) -> [rusqlite::Connection; 3] {
         .find(|path| {
             path.exists()
                 && open(path)
-                    .query_row("SELECT COUNT(*) FROM workspaces", [], |row| {
-                        row.get::<_, i64>(0)
-                    })
+                    .query_row(
+                        "SELECT COUNT(*) FROM workspaces WHERE name = 'repo'",
+                        [],
+                        |row| row.get::<_, i64>(0),
+                    )
                     .unwrap()
                     > 0
         })
@@ -921,27 +1297,40 @@ fn differences(machines: &Machines) -> Vec<String> {
     let rows = |conn: &rusqlite::Connection| -> Vec<String> {
         let mut rows = Vec::new();
         for sql in [
-            "SELECT json_array('workflow', gid, name) FROM workflows",
+            "SELECT json_array('workflow', gid, name) FROM workflows WHERE workspace_id = REPO",
             "SELECT json_array('status', s.gid, w.gid, s.name, s.status_group, s.position)
-               FROM statuses s JOIN workflows w ON w.id = s.workflow_id",
+               FROM statuses s JOIN workflows w ON w.id = s.workflow_id
+              WHERE w.workspace_id = REPO",
             "SELECT json_array('transition', t.gid, w.gid, f.gid, o.gid, t.requires_reason)
                FROM transitions t JOIN workflows w ON w.id = t.workflow_id
                LEFT JOIN statuses f ON f.id = t.from_status_id
-               JOIN statuses o ON o.id = t.to_status_id",
+               JOIN statuses o ON o.id = t.to_status_id
+              WHERE w.workspace_id = REPO",
             "SELECT json_array('change', w.gid, c.workflow_name, s.gid, c.change, c.changed_at)
                FROM workflow_changes c LEFT JOIN workflows w ON w.id = c.workflow_id
-               LEFT JOIN sessions s ON s.id = c.session_id",
+               LEFT JOIN sessions s ON s.id = c.session_id
+              WHERE c.workspace_id = REPO",
             "SELECT json_array('entry', e.gid, e.number, e.title, st.gid, s.gid, e.version)
                FROM entries e JOIN statuses st ON st.id = e.status_id
-               JOIN sessions s ON s.id = e.session_id",
+               JOIN sessions s ON s.id = e.session_id
+              WHERE e.workspace_id = REPO",
             "SELECT json_array('version', e.gid, v.version, v.changed, v.snapshot)
-               FROM entry_versions v JOIN entries e ON e.id = v.entry_id",
+               FROM entry_versions v JOIN entries e ON e.id = v.entry_id
+              WHERE e.workspace_id = REPO",
             "SELECT json_array('line', l.gid, s.gid, l.text)
-               FROM log_lines l JOIN sessions s ON s.id = l.session_id",
-            "SELECT json_array('session', gid, name, write_count) FROM sessions",
+               FROM log_lines l JOIN sessions s ON s.id = l.session_id
+              WHERE s.workspace_id = REPO",
+            "SELECT json_array('session', gid, name, write_count) FROM sessions
+              WHERE workspace_id = REPO",
+            "SELECT json_array('pending', s.gid, i.gid, p.moment)
+               FROM pending_instructions p JOIN sessions s ON s.id = p.session_id
+               JOIN instructions i ON i.id = p.instruction_id
+              WHERE s.workspace_id = REPO",
             "SELECT json_array('conflict', number, code, message, settlement) FROM sync_conflicts",
         ] {
-            let mut stmt = conn.prepare(sql).unwrap();
+            let mut stmt = conn
+                .prepare(&sql.replace("REPO", "(SELECT id FROM workspaces WHERE name = 'repo')"))
+                .unwrap();
             rows.extend(
                 stmt.query_map([], |row| row.get::<_, String>(0))
                     .unwrap()
