@@ -469,7 +469,7 @@ pub fn connect_with(
     let connected = client
         .connect(connect_token)
         .map_err(|failure| connect_failed(&url, failure))?;
-    let connection = Connection {
+    let mut connection = Connection {
         service: Service {
             url: url.as_str().to_owned(),
             id: connected.service.id,
@@ -482,6 +482,7 @@ pub fn connect_with(
         },
         machines: machines(&connected.machines),
         connected_at: clock::now(),
+        arrived_at: None,
         removed_at: None,
         machines_seq: Some(connected.service.last_seq),
     };
@@ -496,6 +497,14 @@ pub fn connect_with(
         .last_disconnect
         .as_ref()
         .and_then(|disconnect| disconnect.paused.as_ref()));
+    // Still on the same service, as after a pause, or back on the one it
+    // left sync from, this machine stays where it came to it, as its copies
+    // do (rounds 16 and 17 of #268's review).
+    if let Some(stay) = current.stay()
+        && stay.service_id == connection.service.id
+    {
+        connection.arrived_at = Some(stay.arrived_at);
+    }
     let leaving = || {
         if before.is_some_and(|before| before.service.id != connection.service.id) {
             Leaving::Switch {
@@ -933,6 +942,13 @@ pub fn disconnect(files: &Files, reason: &str, unsent: UnsentDeletes) -> Result<
         reason: reason.as_str().to_owned(),
         service_url: connection.service.url.clone(),
         machine_name: connection.machine.name.clone(),
+        // Left, the machine keeps its copies, and so its stay on the
+        // service for when it connects there again (round 17 of #268's
+        // review).
+        left: connection.removed_at.is_some().then(|| settings::Stay {
+            service_id: connection.service.id.clone(),
+            arrived_at: connection.arrived().to_owned(),
+        }),
         paused: connection.removed_at.is_none().then_some(connection),
     };
     // A machine that leaves sync gets no snapshot on its service any more,
@@ -1018,6 +1034,7 @@ mod tests {
                     machine: machine("pc", "pc", 1),
                     machines: vec![machine("pc", "pc", 1)],
                     connected_at: "2026-12-07T10:00:00.000Z".to_owned(),
+                    arrived_at: None,
                     removed_at: None,
                     machines_seq: Some(4),
                 }),
@@ -1048,6 +1065,7 @@ mod tests {
                         workspace: "w-1".to_owned(),
                         machine: Some("mac".to_owned()),
                         snapshot: None,
+                        prior: None,
                     },
                 )
             })

@@ -627,14 +627,31 @@ fn keep_recorded(tx: &Connection, replaying: &Replaying, before: &Before) -> Res
         )?;
     }
     for checkpoint in &recorded.checkpoints {
+        // A checkpoint this database already holds, as one a share
+        // brought, stays as it is; one whose number the session gave
+        // another checkpoint since, as on a share that lacked the write,
+        // takes the session's next number, rather than failing the write on
+        // one machine and not another (round 5 of #268's review, H5).
+        if id_of("SELECT id FROM checkpoints WHERE gid = ?1", &checkpoint.gid)?.is_some() {
+            continue;
+        }
+        let session = session_id(&checkpoint.session.gid)?;
+        let number: i64 = tx.query_row(
+            "SELECT CASE WHEN EXISTS (
+                        SELECT 1 FROM checkpoints WHERE session_id = ?1 AND number = ?2)
+                    THEN (SELECT MAX(number) + 1 FROM checkpoints WHERE session_id = ?1)
+                    ELSE ?2 END",
+            params![session, checkpoint.number],
+            |row| row.get(0),
+        )?;
         tx.execute(
             "INSERT INTO checkpoints
                  (session_id, number, opened_at, opened_by, opened_write_count,
                   opened_log_mark, gid)
              VALUES (?1, ?2, ?3, ?4, ?5, (SELECT MAX(id) FROM log_lines), ?6)",
             params![
-                session_id(&checkpoint.session.gid)?,
-                checkpoint.number,
+                session,
+                number,
                 checkpoint.opened_at,
                 checkpoint.opened_by,
                 checkpoint.opened_write_count,
@@ -760,13 +777,87 @@ pub fn replace_linked(
         service: None,
     };
     let result = store.write_unscoped(|tx| {
-        scope::replay(
+        let lacked = scope::replay(
             envelope.op.clone(),
             envelope.written_at.clone(),
             applied_at.to_owned(),
             Some(writer),
             Recorded::default(),
             || orcnotes_core::sync::snapshot::replace(tx, &snapshot),
+        )?;
+        // The switches the workspace is held by from now on, in the
+        // transaction that replaces it (the extra round of #268's review,
+        // F5).
+        if let Some(gid) = &envelope.workspace {
+            orcnotes_core::sync::switch::took(tx, gid, &snapshot.prior, &envelope.op)?;
+        }
+        Ok(lacked)
+    });
+    (store, result)
+}
+
+/// Merges into the workspace here what a later share of a switch,
+/// `envelope`, holds beyond it, as the `redo` of its sync conflict does
+/// ([`orcnotes_core::sync::later::merge`]; the owner's decision of
+/// 2026-12-17), `number` the number of that conflict, at `settled_at`, the
+/// time of the settle that redoes it, so what it writes never goes back to
+/// the share's time (round 6 of #268's review, L-2). A share from an older
+/// schema is brought to this one first. What it left, in words.
+pub fn merge_later_share(
+    mut store: orcnotes_core::Store,
+    envelope: &Envelope,
+    applied_at: &str,
+    settled_at: &str,
+    number: i64,
+) -> (orcnotes_core::Store, Result<Vec<String>>) {
+    let Operation::WorkspaceSnapshot(body) = &envelope.operation else {
+        return (
+            store,
+            Err(Error::new(
+                ErrorCode::Storage,
+                "the operation isn't a snapshot",
+            )),
+        );
+    };
+    let mut snapshot = body.args.clone();
+    if let Err(error) = orcnotes_core::sync::snapshot::migrate(&mut snapshot, envelope.schema) {
+        return (store, Err(error));
+    }
+    if body.args.workspace_gid() != envelope.workspace.as_deref() {
+        return (
+            store,
+            Err(Error::new(
+                ErrorCode::Storage,
+                "a snapshot's workspace isn't the one its operation names",
+            )),
+        );
+    }
+    let machine = scope::Machine {
+        gid: envelope.machine.clone(),
+        name: body.writer.name.clone(),
+        slot: body.writer.slot,
+    };
+    let writer = scope::Writer {
+        this: machine.clone(),
+        known: Vec::new(),
+        service: None,
+    };
+    let result = store.write_unscoped(|tx| {
+        scope::replay(
+            envelope.op.clone(),
+            settled_at.to_owned(),
+            applied_at.to_owned(),
+            Some(writer),
+            Recorded::default(),
+            || {
+                let left = orcnotes_core::sync::later::merge(tx, &snapshot, &machine, number)?;
+                // What an earlier replacement here logged as lacked may be
+                // back now (round 4 of #268's review, N3).
+                if let Some(gid) = &envelope.workspace {
+                    orcnotes_core::sync::awaiting::recount_replaced(tx, gid)?;
+                }
+                Ok(left)
+            },
         )
     });
     (store, result)
@@ -859,20 +950,17 @@ fn replay_with(
                     // A newer snapshot of a workspace received from another
                     // machine replaces it, in this one transaction, so a
                     // snapshot that can't apply leaves the old one (issue
-                    // #84, review B M1 of PR #101).
+                    // #84, review B M1 of PR #101). The sync conflicts a
+                    // linked workspace's replacement keeps stay (round 14
+                    // of #268's review, M-A).
+                    orcnotes_core::sync::snapshot::replace_received(tx, &snapshot)?;
+                    // The switches the copy holds the workspace by, in the
+                    // transaction that makes it there, with the copy's
+                    // cursor (the extra round of #268's review, F5).
                     if let Some(gid) = &envelope.workspace {
-                        let received: Option<Option<String>> = tx
-                            .query_row(
-                                "SELECT received_at FROM workspaces WHERE gid = ?1",
-                                [gid],
-                                |row| row.get(0),
-                            )
-                            .ok();
-                        if matches!(received, Some(Some(_))) {
-                            orcnotes_core::sync::snapshot::remove_received(tx, gid)?;
-                        }
+                        orcnotes_core::sync::switch::took(tx, gid, &snapshot.prior, &envelope.op)?;
                     }
-                    orcnotes_core::sync::snapshot::apply(tx, &snapshot)
+                    Ok(())
                 },
             )
         });

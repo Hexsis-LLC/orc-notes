@@ -488,7 +488,7 @@ pub fn resume_with(
 
 /// The key of a `resumed` event's details naming the machine the resume
 /// moved the session to, `{id, name}`.
-const MOVED_TO: &str = "moved_to";
+pub(crate) const MOVED_TO: &str = "moved_to";
 
 /// Whether the session runs on this machine: it names none, so it runs on
 /// the machine whose database holds it; or it names one of this machine's

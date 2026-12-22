@@ -33,3 +33,4 @@ Each ADR records an engineering choice that is hard to reverse and had real alte
 | [0027](0027-shared-workspaces.md)                                  | Share a workspace by linking a checkout, and apply its operations on every machine that links it                            | Accepted |
 | [0028](0028-two-way-replay.md)                                     | Replay a linked workspace in the service's order, rewinding own writes through an undo log                                  | Accepted |
 | [0029](0029-wake-triggers-and-deadlines.md)                        | Store wake triggers, park reasons, and deadlines in schema version 13, and derive the park                                  | Accepted |
+| [0030](0030-workflow-changes-name-rows-by-global-id.md)            | Name the rows a workflow change touches by global ID, in schema version 15                                                  | Accepted |

@@ -18,6 +18,7 @@ const MIGRATIONS: &[&str] = &[
     MIGRATION_12,
     MIGRATION_13,
     MIGRATION_14,
+    MIGRATION_15,
 ];
 
 /// Builds the schema only up to `target`, on a database that has none, so
@@ -91,6 +92,9 @@ fn after(conn: &Connection, version: i64) -> Result<()> {
     }
     if version == 13 {
         conn.execute_batch(&schema_13_triggers())?;
+    }
+    if version == 15 {
+        crate::workflow::backfill_change_ids(conn)?;
     }
     Ok(())
 }
@@ -1268,3 +1272,10 @@ const MIGRATION_14: &str = r#"
 ALTER TABLE log_lines ADD COLUMN no_promise INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE entry_versions ADD COLUMN human_note_unchanged INTEGER NOT NULL DEFAULT 0;
 "#;
+
+/// A workflow change names the rows it touches by global ID as well as by
+/// name: each new history row records them in its change's `ids`. This
+/// step adds no column; its Rust step, `after`, gives each history row from
+/// before the global IDs it can resolve unambiguously, and leaves the rest
+/// to be matched by name ([ADR 0030](../../../docs/adr/0030-workflow-changes-name-rows-by-global-id.md)).
+const MIGRATION_15: &str = "-- Schema 15 backfills workflow_changes.change in Rust (`after`).";

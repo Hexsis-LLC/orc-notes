@@ -1728,6 +1728,7 @@ mod given_the_error_codes {
                 "SYNC_CONFLICT_PENDING",
                 "SYNC_CONFLICT_NOT_FOUND",
                 "SYNC_WORKSPACE_STOPPED",
+                "WORKSPACE_SHARED_FIRST",
                 "SYNC_UPDATE_REQUIRED",
                 "MACHINE_UNKNOWN",
                 "INSTRUCTION_RENUMBERED",

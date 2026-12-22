@@ -9,6 +9,9 @@ use orcnotes_core::sync::snapshot::{OLDEST_MIGRATABLE, migrate};
 
 fn snapshot(tables: &[&str]) -> WorkspaceSnapshot {
     WorkspaceSnapshot {
+        prior: Vec::new(),
+        conflicts: Vec::new(),
+        ops: Vec::new(),
         name: "repo".to_owned(),
         remote_url: None,
         tables: tables
@@ -445,6 +448,44 @@ mod given_a_schema_13_machine_share {
         };
         let mut migrated = share();
         migrate_machine(&mut migrated, 13).unwrap();
+        assert_eq!(migrated, share());
+    }
+}
+
+/// Schema 15 adds no column: a schema 14 snapshot's workflow changes carry
+/// no `ids`, and a redo matches them by name (ADR 0030). A guard: at schema
+/// 14 it passes too, with no step to run.
+mod given_a_schema_14_snapshot {
+    use super::*;
+
+    #[test]
+    fn when_it_is_migrated_then_its_tables_are_unchanged() {
+        let mut migrated = snapshot(&["workspaces", "workflows", "workflow_changes"]);
+        migrate(&mut migrated, 14).unwrap();
+        assert_eq!(
+            migrated,
+            snapshot(&["workspaces", "workflows", "workflow_changes"])
+        );
+    }
+}
+
+/// Schema 15 changes none of a machine's own tables. A guard, as above.
+mod given_a_schema_14_machine_share {
+    use super::*;
+    use orcnotes_core::sync::operation::MachineSnapshot;
+    use orcnotes_core::sync::snapshot::migrate_machine;
+
+    #[test]
+    fn when_it_is_migrated_then_its_tables_are_unchanged() {
+        let share = || MachineSnapshot {
+            tables: vec![SnapshotTable {
+                table: "instructions".to_owned(),
+                columns: vec!["id".to_owned(), "owner_machine".to_owned()],
+                rows: Vec::new(),
+            }],
+        };
+        let mut migrated = share();
+        migrate_machine(&mut migrated, 14).unwrap();
         assert_eq!(migrated, share());
     }
 }

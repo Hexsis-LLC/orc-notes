@@ -699,6 +699,123 @@ fn given_a_database_it_cant_read_when_its_status_is_read_then_it_says_so() {
     assert!(status.is_err());
 }
 
+/// The operation IDs of the snapshots of the workspace `gid` the machine
+/// `uid` sent `service`, in the service's order.
+fn snapshots_sent(service: &SyncService, uid: &str, gid: &str) -> Vec<String> {
+    let conn = rusqlite::Connection::open(service.database()).unwrap();
+    let mut stmt = conn
+        .prepare(
+            "SELECT o.op FROM operations o JOIN machines m ON m.id = o.machine_id
+              WHERE m.uid = ?1 AND o.kind = 'workspace.snapshot' AND o.workspace = ?2
+              ORDER BY o.seq",
+        )
+        .unwrap();
+    stmt.query_map([uid, gid], |row| row.get::<_, String>(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
+/// The owner's decision of 2026-12-17 on #268: back on a service it was on
+/// before, a machine shares its workspaces once it has caught up there. The
+/// app's live worker does that as `sync now` does: a machine connected
+/// through the app with a workspace, whose share of it is kept due, as a
+/// fresh connect back to a service it was on keeps it.
+mod given_a_live_machine_whose_share_waits_for_its_catch_up {
+    use super::*;
+
+    /// The connected machine and the workspace's global ID.
+    fn setup() -> (Connected, String) {
+        let service = SyncService::start();
+        let (uid, token) = service.add_machine("mac");
+        let (dir, home, state) = app();
+        with_workspace(&state);
+        commands::sync_connect(
+            &state,
+            &service.url(),
+            &token,
+            vec!["orc-notes".to_owned()],
+            Default::default(),
+            Vec::new(),
+            &[],
+        )
+        .unwrap();
+        let gid = orcnotes_core::Store::open(state.dir())
+            .unwrap()
+            .write(|tx| {
+                let gid: String = tx.query_row(
+                    "SELECT gid FROM workspaces WHERE name = 'orc-notes'",
+                    [],
+                    |row| row.get(0),
+                )?;
+                orcnotes_core::sync::switch::record_due(
+                    tx,
+                    &orcnotes_core::sync::switch::Due {
+                        workspace: gid.clone(),
+                        linked: false,
+                        prior: vec![gid.clone()],
+                    },
+                )?;
+                Ok(gid)
+            })
+            .unwrap();
+        let connected = Connected {
+            service,
+            uid,
+            _dir: dir,
+            _home: home,
+            state,
+        };
+        (connected, gid)
+    }
+
+    #[test]
+    fn when_the_worker_catches_up_then_the_service_numbers_the_due_share() {
+        let (connected, gid) = setup();
+
+        start_worker(&connected.state);
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut sent = snapshots_sent(&connected.service, &connected.uid, &gid);
+        while sent.len() < 2 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+            sent = snapshots_sent(&connected.service, &connected.uid, &gid);
+        }
+        assert_eq!(sent.len(), 2, "{sent:?}");
+    }
+
+    /// Round 4 of #268's review, N7: a share that keeps failing, as while
+    /// the database refuses it, is logged once, not on every keep-alive.
+    #[test]
+    fn when_its_share_keeps_failing_then_the_worker_logs_why_once() {
+        let (connected, _gid) = setup();
+        rusqlite::Connection::open(
+            connected
+                .state
+                .dir()
+                .join(orcnotes_core::store::DATABASE_FILE),
+        )
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER no_share BEFORE INSERT ON sync_outbox
+             BEGIN SELECT RAISE(ABORT, 'held for the test'); END;",
+        )
+        .unwrap();
+        let logs = tempfile::tempdir().unwrap();
+        let log = orcnotes_desktop::applog::open(logs.path()).unwrap();
+
+        start_worker(&connected.state);
+        std::thread::sleep(Duration::from_millis(1500));
+
+        let lines = std::fs::read_to_string(log)
+            .unwrap()
+            .lines()
+            .filter(|line| line.contains("held for the test"))
+            .count();
+        assert_eq!(lines, 1);
+    }
+}
+
 mod given_a_live_worker_whose_machine_the_cli_disconnects {
     use super::*;
 

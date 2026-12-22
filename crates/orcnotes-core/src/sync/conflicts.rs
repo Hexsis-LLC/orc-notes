@@ -18,7 +18,9 @@
 //! earlier service ([`from_earlier_service`]): its number and `seq` move
 //! below zero, out of the new service's numbers, with `seq` below zero
 //! marking it, so it has no `sc<N>`, holds nothing, and nothing settles it
-//! (the owner's "Settle first", 2026-12-16).
+//! (the owner's "Settle first", 2026-12-16). Back on the service that
+//! numbered it, it's from that service again once the catch-up there
+//! reaches the operation it holds ([`numbered_again`]).
 
 use crate::error::{Error, ErrorCode, Result};
 use crate::sync::operation::{Envelope, Operation};
@@ -128,6 +130,15 @@ impl Conflict {
         self.session_machine_now
             .as_deref()
             .is_some_and(|machine| machine != self.machine_now)
+    }
+
+    /// What it holds, for a message: its session, or, with none, a later
+    /// share of a switch (round 5 of #268's review, L1).
+    pub fn holds(&self) -> String {
+        match &self.session {
+            Some(_) => format!("session '{}'", self.session_name.as_deref().unwrap_or("?")),
+            None => "a later share of the workspace".to_owned(),
+        }
     }
 
     /// Whether it can only be dropped: a taken name's start, or a write in
@@ -316,6 +327,14 @@ pub fn raise(
         seq,
         envelope: serde_json::to_string(envelope)?,
     }];
+    // A refusal of the database itself says what clashed in words, never
+    // quoting the database (round 5 of #268's review, H5).
+    let message = if error.code == ErrorCode::Storage && error.message.starts_with("database error")
+    {
+        "it clashes with a row this database already holds where the sync service ordered it, so it didn't apply here".to_owned()
+    } else {
+        error.message.clone()
+    };
     conn.execute(
         "INSERT INTO sync_conflicts
              (number, seq, op, workspace_id, session_id, code, message, held_with, raised_at)
@@ -328,7 +347,7 @@ pub fn raise(
             workspace_id,
             session_id,
             error.code.as_str(),
-            error.message,
+            message,
             serde_json::to_string(&held)?,
             raised_at
         ],
@@ -368,6 +387,34 @@ pub fn numbered(conn: &Connection, op: &str, seq: i64) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Makes the conflict from an earlier service that `op` raised current
+/// again when the service this machine returns to numbers `op` again at
+/// `seq`, the place the conflict holds it at: that service is the one that
+/// numbered it, so it's no longer from an earlier service there, and the
+/// settle another machine sends there settles it here too, as on every
+/// machine that stayed (round 13 of #268's review, H2). One settled before
+/// this machine left, here or by the settle another machine sent, is that
+/// service's again too, so every machine there holds the same row of it
+/// (round 14, the model's move generator). Whether it made one current.
+pub fn numbered_again(conn: &Connection, op: &str, seq: i64) -> Result<bool> {
+    for conflict in read(conn, "WHERE c.seq < 0", [])? {
+        if conflict.earlier_service
+            && conflict.op == op
+            && conflict
+                .held
+                .first()
+                .is_some_and(|held| held.op == op && held.seq == Some(seq))
+        {
+            conn.execute(
+                "UPDATE sync_conflicts SET number = ?2, seq = ?2 WHERE id = ?1",
+                params![conflict.row, seq],
+            )?;
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Takes back what this machine's operation `op`, judged ahead of the
@@ -603,8 +650,9 @@ pub fn before_switch(conn: &Connection) -> Result<BeforeSwitch> {
 
 /// This machine's own operations that the service it's on hasn't sent back
 /// or numbered yet: sent and not back, or conflicting ahead of their
-/// number. Until they're back, this machine doesn't know whether they
-/// conflict there. A stop here keeps some from coming back until it's
+/// number, its own share of a workspace that another machine's replaced
+/// first included, whose conflict only its echo raises here. Until they're
+/// back, this machine doesn't know whether they conflict there. A stop here keeps some from coming back until it's
 /// lifted (round 3 of #251's review, L-2).
 #[derive(Debug, Default)]
 pub struct Unreturned {
@@ -662,11 +710,15 @@ pub fn unreturned(conn: &Connection) -> Result<Unreturned> {
              UNION
              SELECT c.op, w.gid FROM sync_conflicts c
                JOIN workspaces w ON w.id = c.workspace_id
-              WHERE c.number < 0 AND c.seq = 0 AND c.settled_at IS NULL)
+              WHERE c.number < 0 AND c.seq = 0 AND c.settled_at IS NULL
+             UNION
+             SELECT o.op, o.workspace FROM sync_outbox o
+               JOIN sync_state s ON s.key = ?1 || o.op
+              WHERE o.sent_at IS NOT NULL)
           GROUP BY workspace",
     )?;
     let counts = stmt
-        .query_map([], |row| {
+        .query_map([crate::sync::awaiting::LOST_PREFIX], |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -707,8 +759,8 @@ fn held(holding: &BeforeSwitch, from: &str) -> String {
             .filter_map(|conflict| {
                 conflict.id().map(|id| {
                     format!(
-                        "{id} (session '{}', workspace '{}': {})",
-                        conflict.session_name.as_deref().unwrap_or("?"),
+                        "{id} ({}, workspace '{}': {})",
+                        conflict.holds(),
                         conflict.workspace_name,
                         conflict
                             .settle_commands()
@@ -807,6 +859,31 @@ pub fn service_replaced(holding: &BeforeSwitch, url: &str) -> Error {
 /// operation, and nothing settles it (the owner's "Settle first",
 /// 2026-12-16; round 1 of #251's review, M1).
 pub fn from_earlier_service(conn: &Connection) -> Result<()> {
+    // A later share's conflict a machine takes along unsettled is the
+    // sharing machine's to redo or drop, which this one no longer hears of
+    // once it reads another service: the share's own operations are passed
+    // by here, as either would log them, so a catch-up on a service that
+    // numbered them never applies them over the workspace (round 12 of
+    // #268's review, seed 742238 of its later-share model).
+    let mut stmt = conn.prepare(
+        "SELECT held_with FROM sync_conflicts
+          WHERE code = 'WORKSPACE_SHARED_FIRST' AND seq >= 0 AND settled_at IS NULL",
+    )?;
+    let open = stmt
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for text in open {
+        let Ok(held) = serde_json::from_str::<Vec<Held>>(&text) else {
+            continue;
+        };
+        for held in held {
+            if let Ok(envelope) = serde_json::from_str::<Envelope>(&held.envelope)
+                && let Operation::WorkspaceSnapshot(body) = &envelope.operation
+            {
+                crate::sync::later::log_ops(conn, &body.args, &envelope.machine, "noop")?;
+            }
+        }
+    }
     let floor: i64 = conn.query_row(
         "SELECT MIN(0, COALESCE(MIN(number), 0)) FROM sync_conflicts",
         [],
@@ -880,6 +957,13 @@ pub fn settle(
                 "UPDATE sync_applied SET state = 'dropped' WHERE op = ?1",
                 [&held.op],
             )?;
+            // A later share's own operations are let go with it (round 10
+            // of #268's review, R10-H1).
+            if let Ok(envelope) = serde_json::from_str::<Envelope>(&held.envelope)
+                && let Operation::WorkspaceSnapshot(body) = &envelope.operation
+            {
+                crate::sync::later::log_ops(conn, &body.args, &envelope.machine, "dropped")?;
+            }
         }
     }
     Ok(conflict)

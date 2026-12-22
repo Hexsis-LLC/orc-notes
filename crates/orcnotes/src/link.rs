@@ -593,7 +593,7 @@ fn move_here(
         )
         .with_details(json!({"machine": copy.machine.name, "workspace": theirs.name})));
     }
-    let (snapshot, links, successors, cursor, gid) = copy_store.read(|tx| {
+    let (snapshot, links, successors, switches, cursor, gid) = copy_store.read(|tx| {
         let snapshot = orcnotes_core::sync::snapshot::take(tx, theirs.id)?;
         let links = orcnotes_core::sync::links::of(tx, theirs.id)?;
         let successors = orcnotes_core::sync::identity::successors(tx)?;
@@ -607,10 +607,15 @@ fn move_here(
                 ),
             )
         })?;
-        Ok((snapshot, links, successors, cursor, gid))
+        let switches = orcnotes_core::sync::switch::held(tx, &gid)?;
+        Ok((snapshot, links, successors, switches, cursor, gid))
     })?;
     let owner = copy.machine.clone();
     let root_text = root.to_string_lossy().into_owned();
+    // The service whose order the copy's cursor follows.
+    let service = orcnotes_core::sync::settings::Files::in_dir(&ctx.store()?.data_dir())
+        .connection()?
+        .map(|connection| connection.service.id);
     let workspace = ctx.store_write(|tx| {
         let taken: Option<String> = tx
             .query_row(
@@ -684,6 +689,9 @@ fn move_here(
         for (former, successor) in &successors {
             orcnotes_core::sync::identity::record_successor(tx, former, successor)?;
         }
+        // So do the switches the copy held it by, so a share of a later
+        // switch is taken here as there (the extra round of #268's review).
+        orcnotes_core::sync::switch::keep(tx, &gid, &switches)?;
         let op = orcnotes_core::sync::scope::op();
         orcnotes_core::sync::links::add(
             tx,
@@ -707,6 +715,9 @@ fn move_here(
              ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             rusqlite::params![linked_cursor_key(&gid), cursor.to_string()],
         )?;
+        if let Some(service) = &service {
+            orcnotes_core::sync::snapshot::record_linked_floor(tx, &gid, service, cursor)?;
+        }
         workspace::find_by_root(tx, root)?.ok_or_else(|| {
             Error::new(ErrorCode::Storage, "the linked workspace didn't arrive here")
         })

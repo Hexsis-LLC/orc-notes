@@ -78,6 +78,7 @@ mod given_a_machine_whose_sync_json_names_a_connection {
                     machine: machine.clone(),
                     machines: vec![machine],
                     connected_at: "t".to_owned(),
+                    arrived_at: None,
                     removed_at: None,
                     machines_seq: None,
                 }),
