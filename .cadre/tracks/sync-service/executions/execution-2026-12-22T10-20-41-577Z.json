@@ -14,7 +14,7 @@
   "executionId": "2026-12-22T10-20-41-577Z",
   "trackId": "sync-service",
   "status": "in_progress",
-  "checkpoint": "T6.19:completed",
+  "checkpoint": "T6.14:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "phase",
@@ -2722,16 +2722,81 @@
         "P5",
         "T6.6"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "24cc8709f15b10edd4ba6d793c07f3b1b219daec",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Test first, commit 24cc8709f15b10edd4ba6d793c07f3b1b219daec (FR-042, AC-037). New: apps/desktop/src-tauri/tests/shared_workspaces.rs (18 tests), apps/desktop/src/routes/shared-workspace.svelte.test.ts, apps/desktop/tests/layout/shared-workspace.spec.ts, and more in SyncSettings.svelte.test.ts. Front end: Vitest 1369 passed in 92 files at this commit, with 4 workers and test timeouts raised to 60 s for the Mac's load; layout suite 270 passed; pnpm check 0 errors and 0 warnings; ESLint and Prettier clean. Desktop crate through scripts/test-desktop.sh: 481 passed. CLI suites 1520 passed, 21 ignored (another_service, app_read_names, holders, machine_reads, same_service_return, sync_conflicts, sync_notices, sync_now, update_required, workspace_link), and 337 more passed (contract, copies, deadline_sync, fresh_connect, removed_rows, session_moves). orcnotes-core 2623 passed, 2 ignored. Clippy with warnings denied, cargo fmt --check, docs lint and scripts/check-names.sh clean. svelte-autofixer on all 28 new or changed components: the new ones report nothing; changed ones report only the 'href/goto() without resolve()' notes main's versions report, in the same number, since links go through the project's own $lib/nav/route wrapper. 84 headless screenshots over demo fixtures: 21 views and states, light and dark, 360 and 1200 px, local time. Not run: task bench, as the Mac was too loaded for reliable times (activity's query gained one subquery per row), the other CLI suites, and the full task check, which CI runs on the push.",
+      "approval": "Phase approval mode: regular phase-6 task work runs under the persisted mode; the orchestrator's brief asked for T6.14's completion to be prepared with its digest, and the orchestrator approves this exact complete_group request by its SHA-256, under the owner's standing rules, before it is applied.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "No Tauri command is added or renamed: workspaces, workspace, activity and sync_status return more, and session_overview reads another machine's session in a shared workspace as from a copy. ADR 0007 has an amendment dated 2026-12-23.",
+          "People read 'shared', never 'linked': 'Shared with <machines>' on the header and card, 'on <machine>' after another machine's session, 'Not final' on a version the service may still renumber.",
+          "Settings > Sync lists conflicts through the code `orcnotes sync show` runs, and stopped workspaces through `orcnotes sync status`'s. A paused machine still lists its conflicts; stops show only while the machine is connected.",
+          "A conflict that can only be dropped (WORKFLOW_NOT_FOUND, STATUS_NOT_FOUND) says so, and that agents settle it.",
+          "A machine that shares a workspace is listed on its card as 'Shares this workspace' with no link; its separate workspace for the same repository says 'Its own workspace'."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "AC-037 says svelte-autofixer reports nothing; the notes main already had on changed components remain, as they come from the project's own route wrapper.",
+          "task bench wasn't run on the changed activity query."
+        ],
+        "nextAction": "Commit the journal as cadre(implement): record T6.14 of sync-service once this request is approved, push, and open the draft pull request; then its review.",
+        "sources": [
+          {
+            "path": "docs/adr/0007-desktop-app-read-only-boundary.md",
+            "sha256": "f407019b14852c8f57993815965138718b6f459ca6ad6f9c4ee2803be7495243"
+          },
+          {
+            "path": "docs/design/desktop-app.md",
+            "sha256": "388c59c85629725da089bb0666a807707434649237889b04701555e38de7927c"
+          },
+          {
+            "path": "docs/product/overview.md",
+            "sha256": "94960e5dea98137601df459a78e2053c071f9989ad1edcf79410acaae1860e2e"
+          },
+          {
+            "path": "apps/desktop/src-tauri/src/commands.rs",
+            "sha256": "6e4657a26be239572500888f970e9e9cb3bc5f645a5288b2e432f45ab41a4ae7"
+          },
+          {
+            "path": "apps/desktop/src-tauri/src/places.rs",
+            "sha256": "caee9538860849a460ad87c1312a0d4f7ca78db70d1adca85158def229e18c83"
+          },
+          {
+            "path": "apps/desktop/src-tauri/tests/shared_workspaces.rs",
+            "sha256": "2eacc881bb82893b4c6fbe826ebd52486def34c2be0c1dac751b4a56d83bfa45"
+          },
+          {
+            "path": "crates/orcnotes/src/holders.rs",
+            "sha256": "61a670b3a696fee6fb3ec0f6cfc0619fa4b4f102e0cb42e884db763d179cef93"
+          },
+          {
+            "path": "crates/orcnotes/src/commands/conflict.rs",
+            "sha256": "750dcbb92975157113affbd8f7e78adc58623d96b314402bc330faff4fc40052"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/workspace/machines.ts",
+            "sha256": "8a1995b1c97afcce6add9047711c58ed74d0af2641c729bbf13b442e228abb33"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/settings/ConflictList.svelte",
+            "sha256": "a1524024acb1a18b246ca1f2a3548873aca16b3eb23a7a756eaef4c37e141769"
+          },
+          {
+            "path": "apps/desktop/src/routes/shared-workspace.svelte.test.ts",
+            "sha256": "6f03b36c7a54467647cc533c7c606d29d50822cdccae6f8a1ea27a6b9b46b905"
+          },
+          {
+            "path": "apps/desktop/tests/layout/shared-workspace.spec.ts",
+            "sha256": "9f5f8b39babb7f770c8d4cde58e42a6a1010b17c4e59d72bb94a2249f27eaf8e"
+          }
+        ]
+      }
     },
     "T6.15": {
       "commitGroup": "interleavings",
