@@ -26,6 +26,7 @@ use crate::error::{Error, ErrorCode, Result};
 use crate::sync::operation::{Envelope, Operation};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 /// One operation a conflict holds, the conflicting one first.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -86,6 +87,14 @@ pub struct Conflict {
     pub message: String,
     /// The operations it holds, the conflicting one first.
     pub held: Vec<Held>,
+    /// While it's unsettled, the workflow or status one of those operations
+    /// names that was deleted, removed or merged since, and what took it
+    /// away: "the status 'held' of the workflow 'side', which was merged
+    /// into 'open'". A removed row never comes back, so a redo would be
+    /// refused at that operation every time (issue #277). None while the
+    /// removal isn't final, as this machine's own isn't until the service
+    /// numbers it, and in what a catch-up reads, which never asks.
+    pub removed: Option<String>,
     pub raised_at: String,
     pub settled_at: Option<String>,
     pub settled_by_op: Option<String>,
@@ -141,12 +150,25 @@ impl Conflict {
         }
     }
 
-    /// Whether it can only be dropped: a taken name's start, or a write in
-    /// a session that moved to another machine, before the write was
-    /// numbered or after, which never applies while the session runs
-    /// elsewhere (review round 1 of #234, L2, and round 3, L1).
+    /// Whether it can only be dropped: a taken name's start; a write in a
+    /// session that moved to another machine, before the write was numbered
+    /// or after, which never applies while the session runs elsewhere
+    /// (review round 1 of #234, L2, and round 3, L1); or one holding an
+    /// operation that names a workflow or status removed since.
     pub fn drop_only(&self) -> bool {
-        self.is_taken_name() || self.is_moved_session() || self.session_moved_away()
+        self.is_taken_name()
+            || self.is_moved_session()
+            || self.session_moved_away()
+            || self.removed.is_some()
+    }
+
+    /// [`Conflict::removed`] when [`Conflict::refusal`] doesn't say it
+    /// already, as when the conflict is over something else and a later
+    /// operation it holds names the removed row.
+    pub fn removed_unsaid(&self) -> Option<&str> {
+        self.removed
+            .as_deref()
+            .filter(|removed| !self.refusal().contains(removed))
     }
 
     /// The commands that settle it: `--drop` only for one that can only be
@@ -227,7 +249,7 @@ fn holding(
     session: &str,
     holds: impl Fn(&Conflict) -> Result<bool>,
 ) -> Result<Option<Conflict>> {
-    for conflict in unsettled(conn)? {
+    for conflict in unsettled_rows(conn)? {
         if !conflict.earlier_service
             && conflict.workspace == workspace
             && conflict.session.as_deref() == Some(session)
@@ -363,7 +385,7 @@ pub fn numbered(conn: &Connection, op: &str, seq: i64) -> Result<()> {
         "UPDATE sync_conflicts SET number = ?2, seq = ?2 WHERE op = ?1 AND number < 0 AND seq >= 0",
         params![op, seq],
     )?;
-    for conflict in unsettled(conn)? {
+    for conflict in unsettled_rows(conn)? {
         if !conflict.earlier_service
             && conflict
                 .held
@@ -427,7 +449,7 @@ pub fn release(conn: &Connection, op: &str) -> Result<()> {
         "DELETE FROM sync_conflicts WHERE op = ?1 AND number < 0 AND seq >= 0",
         [op],
     )?;
-    for conflict in unsettled(conn)? {
+    for conflict in unsettled_rows(conn)? {
         if !conflict.earlier_service
             && conflict
                 .held
@@ -556,6 +578,7 @@ fn read(conn: &Connection, filter: &str, args: impl rusqlite::Params) -> Result<
                 code: row.7,
                 message: row.8,
                 held,
+                removed: None,
                 raised_at: row.10,
                 settled_at: row.11,
                 settled_by_op: row.12,
@@ -567,14 +590,105 @@ fn read(conn: &Connection, filter: &str, args: impl rusqlite::Params) -> Result<
 
 /// Every unsettled conflict, numbered ones first, in the service's order.
 pub fn unsettled(conn: &Connection) -> Result<Vec<Conflict>> {
+    unsettled_rows(conn)?
+        .into_iter()
+        .map(|conflict| with_removed(conn, conflict))
+        .collect()
+}
+
+/// [`unsettled`] without what each names that was removed, for a catch-up,
+/// which reads them at every operation and never asks.
+fn unsettled_rows(conn: &Connection) -> Result<Vec<Conflict>> {
     read(conn, "WHERE c.settled_at IS NULL", [])
 }
 
 /// The conflict `sc<number>`, settled or not.
 pub fn find(conn: &Connection, number: i64) -> Result<Option<Conflict>> {
-    Ok(read(conn, "WHERE c.number = ?1", [number])?
+    read(conn, "WHERE c.number = ?1", [number])?
         .into_iter()
-        .next())
+        .next()
+        .map(|conflict| with_removed(conn, conflict))
+        .transpose()
+}
+
+/// `conflict` with [`Conflict::removed`], when it's one a settle on this
+/// service could settle: the first operation it holds that names a removed
+/// row decides, and in it a workflow before a status. A later share of the
+/// workspace is left out, since its redo merges what it holds row by row.
+fn with_removed(conn: &Connection, mut conflict: Conflict) -> Result<Conflict> {
+    if conflict.settled_at.is_some() || conflict.earlier_service {
+        return Ok(conflict);
+    }
+    for held in &conflict.held {
+        // One this build can't read says so when it's redone, not here.
+        let Ok(envelope) = Envelope::from_json(&held.envelope) else {
+            continue;
+        };
+        if matches!(envelope.operation, Operation::WorkspaceSnapshot(_)) {
+            continue;
+        }
+        let mut gids = Vec::new();
+        named(&arguments(&envelope)?, &mut gids);
+        let mut removals = Vec::new();
+        for gid in gids {
+            removals.extend(crate::workflow::final_removal_of(conn, &gid)?);
+        }
+        removals.sort_by_key(|removal| removal.code != ErrorCode::WorkflowNotFound);
+        if let Some(first) = removals.into_iter().next() {
+            conflict.removed = Some(first.what);
+            break;
+        }
+    }
+    Ok(conflict)
+}
+
+/// Whether `refusal`, met applying `envelope` again, is over a removed row it
+/// names whose removal isn't final here ([`crate::workflow::final_removal_of`]):
+/// the service may order that removal where it conflicts, and the row is
+/// then back.
+pub fn refused_by_unconfirmed_removal(
+    conn: &Connection,
+    envelope: &Envelope,
+    refusal: &Error,
+) -> Result<bool> {
+    let mut gids = Vec::new();
+    named(&arguments(envelope)?, &mut gids);
+    for gid in gids {
+        let refused = crate::workflow::removal_of(conn, &gid)?.is_some_and(|removal| {
+            removal.code == refusal.code && refusal.message.contains(&removal.what)
+        });
+        if refused {
+            return Ok(crate::workflow::final_removal_of(conn, &gid)?.is_none());
+        }
+    }
+    Ok(false)
+}
+
+/// The arguments of the command `envelope` records: its body without the
+/// fields every body shares ([`Body`](crate::sync::operation::Body)), which
+/// name what the write saw rather than what it asks for.
+fn arguments(envelope: &Envelope) -> Result<Value> {
+    let mut body = serde_json::to_value(envelope)?["body"].take();
+    if let Some(fields) = body.as_object_mut() {
+        for shared in ["session", "carry_out", "new", "writer", "expect", "effects"] {
+            fields.remove(shared);
+        }
+    }
+    Ok(body)
+}
+
+/// Adds the global ID of every row `value` names to `gids`.
+fn named(value: &Value, gids: &mut Vec<String>) {
+    match value {
+        Value::Object(fields) => {
+            if let Some(gid) = fields.get("gid").and_then(Value::as_str) {
+                gids.push(gid.to_owned());
+            }
+            fields.values().for_each(|value| named(value, gids));
+        }
+        Value::Array(values) => values.iter().for_each(|value| named(value, gids)),
+        _ => {}
+    }
 }
 
 /// The conflict an ID such as `sc12` names, refused when it isn't one or
@@ -915,7 +1029,9 @@ pub fn pending_in(conn: &Connection, session: i64) -> Result<Option<Conflict>> {
         // of #245's review, M1).
         Some((session, workspace)) => holding(conn, &workspace, &session, |conflict| {
             crate::sync::identity::is_this_machine(conn, &conflict.machine)
-        }),
+        })?
+        .map(|conflict| with_removed(conn, conflict))
+        .transpose(),
         None => Ok(None),
     }
 }

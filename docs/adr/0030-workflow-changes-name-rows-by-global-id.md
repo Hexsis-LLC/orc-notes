@@ -4,6 +4,8 @@ status: accepted
 
 # Name the rows a workflow change touches by global ID, in schema version 15
 
+> Amended on 2026-12-22: a workflow's `delete` also records `statuses`, the statuses it takes away, so a sync conflict over an operation that names one of them alone says what took it away ([#277](https://github.com/Hexsis-LLC/orc-notes/issues/277)).
+
 > Amended on 2026-12-19: a change that lacks an ID its judgement needs is no longer matched by name; the redo holds the share's change back and lists it as unsure, keeping the workspace's write (round 12 of [#268](https://github.com/Hexsis-LLC/orc-notes/pull/268)'s review).
 
 > Amended on 2026-12-20: a row the share adds whose name, or ends, a row here holds in a workflow the redo can't judge is unsure too, never standing for that row by name (seed 761564 of the review's model, after round 13).
@@ -20,7 +22,8 @@ Each history row of a workflow change keeps its change as before, a JSON object 
 
 | Action                                                  | `ids`                                                                                        |
 | ------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `create`, `rename`, `delete`                            | `workflow`                                                                                   |
+| `create`, `rename`                                      | `workflow`                                                                                   |
+| `delete`                                                | `workflow`, `statuses`                                                                       |
 | `add_status`, `rename_status`, `set_status`             | `workflow`, `status`                                                                         |
 | `remove_status`                                         | `workflow`, `status`, `move_to` when given, and `transitions`                                |
 | `merge_status`                                          | `workflow`, `from`, `into`, `transitions`, and `kept_requires_reason`                        |
@@ -28,6 +31,8 @@ Each history row of a workflow change keeps its change as before, a JSON object 
 | `move_entries`                                          | `workflow`, `from`, and the workflow and status the entries moved to, `to_workflow` and `to` |
 
 `transitions` lists the transitions a status's removal or merge took away, every one from or to the status as the change found them. A transition the other side added to the same status since isn't among them, so the redo no longer takes it for one the removal took away. A row's global ID is read before the change removes it, so a removal names the row it removed.
+
+`statuses` lists the statuses a workflow's delete took away with it. The redo of a later share doesn't read it: a sync conflict does, to say what took away a status an operation names ([ADR 0028](0028-two-way-replay.md)).
 
 `kept_requires_reason` lists the transitions whose reason mark a merge kept, beside the change's list of them by name: a redirected transition that landed on one the status it merged into already had, which takes the stricter mark, and one redirected into that status that carries the merged status's mark. Those are the only marks the merge changed. A transition into or out of the status it merged into that the merge redirected nothing onto keeps its mark as it was, so a share's change of that mark isn't a clash with the merge.
 
