@@ -505,6 +505,29 @@ pub struct Removal {
 /// one no history row's `ids` name, such as one this machine hasn't
 /// received.
 pub fn removal_of(conn: &Connection, gid: &str) -> Result<Option<Removal>> {
+    find_removal(conn, gid, |_| Ok(true))
+}
+
+/// [`removal_of`] once it's final: one no rewind here would take back. This
+/// machine's own removal may itself conflict where the service orders it,
+/// and the row is then back (review round 1 of PR #290, M). A removal no
+/// operation made here, such as one a share brought, is final.
+pub fn final_removal_of(conn: &Connection, gid: &str) -> Result<Option<Removal>> {
+    find_removal(conn, gid, |change| {
+        Ok(!crate::sync::undo::takes_back(
+            conn,
+            "workflow_changes",
+            change,
+        )?)
+    })
+}
+
+/// The newest removal of `gid` whose history row `counts` accepts.
+fn find_removal(
+    conn: &Connection,
+    gid: &str,
+    counts: impl Fn(i64) -> Result<bool>,
+) -> Result<Option<Removal>> {
     let here: bool = conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM workflows WHERE gid = ?1)
              OR EXISTS (SELECT 1 FROM statuses WHERE gid = ?1)",
@@ -515,15 +538,19 @@ pub fn removal_of(conn: &Connection, gid: &str) -> Result<Option<Removal>> {
         return Ok(None);
     }
     let mut stmt = conn.prepare(
-        "SELECT workflow_name, change FROM workflow_changes
+        "SELECT id, workflow_name, change FROM workflow_changes
           WHERE instr(change, ?1) > 0 ORDER BY id DESC",
     )?;
     let rows = stmt
         .query_map([gid], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    for (workflow, text) in rows {
+    for (id, workflow, text) in rows {
         let Ok(change) = serde_json::from_str::<Value>(&text) else {
             continue;
         };
@@ -565,7 +592,9 @@ pub fn removal_of(conn: &Connection, gid: &str) -> Result<Option<Removal>> {
             ),
             _ => continue,
         };
-        return Ok(Some(Removal { code, what }));
+        if counts(id)? {
+            return Ok(Some(Removal { code, what }));
+        }
     }
     Ok(None)
 }

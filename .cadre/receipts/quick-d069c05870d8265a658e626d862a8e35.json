@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-d069c05870d8265a658e626d862a8e35",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "d0a2ac5a8b244b61dd7963f627487877a6377a5bc60b605626949ea76768eb64",
+  "baseCommit": "36199a5605f555aeee451ff5754a623d49df5e40",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/sync-removed-rows-review-one.json",
+      "sha256": "bace01dc316d5e077fc0d2cd949ea3116e54f1cb97b57f40d19cf9c90e4fbe9e"
+    }
+  ]
+}

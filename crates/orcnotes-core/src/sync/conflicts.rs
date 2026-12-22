@@ -91,8 +91,9 @@ pub struct Conflict {
     /// names that was deleted, removed or merged since, and what took it
     /// away: "the status 'held' of the workflow 'side', which was merged
     /// into 'open'". A removed row never comes back, so a redo would be
-    /// refused at that operation every time (issue #277). None in what a
-    /// catch-up reads, which never asks.
+    /// refused at that operation every time (issue #277). None while the
+    /// removal isn't final, as this machine's own isn't until the service
+    /// numbers it, and in what a catch-up reads, which never asks.
     pub removed: Option<String>,
     pub raised_at: String,
     pub settled_at: Option<String>,
@@ -159,6 +160,15 @@ impl Conflict {
             || self.is_moved_session()
             || self.session_moved_away()
             || self.removed.is_some()
+    }
+
+    /// [`Conflict::removed`] when [`Conflict::refusal`] doesn't say it
+    /// already, as when the conflict is over something else and a later
+    /// operation it holds names the removed row.
+    pub fn removed_unsaid(&self) -> Option<&str> {
+        self.removed
+            .as_deref()
+            .filter(|removed| !self.refusal().contains(removed))
     }
 
     /// The commands that settle it: `--drop` only for one that can only be
@@ -621,7 +631,7 @@ fn with_removed(conn: &Connection, mut conflict: Conflict) -> Result<Conflict> {
         named(&arguments(&envelope)?, &mut gids);
         let mut removals = Vec::new();
         for gid in gids {
-            removals.extend(crate::workflow::removal_of(conn, &gid)?);
+            removals.extend(crate::workflow::final_removal_of(conn, &gid)?);
         }
         removals.sort_by_key(|removal| removal.code != ErrorCode::WorkflowNotFound);
         if let Some(first) = removals.into_iter().next() {

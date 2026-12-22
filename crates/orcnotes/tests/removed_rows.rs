@@ -45,6 +45,11 @@ const MERGE: &[&str] = &[
     "workflow", "status", "merge", "side", "held", "--into", "open", "--reason", WHY,
 ];
 
+/// A change of the status `held`, which the removals above take away.
+const SET_GROUP: &[&str] = &[
+    "workflow", "status", "set", "side", "held", "--group", "todo",
+];
+
 /// Issue #271: the service orders one machine's log line before the other's
 /// removal, which the other machine rewinds beneath the line.
 mod given_a_removal_the_service_orders_after_the_other_machines_line {
@@ -170,9 +175,6 @@ mod given_a_removal_the_service_orders_after_the_other_machines_line {
 mod given_a_change_naming_what_another_machine_took_away {
     use super::*;
 
-    const SET_GROUP: &[&str] = &[
-        "workflow", "status", "set", "side", "held", "--group", "todo",
-    ];
     const ADD_ENTRY: &[&str] = &[
         "entry",
         "add",
@@ -341,23 +343,18 @@ mod given_a_change_naming_what_another_machine_took_away {
 mod given_a_conflict_holding_a_later_change_naming_a_merged_status {
     use super::*;
 
+    fn act() -> Machines {
+        let machines = setup();
+        delete_e1(&machines);
+        write(&machines.mac, MERGE);
+        write_about_e1_and_held(&machines);
+        machines.sync_all();
+        machines
+    }
+
     #[test]
     fn when_the_pc_redoes_it_then_the_refusal_says_what_took_it_away() {
-        let machines = setup();
-        let Machines { mac, pc, .. } = &machines;
-        write(mac, &["entry", "status", "e1", "dropped", "--reason", WHY]);
-        write(mac, &["entry", "delete", "e1", "--reason", WHY]);
-        write(mac, MERGE);
-        write(pc, &["log", "add", "About e1.", "--entry", "e1"]);
-        write(
-            pc,
-            &[
-                "workflow", "status", "set", "side", "held", "--group", "todo",
-            ],
-        );
-        machines.sync_all();
-
-        let error = settle(&machines, "--redo")["error"].clone();
+        let error = settle(&act(), "--redo")["error"].clone();
 
         assert!(
             error["message"]
@@ -367,6 +364,245 @@ mod given_a_conflict_holding_a_later_change_naming_a_merged_status {
             "{error}"
         );
     }
+
+    #[test]
+    fn then_every_machine_lists_it_with_its_own_refusal_and_what_took_the_status_away() {
+        let machines = act();
+
+        let said: Vec<(bool, usize)> = [&machines.mac, &machines.pc, &machines.bx]
+            .into_iter()
+            .flat_map(conflicts)
+            .map(|conflict| {
+                let message = conflict["message"].as_str().unwrap();
+                (
+                    message.contains("e1 is deleted"),
+                    message.matches("merged into 'open'").count(),
+                )
+            })
+            .collect();
+        assert_eq!(said, vec![(true, 1); 3], "{:?}", conflicts(&machines.pc));
+    }
+
+    #[test]
+    fn then_the_pc_reads_what_took_the_status_away_once() {
+        let text = act().pc.ok(&["sync", "show"]).stdout;
+
+        assert_eq!(text.matches("merged into 'open'").count(), 1, "{text}");
+    }
+}
+
+/// The conflict's own refusal says what took the row away.
+mod given_a_conflict_over_a_change_naming_a_merged_status {
+    use super::*;
+
+    fn act() -> Machines {
+        let machines = setup();
+        write(&machines.mac, MERGE);
+        write(&machines.pc, SET_GROUP);
+        machines.sync_all();
+        machines
+    }
+
+    #[test]
+    fn then_the_pc_reads_what_took_the_status_away_once() {
+        let text = act().pc.ok(&["sync", "show"]).stdout;
+
+        assert_eq!(text.matches("merged into 'open'").count(), 1, "{text}");
+    }
+
+    #[test]
+    fn then_its_message_says_what_took_the_status_away_once() {
+        let conflict = the_conflict(&act());
+
+        let message = conflict["message"].as_str().unwrap();
+        assert_eq!(
+            message.matches("merged into 'open'").count(),
+            1,
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn when_its_session_writes_then_the_refusal_says_what_took_the_status_away_once() {
+        let error = attempt(&act().pc, &["log", "add", "Written later."])["error"].clone();
+
+        let message = error["message"].as_str().unwrap();
+        assert_eq!(
+            message.matches("merged into 'open'").count(),
+            1,
+            "{message}"
+        );
+    }
+}
+
+/// Review round 1 of PR #290: the pc's own removal isn't final until the
+/// service numbers it, as it may itself conflict where it's ordered, and
+/// the row is back.
+mod given_a_conflict_holding_a_later_change_naming_a_status_the_pc_removes {
+    use super::*;
+
+    /// p1's conflict over e1 holds its later change of `held`, and the pc
+    /// has a second session, p2.
+    fn held() -> Machines {
+        let machines = setup();
+        machines
+            .pc
+            .ok(&["session", "start", "p2", "--harness", "codex"]);
+        machines.pc.ack_pending("p2");
+        delete_e1(&machines);
+        write_about_e1_and_held(&machines);
+        machines.sync_all();
+        machines
+    }
+
+    /// The pc's p2 removes `held` while the pc can't reach the service.
+    fn remove_offline(machines: &Machines) {
+        go_offline(&machines.pc);
+        write_in(&machines.pc, "p2", REMOVE);
+        go_offline(&machines.pc);
+    }
+
+    mod when_the_service_has_not_numbered_the_removal {
+        use super::*;
+
+        #[test]
+        fn then_the_pc_is_offered_the_redo_and_the_drop() {
+            let machines = held();
+
+            remove_offline(&machines);
+
+            assert_eq!(offered(&machines), ["--redo", "--drop"]);
+        }
+
+        #[test]
+        fn when_the_pc_redoes_it_then_the_refusal_leaves_both_settles() {
+            let machines = held();
+            remove_offline(&machines);
+
+            let error = settle_of(&machines, "p1", "--redo")["error"].clone();
+
+            let message = error["message"].as_str().unwrap();
+            assert!(
+                message.contains("redo it again") && !message.contains("never comes back"),
+                "{message}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_the_service_numbers_the_removal_then_the_pc_is_offered_only_the_drop() {
+        let machines = held();
+        remove_offline(&machines);
+
+        machines.sync_all();
+
+        assert_eq!(offered(&machines), ["--drop"]);
+    }
+
+    #[test]
+    fn when_the_removal_conflicts_itself_then_the_pc_is_offered_the_redo_and_the_drop() {
+        let machines = held();
+        write(
+            &machines.mac,
+            &[
+                "workflow",
+                "status",
+                "remove",
+                "side",
+                "open",
+                "--move-to",
+                "held",
+                "--reason",
+                WHY,
+            ],
+        );
+        remove_offline(&machines);
+
+        machines.sync_all();
+
+        assert_eq!(offered(&machines), ["--redo", "--drop"]);
+    }
+
+    /// The removal is numbered, but waited in a conflict of p2's, whose
+    /// redo applied it and isn't numbered: rewinding that redo takes the
+    /// removal back too.
+    mod given_the_removal_waited_in_a_conflict_the_pc_redoes {
+        use super::*;
+
+        fn redone_offline() -> Machines {
+            let machines = setup();
+            let Machines { mac, pc, .. } = &machines;
+            pc.ok(&["session", "start", "p2", "--harness", "codex"]);
+            pc.ack_pending("p2");
+            delete_e1(&machines);
+            write_about_e1_and_held(&machines);
+            write_in(
+                pc,
+                "p2",
+                &[
+                    "log",
+                    "add",
+                    "Also about e1.",
+                    "--entry",
+                    "e1",
+                    "--no-promise",
+                ],
+            );
+            write_in(pc, "p2", REMOVE);
+            machines.sync_all();
+            write(mac, &["entry", "restore", "e1", "--reason", WHY]);
+            machines.sync_all();
+            go_offline(pc);
+            let redone = settle_of(&machines, "p2", "--redo");
+            assert_eq!(redone["ok"], true, "{redone}");
+            go_offline(pc);
+            machines
+        }
+
+        #[test]
+        fn when_the_service_has_not_numbered_the_redo_then_the_pc_is_offered_both_settles() {
+            let machines = redone_offline();
+
+            assert_eq!(offered(&machines), ["--redo", "--drop"]);
+        }
+
+        #[test]
+        fn when_the_service_numbers_the_redo_then_the_pc_is_offered_only_the_drop() {
+            let machines = redone_offline();
+
+            machines.sync_all();
+
+            assert_eq!(offered(&machines), ["--drop"]);
+        }
+    }
+}
+
+/// The mac drops and deletes e1.
+fn delete_e1(machines: &Machines) {
+    let mac = &machines.mac;
+    write(mac, &["entry", "status", "e1", "dropped", "--reason", WHY]);
+    write(mac, &["entry", "delete", "e1", "--reason", WHY]);
+}
+
+/// The pc's p1 writes a line about e1, then changes `side`'s `held`.
+fn write_about_e1_and_held(machines: &Machines) {
+    let pc = &machines.pc;
+    write(pc, &["log", "add", "About e1.", "--entry", "e1"]);
+    write(pc, SET_GROUP);
+}
+
+/// The settles the pc is offered for p1's conflict.
+fn offered(machines: &Machines) -> Vec<&'static str> {
+    let conflict = conflict_of(machines, "p1");
+    conflict["commands"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|command| match command.as_str().unwrap() {
+            redo if redo.contains(" --redo ") => "--redo",
+            _ => "--drop",
+        })
+        .collect()
 }
 
 /// The three machines, caught up.
@@ -530,17 +766,29 @@ fn session_of(env: &Env) -> &'static str {
 /// Runs a write with `--json` in `env`'s own session, whatever its outcome,
 /// and returns its envelope.
 fn attempt(env: &Env, args: &[&str]) -> Value {
-    let mut all = vec!["--json", "--session", session_of(env)];
-    all.extend_from_slice(args);
+    let mut all = args.to_vec();
     if args[0] == "log" && !args.contains(&"--follow-up") {
         all.push("--no-promise");
     }
+    attempt_in(env, session_of(env), &all)
+}
+
+/// [`attempt`] in `session`, with `args` as they are.
+fn attempt_in(env: &Env, session: &str, args: &[&str]) -> Value {
+    let mut all = vec!["--json", "--session", session];
+    all.extend_from_slice(args);
     env.run(&all).json()
 }
 
 /// [`attempt`], requiring success.
 fn write(env: &Env, args: &[&str]) {
     let answer = attempt(env, args);
+    assert_eq!(answer["ok"], true, "{args:?}: {answer}");
+}
+
+/// [`attempt_in`], requiring success.
+fn write_in(env: &Env, session: &str, args: &[&str]) {
+    let answer = attempt_in(env, session, args);
     assert_eq!(answer["ok"], true, "{args:?}: {answer}");
 }
 
@@ -579,13 +827,32 @@ fn the_conflict(machines: &Machines) -> Value {
     listed[0].clone()
 }
 
+/// The pc's conflict holding its session `session`.
+fn conflict_of(machines: &Machines, session: &str) -> Value {
+    let listed = conflicts(&machines.pc);
+    listed
+        .iter()
+        .find(|conflict| conflict["session"] == session)
+        .unwrap_or_else(|| panic!("no conflict holds {session}: {listed:?}"))
+        .clone()
+}
+
 /// The pc settles its one conflict `how`, whatever its outcome: the
 /// settle's envelope.
 fn settle(machines: &Machines, how: &str) -> Value {
-    let id = the_conflict(machines)["id"].as_str().unwrap().to_owned();
+    settle_as(machines, &the_conflict(machines), how)
+}
+
+/// The pc settles the conflict holding `session` `how`, as [`settle`] does.
+fn settle_of(machines: &Machines, session: &str, how: &str) -> Value {
+    settle_as(machines, &conflict_of(machines, session), how)
+}
+
+fn settle_as(machines: &Machines, conflict: &Value, how: &str) -> Value {
+    let id = conflict["id"].as_str().unwrap();
     machines
         .pc
-        .run(&["--json", "sync", "settle", &id, how, "--reason", WHY])
+        .run(&["--json", "sync", "settle", id, how, "--reason", WHY])
         .json()
 }
 

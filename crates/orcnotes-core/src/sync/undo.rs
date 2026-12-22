@@ -900,6 +900,24 @@ fn run_undo(conn: &Connection, statement: &str) -> rusqlite::Result<()> {
     conn.execute_batch(statement)
 }
 
+/// Whether a rewind here would take back the insert of the row `rowid` of
+/// `table`: an operation of this machine the service hasn't numbered made
+/// it, itself or as a settle that applied again what its conflict held. Its
+/// undo log goes once it's confirmed, and the row is then final. A log that
+/// can't be read takes nothing back.
+pub fn takes_back(conn: &Connection, table: &str, rowid: i64) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (
+             SELECT 1 FROM sync_undo u,
+                    json_each(CASE WHEN json_valid(u.undo) THEN u.undo ELSE '[]' END) s
+              WHERE s.value = ?1)",
+        [format!(
+            "DELETE FROM main.\"{table}\" WHERE rowid = {rowid}"
+        )],
+        |row| row.get(0),
+    )?)
+}
+
 /// Confirms this machine's operation `op`: the service numbered it `seq`,
 /// and every operation before it is applied. It's logged in `state`, and
 /// its undo log goes.

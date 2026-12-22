@@ -183,6 +183,14 @@ fn commands(listed: &Listed, holdings: &Holdings) -> Vec<String> {
 
 fn to_json(listed: &Listed, holdings: &Holdings) -> Value {
     let conflict = &listed.conflict;
+    // Why only the drop is left, beside the refusal of what conflicted.
+    let message = match conflict.removed_unsaid() {
+        Some(removed) => format!(
+            "{}; and it can't be redone, as it holds an operation that names {removed}, which never comes back",
+            conflict.refusal()
+        ),
+        None => conflict.refusal(),
+    };
     json!({
         "id": conflict.id(),
         "workspace": conflict.workspace_name,
@@ -190,7 +198,7 @@ fn to_json(listed: &Listed, holdings: &Holdings) -> Value {
         "machine": machine_of(holdings, conflict),
         "kind": conflict.kind,
         "code": conflict.code,
-        "message": conflict.refusal(),
+        "message": message,
         "held": conflict.held.iter().map(|held| json!({"op": held.op, "kind": held.kind})).collect::<Vec<_>>(),
         "raised_at": conflict.raised_at,
         "settled": conflict.settled_at.as_ref().map(|at| json!({
@@ -300,9 +308,13 @@ fn to_text(listed: &Listed, shown: &Value) -> String {
         lines.push(format!("  settle: {}", commands.join(" or ")));
         if conflict.is_taken_name() {
             lines.push("  then start the session under another name".to_owned());
-        } else if let Some(removed) = &conflict.removed {
+        } else if conflict.removed.is_some() {
+            let why = conflict
+                .removed_unsaid()
+                .map(|removed| format!(", as it holds an operation that names {removed}"))
+                .unwrap_or_default();
             lines.push(format!(
-                "  it can't be redone, as it names {removed}: drop it, then make the change again on what's there now"
+                "  it can't be redone{why}: drop it, then make the change again on what's there now"
             ));
         }
     }
