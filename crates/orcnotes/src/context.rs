@@ -260,7 +260,8 @@ impl Context {
             // the snapshot that decides its owning machine there
             // (sync-service FR-041, AC-036).
             if let Some(gid) = draft.as_ref().and_then(|draft| draft.workspace.as_deref())
-                && let Some(refusal) = orcnotes_core::sync::awaiting::refusal(tx, gid)?
+                && let Some(refusal) =
+                    orcnotes_core::sync::awaiting::refusal(tx, gid, files.connection()?.is_some())?
             {
                 return Err(refusal);
             }

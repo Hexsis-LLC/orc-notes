@@ -256,7 +256,9 @@ const DUE_PREFIX: &str = "switch_due:";
 /// missed there, so it carries what the machines that stayed wrote
 /// meanwhile, and a clash with what this machine wrote away is an ordinary
 /// sync conflict (the owner's decision of 2026-12-17). Until it's recorded,
-/// a write to the workspace is refused, as while it waits for a share.
+/// a write to the workspace is refused, as while it waits for a share, unless
+/// this machine has paused or left sync: the share then carries it (issue
+/// #279).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Due {
     /// The workspace's global ID.
@@ -307,6 +309,23 @@ pub fn all_due(conn: &Connection) -> Result<Vec<Due>> {
         .iter()
         .filter_map(|text| serde_json::from_str(text).ok())
         .collect())
+}
+
+/// The names of the workspaces whose share is due, in the order the connect
+/// kept them.
+pub fn due_names(conn: &Connection) -> Result<Vec<String>> {
+    let mut names = Vec::new();
+    for due in all_due(conn)? {
+        let name: Option<String> = conn
+            .query_row(
+                "SELECT name FROM workspaces WHERE gid = ?1",
+                [&due.workspace],
+                |row| row.get(0),
+            )
+            .optional()?;
+        names.extend(name);
+    }
+    Ok(names)
 }
 
 /// Forgets the share of the workspace `gid` that was due, once it's

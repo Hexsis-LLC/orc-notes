@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-75a86ecfc93f2ed59c43aa312a5af6bc",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "0329eadbe1a2b6c71c24e5cb7e168e33fbfcadd0c6880468d834ce550f486964",
+  "baseCommit": "344d1df0b4c47281b9d212bef72b5e7cc7e14945",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/sync-due-share-wording.json",
+      "sha256": "768ed578bcb101dda64c623b8aae3b696fd0ab985298e4ad062b2ba07940d94f"
+    }
+  ]
+}

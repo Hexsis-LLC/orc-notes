@@ -88,17 +88,27 @@ pub fn run(command: &SyncCommand, json: bool) -> CommandResult {
                     )
                 })
                 .unwrap_or_default();
+            // Back on a service this machine was on before (issue #280).
+            let next = if connected.waiting_for_catch_up.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    " Run `orcnotes sync now` next: this machine was on this service before, so it catches up there first, and a write to these workspaces is refused until it has: {}.",
+                    connected.waiting_for_catch_up.join(", ")
+                )
+            };
             let connection = &connected.connection;
             Ok(Output::new(
                 json!({
                     "connection": connection_json(connection),
                     "shared": connected.shared,
+                    "waiting_for_catch_up": connected.waiting_for_catch_up,
                     "shared_machine": connected.shared_machine,
                     "renumbered": connected.renumbered,
                     "abandon_backup": connected.abandon_backup,
                 }),
                 format!(
-                    "Connected this machine to {} as {}, in slot {}.{shared}{shared_machine}{renumbered}{abandon_backup} It stays connected until `orcnotes sync disconnect --reason <text>`; `orcnotes sync status` shows every machine.",
+                    "Connected this machine to {} as {}, in slot {}.{shared}{next}{shared_machine}{renumbered}{abandon_backup} It stays connected until `orcnotes sync disconnect --reason <text>`; `orcnotes sync status` shows every machine.",
                     connection.service.url, connection.machine.name, connection.machine.slot
                 ),
             ))
@@ -191,8 +201,10 @@ pub fn run(command: &SyncCommand, json: bool) -> CommandResult {
                 } else {
                     String::new()
                 };
+                // The pause is done, so failing to read this never fails it.
+                let with_the_share = with_the_share(&disconnect.service_url).unwrap_or_default();
                 format!(
-                    "Disconnected this machine, {}, from {}, and forgot its token. It's paused, not gone: it keeps recording its writes, in its slot, to send when it connects again to {}, as it was; connecting to another service shares every workspace there afresh instead. To connect again, make a new connect token for it in the service's web UI and run `orcnotes sync connect {} --token <connect-token>`.{back}",
+                    "Disconnected this machine, {}, from {}, and forgot its token. It's paused, not gone: it keeps recording its writes, in its slot, to send when it connects again to {}, as it was; connecting to another service shares every workspace there afresh instead.{with_the_share} To connect again, make a new connect token for it in the service's web UI and run `orcnotes sync connect {} --token <connect-token>`.{back}",
                     disconnect.machine_name,
                     disconnect.service_url,
                     disconnect.service_url,
@@ -446,9 +458,10 @@ fn status(files: &Files) -> CommandResult {
                 ));
                 if last.paused.is_some() {
                     text.push_str(&format!(
-                        "\nPaused: it keeps recording its writes, {} queued so far, to send when it connects again to {}.",
+                        "\nPaused: it keeps recording its writes, {} queued so far, to send when it connects again to {}.{}",
                         queued()?,
-                        last.service_url
+                        last.service_url,
+                        with_the_share(&last.service_url)?
                     ));
                 }
             }
@@ -793,6 +806,24 @@ fn queued() -> orcnotes_core::Result<u64> {
     }
     let mut store = orcnotes_core::Store::open(&dir)?;
     store.read(orcnotes_core::sync::outbox::queued)
+}
+
+/// What a paused machine says of the workspaces whose share on `service` is
+/// still due, as it hadn't caught up there: what it writes in them isn't
+/// queued, as the share carries it (issue #279). Empty when none is due.
+fn with_the_share(service: &str) -> orcnotes_core::Result<String> {
+    let dir = orcnotes_core::store::data_dir()?;
+    if !dir.join(orcnotes_core::store::DATABASE_FILE).exists() {
+        return Ok(String::new());
+    }
+    let due = orcnotes_core::Store::open(&dir)?.read(orcnotes_core::sync::switch::due_names)?;
+    if due.is_empty() {
+        return Ok(String::new());
+    }
+    Ok(format!(
+        " What it writes in these workspaces isn't queued: it goes with the share of each, which this machine sends once it's connected to {service} again and has caught up there: {}.",
+        due.join(", ")
+    ))
 }
 
 /// The copies waiting to apply their machine's delete again, because

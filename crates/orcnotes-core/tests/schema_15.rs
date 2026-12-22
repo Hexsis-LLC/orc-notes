@@ -3,7 +3,7 @@
 //! the IDs it can resolve unambiguously, walking each standing workflow's
 //! changes back from its statuses now (ADR 0030, round 11 of #268's
 //! review). It adds no column, backs up first, and leaves a row it can't
-//! resolve to be matched by name.
+//! resolve without them.
 
 use orcnotes_core::Store;
 use orcnotes_core::schema::{SCHEMA_VERSION, create_at_version};

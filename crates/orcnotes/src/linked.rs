@@ -268,12 +268,13 @@ impl<'a> Own<'a> {
             // holds it, on a return too, when the catch-up reaches it again;
             // a share another machine's replaced first is lost, or logged
             // `noop` once it was (round 15 of #268's review, M2).
-            let share = match &whole {
-                Some(whole) => matches!(whole.operation, Operation::WorkspaceSnapshot(_)),
-                None => matches!(
-                    own_whole(tx, &id)?.operation,
-                    Operation::WorkspaceSnapshot(_)
-                ),
+            // Every part of a snapshot names its workspace, and no other
+            // operation's does, so this reads nothing from the outbox, which
+            // lacks the operation in a database restored from a backup taken
+            // before it was written (issue #280).
+            let share = match &op.envelope.operation {
+                Operation::OperationPart(body) => body.args.workspace_name.is_some(),
+                operation => matches!(operation, Operation::WorkspaceSnapshot(_)),
             };
             if share
                 && !orcnotes_core::sync::awaiting::is_lost(tx, &id)?
@@ -1041,10 +1042,6 @@ impl<'a> Own<'a> {
         Ok(())
     }
 
-    /// Stops the sync of the workspace `gid` here at `op`, which the rewind
-    /// beneath it couldn't be made for, `why`: the arrival isn't applied or
-    /// logged, and the workspace's own cursor stays before it, so `sync
-    /// rebuild` takes it up from there (sync-service FR-019).
     /// Rewinds this machine's unconfirmed operations of the workspace
     /// `gid`, which the service orders after what arrives now, once per
     /// transaction: why it couldn't, when it couldn't.
@@ -1063,6 +1060,10 @@ impl<'a> Own<'a> {
         }
     }
 
+    /// Stops the sync of the workspace `gid` here at `op`, which the rewind
+    /// beneath it couldn't be made for, `why`: the arrival isn't applied or
+    /// logged, and the workspace's own cursor stays before it, so `sync
+    /// rebuild` takes it up from there (sync-service FR-019).
     fn stop(&mut self, gid: &str, op: &Relayed, why: String) -> Result<Outcome> {
         let stop = stopped::Stop {
             workspace: gid.to_owned(),

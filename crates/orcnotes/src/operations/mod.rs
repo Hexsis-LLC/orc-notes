@@ -364,6 +364,14 @@ pub fn record(tx: &Connection, draft: Draft) -> Result<()> {
     let Some(writer) = scope::writer() else {
         return Ok(());
     };
+    // A paused machine writes while its share of the workspace is due: the
+    // share carries the write, as it carries every write made away, so
+    // sending the write too would make it twice (issue #279).
+    if let Some(gid) = &draft.workspace
+        && orcnotes_core::sync::switch::due(tx, gid)?.is_some()
+    {
+        return Ok(());
+    }
     let Recorded { gids, numbers } = scope::recorded_so_far().unwrap_or_default();
     let effects = draft.before.effects(tx)?;
     operation.fill(

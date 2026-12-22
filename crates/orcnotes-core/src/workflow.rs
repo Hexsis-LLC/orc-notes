@@ -503,8 +503,8 @@ fn with_ids(mut change: Value, ids: Value) -> Value {
 /// status's ID back to its old name, and a status's addition, or its
 /// removal or merge, leaves its name naming no row known before it. A name
 /// it can't resolve stays without an ID, and so do the rows of a deleted
-/// workflow and every transition, which a later share's redo still matches
-/// by name ([ADR 0030](../../../docs/adr/0030-workflow-changes-name-rows-by-global-id.md)).
+/// workflow and every transition, which a later share's redo holds back as
+/// unsure where it needs one, never matching by name ([ADR 0030](../../../docs/adr/0030-workflow-changes-name-rows-by-global-id.md)).
 pub(crate) fn backfill_change_ids(conn: &Connection) -> Result<()> {
     let workflows: Vec<(i64, Option<String>)> = {
         let mut stmt = conn.prepare("SELECT id, gid FROM workflows ORDER BY id")?;
@@ -513,23 +513,34 @@ pub(crate) fn backfill_change_ids(conn: &Connection) -> Result<()> {
     };
     let gid_of: std::collections::HashMap<i64, Option<String>> =
         workflows.iter().cloned().collect();
+    // Every workflow's changes, oldest first, from one scan of the history,
+    // which has no index by workflow (issue #280).
+    let mut history: std::collections::HashMap<i64, Vec<(i64, String, String)>> =
+        std::collections::HashMap::new();
     // A move of entries between workflows is recorded on both, the same
-    // change twice in a row: each copy by its text, the rows and workflows
-    // holding it.
-    let moves: Vec<(i64, i64, String)> = {
+    // change twice in a row: each copy by its row, with the workflow holding
+    // it and its text.
+    let mut moves: std::collections::HashMap<i64, (i64, String)> = std::collections::HashMap::new();
+    {
         let mut stmt = conn.prepare(
-            "SELECT id, workflow_id, change FROM workflow_changes WHERE workflow_id IS NOT NULL",
+            "SELECT id, workflow_id, change, workflow_name FROM workflow_changes
+              WHERE workflow_id IS NOT NULL ORDER BY id",
         )?;
-        stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
-            .collect::<rusqlite::Result<Vec<(i64, i64, String)>>>()?
-            .into_iter()
-            .filter(|(_, _, text)| {
-                serde_json::from_str::<Value>(text).is_ok_and(|change| {
-                    change.get("action").and_then(Value::as_str) == Some("move_entries")
-                })
-            })
-            .collect()
-    };
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            let (id, workflow, text): (i64, i64, String) = (row.get(0)?, row.get(1)?, row.get(2)?);
+            if serde_json::from_str::<Value>(&text).is_ok_and(|change| {
+                change.get("action").and_then(Value::as_str) == Some("move_entries")
+            }) {
+                moves.insert(id, (workflow, text.clone()));
+            }
+            history
+                .entry(workflow)
+                .or_default()
+                .push((id, text, row.get(3)?));
+        }
+    }
+    let mut update = conn.prepare("UPDATE workflow_changes SET change = ?2 WHERE id = ?1")?;
     for (workflow, workflow_gid) in workflows {
         // Each status name of the workflow, folded as the statuses' unique
         // index folds it, ASCII letters only (`COLLATE NOCASE`), and the
@@ -542,17 +553,8 @@ pub(crate) fn backfill_change_ids(conn: &Connection) -> Result<()> {
             })?
             .collect::<rusqlite::Result<_>>()?
         };
-        let rows: Vec<(i64, String, String)> = {
-            let mut stmt = conn.prepare(
-                "SELECT id, change, workflow_name FROM workflow_changes
-                  WHERE workflow_id = ?1 ORDER BY id DESC",
-            )?;
-            stmt.query_map([workflow], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-            })?
-            .collect::<rusqlite::Result<_>>()?
-        };
-        for (id, text, workflow_name) in rows {
+        let rows = history.remove(&workflow).unwrap_or_default();
+        for (id, text, workflow_name) in rows.into_iter().rev() {
             let Ok(mut change) = serde_json::from_str::<Value>(&text) else {
                 names.values_mut().for_each(|gid| *gid = None);
                 continue;
@@ -633,12 +635,11 @@ pub(crate) fn backfill_change_ids(conn: &Connection) -> Result<()> {
                     let is_source = within || source.as_deref() == Some(workflow_name.as_str());
                     // The other copy: the same change, next to this one, in
                     // the other workflow.
-                    let twin = moves
+                    let twin = [id - 1, id + 1]
                         .iter()
-                        .find(|(other, held_by, held)| {
-                            *held_by != workflow && (*other - id).abs() == 1 && *held == text
-                        })
-                        .and_then(|(_, held_by, _)| gid_of.get(held_by).cloned().flatten());
+                        .filter_map(|other| moves.get(other))
+                        .find(|(held_by, held)| *held_by != workflow && *held == text)
+                        .and_then(|(held_by, _)| gid_of.get(held_by).cloned().flatten());
                     let status = |side: &str| {
                         end(side, "status")
                             .map(|name| name.to_ascii_lowercase())
@@ -677,10 +678,7 @@ pub(crate) fn backfill_change_ids(conn: &Connection) -> Result<()> {
                 && let Some(fields) = change.as_object_mut()
             {
                 fields.insert("ids".to_owned(), Value::Object(found));
-                conn.execute(
-                    "UPDATE workflow_changes SET change = ?2 WHERE id = ?1",
-                    params![id, change.to_string()],
-                )?;
+                update.execute(params![id, change.to_string()])?;
             }
         }
     }
