@@ -475,10 +475,10 @@ pub(crate) fn advance(tx: &rusqlite::Connection, key: &str, seq: i64) -> Result<
 /// transaction, or as many as it rewound, the operations applied into
 /// copies meanwhile counted too; and before an operation applied into a
 /// copy whose `apply.lock` another applier holds, so this database's write
-/// lock is never held while it waits for one; that names instructions,
-/// which it reads from this database as committed; or that creates or
-/// shares a workspace, or is a share's part, which may build a whole
-/// workspace in the copy. This machine's cursor
+/// lock is never held while it waits for one; that names instructions, or a
+/// session but no workspace, which it reads from this database as
+/// committed; or that creates or shares a workspace, or is a share's part,
+/// which may build a whole workspace in the copy. This machine's cursor
 /// moves at the end.
 pub fn apply(data: &Path, this_machine: &str, ops: &[Relayed]) -> Result<Applied> {
     let mut applied = Applied::default();
@@ -523,6 +523,7 @@ pub fn apply(data: &Path, this_machine: &str, ops: &[Relayed]) -> Result<Applied
                 let dir = copy_dir(data, &copy);
                 std::fs::create_dir_all(&dir)?;
                 let free = if instruction_gids(&op.envelope)?.is_empty()
+                    && machine_level_session(&op.envelope).is_none()
                     && applies_into(&op.envelope.operation) != AppliesInto::KnownHolder
                 {
                     try_lock_copy(&dir)?
@@ -1310,6 +1311,13 @@ fn apply_locked_with(dir: &Path, op: &Relayed, pulling: bool) -> Result<Outcome>
         applied_in_copy(store, dir, envelope, applying, op)?;
         return Ok(Outcome::Ignored(ignored));
     }
+    // A machine-level operation written in a linked workspace's session,
+    // which this copy doesn't hold, applies without it (issue #303).
+    let sessionless = machine_level_session(applying)
+        .filter(|gid| session_elsewhere(data, dir, gid))
+        .map(|_| without_session(applying))
+        .transpose()?;
+    let applying = sessionless.as_ref().unwrap_or(applying);
     // A session on that machine may act under an instruction another
     // machine owns, kept there: the copy holds it too, with its owner, so
     // the holds, acknowledgements, and carried-out instructions naming it
@@ -1588,6 +1596,42 @@ fn applied_in_copy(
         Ok(())
     })?;
     Ok(Outcome::Applied)
+}
+
+/// The acting session's global ID in `envelope`, when it's machine-level.
+fn machine_level_session(envelope: &Envelope) -> Option<String> {
+    let operation = &envelope.operation;
+    let session = operation.common(|common| Some(common.session.as_ref()?.gid.clone()));
+    session.filter(|_| envelope.workspace.is_none())
+}
+
+/// Whether this machine holds the session `gid`, but not in the copy in
+/// `dir`: one of a linked workspace, which this machine's own database holds
+/// when it's linked here, and its owner's copy otherwise. A session held
+/// nowhere here was lost (issue #303).
+fn session_elsewhere(data: &Path, dir: &Path, gid: &str) -> bool {
+    let holds = |dir: &Path| {
+        let held = "SELECT 1 FROM sessions WHERE gid = ?1";
+        open_read_only(dir).is_some_and(|conn| conn.query_row(held, [gid], |_| Ok(())).is_ok())
+    };
+    let copies = std::fs::read_dir(copies_dir(data)).into_iter().flatten();
+    !holds(dir) && (holds(data) || copies.flatten().any(|copy| holds(&copy.path())))
+}
+
+/// `envelope` with no acting session, no holds, and nothing carried out, as
+/// a delete scrubs one. The acknowledgements it carried out took the first
+/// of its new rows' global IDs.
+fn without_session(envelope: &Envelope) -> Result<Envelope> {
+    let mut value = serde_json::to_value(envelope)?;
+    let body = &mut value["body"];
+    let acks = body["carry_out"].as_array().map_or(0, Vec::len);
+    if let Some(gids) = body["new"]["gids"].as_array_mut() {
+        gids.drain(..acks.min(gids.len()));
+    }
+    body["session"] = serde_json::Value::Null;
+    body["carry_out"] = serde_json::json!([]);
+    body["effects"] = serde_json::to_value(orcnotes_core::sync::operation::Effects::default())?;
+    Envelope::from_json(&value.to_string())
 }
 
 /// Whether the copy holds the workspace `envelope` acts in as one other
@@ -1958,8 +2002,9 @@ pub fn reset(data: &Path) -> Result<()> {
 /// is, so nothing the app moved past is missed (review round 2 of PR #101).
 /// A copy this version stopped stays stopped, unless replay re-judging an
 /// operation's recorded holds stopped it, which copies no longer do (issue
-/// #114). Sync now and the app's worker, when its stream opens, call it.
-/// Returns the machines it restarted.
+/// #114), or it stopped at a session held elsewhere here (issue #303). Sync
+/// now and the app's worker, when its stream opens, call it. Returns the
+/// machines it restarted.
 pub fn restart_stopped(
     files: &orcnotes_core::sync::settings::Files,
     timeouts: orcnotes_sync_client::Timeouts,
@@ -1994,12 +2039,16 @@ pub fn restart_stopped(
         // holds can apply now that copies keep them as facts, whatever
         // version stopped it (issue #114).
         let holds_differed = copy.why.starts_with(crate::operations::HOLDS_DIFFER);
-        if (copy.version == orcnotes_core::VERSION && !holds_differed)
+        let dir = copy_dir(data, &copy.machine);
+        // So can one stopped at a session held elsewhere here (issue #303).
+        let session_found = copy.why.starts_with("the operation names the session ")
+            && (copy.why.rsplit(['(', ')']).nth(1))
+                .is_some_and(|gid| session_elsewhere(data, &dir, gid));
+        if (copy.version == orcnotes_core::VERSION && !holds_differed && !session_found)
             || !is_machine_id(&copy.machine)
         {
             continue;
         }
-        let dir = copy_dir(data, &copy.machine);
         let _lock = lock_copy(&dir)?;
         // Another Sync now or the app may have rebuilt it while this one
         // waited for the lock (review of PR #129).

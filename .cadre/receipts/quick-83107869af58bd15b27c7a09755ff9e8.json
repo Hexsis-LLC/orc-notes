@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-83107869af58bd15b27c7a09755ff9e8",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "e412fb3f628da4d6b3e8341a3b5b0369ee204286bd1a81276fb128f7fde23e96",
+  "baseCommit": "c58c0659c59da11cee448aa096c28be94d507254",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/sync-copy-linked-session.json",
+      "sha256": "b02ca60d79224f28fe3625be1e34eb04faef4479302f4742e8d992ccffd841b5"
+    }
+  ]
+}
