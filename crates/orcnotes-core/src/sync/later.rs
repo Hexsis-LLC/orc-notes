@@ -371,6 +371,11 @@ const NUMBERED: &[(&str, &str, bool)] = &[
 /// The entry's field a version records outside its snapshot.
 const HUMAN_NOTE: &str = "human_note";
 
+/// The number [`merge`] takes when it isn't a redo, but puts back what the
+/// workspace held ([`crate::sync::snapshot::bring_back`]). No conflict has
+/// it: the service numbers from 1, and one it hasn't numbered is below 0.
+pub(crate) const PUT_BACK: i64 = 0;
+
 /// What a later share holds beyond the workspace here.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Beyond {
@@ -4086,9 +4091,9 @@ pub fn merge(
         workspace: workspace_id,
         ours,
         theirs,
-        lacked,
+        mut lacked,
         relinks,
-        entries,
+        mut entries,
         takes,
         deletes,
         left: lefts,
@@ -4101,6 +4106,14 @@ pub fn merge(
         return Err(refused(format!(
             "its {what}, which only the share sc{earlier} holds, and sc{earlier} is still unsettled: settle sc{earlier} first, then redo this one again"
         )));
+    }
+    // Without the versions this machine's share clashes with, its next share
+    // still clashes with them, rather than following from them.
+    if number == PUT_BACK {
+        for merge in entries.iter_mut().filter(|merge| !merge.clashes.is_empty()) {
+            let theirs = std::mem::take(&mut merge.versions);
+            lacked.retain(|(table, at)| table != "entry_versions" || !theirs.contains_key(at));
+        }
     }
     let leaving: BTreeSet<(String, usize)> =
         lefts.iter().filter_map(|left| left.row.clone()).collect();
@@ -4627,13 +4640,22 @@ pub fn merge(
                         Value::String(text) => text.clone(),
                         other => other.to_string(),
                     };
-                    format!("{field} (the share's: {share})")
+                    let whose = if number == PUT_BACK {
+                        "workspace"
+                    } else {
+                        "share"
+                    };
+                    format!("{field} (the {whose}'s: {share})")
                 })
                 .collect();
-            let reason = format!(
-                "The redo of sc{number} kept this workspace's {}",
-                kept.join(", ")
-            );
+            let reason = if number == PUT_BACK {
+                format!("Leaving sync kept this machine's {}", kept.join(", "))
+            } else {
+                format!(
+                    "The redo of sc{number} kept this workspace's {}",
+                    kept.join(", ")
+                )
+            };
             let last: Option<String> = conn
                 .query_row(
                     "SELECT reason FROM entry_versions WHERE entry_id = ?1
@@ -4647,7 +4669,7 @@ pub fn merge(
                 .clashes
                 .iter()
                 .map(|(field, _)| field.as_str())
-                .filter(|field| *field == "runs_on")
+                .filter(|field| number == PUT_BACK || *field == "runs_on")
                 .collect();
             if wrote || last.as_deref() != Some(reason.as_str()) {
                 crate::version::write_version_with(

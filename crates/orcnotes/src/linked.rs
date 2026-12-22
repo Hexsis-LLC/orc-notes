@@ -30,7 +30,7 @@ use crate::conflicts::{self, Applied};
 use crate::copies::{self, Outcome, Relayed};
 use crate::operations::{self, Verdict};
 use orcnotes_core::sync::operation::{Envelope, Operation};
-use orcnotes_core::sync::{stopped, undo};
+use orcnotes_core::sync::{outbox, stopped, undo};
 use orcnotes_core::{Error, ErrorCode, Result, Store};
 use rusqlite::OptionalExtension;
 use std::collections::BTreeMap;
@@ -153,7 +153,11 @@ impl<'a> Own<'a> {
             Some(conn) => orcnotes_core::sync::left::due(&conn),
             None => Ok(Vec::new()),
         };
-        if due(self.data)?.is_empty() {
+        let kept = match copies::open_read_only(self.data) {
+            Some(conn) => orcnotes_core::sync::left::any(&conn)?,
+            None => false,
+        };
+        if !kept {
             return Ok(0);
         }
         let files = orcnotes_core::sync::settings::Files::in_dir(self.data);
@@ -168,21 +172,28 @@ impl<'a> Own<'a> {
         if !kept.is_empty() {
             Store::open(self.data)?.back_up("replace")?;
         }
+        let mut shares = 0;
         for left in &kept {
             let store = self.store()?;
             store.set_writer(Some(writer.clone()));
             let recorded = store.write(|tx| {
-                orcnotes_core::sync::snapshot::record_left_share(tx, &writer, left)?;
-                orcnotes_core::sync::left::restore(tx, left)
+                let written = left.is_written(tx)?;
+                if written {
+                    orcnotes_core::sync::snapshot::record_left_share(tx, &writer, left)?;
+                }
+                Ok((written, orcnotes_core::sync::left::restore(tx, left)?))
             });
             store.set_writer(None);
-            let rewound = recorded?;
+            let (written, rewound) = recorded?;
+            shares += usize::from(written);
             self.taken += rewound.len();
             self.replays += rewound.len();
             self.rewound.insert(left.workspace.clone(), rewound);
         }
+        self.store()?
+            .write_unscoped(orcnotes_core::sync::left::forget_all)?;
         self.commit_so_far()?;
-        Ok(kept.len())
+        Ok(shares)
     }
 
     /// Whether the workspace `gid`'s sync stopped here, so its operations
@@ -310,7 +321,7 @@ impl<'a> Own<'a> {
         let lost = orcnotes_core::sync::awaiting::is_lost(conn, &id)?
             || share
                 && undo::state_of(conn, &id)?.is_none()
-                && own_whole(conn, &id).is_ok_and(|whole| {
+                && outbox::whole(conn, &id).is_ok_and(|whole| {
                     matches!(whole.operation, Operation::WorkspaceSnapshot(body) if body.args.left.is_some())
                 });
         if lost && let Some(why) = self.rewind_once(&gid)? {
@@ -348,7 +359,7 @@ impl<'a> Own<'a> {
                 // review, N2).
                 let share = match &whole {
                     Some(whole) => whole.clone(),
-                    None => own_whole(tx, &id)?,
+                    None => outbox::whole(tx, &id)?,
                 };
                 let now = orcnotes_core::clock::now();
                 orcnotes_core::sync::later::raise_if_beyond(tx, &share, op.seq, &now)?;
@@ -395,7 +406,7 @@ impl<'a> Own<'a> {
                     Some(_) => {
                         let whole = match whole {
                             Some(whole) => whole,
-                            None => own_whole(self.store()?.connection(), &id)?,
+                            None => outbox::whole(self.store()?.connection(), &id)?,
                         };
                         let applied = self.apply(&whole, Some(op.seq), &applied_at)?;
                         self.store()?.write_unscoped(undo::put_back)?;
@@ -1170,7 +1181,7 @@ impl<'a> Own<'a> {
             [&unconfirmed.op],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
-        let envelope = own_whole(self.store()?.connection(), &unconfirmed.op)?;
+        let envelope = outbox::whole(self.store()?.connection(), &unconfirmed.op)?;
         self.store()?.capture_undo();
         let applied = self.apply(&envelope, None, &applied_at);
         let undo = self.store()?.take_undo()?;
@@ -1371,36 +1382,6 @@ pub(crate) fn rebuild(
         from,
         applied,
     })
-}
-
-/// This machine's own operation `op`, whole, from its outbox: one split into
-/// parts to send is put back together from them, since its row under `op`
-/// then holds only its first part (review of PR #210, H).
-fn own_whole(conn: &rusqlite::Connection, op: &str) -> Result<Envelope> {
-    let text: String = conn.query_row(
-        "SELECT envelope FROM sync_outbox WHERE op = ?1",
-        [op],
-        |row| row.get(0),
-    )?;
-    let envelope = Envelope::from_json(&text)?;
-    if !matches!(envelope.operation, Operation::OperationPart(_)) {
-        return Ok(envelope);
-    }
-    let mut stmt = conn.prepare(
-        "SELECT envelope FROM sync_outbox
-          WHERE kind = 'operation.part' AND json_extract(envelope, '$.body.of') = ?1
-          ORDER BY machine_seq",
-    )?;
-    let parts = stmt
-        .query_map([op], |row| row.get::<_, String>(0))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    let mut whole = String::new();
-    for text in parts {
-        if let Operation::OperationPart(body) = Envelope::from_json(&text)?.operation {
-            whole.push_str(&body.args.text);
-        }
-    }
-    Envelope::from_json(&whole)
 }
 
 impl Drop for Own<'_> {

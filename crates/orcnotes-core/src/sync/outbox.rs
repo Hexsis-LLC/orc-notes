@@ -172,6 +172,37 @@ pub fn all(tx: &Connection) -> Result<Vec<crate::sync::operation::Envelope>> {
         .collect()
 }
 
+/// This machine's own operation `op`, whole, from its outbox: one split into
+/// parts to send is put back together from them, since its row under `op`
+/// then holds only its first part (review of PR #210, H).
+pub fn whole(conn: &Connection, op: &str) -> Result<crate::sync::operation::Envelope> {
+    use crate::sync::operation::{Envelope, Operation};
+    let text: String = conn.query_row(
+        "SELECT envelope FROM sync_outbox WHERE op = ?1",
+        [op],
+        |row| row.get(0),
+    )?;
+    let envelope = Envelope::from_json(&text)?;
+    if !matches!(envelope.operation, Operation::OperationPart(_)) {
+        return Ok(envelope);
+    }
+    let mut stmt = conn.prepare(
+        "SELECT envelope FROM sync_outbox
+          WHERE kind = 'operation.part' AND json_extract(envelope, '$.body.of') = ?1
+          ORDER BY machine_seq",
+    )?;
+    let parts = stmt
+        .query_map([op], |row| row.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut whole = String::new();
+    for text in parts {
+        if let Operation::OperationPart(body) = Envelope::from_json(&text)?.operation {
+            whole.push_str(&body.args.text);
+        }
+    }
+    Envelope::from_json(&whole)
+}
+
 /// An operation waiting to be sent: its ID and its envelope as recorded.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unsent {

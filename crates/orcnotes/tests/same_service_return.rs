@@ -1133,3 +1133,900 @@ fn given_the_mac_left_sync_when_it_deletes_repo_then_it_keeps_nothing_of_it() {
         .unwrap();
     assert_eq!(kept, 0);
 }
+
+/// Where the share of what a machine wrote away stands when the admin
+/// removes the machine again (round 1 of #294's review).
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Share {
+    /// It joined, and never ran `sync now`.
+    NotRecorded,
+    /// Recorded by the `sync now` that learns it's removed.
+    NotSent,
+    /// The service has it, and hasn't sent it back.
+    NotBack,
+    /// It's a conflict on every machine.
+    Unsettled,
+    /// Its agent redid it, which hasn't reached the service.
+    RedoneUnsent,
+    /// Its agent dropped it, which hasn't reached the service.
+    DroppedUnsent,
+}
+
+/// Whether e1 clashes with what the other machine gave it meanwhile.
+#[derive(Clone, Copy, PartialEq)]
+enum Titles {
+    Alike,
+    Clash,
+}
+
+/// `who` leaves sync, logs [`AWAY`], joins again, and is removed again
+/// while the share of that line stands at `share`.
+fn left_again(who: Who, share: Share, titles: Titles) -> Machines {
+    let machines = away(who);
+    if titles == Titles::Clash {
+        machines.pc_takes_e1();
+        machines.write(who, &["entry", "edit", "e1", "--title", AWAY_TITLE]);
+        machines.write_other(who, &["entry", "edit", "e1", "--title", MEANWHILE_TITLE]);
+    }
+    let uid = machines.join(who);
+    leave_with(&machines, who, &uid, share);
+    machines
+}
+
+/// The admin removes `who`, now the identity `uid`, while its share stands
+/// at `share`.
+fn leave_with(machines: &Machines, who: Who, uid: &str, share: Share) {
+    let (env, ..) = machines.of(who);
+    match share {
+        Share::NotRecorded => {}
+        Share::NotSent => {
+            orcnotes::linked::rejoin(&env.data).unwrap();
+        }
+        Share::NotBack => {
+            let files = orcnotes_core::sync::settings::Files::in_dir(&env.data);
+            orcnotes::linked::rejoin(&env.data).unwrap();
+            orcnotes_sync_client::send::send(&files, orcnotes_sync_client::INTERACTIVE, true);
+        }
+        Share::Unsettled => machines.sync_all(),
+        Share::RedoneUnsent | Share::DroppedUnsent => {
+            machines.sync_all();
+            go_offline(env);
+            let how = match share {
+                Share::RedoneUnsent => "--redo",
+                _ => "--drop",
+            };
+            for conflict in conflicts(env) {
+                let id = conflict["id"].as_str().unwrap();
+                env.ok(&["sync", "settle", id, how, "--reason", "Settled offline."]);
+            }
+        }
+    }
+    machines.leave(who, uid);
+}
+
+/// `who` joins again, the person abandoning its unsent writes where the
+/// connect asks for it, and everything syncs.
+fn back(machines: &Machines, who: Who) {
+    join_anyway(machines, who);
+    machines.sync_all();
+}
+
+/// `who` joins again, the person abandoning its unsent writes where the
+/// connect asks for it: its identity.
+fn join_anyway(machines: &Machines, who: Who) -> String {
+    let (env, _, _, name) = machines.of(who);
+    let (uid, token) = machines.service.add_machine(name);
+    connect_anyway(env, &machines.service, &token);
+    uid
+}
+
+/// Connects `env`, the person abandoning its unsent writes where the
+/// connect asks for it.
+fn connect_anyway(env: &Env, service: &SyncService, token: &str) {
+    let mut args = connect_args(service, token);
+    let joined = envelope(env, &args.iter().map(String::as_str).collect::<Vec<_>>());
+    if joined["ok"] == true {
+        return;
+    }
+    args.push("--abandon-unsent".to_owned());
+    let run = run_at_terminal(
+        env,
+        &env.repo,
+        &args.iter().map(String::as_str).collect::<Vec<_>>(),
+        b"repo\n",
+        Stdout::Terminal,
+    );
+    assert_eq!(run.code, 0, "{}{}{}", run.terminal, run.stdout, run.stderr);
+}
+
+/// `who` moves to `service`, paused or out of sync, the person abandoning
+/// its unsent writes where the connect asks for it.
+fn move_on(env: &Env, service: &SyncService, name: &str) {
+    // Refused when it left sync already, which is as good.
+    env.run(&["sync", "disconnect", "--reason", "Moving."]);
+    let (_, token) = service.add_machine(name);
+    connect_anyway(env, service, &token);
+}
+
+/// Every machine moves to a new service, `first` before the others, and
+/// everything syncs there: the service.
+fn all_move(machines: &Machines, first: Who) -> SyncService {
+    let s2 = SyncService::start();
+    // Those still on s1 have had back what they wrote.
+    for (_, env) in machines.named() {
+        env.run(&["sync", "now"]);
+        env.run(&["sync", "now"]);
+    }
+    let mut order = machines.named();
+    if first == Who::Pc {
+        order.swap(0, 1);
+    }
+    for (name, env) in order {
+        move_on(env, &s2, name);
+        env.ok(&["sync", "now"]);
+    }
+    machines.sync_all();
+    machines.sync_all();
+    s2
+}
+
+/// Every machine redoes each conflict it can settle, until none is left.
+fn redo_all(machines: &Machines) {
+    for _ in 0..4 {
+        for env in [&machines.mac, &machines.pc] {
+            for conflict in conflicts(env) {
+                let id = conflict["id"].as_str().unwrap_or_default();
+                env.run(&["sync", "settle", id, "--redo", "--reason", "Bring it back."]);
+            }
+            env.ok(&["sync", "now"]);
+        }
+        machines.sync_all();
+    }
+}
+
+/// Whether each machine lists a conflict it isn't too late to settle that
+/// names `text`.
+fn conflicts_naming(machines: &Machines, text: &str) -> [bool; 3] {
+    [&machines.mac, &machines.pc, &machines.bx].map(|env| {
+        conflicts(env).iter().any(|conflict| {
+            conflict["earlier_service"] != true && conflict.to_string().contains(text)
+        })
+    })
+}
+
+/// The tests of `$who` removed again while its share stands at `$share`.
+macro_rules! given_a_machine_left_again {
+    ($given:ident, $who:expr, $share:expr) => {
+        mod $given {
+            use super::*;
+
+            #[test]
+            fn when_it_joins_once_more_and_its_agent_redoes_it_then_every_machine_holds_the_line_once()
+             {
+                let machines = left_again($who, $share, Titles::Alike);
+
+                back(&machines, $who);
+                redo_all(&machines);
+
+                assert_eq!(lines(&machines, AWAY), [1; 3]);
+            }
+
+            #[test]
+            fn when_it_writes_on_and_joins_once_more_and_its_agent_redoes_it_then_every_machine_holds_both_lines_once()
+             {
+                let machines = left_again($who, $share, Titles::Alike);
+
+                machines.write($who, &["log", "add", AWAY_AGAIN]);
+                back(&machines, $who);
+                redo_all(&machines);
+
+                assert_eq!(
+                    [lines(&machines, AWAY), lines(&machines, AWAY_AGAIN)],
+                    [[1; 3]; 2]
+                );
+            }
+
+            #[test]
+            fn when_its_connect_is_refused_then_it_keeps_what_it_held() {
+                let machines = left_again($who, $share, Titles::Alike);
+                let (env, ..) = machines.of($who);
+                let held = lines(&machines, AWAY);
+
+                let joined = try_join(&machines, $who);
+
+                if joined["ok"] != true {
+                    assert_eq!(joined["error"]["code"], "SYNC_LINKED_UNSENT", "{joined}");
+                    assert_eq!(lines(&machines, AWAY), held);
+                    assert_eq!(connected_to(env), None);
+                }
+            }
+        }
+    };
+}
+
+/// The address of the service `env` is connected to, if it is.
+fn connected_to(env: &Env) -> Option<String> {
+    orcnotes_core::sync::settings::Files::in_dir(&env.data)
+        .connection()
+        .unwrap()
+        .map(|connection| connection.service.url)
+}
+
+/// The tests of `$who` removed again while its share stands at `$share`,
+/// undecided, so what it wrote is still its own to keep.
+macro_rules! given_a_machine_left_again_undecided {
+    ($given:ident, $who:expr, $share:expr) => {
+        mod $given {
+            use super::*;
+
+            #[test]
+            fn then_it_holds_its_line() {
+                let machines = left_again($who, $share, Titles::Alike);
+
+                let held = lines(&machines, AWAY)[if $who == Who::Mac { 0 } else { 1 }];
+
+                assert_eq!(held, 1);
+            }
+
+            #[test]
+            fn when_every_machine_moves_to_s2_and_redoes_then_every_machine_holds_the_line_once() {
+                let machines = left_again($who, $share, Titles::Alike);
+
+                let _s2 = all_move(&machines, Who::Mac);
+                redo_all(&machines);
+
+                assert_eq!(lines(&machines, AWAY), [1; 3]);
+            }
+
+            #[test]
+            fn when_every_machine_moves_to_s2_the_pc_first_and_redoes_then_every_machine_holds_the_line_once()
+             {
+                let machines = left_again($who, $share, Titles::Alike);
+
+                let _s2 = all_move(&machines, Who::Pc);
+                redo_all(&machines);
+
+                assert_eq!(lines(&machines, AWAY), [1; 3]);
+            }
+
+            #[test]
+            fn when_its_title_clashed_and_it_joins_once_more_then_every_machine_lists_the_title() {
+                let machines = left_again($who, $share, Titles::Clash);
+
+                back(&machines, $who);
+
+                assert_eq!(conflicts_naming(&machines, AWAY_TITLE), [true; 3]);
+            }
+
+            #[test]
+            fn when_its_title_clashed_and_every_machine_moves_to_s2_then_every_machine_lists_or_holds_the_title()
+             {
+                let machines = left_again($who, $share, Titles::Clash);
+
+                let _s2 = all_move(&machines, Who::Mac);
+
+                let listed = conflicts_naming(&machines, AWAY_TITLE);
+                let held = titles(&machines).map(|title| title == AWAY_TITLE);
+                assert_eq!([0, 1, 2].map(|at| listed[at] || held[at]), [true; 3]);
+            }
+
+            #[test]
+            fn when_it_leaves_twice_more_and_its_agent_redoes_it_then_every_machine_holds_the_line_once()
+             {
+                let machines = left_again($who, $share, Titles::Alike);
+
+                for _ in 0..2 {
+                    let uid = join_anyway(&machines, $who);
+                    leave_with(&machines, $who, &uid, $share);
+                }
+                back(&machines, $who);
+                redo_all(&machines);
+
+                assert_eq!(lines(&machines, AWAY), [1; 3]);
+            }
+
+            #[test]
+            fn when_it_leaves_again_and_every_machine_moves_to_s2_then_every_machine_holds_the_line_once()
+             {
+                let machines = left_again($who, $share, Titles::Alike);
+
+                let uid = join_anyway(&machines, $who);
+                leave_with(&machines, $who, &uid, Share::Unsettled);
+                let _s2 = all_move(&machines, Who::Mac);
+                redo_all(&machines);
+
+                assert_eq!(lines(&machines, AWAY), [1; 3]);
+            }
+        }
+    };
+}
+
+/// The ID `env` connects to its sync service as.
+fn uid_of(env: &Env) -> String {
+    orcnotes_core::sync::settings::Files::in_dir(&env.data)
+        .connection()
+        .unwrap()
+        .unwrap()
+        .machine
+        .id
+}
+
+given_a_machine_left_again!(
+    given_the_mac_left_before_sync_now,
+    Who::Mac,
+    Share::NotRecorded
+);
+given_a_machine_left_again!(
+    given_the_pc_left_before_sync_now,
+    Who::Pc,
+    Share::NotRecorded
+);
+given_a_machine_left_again!(
+    given_the_mac_left_before_its_share_was_sent,
+    Who::Mac,
+    Share::NotSent
+);
+given_a_machine_left_again!(
+    given_the_pc_left_before_its_share_was_sent,
+    Who::Pc,
+    Share::NotSent
+);
+given_a_machine_left_again!(
+    given_the_mac_left_before_its_share_was_back,
+    Who::Mac,
+    Share::NotBack
+);
+given_a_machine_left_again!(
+    given_the_pc_left_before_its_share_was_back,
+    Who::Pc,
+    Share::NotBack
+);
+given_a_machine_left_again!(
+    given_the_mac_left_with_its_share_unsettled,
+    Who::Mac,
+    Share::Unsettled
+);
+given_a_machine_left_again!(
+    given_the_pc_left_with_its_share_unsettled,
+    Who::Pc,
+    Share::Unsettled
+);
+given_a_machine_left_again!(
+    given_the_mac_left_with_its_redo_unsent,
+    Who::Mac,
+    Share::RedoneUnsent
+);
+given_a_machine_left_again!(
+    given_the_pc_left_with_its_redo_unsent,
+    Who::Pc,
+    Share::RedoneUnsent
+);
+given_a_machine_left_again!(
+    given_the_mac_left_with_its_drop_unsent,
+    Who::Mac,
+    Share::DroppedUnsent
+);
+given_a_machine_left_again!(
+    given_the_pc_left_with_its_drop_unsent,
+    Who::Pc,
+    Share::DroppedUnsent
+);
+
+given_a_machine_left_again_undecided!(
+    given_the_mac_left_undecided_before_sync_now,
+    Who::Mac,
+    Share::NotRecorded
+);
+given_a_machine_left_again_undecided!(
+    given_the_pc_left_undecided_before_sync_now,
+    Who::Pc,
+    Share::NotRecorded
+);
+given_a_machine_left_again_undecided!(
+    given_the_mac_left_undecided_before_its_share_was_sent,
+    Who::Mac,
+    Share::NotSent
+);
+given_a_machine_left_again_undecided!(
+    given_the_pc_left_undecided_before_its_share_was_sent,
+    Who::Pc,
+    Share::NotSent
+);
+given_a_machine_left_again_undecided!(
+    given_the_mac_left_undecided_before_its_share_was_back,
+    Who::Mac,
+    Share::NotBack
+);
+given_a_machine_left_again_undecided!(
+    given_the_pc_left_undecided_before_its_share_was_back,
+    Who::Pc,
+    Share::NotBack
+);
+given_a_machine_left_again_undecided!(
+    given_the_mac_left_undecided_with_its_share_unsettled,
+    Who::Mac,
+    Share::Unsettled
+);
+given_a_machine_left_again_undecided!(
+    given_the_pc_left_undecided_with_its_share_unsettled,
+    Who::Pc,
+    Share::Unsettled
+);
+
+/// The mac, whose workspace `repo` is, came back and redid its conflict
+/// (round 1 of #294's review: `repo` read as another machine's).
+mod given_the_mac_came_back_and_redid_its_conflict {
+    use super::*;
+
+    fn setup() -> Machines {
+        let machines = returned(Who::Mac);
+        settle(&machines, Who::Mac, "--redo");
+        machines
+    }
+
+    /// It leaves sync for good.
+    fn left_for_good() -> Machines {
+        let machines = setup();
+        machines.leave(Who::Mac, &uid_of(&machines.mac));
+        machines
+    }
+
+    #[test]
+    fn then_repo_isnt_marked_as_received() {
+        let machines = setup();
+
+        let received: Option<String> = orcnotes_core::Store::open(&machines.mac.data)
+            .unwrap()
+            .connection()
+            .query_row(
+                "SELECT received_at FROM workspaces WHERE name = 'repo'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+
+        assert_eq!(received, None);
+    }
+
+    #[test]
+    fn when_it_leaves_for_good_then_it_renames_repo() {
+        let machines = left_for_good();
+
+        let renamed = envelope(
+            &machines.mac,
+            &[
+                "--session",
+                "s1",
+                "workspace",
+                "rename",
+                "app",
+                "--reason",
+                "Its new name.",
+            ],
+        );
+
+        assert_eq!(renamed["ok"], true, "{renamed}");
+    }
+
+    #[test]
+    fn when_it_leaves_for_good_then_a_person_deletes_repo() {
+        let machines = left_for_good();
+        let mut store = orcnotes_core::Store::open(&machines.mac.data).unwrap();
+
+        let deleted = orcnotes_core::deletion::delete(&mut store, "repo");
+
+        assert!(deleted.is_ok(), "{:?}", deleted.err());
+    }
+}
+
+/// The pc added e2 out of sync and came back, its conflict not settled yet.
+#[test]
+fn given_the_pc_added_an_entry_out_of_sync_when_it_adds_another_before_the_redo_then_it_takes_another_number()
+ {
+    let machines = away(Who::Pc);
+    let add = |title: &str| {
+        let args = [
+            "entry",
+            "add",
+            title,
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ];
+        data_in(&machines.pc, "p1", &args)["entry"]["id"].clone()
+    };
+    let first = add("Added out of sync");
+    machines.join(Who::Pc);
+    machines.sync_all();
+
+    let second = add("Added before the redo");
+
+    assert_ne!(first, second);
+}
+
+/// The pc's connect commits its share, but stops before it writes
+/// `sync.json`, so the pc is still out of sync and writes on.
+mod given_the_pcs_connect_stopped_before_it_was_written {
+    use super::*;
+
+    /// The pc wrote nothing before that connect.
+    fn setup() -> Machines {
+        let machines = super::setup();
+        machines.leave(Who::Pc, &machines.pc_uid);
+        let settings = machines.pc.data.join("sync.json");
+        let before = std::fs::read(&settings).unwrap();
+        let uid = machines.join(Who::Pc);
+        std::fs::write(&settings, before).unwrap();
+        machines.service.remove(&uid);
+        machines.write(Who::Pc, &["log", "add", AWAY]);
+        machines
+    }
+
+    #[test]
+    fn when_it_connects_again_then_every_machine_lists_one_workspace_shared_first() {
+        let machines = setup();
+
+        back(&machines, Who::Pc);
+
+        assert_eq!(conflict_codes(&machines), one_each());
+    }
+
+    #[test]
+    fn when_it_connects_again_and_redoes_then_every_machine_holds_the_line_once() {
+        let machines = setup();
+
+        back(&machines, Who::Pc);
+        redo_all(&machines);
+
+        assert_eq!(lines(&machines, AWAY), [1; 3]);
+    }
+}
+
+/// The pc never disconnects: the admin removes it with its share unsettled,
+/// and it connects to s2, or s1, straight away.
+mod given_the_pc_is_removed_with_its_share_unsent_and_never_disconnects {
+    use super::*;
+
+    fn setup() -> Machines {
+        let machines = away(Who::Pc);
+        let uid = machines.join(Who::Pc);
+        orcnotes::linked::rejoin(&machines.pc.data).unwrap();
+        machines.service.remove(&uid);
+        machines.pc.ok(&["sync", "status"]);
+        machines
+    }
+
+    #[test]
+    fn when_it_connects_again_and_redoes_then_every_machine_holds_the_line_once() {
+        let machines = setup();
+
+        back(&machines, Who::Pc);
+        redo_all(&machines);
+
+        assert_eq!(lines(&machines, AWAY), [1; 3]);
+    }
+
+    #[test]
+    fn when_every_machine_moves_to_s2_and_redoes_then_every_machine_holds_the_line_once() {
+        let machines = setup();
+        let s2 = SyncService::start();
+        let (_, token) = s2.add_machine("pc");
+        connect_anyway(&machines.pc, &s2, &token);
+        for (name, env) in [("mac", &machines.mac), ("box", &machines.bx)] {
+            move_on(env, &s2, name);
+        }
+        machines.sync_all();
+        machines.sync_all();
+        redo_all(&machines);
+
+        assert_eq!(lines(&machines, AWAY), [1; 3]);
+    }
+}
+
+/// The pc starts a session out of sync, comes back, and is removed again.
+#[test]
+fn given_the_pc_started_a_session_out_of_sync_when_it_left_again_then_it_writes_in_that_session() {
+    let machines = away(Who::Pc);
+    machines
+        .pc
+        .ok(&["session", "start", "p2", "--harness", "codex"]);
+    machines.pc.ack_pending("p2");
+    let uid = machines.join(Who::Pc);
+    leave_with(&machines, Who::Pc, &uid, Share::Unsettled);
+
+    let logged = envelope(&machines.pc, &["--session", "p2", "log", "add", AWAY_AGAIN]);
+
+    assert_eq!(logged["ok"], true, "{logged}");
+}
+
+/// `who` left with its share unsent, in a form this build can't read, so it
+/// can't go back into `repo`.
+fn left_with_a_share_that_cant_go_back(who: Who) -> Machines {
+    let machines = away(who);
+    let uid = machines.join(who);
+    let (env, ..) = machines.of(who);
+    orcnotes::linked::rejoin(&env.data).unwrap();
+    env.sql(
+        "UPDATE sync_outbox SET envelope = json_set(envelope, '$.schema', 999)
+          WHERE kind = 'workspace.snapshot' AND sent_at IS NULL",
+    );
+    machines.leave(who, &uid);
+    machines
+}
+
+/// How many shares holding [`AWAY`] the backups of `env` named `kind` hold
+/// unsent.
+fn shares_in_backups(env: &Env, kind: &str) -> i64 {
+    std::fs::read_dir(&env.data)
+        .unwrap()
+        .map(|file| file.unwrap().path())
+        .filter(|path| path.to_string_lossy().contains(&format!("backup-{kind}-")))
+        .map(|path| {
+            rusqlite::Connection::open(path)
+                .unwrap()
+                .query_row(
+                    "SELECT COUNT(*) FROM sync_outbox WHERE sent_at IS NULL
+                        AND kind = 'workspace.snapshot' AND instr(envelope, ?1) > 0",
+                    [AWAY],
+                    |row| row.get::<_, i64>(0),
+                )
+                .unwrap()
+        })
+        .sum()
+}
+
+/// `who`'s connect to `service` at a terminal, the person abandoning.
+fn abandon_on(env: &Env, service: &SyncService, name: &str) -> TerminalRun {
+    let (_, token) = service.add_machine(name);
+    let mut args = connect_args(service, &token);
+    args.push("--abandon-unsent".to_owned());
+    let run = run_at_terminal(
+        env,
+        &env.repo,
+        &args.iter().map(String::as_str).collect::<Vec<_>>(),
+        b"repo\n",
+        Stdout::Terminal,
+    );
+    assert_eq!(run.code, 0, "{}{}{}", run.terminal, run.stdout, run.stderr);
+    run
+}
+
+/// The tests of `$who`'s share that can't go back into `repo`.
+macro_rules! given_a_share_cant_go_back {
+    ($given:ident, $who:expr, $name:expr) => {
+        mod $given {
+            use super::*;
+
+            #[test]
+            fn when_it_connects_again_then_its_refused_as_writes_wait_unsent() {
+                let machines = left_with_a_share_that_cant_go_back($who);
+
+                let joined = try_join(&machines, $who);
+
+                assert_eq!(joined["error"]["code"], "SYNC_LINKED_UNSENT", "{joined}");
+            }
+
+            #[test]
+            fn when_the_person_abandons_then_the_prompt_says_what_only_the_backup_keeps() {
+                let machines = left_with_a_share_that_cant_go_back($who);
+
+                let run = abandon_on(machines.of($who).0, &machines.service, $name);
+
+                let said = run.terminal.find("only the backup taken first keeps it");
+                assert!(said < run.terminal.find("Type 'repo'") && said.is_some());
+            }
+
+            #[test]
+            fn when_the_person_abandons_on_the_same_service_then_the_backup_holds_the_share() {
+                let machines = left_with_a_share_that_cant_go_back($who);
+                let (env, ..) = machines.of($who);
+
+                abandon_on(env, &machines.service, $name);
+
+                assert_eq!(shares_in_backups(env, "abandon"), 1);
+            }
+
+            #[test]
+            fn when_the_person_abandons_on_another_service_then_the_backup_holds_the_share() {
+                let machines = left_with_a_share_that_cant_go_back($who);
+                let (env, ..) = machines.of($who);
+
+                abandon_on(env, &SyncService::start(), $name);
+
+                assert_eq!(shares_in_backups(env, "abandon"), 1);
+            }
+        }
+    };
+}
+
+given_a_share_cant_go_back!(given_the_macs_share_cant_go_back, Who::Mac, "mac");
+given_a_share_cant_go_back!(given_the_pcs_share_cant_go_back, Who::Pc, "pc");
+
+/// Each change to e1's title the unsettled conflicts of the mac list: the
+/// title here, the share's, and whether it's a clash.
+fn title_changes(machines: &Machines) -> Vec<(Value, Value, Value)> {
+    conflicts(&machines.mac)
+        .iter()
+        .filter(|conflict| conflict["earlier_service"] != true)
+        .flat_map(|conflict| conflict["share"]["changed"].as_array().unwrap().clone())
+        .filter(|change| change["what"] == "e1" && change["field"] == "title")
+        .map(|change| {
+            (
+                change["here"].clone(),
+                change["share"].clone(),
+                change["clash"].clone(),
+            )
+        })
+        .collect()
+}
+
+/// The tests of `$who` leaving with its share unsettled, e1's title a clash
+/// in it.
+macro_rules! given_a_machine_left_with_a_clash_unsettled {
+    ($given:ident, $who:expr, $other:expr) => {
+        mod $given {
+            use super::*;
+
+            fn clash() -> (Value, Value, Value) {
+                (MEANWHILE_TITLE.into(), AWAY_TITLE.into(), true.into())
+            }
+
+            #[test]
+            fn then_e1s_history_there_says_which_title_it_kept() {
+                let machines = left_again($who, Share::Unsettled, Titles::Clash);
+                let (env, ..) = machines.of($who);
+
+                let shown = data(env, &["entry", "history", "e1"]).to_string();
+
+                let kept = format!(
+                    "Leaving sync kept this machine's title (the workspace's: {MEANWHILE_TITLE})"
+                );
+                assert!(shown.contains(&kept), "{shown}");
+            }
+
+            #[test]
+            fn when_it_writes_on_and_joins_again_then_every_title_change_listed_is_a_clash() {
+                let machines = left_again($who, Share::Unsettled, Titles::Clash);
+                machines.write($who, &["log", "add", AWAY_AGAIN]);
+
+                back(&machines, $who);
+
+                let changes = title_changes(&machines);
+                assert!(!changes.is_empty() && changes.iter().all(|change| *change == clash()));
+            }
+
+            #[test]
+            fn when_every_machine_moves_to_s2_the_other_first_then_the_title_change_listed_is_a_clash()
+             {
+                let machines = left_again($who, Share::Unsettled, Titles::Clash);
+
+                let _s2 = all_move(&machines, $other);
+
+                assert_eq!(title_changes(&machines), [clash()]);
+            }
+        }
+    };
+}
+
+given_a_machine_left_with_a_clash_unsettled!(
+    given_the_mac_left_with_a_clash_unsettled,
+    Who::Mac,
+    Who::Pc
+);
+given_a_machine_left_with_a_clash_unsettled!(
+    given_the_pc_left_with_a_clash_unsettled,
+    Who::Pc,
+    Who::Mac
+);
+
+/// What `env`'s database holds of `repo`, its sync bookkeeping, conflicts
+/// and outbox included.
+fn all_held(env: &Env) -> Vec<String> {
+    let store = orcnotes_core::Store::open(&env.data).unwrap();
+    let conn = store.connection();
+    let mut held = Vec::new();
+    let id = conn
+        .query_row("SELECT id FROM workspaces WHERE name = 'repo'", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    let snapshot = orcnotes_core::sync::snapshot::take(conn, id).unwrap();
+    held.push(serde_json::to_string(&snapshot).unwrap());
+    for sql in [
+        "SELECT key || value FROM sync_state ORDER BY key",
+        "SELECT op || envelope FROM sync_outbox ORDER BY op",
+        "SELECT op || number || IFNULL(settled_at, '') || workspace_id FROM sync_conflicts ORDER BY op",
+        "SELECT op || state || IFNULL(seq, '') FROM sync_applied ORDER BY op",
+    ] {
+        let mut stmt = conn.prepare(sql).unwrap();
+        let rows = stmt.query_map([], |row| row.get::<_, String>(0)).unwrap();
+        held.extend(rows.map(Result::unwrap));
+    }
+    held
+}
+
+/// Keeping what a machine that left holds again changes nothing.
+macro_rules! given_a_machine_kept_repo_as_it_left_when_it_keeps_it_again_then_nothing_changes {
+    ($($given:ident: $who:expr, $share:expr;)*) => {$(
+        #[test]
+        fn $given() {
+            let machines = left_again($who, $share, Titles::Clash);
+            let (env, ..) = machines.of($who);
+            let before = all_held(env);
+
+            orcnotes_core::Store::open(&env.data)
+                .unwrap()
+                .write_unscoped(|tx| orcnotes_core::sync::left::keep(tx))
+                .unwrap();
+
+            assert_eq!(all_held(env), before);
+        }
+    )*};
+}
+
+given_a_machine_kept_repo_as_it_left_when_it_keeps_it_again_then_nothing_changes! {
+    given_the_mac_kept_repo_with_its_share_unsent_when_it_keeps_it_again_then_nothing_changes: Who::Mac, Share::NotSent;
+    given_the_pc_kept_repo_with_its_share_unsent_when_it_keeps_it_again_then_nothing_changes: Who::Pc, Share::NotSent;
+    given_the_mac_kept_repo_with_its_share_unsettled_when_it_keeps_it_again_then_nothing_changes: Who::Mac, Share::Unsettled;
+    given_the_pc_kept_repo_with_its_share_unsettled_when_it_keeps_it_again_then_nothing_changes: Who::Pc, Share::Unsettled;
+}
+
+/// `who`'s share is large enough to go in parts, each sent, and `who` left
+/// with its conflict unsettled.
+fn left_with_a_large_share(who: Who) -> Machines {
+    let machines = away(who);
+    let (env, ..) = machines.of(who);
+    let body = env.data.join("body.md");
+    std::fs::write(&body, "Parse it. ".repeat(300 * 1024 / 10)).unwrap();
+    let body = body.to_str().unwrap();
+    machines.write(
+        who,
+        &[
+            "entry",
+            "add",
+            "Large",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+            "--body-file",
+            body,
+        ],
+    );
+    let uid = machines.join(who);
+    leave_with(&machines, who, &uid, Share::Unsettled);
+    machines
+}
+
+#[test]
+fn given_the_mac_left_with_a_large_share_unsettled_then_it_holds_its_line() {
+    let machines = left_with_a_large_share(Who::Mac);
+
+    assert_eq!(lines(&machines, AWAY)[0], 1);
+}
+
+#[test]
+fn given_the_pc_left_with_a_large_share_unsettled_then_it_holds_its_line() {
+    let machines = left_with_a_large_share(Who::Pc);
+
+    assert_eq!(lines(&machines, AWAY)[1], 1);
+}
+
+/// The pc started a session after its share went out, which is no part of
+/// it, and left with its conflict unsettled.
+#[test]
+fn given_the_pc_started_a_session_after_its_share_when_it_leaves_then_it_writes_in_that_session() {
+    let machines = away(Who::Pc);
+    let uid = machines.join(Who::Pc);
+    machines.sync_all();
+    machines
+        .pc
+        .ok(&["session", "start", "p2", "--harness", "codex"]);
+    machines.pc.ack_pending("p2");
+    machines.leave(Who::Pc, &uid);
+
+    let logged = envelope(&machines.pc, &["--session", "p2", "log", "add", AWAY_AGAIN]);
+
+    assert_eq!(logged["ok"], true, "{logged}");
+}

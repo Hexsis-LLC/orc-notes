@@ -212,6 +212,14 @@ pub fn take(conn: &Connection, workspace: i64) -> Result<WorkspaceSnapshot> {
     })
 }
 
+/// [`take`] of the workspace with global ID `gid`.
+pub(crate) fn take_by_gid(conn: &Connection, gid: &str) -> Result<WorkspaceSnapshot> {
+    let id = conn.query_row("SELECT id FROM workspaces WHERE gid = ?1", [gid], |row| {
+        row.get(0)
+    })?;
+    take(conn, id)
+}
+
 /// The rows each of `selects` picks, with `param` as its `?1` when given. A
 /// reference to a row outside them becomes null where the column allows it,
 /// a row that can't do without one is left out, and a log mark names the
@@ -823,13 +831,15 @@ pub fn remove_received(conn: &Connection, gid: &str) -> Result<()> {
 
 /// What [`remove_rows`] does with the workspace's sync conflicts.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Conflicts {
+pub(crate) enum Conflicts {
     Remove,
     /// Keeps those from an earlier sync service (`seq` below zero), which
     /// a replacement keeps listed (the owner's "Settle first"), and those
     /// settled on this one, which no share carries (round 14 of #268's
     /// review, M-A).
     KeepEarlierServiceAndSettled,
+    /// Keeps every one, as this machine's own share put back does.
+    Keep,
 }
 
 /// Removes every row of the workspace `workspace` that a snapshot carries,
@@ -861,6 +871,7 @@ fn remove_rows(conn: &Connection, workspace: i64, conflicts: Conflicts) -> Resul
               WHERE workspace_id = ?1 AND seq >= 0 AND settled_at IS NULL",
             [workspace],
         )?,
+        Conflicts::Keep => 0,
     };
     for (name, select) in TABLES.iter().rev() {
         if *name == "machines" {
@@ -876,16 +887,23 @@ fn remove_rows(conn: &Connection, workspace: i64, conflicts: Conflicts) -> Resul
 }
 
 /// The sync conflicts of the workspace `workspace` that a replacement
-/// keeps ([`Conflicts::KeepEarlierServiceAndSettled`]), each by its row ID
-/// and its session's global ID.
-fn kept_conflicts(conn: &Connection, workspace: i64) -> Result<Vec<(i64, Option<String>)>> {
+/// keeps, as `conflicts` says, each by its row ID and its session's global
+/// ID.
+fn kept_conflicts(
+    conn: &Connection,
+    workspace: i64,
+    conflicts: Conflicts,
+) -> Result<Vec<(i64, Option<String>)>> {
     let mut stmt = conn.prepare(
         "SELECT c.id, s.gid FROM sync_conflicts c
            LEFT JOIN sessions s ON s.id = c.session_id
-          WHERE c.workspace_id = ?1 AND (c.seq < 0 OR c.settled_at IS NOT NULL)",
+          WHERE c.workspace_id = ?1 AND (?2 OR c.seq < 0 OR c.settled_at IS NOT NULL)",
     )?;
+    let every = conflicts == Conflicts::Keep;
     Ok(stmt
-        .query_map([workspace], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .query_map(rusqlite::params![workspace, every], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?
         .collect::<rusqlite::Result<_>>()?)
 }
 
@@ -922,8 +940,9 @@ pub fn replace_received(conn: &Connection, snapshot: &WorkspaceSnapshot) -> Resu
     };
     let kept = match found {
         Some((workspace, Some(_))) => {
-            let kept = kept_conflicts(conn, workspace)?;
-            remove_rows(conn, workspace, Conflicts::KeepEarlierServiceAndSettled)?;
+            let conflicts = Conflicts::KeepEarlierServiceAndSettled;
+            let kept = kept_conflicts(conn, workspace, conflicts)?;
+            remove_rows(conn, workspace, conflicts)?;
             kept
         }
         _ => Vec::new(),
@@ -962,6 +981,15 @@ pub struct Lacked {
 /// held that the snapshot lacks is counted first. A snapshot that [`check`]
 /// refuses fails the write, so nothing is removed.
 pub fn replace(conn: &Connection, snapshot: &WorkspaceSnapshot) -> Result<Lacked> {
+    replace_keeping(conn, snapshot, Conflicts::KeepEarlierServiceAndSettled)
+}
+
+/// [`replace`], keeping the sync conflicts `conflicts` says.
+fn replace_keeping(
+    conn: &Connection,
+    snapshot: &WorkspaceSnapshot,
+    conflicts: Conflicts,
+) -> Result<Lacked> {
     let gid = snapshot
         .workspace_gid()
         .map(str::to_owned)
@@ -1007,8 +1035,8 @@ pub fn replace(conn: &Connection, snapshot: &WorkspaceSnapshot) -> Result<Lacked
     // share carries only the unsettled, so a machine that settled one while
     // the returning machine was away, which that machine's catch-up settled
     // too, would hold no row of it (round 14 of #268's review, M-A).
-    let kept = kept_conflicts(conn, workspace)?;
-    remove_rows(conn, workspace, Conflicts::KeepEarlierServiceAndSettled)?;
+    let kept = kept_conflicts(conn, workspace, conflicts)?;
+    remove_rows(conn, workspace, conflicts)?;
     apply(conn, snapshot)?;
     keep_on(conn, &gid, &kept)?;
     // It stays linked here: its checkout is kept, and one this machine made
@@ -1024,6 +1052,78 @@ pub fn replace(conn: &Connection, snapshot: &WorkspaceSnapshot) -> Result<Lacked
         )?,
     };
     Ok(lacked)
+}
+
+/// [`replace`] with a state this machine held the workspace `gid` in before,
+/// keeping what isn't the service's to say: the links it has now, whether it
+/// was received, the numbers this machine gave out since, and the numbers its
+/// instructions had before (round 1 of PR #294's review). It keeps the sync
+/// conflicts `conflicts` says.
+pub(crate) fn put_back(
+    conn: &Connection,
+    gid: &str,
+    snapshot: &WorkspaceSnapshot,
+    conflicts: Conflicts,
+) -> Result<()> {
+    for (kept, rows) in [
+        ("row", "SELECT * FROM workspaces WHERE gid = ?1"),
+        (
+            "links",
+            "SELECT l.* FROM workspace_links l JOIN workspaces w ON w.id = l.workspace_id
+              WHERE w.gid = ?1 ORDER BY l.id",
+        ),
+        (
+            "renumbers",
+            "SELECT r.from_number, r.renumbered_at, i.gid FROM instruction_renumbers r
+               JOIN instructions i ON i.id = r.instruction_id
+               JOIN workspaces w ON w.id = r.workspace_id WHERE w.gid = ?1",
+        ),
+    ] {
+        conn.execute_batch(&format!("DROP TABLE IF EXISTS temp.orcnotes_kept_{kept}"))?;
+        conn.execute(
+            &format!("CREATE TEMP TABLE orcnotes_kept_{kept} AS {rows}"),
+            [gid],
+        )?;
+    }
+    replace_keeping(conn, snapshot, conflicts)?;
+    for sql in [
+        "UPDATE workspaces SET received_at = k.received_at,
+                next_entry_number = MAX(workspaces.next_entry_number, k.next_entry_number),
+                next_fog_number = MAX(workspaces.next_fog_number, k.next_fog_number),
+                instruction_floor = MAX(workspaces.instruction_floor, k.instruction_floor)
+           FROM temp.orcnotes_kept_row k WHERE workspaces.gid = ?1",
+        "INSERT INTO workspace_links (workspace_id, machine, first, reason, linked_at, op)
+         SELECT (SELECT id FROM workspaces WHERE gid = ?1), machine, first, reason, linked_at, op
+           FROM temp.orcnotes_kept_links ORDER BY rowid",
+        "INSERT INTO instruction_renumbers (workspace_id, from_number, instruction_id, renumbered_at)
+         SELECT i.workspace_id, k.from_number, i.id, k.renumbered_at
+           FROM temp.orcnotes_kept_renumbers k JOIN instructions i ON i.gid = k.gid
+           JOIN workspaces w ON w.id = i.workspace_id AND w.gid = ?1",
+    ] {
+        conn.execute(sql, [gid])?;
+    }
+    Ok(())
+}
+
+/// Puts this machine's own share `share` of the workspace `gid`, written by
+/// `writer`, back as the workspace, then merges into it what the workspace
+/// held ([`crate::sync::later::merge`]). Where both changed a value, the
+/// share's stays, so the next share of the workspace carries all it holds.
+pub(crate) fn bring_back(
+    conn: &Connection,
+    gid: &str,
+    share: &WorkspaceSnapshot,
+    writer: &crate::sync::scope::Machine,
+) -> Result<()> {
+    let id: i64 = conn.query_row("SELECT id FROM workspaces WHERE gid = ?1", [gid], |row| {
+        row.get(0)
+    })?;
+    let held = take(conn, id)?;
+    let conflicts = kept_conflicts(conn, id, Conflicts::Keep)?;
+    put_back(conn, gid, share, Conflicts::Keep)?;
+    crate::sync::later::merge(conn, &held, writer, crate::sync::later::PUT_BACK)?;
+    // Onto the sessions the merge brought too.
+    keep_on(conn, gid, &conflicts)
 }
 
 /// Whether this machine holds anything of the workspace `snapshot` is of
@@ -2007,14 +2107,16 @@ pub fn share_all_abandoning(
     // the database is backed up first, as a renumbering is (the final review
     // of #245, L2).
     let fresh = *backlog == crate::sync::outbox::Backlog::Fresh;
+    // So is a share that can't go back into its workspace, which is dropped.
     let abandon_backup = if fresh
-        && !taken_back(
+        && (!taken_back(
             store.connection(),
             service,
             &writer.this.gid,
             abandoned_unsent,
         )?
         .is_empty()
+            || crate::sync::left::any_unsent(store.connection())?)
     {
         Some(store.back_up("abandon")?)
     } else {
@@ -2057,11 +2159,12 @@ pub fn share_all_abandoning(
         // The linked workspaces this machine wrote to after it left sync,
         // before the renumbering below changes any (issue #285).
         let written = if fresh {
+            // One that never disconnected, or paused, hasn't kept them yet.
+            crate::sync::left::keep(tx)?;
             crate::sync::left::written(tx)?
         } else {
             BTreeSet::new()
         };
-        let mut rejoined = BTreeSet::new();
         if fresh {
             refuse_unsent_deletes(tx, &dir, abandoned)?;
             refuse_linked_unsent(tx, abandoned_unsent)?;
@@ -2330,7 +2433,6 @@ pub fn share_all_abandoning(
                             prior: Vec::new(),
                         },
                     )?;
-                    rejoined.insert(gid);
                     shared.push(name);
                 }
                 continue;
@@ -2430,7 +2532,6 @@ pub fn share_all_abandoning(
         // service this machine leaves, so the snapshots below name that one
         // (ADR 0028, issue #266).
         if fresh {
-            crate::sync::left::forget_but(tx, &rejoined)?;
             let listed_now: Vec<String> = writer
                 .known
                 .iter()

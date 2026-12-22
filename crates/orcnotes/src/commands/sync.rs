@@ -400,6 +400,15 @@ fn unsent_writes(
                 .join(", ")
         )
         .map_err(io)?;
+        // A share of what it wrote after it left sync (issue #285).
+        let store = orcnotes_core::Store::open(files.dir())?;
+        if orcnotes_core::sync::left::any_unsent(store.connection())? {
+            writeln!(
+                stdout,
+                "Among them is what this machine wrote while it was out of sync before. It goes back into the workspace, unless it can't: then either service drops it, and only the backup taken first keeps it."
+            )
+            .map_err(io)?;
+        }
         drop(stdout);
         for (_, workspace) in &unsent {
             let typed = ask(&format!("Type '{workspace}' to drop its unsent writes: "))?;

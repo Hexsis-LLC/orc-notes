@@ -11,12 +11,13 @@
 //! holds it ([`crate::sync::snapshot::record_left_share`]), and the
 //! workspace goes back to the state kept ([`restore`]). Every machine then
 //! raises what the share holds beyond the workspace as a sync conflict
-//! ([`crate::sync::later`]). It's this machine's own bookkeeping, never
-//! sent.
+//! ([`crate::sync::later`]). A machine that leaves again before that share
+//! is settled puts it back into the workspace ([`keep`]). It's this
+//! machine's own bookkeeping, never sent.
 
 use crate::error::Result;
-use crate::sync::operation::WorkspaceSnapshot;
-use crate::sync::{links, snapshot, switch, undo};
+use crate::sync::operation::{Envelope, Operation, WorkspaceSnapshot};
+use crate::sync::{links, outbox, scope, snapshot, switch, undo};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -37,6 +38,93 @@ pub struct Left {
     base: WorkspaceSnapshot,
     /// The workspace as this machine held it, when that isn't `base`.
     held: Option<WorkspaceSnapshot>,
+    /// Whether the workspace holds shares of this machine's put back
+    /// ([`keep`]), which the service has.
+    #[serde(default)]
+    put_back: bool,
+}
+
+impl Left {
+    /// Whether this machine wrote to the workspace since, or put a share
+    /// back that the service doesn't have.
+    pub fn is_written(&self, conn: &Connection) -> Result<bool> {
+        let now = snapshot::take_by_gid(conn, &self.workspace)?;
+        Ok(now.tables != self.held.as_ref().unwrap_or(&self.base).tables)
+    }
+}
+
+/// This machine's own shares of what it wrote to the workspace `gid` after
+/// it left sync ([`snapshot::record_left_share`]) that no machine has
+/// settled, oldest first: each not applied here yet, or an unsettled sync
+/// conflict. One of an earlier switch is over. With each, whether the
+/// service has it.
+fn open_shares(conn: &Connection, gid: &str) -> Result<Vec<(Envelope, bool)>> {
+    let mut stmt = conn.prepare(
+        "SELECT op, NOT EXISTS (SELECT 1 FROM sync_outbox p WHERE p.sent_at IS NULL
+                    AND (p.op = o.op OR json_extract(p.envelope, '$.body.of') = o.op))
+           FROM sync_outbox o
+          WHERE workspace = ?1
+            AND (kind = 'workspace.snapshot'
+                 OR kind = 'operation.part' AND json_extract(envelope, '$.body.of') = op)
+            AND (op NOT IN (SELECT op FROM sync_applied)
+                 OR op IN (SELECT op FROM sync_conflicts WHERE settled_at IS NULL))
+          ORDER BY id",
+    )?;
+    let rows = stmt
+        .query_map([gid], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<Vec<(String, bool)>>>()?;
+    let last = switch::last(conn, gid)?;
+    let mut open = Vec::new();
+    for (op, sent) in rows {
+        let envelope = outbox::whole(conn, &op)?;
+        if let Operation::WorkspaceSnapshot(body) = &envelope.operation
+            && body.args.left.as_ref() == Some(&last)
+        {
+            open.push((envelope, sent));
+        }
+    }
+    Ok(open)
+}
+
+/// Whether a share of what this machine wrote after it left sync waits
+/// unsent: a fresh connect puts it back into its workspace ([`keep`]), or,
+/// where it can't, drops it once the person says so, after a backup.
+pub fn any_unsent(conn: &Connection) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sync_outbox o
+           JOIN sync_outbox w ON w.op = IFNULL(json_extract(o.envelope, '$.body.of'), o.op)
+          WHERE o.sent_at IS NULL AND (json_extract(w.envelope, '$.body.left') IS NOT NULL
+             OR json_extract(w.envelope, '$.body.workspace_name') IS NOT NULL))",
+        [],
+        |row| row.get(0),
+    )?)
+}
+
+/// Puts the shares `open` ([`open_shares`]) back into the workspace `gid`,
+/// which holds what they do from now on. One the service doesn't have goes
+/// from the outbox, since the next share carries it.
+fn put_back(conn: &Connection, gid: &str, open: &[(Envelope, bool)]) -> Result<()> {
+    for (envelope, sent) in open {
+        let Operation::WorkspaceSnapshot(body) = &envelope.operation else {
+            continue;
+        };
+        let mut share = body.args.clone();
+        snapshot::migrate(&mut share, envelope.schema)?;
+        let writer = scope::Machine {
+            gid: envelope.machine.clone(),
+            name: body.writer.name.clone(),
+            slot: body.writer.slot,
+        };
+        snapshot::bring_back(conn, gid, &share, &writer)?;
+        if !sent {
+            conn.execute(
+                "DELETE FROM sync_outbox WHERE sent_at IS NULL
+                    AND (op = ?1 OR json_extract(envelope, '$.body.of') = ?1)",
+                [&envelope.op],
+            )?;
+        }
+    }
+    Ok(())
 }
 
 /// Keeps each workspace linked here as this machine leaves sync, in the
@@ -45,6 +133,13 @@ pub struct Left {
 /// a switch of service is still due, which carries what it writes. One
 /// whose operations can't be taken back is left out: its sync stops at the
 /// next arrival, and says so.
+///
+/// This machine's shares of what it wrote out of sync before that nothing
+/// has settled then go back into the workspace ([`open_shares`]): it may
+/// never join a service again, or only another one, where no share still
+/// unsent and no conflict of this service can be settled (round 1 of PR
+/// #294's review). One that can't go back stays in the outbox, and a fresh
+/// connect asks before it drops it.
 pub fn keep(conn: &Connection) -> Result<()> {
     let workspaces: Vec<(i64, String)> = conn
         .prepare("SELECT id, gid FROM workspaces ORDER BY id")?
@@ -68,11 +163,25 @@ pub fn keep(conn: &Connection) -> Result<()> {
         let Some(base) = base? else {
             continue;
         };
+        let open = open_shares(conn, &gid)?;
+        conn.execute_batch("SAVEPOINT orcnotes_left")?;
+        let put_back = !open.is_empty() && put_back(conn, &gid, &open).is_ok();
+        if !put_back {
+            conn.execute_batch("ROLLBACK TO orcnotes_left")?;
+        }
+        conn.execute_batch("RELEASE orcnotes_left")?;
+        // What the service has already needs no other share.
+        let held = if put_back && open.iter().all(|(_, sent)| *sent) {
+            snapshot::take_by_gid(conn, &gid)?
+        } else {
+            held
+        };
         let left = Left {
             switch: switch::last(conn, &gid)?,
             schema: crate::schema::SCHEMA_VERSION,
             held: (held.tables != base.tables).then_some(held),
             base,
+            put_back,
             workspace: gid,
         };
         conn.execute(
@@ -108,17 +217,17 @@ pub fn of(conn: &Connection, gid: &str) -> Result<Option<Left>> {
     Ok(Some(left))
 }
 
-/// The workspaces, by global ID, this machine wrote to since it left sync:
-/// those it no longer holds as it did.
+/// The workspaces, by global ID, this machine wrote to since it left sync,
+/// or put a share back into: those it no longer holds as the service does.
 pub fn written(conn: &Connection) -> Result<BTreeSet<String>> {
-    let workspaces: Vec<(i64, String)> = conn
-        .prepare("SELECT id, gid FROM workspaces")?
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+    let workspaces: Vec<String> = conn
+        .prepare("SELECT gid FROM workspaces")?
+        .query_map([], |row| row.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     let mut written = BTreeSet::new();
-    for (id, gid) in workspaces {
+    for gid in workspaces {
         if let Some(left) = of(conn, &gid)?
-            && snapshot::take(conn, id)?.tables != left.held.as_ref().unwrap_or(&left.base).tables
+            && (left.put_back || left.is_written(conn)?)
         {
             written.insert(gid);
         }
@@ -126,27 +235,36 @@ pub fn written(conn: &Connection) -> Result<BTreeSet<String>> {
     Ok(written)
 }
 
-/// The workspaces whose share is due now that this machine has joined the
-/// service it left again: each it kept and wrote to since.
+/// The workspaces to put back as this machine kept them now that it has
+/// joined the service it left again: each it kept and wrote to since. A
+/// share due on a return from another service, which names switches, is no
+/// such one.
 pub fn due(conn: &Connection) -> Result<Vec<Left>> {
     let mut left = Vec::new();
     for due in switch::all_due(conn)? {
-        left.extend(of(conn, &due.workspace)?);
+        if due.prior.is_empty() {
+            left.extend(of(conn, &due.workspace)?);
+        }
     }
     Ok(left)
 }
 
-/// Forgets what this machine kept of every workspace but `rejoined`.
-pub fn forget_but(conn: &Connection, rejoined: &BTreeSet<String>) -> Result<()> {
+/// Whether this machine still keeps a workspace as it left sync.
+pub fn any(conn: &Connection) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sync_state WHERE substr(key, 1, ?1) = ?2)",
+        params![PREFIX.len() as i64, PREFIX],
+        |row| row.get(0),
+    )?)
+}
+
+/// Forgets what this machine kept of every workspace, at the first catch-up
+/// of its new connection: not at the connect, which may stop before the
+/// machine is connected (round 1 of PR #294's review).
+pub fn forget_all(conn: &Connection) -> Result<()> {
     conn.execute(
-        "DELETE FROM sync_state
-          WHERE substr(key, 1, ?1) = ?2
-            AND substr(key, ?1 + 1) NOT IN (SELECT value FROM json_each(?3))",
-        params![
-            PREFIX.len() as i64,
-            PREFIX,
-            serde_json::to_string(rejoined)?
-        ],
+        "DELETE FROM sync_state WHERE substr(key, 1, ?1) = ?2",
+        params![PREFIX.len() as i64, PREFIX],
     )?;
     Ok(())
 }
@@ -158,23 +276,13 @@ pub fn forget_but(conn: &Connection, rejoined: &BTreeSet<String>) -> Result<()> 
 pub fn restore(conn: &Connection, left: &Left) -> Result<Vec<undo::Unconfirmed>> {
     let gid = &left.workspace;
     let unconfirmed = undo::unconfirmed(conn, gid)?;
-    conn.execute_batch(
-        "CREATE TEMP TABLE IF NOT EXISTS orcnotes_left_links AS
-             SELECT * FROM workspace_links WHERE 0;
-         DELETE FROM orcnotes_left_links;",
-    )?;
-    conn.execute(
-        "INSERT INTO orcnotes_left_links SELECT l.* FROM workspace_links l
-           JOIN workspaces w ON w.id = l.workspace_id WHERE w.gid = ?1 ORDER BY l.id",
-        [gid],
-    )?;
-    snapshot::replace(conn, &left.base)?;
-    conn.execute(
-        "INSERT INTO workspace_links (workspace_id, machine, first, reason, linked_at, op)
-         SELECT (SELECT id FROM workspaces WHERE gid = ?1), machine, first, reason, linked_at, op
-           FROM orcnotes_left_links ORDER BY id",
-        [gid],
-    )?;
+    // Its conflicts are the kept state's: one a settle that never went out
+    // settled here is unsettled on every machine.
+    for conflict in &left.base.conflicts {
+        conn.execute("DELETE FROM sync_conflicts WHERE op = ?1", [&conflict.op])?;
+    }
+    let conflicts = snapshot::Conflicts::KeepEarlierServiceAndSettled;
+    snapshot::put_back(conn, gid, &left.base, conflicts)?;
     // Their undo logs name rows the kept state replaced.
     for op in &unconfirmed {
         conn.execute("DELETE FROM sync_undo WHERE op = ?1", [&op.op])?;

@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-49ebc9936b25dc158de6b1d83f1f164e",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "95cba3e0a1cbc274debd9c5cc39b2bbf1b49a89ce5edd37895ee2f9d19f5bbcb",
+  "baseCommit": "9066e21c41286184771a4fc13ac274445c6d2c79",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/sync-left-share-kept.json",
+      "sha256": "50d0a86aabfabe451b3d09c9ef81acc98b8711b5089d3e5afc5d0436c321f771"
+    }
+  ]
+}
