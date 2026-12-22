@@ -2113,6 +2113,34 @@ pub fn settle(
     })
 }
 
+/// Replays a settle of the item `id` with `follow_ups` where the item is
+/// gone, as after its line came back in a sync conflict, or never came, as
+/// when a write outside the workspace opened its checkpoint: creates them
+/// for the line whose global ID is `line`. Whether it did: it does nothing
+/// while the item is here, settled or not, or the line isn't (issue #301).
+pub fn follow_up_without_item(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    id: ItemId,
+    line: &str,
+    follow_ups: &FollowUps,
+) -> Result<bool> {
+    if named(conn, acting, id)?.row.is_some() {
+        return Ok(false);
+    }
+    let line = conn
+        .query_row("SELECT id FROM log_lines WHERE gid = ?1", [line], |row| {
+            row.get(0)
+        })
+        .optional()?;
+    let Some(line) = line else {
+        return Ok(false);
+    };
+    crate::log::follow_up(conn, workspace, acting, line, follow_ups)?;
+    Ok(true)
+}
+
 /// One friction occurrence `checkpoint settle --friction-kind
 /// --friction-key [--friction-note]` records (spec FR-002).
 #[derive(Debug, Clone, PartialEq, Eq)]

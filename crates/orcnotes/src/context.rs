@@ -182,6 +182,13 @@ impl Context {
         self.replaying.is_some()
     }
 
+    /// The log line the replayed `checkpoint settle` made follow-ups for.
+    pub fn replayed_line(&self) -> Option<String> {
+        self.replaying
+            .as_ref()
+            .and_then(|replaying| replaying.line.clone())
+    }
+
     /// The wake trigger's version the replayed park was written against.
     pub fn replayed_wake_since(&self) -> Option<orcnotes_core::park::WakeSince> {
         self.replaying

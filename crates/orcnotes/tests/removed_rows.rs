@@ -906,6 +906,346 @@ mod given_a_checkpoint_a_write_outside_the_workspace_opened_about_an_unconfirmed
             write_in(&machines.pc, "p1", LINE);
         }
     }
+
+    /// p1 answers for its line with a follow-up, "Check it" (round 1 of
+    /// #302's review).
+    mod when_a_follow_up_settles_the_line {
+        use super::*;
+
+        const ABOUT_E1: &[&str] = &["log", "add", "I will check e1.", "--entry", "e1"];
+        const FRICTION: &str = "Any friction since the last check?";
+
+        fn follow_up(item: &str) -> Vec<&str> {
+            let mut args = vec!["checkpoint", "settle", item, "--outcome", "follow-up"];
+            args.extend(["--follow-up", "Check it", "--follow-up-next", "Check it."]);
+            args.extend(["--follow-up-by", "agent", "--follow-up-workflow", "work"]);
+            args.extend(["--follow-up-status", "todo"]);
+            args
+        }
+
+        /// The entries `conn` holds by the title `title`, each by its global
+        /// ID and number, with its versions, latest state, relations and the
+        /// lines that made it.
+        fn entries(conn: &rusqlite::Connection, title: &str) -> Vec<String> {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT json_array(e.gid, e.number,
+                            (SELECT json_group_array(json_array(v.version, v.snapshot))
+                               FROM entry_versions v WHERE v.entry_id = e.id),
+                            (SELECT json_group_array(k.kind || ' ' || t.gid) FROM links k
+                               JOIN entries t ON t.id = k.target_id WHERE k.entry_id = e.id),
+                            (SELECT json_group_array(l.gid || ' ' || l.text)
+                               FROM log_line_follow_ups f JOIN log_lines l ON l.id = f.log_line_id
+                              WHERE f.entry_id = e.id))
+                       FROM entries e WHERE e.title = ?1",
+                )
+                .unwrap();
+            stmt.query_map([title], |row| row.get(0))
+                .unwrap()
+                .collect::<rusqlite::Result<_>>()
+                .unwrap()
+        }
+
+        /// [`entries`] of the mac, the pc and the box.
+        fn held(machines: &Machines, title: &str) -> Vec<Vec<String>> {
+            databases(machines)
+                .iter()
+                .map(|conn| entries(conn, title))
+                .collect()
+        }
+
+        /// What the pc alone holds of the follow-up, which every machine
+        /// must hold: its one entry, about e1, which its line names.
+        fn whole(pc: &Env) -> Vec<Vec<String>> {
+            let made = entries(&open(&pc.data.join("orcnotes.db")), "Check it");
+            assert_eq!(made.len(), 1, "{made:?}");
+            assert!(made[0].contains("related_to "), "{made:?}");
+            assert!(made[0].contains(" I will check e1."), "{made:?}");
+            vec![made; 3]
+        }
+
+        /// The last settle of a checkpoint item `env` applied: how.
+        fn applied(env: &Env) -> String {
+            open(&env.data.join("orcnotes.db"))
+                .query_row(
+                    "SELECT state FROM sync_applied WHERE kind = 'checkpoint.settle'
+                      ORDER BY id DESC LIMIT 1",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap()
+        }
+
+        mod when_the_line_comes_back_in_a_conflict {
+            use super::*;
+
+            /// p1 answers for the line about e1, which the mac deleted first,
+            /// then `then` writes: the machines, and the follow-up as the pc
+            /// held it before.
+            fn conflicted(then: impl Fn(&Env)) -> (Machines, Vec<Vec<String>>) {
+                let machines = opened(ABOUT_E1);
+                let pc = &machines.pc;
+                write_in(pc, "p1", &follow_up("c2.1"));
+                settle_item(pc, "c2.2", "none");
+                then(pc);
+                let before = whole(pc);
+                delete_e1(&machines);
+                machines.sync_all();
+                (machines, before)
+            }
+
+            fn redone(then: impl Fn(&Env)) -> (Machines, Vec<Vec<String>>) {
+                let (machines, before) = conflicted(then);
+                write(&machines.mac, &["entry", "restore", "e1", "--reason", WHY]);
+                machines.sync_all();
+                let settled = settle(&machines, "--redo");
+                assert_eq!(settled["ok"], true, "{settled}");
+                machines.sync_all();
+                (machines, before)
+            }
+
+            #[test]
+            fn given_it_redone_then_every_machine_holds_the_follow_up_whole_and_once() {
+                let (machines, before) = redone(|_| {});
+
+                assert_eq!(held(&machines, "Check it"), before);
+            }
+
+            #[test]
+            fn given_the_follow_up_edited_and_it_redone_then_every_machine_holds_the_edit() {
+                let (machines, before) = redone(|pc| {
+                    let number: i64 = open(&pc.data.join("orcnotes.db"))
+                        .query_row(
+                            "SELECT number FROM entries WHERE title = 'Check it'",
+                            [],
+                            |row| row.get(0),
+                        )
+                        .unwrap();
+                    let id = format!("e{number}");
+                    write_in(pc, "p1", &["entry", "edit", &id, "--body", "Run it twice."]);
+                });
+
+                assert_eq!(held(&machines, "Check it"), before);
+            }
+
+            #[test]
+            fn given_it_redone_then_the_next_checkpoint_doesnt_ask_about_the_line_again() {
+                let (machines, _) = redone(|_| {});
+                open_checkpoint(&machines.pc, "Read it once more.");
+
+                assert_eq!(listed(&machines.pc, "c3"), vec![format!("c3.1 {FRICTION}")]);
+            }
+
+            /// The follow-up goes as any entry the conflict holds does.
+            #[test]
+            fn given_it_dropped_then_no_machine_holds_the_follow_up_or_an_entry_added_after_it() {
+                let (machines, _) = conflicted(|pc| {
+                    let mut args = vec!["entry", "add", "Added after", "--workflow", "work"];
+                    args.extend(["--status", "todo", "--next-step", "Start."]);
+                    args.extend(["--next-by", "agent"]);
+                    write_in(pc, "p1", &args);
+                });
+                let settled = settle(&machines, "--drop");
+                assert_eq!(settled["data"]["held"], 4, "{settled}");
+                machines.sync_all();
+
+                assert_eq!(
+                    (held(&machines, "Check it"), held(&machines, "Added after")),
+                    (vec![vec![]; 3], vec![vec![]; 3])
+                );
+            }
+        }
+
+        /// The pc is online, so every settle goes to the service at once,
+        /// and the mac applies it at its next sync.
+        mod when_it_is_sent {
+            use super::*;
+
+            fn log_line() -> Machines {
+                let machines = setup();
+                write_in(&machines.pc, "p1", ABOUT_E1);
+                machines
+            }
+
+            /// A global instruction's write opens c2, which no other machine
+            /// receives.
+            fn opened_outside() -> Machines {
+                let machines = log_line();
+                open_checkpoint(&machines.pc, "Read the plan.");
+                machines
+            }
+
+            /// A write of the workspace opens c2, which every machine
+            /// receives.
+            fn opened_inside() -> Machines {
+                let machines = log_line();
+                machines.pc.sql(
+                    "UPDATE checkpoints SET settled_at = '2026-01-01T00:00:00.000Z',
+                            opened_write_count = opened_write_count - 1000",
+                );
+                write_in(&machines.pc, "p1", &["log", "add", "Next.", "--no-promise"]);
+                machines.sync_all();
+                machines
+            }
+
+            /// Changes the settle the service holds by `set`, as another
+            /// build would have written it, and has the mac sync.
+            fn arrives_as(machines: &Machines, set: &str) {
+                machines.service.execute(&format!(
+                    "UPDATE operations SET envelope = {set} WHERE kind = 'checkpoint.settle'
+                        AND envelope LIKE '%\"Check it\"%'"
+                ));
+                machines.mac.ok(&["sync", "now"]);
+            }
+
+            fn on_the_mac(machines: &Machines) -> (String, usize) {
+                let conn = open(&machines.mac.data.join("orcnotes.db"));
+                (applied(&machines.mac), entries(&conn, "Check it").len())
+            }
+
+            #[test]
+            fn given_no_other_machine_has_the_checkpoint_then_every_one_holds_the_follow_up() {
+                let machines = opened_outside();
+                write_in(&machines.pc, "p1", &follow_up("c2.1"));
+                let before = whole(&machines.pc);
+                machines.sync_all();
+
+                assert_eq!(held(&machines, "Check it"), before);
+            }
+
+            #[test]
+            fn given_every_machine_has_the_checkpoint_then_each_holds_the_follow_up_once() {
+                let machines = opened_inside();
+                write_in(&machines.pc, "p1", &follow_up("c2.1"));
+                let before = whole(&machines.pc);
+                machines.sync_all();
+
+                assert_eq!(held(&machines, "Check it"), before);
+            }
+
+            #[test]
+            fn given_the_mac_has_the_item_settled_already_then_it_is_moot_there() {
+                let machines = opened_inside();
+                machines.mac.sql(
+                    "UPDATE checkpoint_items SET outcome = 'no-promise',
+                            settled_at = '2026-01-01T00:00:00.000Z'
+                      WHERE log_line_id IS NOT NULL AND outcome IS NULL",
+                );
+                write_in(&machines.pc, "p1", &follow_up("c2.1"));
+                machines.mac.ok(&["sync", "now"]);
+
+                assert_eq!(on_the_mac(&machines), ("moot".to_owned(), 0));
+            }
+
+            #[test]
+            fn given_it_was_recorded_without_its_line_then_it_is_moot_where_the_item_is_missing() {
+                let machines = opened_outside();
+                write_in(&machines.pc, "p1", &follow_up("c2.1"));
+                arrives_as(
+                    &machines,
+                    "json_set(json_remove(envelope, '$.body.line'), '$.body.v', 1)",
+                );
+
+                assert_eq!(on_the_mac(&machines), ("moot".to_owned(), 0));
+            }
+
+            #[test]
+            fn given_its_line_is_missing_too_then_it_is_moot() {
+                let machines = opened_outside();
+                write_in(&machines.pc, "p1", &follow_up("c2.1"));
+                arrives_as(&machines, "json_set(envelope, '$.body.line', 'gone')");
+
+                assert_eq!(on_the_mac(&machines), ("moot".to_owned(), 0));
+            }
+
+            #[test]
+            fn given_another_outcome_then_it_is_moot_where_the_item_is_missing() {
+                let machines = opened_outside();
+                settle_item(&machines.pc, "c2.1", "no-promise");
+                machines.mac.ok(&["sync", "now"]);
+
+                assert_eq!(on_the_mac(&machines), ("moot".to_owned(), 0));
+            }
+
+            /// The settle the pc recorded last: its body version, and
+            /// whether it names a line.
+            fn recorded(pc: &Env) -> (i64, bool) {
+                open(&pc.data.join("orcnotes.db"))
+                    .query_row(
+                        "SELECT json_extract(envelope, '$.body.v'),
+                                json_extract(envelope, '$.body.line') IS NOT NULL
+                           FROM sync_outbox WHERE kind = 'checkpoint.settle'
+                          ORDER BY rowid DESC LIMIT 1",
+                        [],
+                        |row| Ok((row.get(0)?, row.get(1)?)),
+                    )
+                    .unwrap()
+            }
+
+            #[test]
+            fn then_it_is_recorded_at_body_version_3_with_its_line() {
+                let machines = opened_outside();
+                write_in(&machines.pc, "p1", &follow_up("c2.1"));
+
+                assert_eq!(recorded(&machines.pc), (3, true));
+            }
+
+            #[test]
+            fn given_another_outcome_then_it_is_recorded_at_body_version_1() {
+                let machines = opened_outside();
+                settle_item(&machines.pc, "c2.1", "no-promise");
+
+                assert_eq!(recorded(&machines.pc), (1, false));
+            }
+
+            #[test]
+            fn given_it_records_friction_then_it_is_recorded_at_body_version_2() {
+                let machines = opened_outside();
+                let mut args = vec!["checkpoint", "settle", "c2.2", "--outcome", "recorded"];
+                args.extend(["--friction-kind", "shell", "--friction-key", "shell:quote"]);
+                write_in(&machines.pc, "p1", &args);
+
+                assert_eq!(recorded(&machines.pc), (2, false));
+            }
+        }
+
+        /// A command is never a replay, so it makes nothing without its item.
+        mod when_the_command_names_an_item_it_cant_settle {
+            use super::*;
+
+            /// The refusal of settling `item`, and how many follow-ups the pc
+            /// holds after it.
+            fn refused(pc: &Env, item: &str) -> (Value, usize) {
+                let refused = attempt_in(pc, "p1", &follow_up(item));
+                let conn = open(&pc.data.join("orcnotes.db"));
+                (
+                    refused["error"]["code"].clone(),
+                    entries(&conn, "Check it").len(),
+                )
+            }
+
+            #[test]
+            fn given_no_such_item_then_it_is_refused_and_makes_no_entry() {
+                let machines = opened(LINE);
+
+                assert_eq!(
+                    refused(&machines.pc, "c9.1"),
+                    (json!("CHECKPOINT_ITEM_NOT_PENDING"), 0)
+                );
+            }
+
+            #[test]
+            fn given_the_item_already_settled_so_then_it_is_refused_and_makes_no_second_entry() {
+                let machines = opened(LINE);
+                write_in(&machines.pc, "p1", &follow_up("c2.1"));
+
+                assert_eq!(
+                    refused(&machines.pc, "c2.1"),
+                    (json!("CHECKPOINT_ITEM_NOT_PENDING"), 1)
+                );
+            }
+        }
+    }
 }
 
 /// Issue #277: the pc's change names what the mac took away first.
@@ -1371,7 +1711,7 @@ fn offered(machines: &Machines) -> Vec<&'static str> {
 
 /// The three machines, caught up.
 struct Machines {
-    _service: SyncService,
+    service: SyncService,
     mac: Env,
     pc: Env,
     bx: Env,
@@ -1504,7 +1844,7 @@ fn setup() -> Machines {
     let bx = checkout();
     join(&bx, "box");
     let machines = Machines {
-        _service: service,
+        service,
         mac,
         pc,
         bx,

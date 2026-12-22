@@ -287,6 +287,31 @@ impl Naming<'_> {
         })
     }
 
+    /// The log line the item of `items` is about, by global ID, when
+    /// `follow_ups` settle it in a linked workspace.
+    fn line_of(&self, items: &[String], follow_ups: &FollowUpFlags) -> Result<Option<String>> {
+        let (Some(session), [item]) = (self.session, items) else {
+            return Ok(None);
+        };
+        if follow_ups.follow_up.is_empty() {
+            return Ok(None);
+        }
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT l.gid FROM checkpoint_items i
+                   JOIN checkpoints c ON c.id = i.checkpoint_id
+                   JOIN sessions s ON s.id = c.session_id
+                   JOIN log_lines l ON l.id = i.log_line_id
+                  WHERE s.gid = ?1 AND 'c' || c.number || '.' || i.number = ?2
+                    AND EXISTS (SELECT 1 FROM workspace_links k
+                                 WHERE k.workspace_id = s.workspace_id)",
+                params![self.session(session)?.gid, item],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
     fn body<T>(&self, args: T) -> Result<Body<T>> {
         Ok(Body {
             scrubbed: None,
@@ -736,6 +761,7 @@ pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Ope
                 outcome: outcome.to_string(),
                 note: note.clone(),
                 follow_ups: n.follow_ups(follow_ups)?,
+                line: n.line_of(items, follow_ups)?,
                 friction: friction
                     .friction_kind
                     .iter()

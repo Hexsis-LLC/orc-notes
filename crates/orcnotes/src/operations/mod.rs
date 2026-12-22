@@ -500,6 +500,9 @@ pub struct Replaying {
     /// The wake trigger's version a replayed park was written against,
     /// which the command has no flag for (ADR 0029).
     pub wake_since: Option<orcnotes_core::park::WakeSince>,
+    /// The log line a replayed `checkpoint settle` made follow-ups for, by
+    /// global ID.
+    pub line: Option<String>,
 }
 
 /// After a replayed write runs in `tx`: checks that it raised exactly the
@@ -1113,6 +1116,10 @@ fn replay_with(
             Operation::EntryNext(body) => body.args.wake_since.clone(),
             Operation::EntryTouch(body) => body.args.wake_since.clone(),
             Operation::EntryStatus(body) => body.args.wake_since.clone(),
+            _ => None,
+        },
+        line: match operation {
+            Operation::CheckpointSettle(body) => body.args.line.clone(),
             _ => None,
         },
     };

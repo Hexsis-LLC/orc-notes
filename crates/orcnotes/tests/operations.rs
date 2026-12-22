@@ -756,6 +756,66 @@ mod given_a_connected_machine {
         );
     }
 
+    /// Byte for byte what a build before `line` wrote, so a machine on 0.6.0
+    /// goes on reading it: only a linked workspace's names its line.
+    #[test]
+    fn when_a_log_line_is_settled_with_a_follow_up_in_an_unlinked_workspace_then_its_operation_is_as_before()
+     {
+        let connected = connected();
+        connected.run(&[S1, "s1", "log", "add", "I will check it."]);
+        connected.run(&[S1, "s1", "checkpoint", "run"]);
+        let shown = connected.run(&[S1, "s1", "checkpoint", "show"]);
+        let item = shown["data"]["checkpoint"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["kind"] == "log_line")
+            .and_then(|item| item["id"].as_str())
+            .expect("a log line item")
+            .to_owned();
+        connected.run(&[
+            S1,
+            "s1",
+            "checkpoint",
+            "settle",
+            &item,
+            "--outcome",
+            "follow-up",
+            "--follow-up",
+            "Check it",
+            "--follow-up-next",
+            "Check it.",
+            "--follow-up-by",
+            "agent",
+            "--follow-up-workflow",
+            "work",
+            "--follow-up-status",
+            "todo",
+        ]);
+        let text: String = rusqlite::Connection::open(connected.env.data.join("orcnotes.db"))
+            .unwrap()
+            .query_row(
+                "SELECT envelope FROM sync_outbox ORDER BY rowid DESC LIMIT 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let (_, written) = text.split_once(",\"kind\":").unwrap();
+        assert_eq!(
+            without_ids(written),
+            concat!(
+                r#""checkpoint.settle","body":{"v":1,"session":{"gid":"ID","was":"s1"},"#,
+                r#""carry_out":[],"items":["c2.2"],"outcome":"follow-up","note":null,"#,
+                r#""follow_ups":{"titles":["Check it"],"next_steps":["Check it."],"#,
+                r#""next_bys":["agent"],"runs_on":[],"workflow":{"gid":"ID","was":"work"},"#,
+                r#""status":{"gid":"ID","was":"todo"}},"new":{"gids":["ID"],"numbers":[21]},"#,
+                r#""writer":{"name":"mac","slot":1,"known":[{"id":"ID","name":"mac","slot":1}]},"#,
+                r#""expect":{"check":"nothing"},"effects":{"pending":[],"checkpoints":[],"#,
+                r#""friction_pending":[]}}}"#,
+            )
+        );
+    }
+
     #[test]
     fn when_an_entry_is_parked_with_a_reason_then_its_operation_is_body_version_3_with_both() {
         let connected = connected();
@@ -2166,4 +2226,14 @@ mod given_a_machine_that_isnt_connected {
 
         assert!(outbox(&env).is_empty());
     }
+}
+
+/// `text` with `ID` for each global ID.
+fn without_ids(text: &str) -> String {
+    let id =
+        |part: &str| part.len() == 36 && part.chars().all(|c| c.is_ascii_hexdigit() || c == '-');
+    text.split('"')
+        .map(|part| if id(part) { "ID" } else { part })
+        .collect::<Vec<_>>()
+        .join("\"")
 }

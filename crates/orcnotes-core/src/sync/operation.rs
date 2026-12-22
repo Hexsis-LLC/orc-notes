@@ -525,11 +525,11 @@ impl Operation {
     /// the wake trigger (wake-triggers-deadlines FR-032). `entry.next` is at
     /// 4: 2 added `revisit`, 3 the wake trigger and the park reason, and 4
     /// `still_current` (agent-friction FR-020). `entry.edit` is at 2, which
-    /// added `human_note_unchanged` (FR-022), `checkpoint.settle` is at 2,
-    /// which added `friction` (agent-friction NFR-003), `session.resume` is at
-    /// 2, which added `reason` and `moves` (sync-service FR-021), and
-    /// `log.add` is at 3: 2 added `next`, and 3 `no_promise` (agent-friction
-    /// FR-025). `entry.add` is at 2, which added `deadline`,
+    /// added `human_note_unchanged` (FR-022), `checkpoint.settle` is at 3:
+    /// 2 added `friction` (agent-friction NFR-003), and 3 `line` (ADR 0019),
+    /// `session.resume` is at 2, which added `reason` and `moves`
+    /// (sync-service FR-021), and `log.add` is at 3: 2 added `next`, and 3
+    /// `no_promise` (agent-friction FR-025). `entry.add` is at 2, which added `deadline`,
     /// `workspace.set` at 3, which added the deadline warning
     /// (wake-triggers-deadlines FR-032), and `workspace.link` at 2, which
     /// added `former` (sync-service FR-041).
@@ -537,12 +537,12 @@ impl Operation {
         match self {
             Operation::EntryNext(_) => 4,
             Operation::LogAdd(_)
+            | Operation::CheckpointSettle(_)
             | Operation::EntryTouch(_)
             | Operation::EntryStatus(_)
             | Operation::WorkspaceSet(_) => 3,
             Operation::EntryEdit(_)
             | Operation::EntryAdd(_)
-            | Operation::CheckpointSettle(_)
             | Operation::SessionResume(_)
             | Operation::WorkspaceLink(_)
             | Operation::WorkspaceSnapshot(_) => 2,
@@ -612,8 +612,8 @@ impl Operation {
     /// except for a kind whose newest version only adds fields a write may
     /// leave out, which records it only when they're given, so machines on an
     /// older release go on replaying every write that doesn't use them
-    /// (agent-friction NFR-003): `checkpoint.settle` with friction,
-    /// `log.add` at 3 with `no_promise` and at 2 with a next step alone
+    /// (agent-friction NFR-003): `checkpoint.settle` at 3 with `line` and at
+    /// 2 with friction, `log.add` at 3 with `no_promise` and at 2 with a next step alone
     /// (FR-025), `entry.next` at 4 with `still_current` (FR-020), at 3 with a
     /// wake trigger or reason, and at 2 otherwise, `entry.touch` and
     /// `entry.status` at 3 with a wake trigger and at 2 otherwise, `entry.add`
@@ -627,9 +627,8 @@ impl Operation {
     pub fn set_body_version(&mut self) {
         let version = self.body_version();
         match self {
-            Operation::CheckpointSettle(body) if !body.args.friction.is_empty() => {
-                body.v = version;
-            }
+            Operation::CheckpointSettle(body) if body.args.line.is_some() => body.v = version,
+            Operation::CheckpointSettle(body) if !body.args.friction.is_empty() => body.v = 2,
             Operation::LogAdd(body) if body.args.no_promise => body.v = version,
             Operation::LogAdd(body) if body.args.next.is_some() => body.v = 2,
             Operation::EntryNext(body) if body.args.still_current.is_some() => body.v = version,
@@ -2503,6 +2502,11 @@ pub struct CheckpointSettle {
     pub outcome: String,
     pub note: Option<String>,
     pub follow_ups: FollowUps,
+    /// The log line the follow-ups are for, by global ID, from body version
+    /// 3: written only for a linked workspace, where another machine may lack
+    /// the item that names it (issue #301).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<String>,
     /// The friction recorded before the settle, from body version 2,
     /// written only when given (agent-friction FR-002, NFR-003).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

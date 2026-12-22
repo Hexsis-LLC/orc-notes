@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-113179b11ef40e5f173bfae8a1a08672",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "7644fe66e18c3ac827cc287175731841e293e202d63b9a17f9ebea7e607dd015",
+  "baseCommit": "3199e19a952abff119c0505da0e24543b6a0ebe2",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/sync-settle-follow-up-line.json",
+      "sha256": "3a6e268f5d67c94f844223cd9c45c8b88c73cf09548a803591b45044d921ab24"
+    }
+  ]
+}

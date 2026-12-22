@@ -1,0 +1,339 @@
+{
+  "schemaVersion": 1,
+  "quickId": "sync-settle-follow-up-line",
+  "title": "Name the log line a settled checkpoint item's follow-ups are for, in linked workspaces",
+  "intent": "Address round 1 of PR #302's review: in a linked workspace, checkpoint.settle records the log line its follow-ups are for, at body version 3, so a replay whose checkpoint item is gone still creates the follow-ups, whole and once, on every machine",
+  "outcome": "In a linked workspace, checkpoint.settle with follow-ups also records the global ID of the log line they are for, at body version 3. A replay that finds the checkpoint item missing, because its line came back in a sync conflict or because a write outside the workspace opened its checkpoint, creates the follow-ups from that line with their recorded global IDs and numbers, so every machine holds each once with the same body, relations and line. An item that is there, settled or not, is judged as before, and a command never does this. Every other settle keeps its body version, 2 with friction and 1 without, and an unlinked workspace's follow-up settle is byte for byte what it was, so a 0.6.0 machine still reads it. Dropping the conflict drops the follow-up with the line, as it drops any entry the conflict holds. ADR 0019 says so, with the two cases left: a 0.6.0 machine that neither owns nor links the workspace stops at such a settle, and a settle written before its machine learned of the link names no line.",
+  "acceptance": [
+    "After the line comes back in a sync conflict that is redone, every machine holds the follow-up once, with the body, relation and line it had, an edit made since included, and the next checkpoint doesn't ask about the line again.",
+    "A follow-up from a checkpoint a global instruction's write opened reaches every machine with no rewind.",
+    "A settle whose item is there or already settled, one with another outcome, one recorded without its line, and one whose line is missing too replay as before; a command that names a settled or missing item is refused and creates nothing.",
+    "checkpoint.settle is at body version 3 with its line, 2 with friction and 1 otherwise, and an unlinked workspace's is byte for byte what it was.",
+    "Dropping the conflict leaves neither the follow-up nor an entry added after it on any machine."
+  ],
+  "affectedPaths": [
+    "crates/orcnotes-core/src/checkpoint.rs",
+    "crates/orcnotes-core/src/sync/operation.rs",
+    "crates/orcnotes/src/commands/checkpoint.rs",
+    "crates/orcnotes/src/context.rs",
+    "crates/orcnotes/src/operations/map.rs",
+    "crates/orcnotes/src/operations/mod.rs",
+    "crates/orcnotes/tests/operations.rs",
+    "crates/orcnotes/tests/removed_rows.rs",
+    "docs/adr/0019-typed-sync-operations.md"
+  ],
+  "verification": [
+    {
+      "check": "The 16 new tests against the sources at 3199e19a, in their own target directory",
+      "result": "passed",
+      "evidence": "6 fail there: the redo, the redo with an edit, the next checkpoint, the global instruction's checkpoint, the body version 3 record, and the line that is missing too, which that build can't read. The other 10 pass on both, as they pin what must not change, the unlinked operation's exact text included."
+    },
+    {
+      "check": "cargo test -p orcnotes: lib and 29 suites (removed_rows, operations, replay, linked_replay, linked_history, same_service_return, another_service, fresh_connect, sync_conflicts, copies, copies_rename, update_required, checkpoint suites, follow_ups, follow_up_settle, no_promise, friction suites, session_log, session_moves, workspace_link, workspace_delete suites, receive_delete, refusals_change_nothing)",
+      "result": "passed",
+      "evidence": "Every test passes. In the main run replay's when_another_machine_catches_up_then_it_takes_seconds took 17.7 s against its 10 s limit while the computer was at a load above 60; replay then passed twice, 22 of 22."
+    },
+    {
+      "check": "cargo test -p orcnotes-core: lib, undo_log, checkpoint_settle, checkpoint_open, checkpoint_hold, follow_ups, log, outbox, snapshot_migrate, link_versions, settings_versions; cargo test -p orcnotes-sync-server",
+      "result": "passed",
+      "evidence": "All passed. With the CLI's, 3088 tests passed and 23 are ignored."
+    },
+    {
+      "check": "cargo clippy --all-targets -D warnings for the core, CLI and sync-server crates, cargo fmt --all --check, pnpm lint:docs, scripts/check-names.sh after git add",
+      "result": "passed",
+      "evidence": "All clean on the final files. Everything else is left to CI."
+    },
+    {
+      "check": "Envelope::from_json and the sync service's validation at tag v0.6.0, on a follow-up settle",
+      "result": "passed",
+      "evidence": "Both read it without line and refuse it with line at body version 1 or 3, which is why line is written only in linked workspaces."
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "e39c72a55d872c6b44af15d7d525cf84736b8d6dc1eb288889ea01811aab4daa"
+    },
+    {
+      "path": ".cadre/patterns/actionable-refusals.md",
+      "sha256": "4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"
+    },
+    {
+      "path": ".cadre/patterns/core-invariant-guards.md",
+      "sha256": "1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "a4b270f582052015fc33fba26a7e6afd211183400cec5e923882b9d580a9c4dc"
+    },
+    {
+      "path": ".cadre/patterns/scope-guards-to-the-change.md",
+      "sha256": "cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "bc2fde63512c8c86c1e124bcd31e338663abad90cbbd41ca52f30eda72a360b8"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "69c02486a9333698465765d213f7d261f2e4d44ba6e332cb2db38587299ce102"
+    },
+    {
+      "path": ".cadre/quick/sync-checkpoint-rewind.json",
+      "sha256": "1c5d762f965eb8ccce6d2904590c5a70639c1ba88d743650e5dedd19dc503c13"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "4d7a1c48748c7e97182318d7d03c9cf5d2f780aa39866632844387cf9a6f5cc0"
+    },
+    {
+      "path": ".cadre/tracks/agent-friction/state.json",
+      "sha256": "b2fa23ad00a743916bbd5f8299d27189f3167f8ad13fd00fdc7ff6bf9125b9e4"
+    },
+    {
+      "path": ".cadre/tracks/close-to-menu-bar/executions/execution-2026-12-11T19-34-24-567Z.json",
+      "sha256": "e0f7847aa51993b16913882c342e8cd4ed5b6b719b905720bce46cdcc2e19813"
+    },
+    {
+      "path": ".cadre/tracks/close-to-menu-bar/plan.md",
+      "sha256": "c987549c39986e9f455eda763812afd538bc7f40576466e7d164880697fc24cc"
+    },
+    {
+      "path": ".cadre/tracks/close-to-menu-bar/spec.md",
+      "sha256": "46ef219f4230ed60241ead81f2ef21cf326cca30161fad09a81cc8a344f13073"
+    },
+    {
+      "path": ".cadre/tracks/close-to-menu-bar/state.json",
+      "sha256": "fab3f3d91773cbb132a50962de9f4f08435f8256256b92e7829ac6c8fefdf878"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/state.json",
+      "sha256": "9441d7ee3f25706d09872bc0710c7e037cbe70eac9dbfe8f87bd376cdb5a90f6"
+    },
+    {
+      "path": ".cadre/tracks/harness-agent-skills/plan.md",
+      "sha256": "9298d36f76b3f1c948ede21f6f94662db367e2bed3f964a7982d7898feb9d72f"
+    },
+    {
+      "path": ".cadre/tracks/harness-agent-skills/spec.md",
+      "sha256": "bd77cc7afd61b62a31062fad6aa9faa1999cb053e08c5eafc0f5511dbc3663f9"
+    },
+    {
+      "path": ".cadre/tracks/harness-agent-skills/state.json",
+      "sha256": "58c32964ad0610b458583f3e327c66e1c7a50f2ca78c3354c18fc6261136b4fa"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/state.json",
+      "sha256": "89e3d9bfcc06c3d6545ab18562066b338241b7f2037f00caa758d07c67189b6f"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/state.json",
+      "sha256": "7d63f566d6927d07dec94d506a3b7de75280c22fc6d1afaca2a53a220aa74590"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/executions/execution-2026-12-02T12-33-35-318Z.json",
+      "sha256": "a38de0cc4c6c0ca43c9f0e5b18354569518eead4b00e20eac4e0da760b7d09d5"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/plan.md",
+      "sha256": "0b7412f0a7feb1f2ff3e414841a7c97bb39083e70c77e0aec8ee369593a3e81f"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/spec.md",
+      "sha256": "6892b17ad3923683922564554ab855da1b964cf154dc809d37de4766f085a20e"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/state.json",
+      "sha256": "eb2cb3c19d2a5472f589612279de76bdb17706d075615fc52734ae77dd59a2e7"
+    },
+    {
+      "path": ".cadre/tracks/session-overview-harness/state.json",
+      "sha256": "70eb5d102a673ea0fed685d0e70ba2012ecfd44e1f2997cfaa0e0ff262526649"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/executions/execution-2026-12-22T10-20-41-577Z.json",
+      "sha256": "12771939afdbbec5d1d8d5c05471d0593b329e4970201329f35da251b2b1dd8b"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/plan.md",
+      "sha256": "9461b2c53e123e4ff82240aed052cbc80c1d7c7cf431647dccae657b775fec3a"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/spec.md",
+      "sha256": "3d733ef5aea6357efca59fbe5bfacdfd682acf8114dcb407c9aa53d03b606d52"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/state.json",
+      "sha256": "1fb12e11d0f00b759a4d215a60278df1cc7e3f9b93989d40dc46ea4e910b43d9"
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/state.json",
+      "sha256": "d44e099c6a1313787b52249b60e1563c98d7371e6a9a277eceffe31c0e9dc0b7"
+    },
+    {
+      "path": ".cadre/tracks/wake-triggers-deadlines/state.json",
+      "sha256": "c92df944a21437ec0d6e2509e5100f2c36ed6212472ee2fda1ed9256ab318179"
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/state.json",
+      "sha256": "2b655a9ba1ae186035db35aebc05ed82fd298e91346fcbc2de6da1dab7df31a8"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/executions/execution-2026-12-04T13-49-51-750Z.json",
+      "sha256": "b97908f9cec7b860c573668a0e38d0c751d162065042be7cce72f6ae0f50012f"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/plan.md",
+      "sha256": "3423d413a8dbef03bf26009dec0a676bd42a6c4c41642e783f6f28ce6dee346f"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/spec.md",
+      "sha256": "47f2e57a80c09fa1215cfee5c6ba03810f629ce6cf1362c084ad43fcaa0adf8c"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/state.json",
+      "sha256": "14ea422e5a400dbbe631686e51feb7457a78ab05974b6e35a5aec531e24baf1e"
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/state.json",
+      "sha256": "e5383f10605f7c3926990b2f4a2ca1e3734b089cbfcbe5fb4fd9d1207be12f88"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [
+    "Envelope::from_json refuses any field it doesn't know, so a new field always needs a new body version, written only where every reader can be expected to know it."
+  ],
+  "relatedQuickIds": [
+    "sync-checkpoint-rewind"
+  ],
+  "operation": "op:quick-113179b11ef40e5f173bfae8a1a08672",
+  "product": {
+    "baseCommit": "3199e19a952abff119c0505da0e24543b6a0ebe2",
+    "verificationDigest": "e2649e6d06a8c6a53e2012e85758e77a398d6696f621100d191d1a7ed5c8ab4c",
+    "changes": [
+      {
+        "path": "crates/orcnotes-core/src/checkpoint.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "406ad920034f3c42c6f54b4764a0457264c26016838ab4299d1a2f3ad89d674a"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "85141f3a2fc5413b4ae61f28faf70e7ea5a77639ef01ebd6fd437c0726dc53a3"
+        }
+      },
+      {
+        "path": "crates/orcnotes-core/src/sync/operation.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "6b48570523512910118c0b5cb5f0340615f430fa3efe488ce3562742175e5f7e"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "9faf51564f34a42e7e2f5bde5238b6c2b3384c3cd9ca9084bb9fd09b62521b1c"
+        }
+      },
+      {
+        "path": "crates/orcnotes/src/commands/checkpoint.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "6d3005318d69b37ab135dd7bb1a0d38a5506e6d4e401d23600992934eaab7a57"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "d49da68a612ff1762745ed74893084b6cc4f2195b571650295729f6679352039"
+        }
+      },
+      {
+        "path": "crates/orcnotes/src/context.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "945b60de3b601dc793aa39de4dbde584f0473f2191d1be0f28bcb0e8281ff661"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "9d21fbe1f60d3ff848eb51ebcf05c8cc3b65c4a22200ffe1b92850e9cbc8fa3c"
+        }
+      },
+      {
+        "path": "crates/orcnotes/src/operations/map.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "4f574343683060187723e2be51d96af9730853a972fd26ad3e700d66b94e4752"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "27be96a687a93788f7b06e141886c04e900441b1db8976188b5e265d80cf99fc"
+        }
+      },
+      {
+        "path": "crates/orcnotes/src/operations/mod.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "7f7684bddb03e7cc102ae6c212ecb42180f302102242d7f0e78fe265015ee11f"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "2753a41696ec84eff2fe329d84a97dca977ede6b84d9368104796dea714efec3"
+        }
+      },
+      {
+        "path": "crates/orcnotes/tests/operations.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "7fc801859bed0c552e8c2289bcd1d0fb867572470b0bf23ab01eac8b07e13203"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "593bb3123322af4c097ff802f2c630f76ca6ecf1feb43fc44b2ea0e1ca82b0bf"
+        }
+      },
+      {
+        "path": "crates/orcnotes/tests/removed_rows.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "24625fd104b87aaeb7c35a835667e0d6c8fecae52856d3ee89add675247585b4"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "03789ea4552c8899cdd523c194bb1b43c288509dc349a76c5cebecf96cc37c7b"
+        }
+      },
+      {
+        "path": "docs/adr/0019-typed-sync-operations.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "be8e41deaec52a2383741064d708a8559541712c50825ef13f303b90f7d10816"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "1d607d8a8c32eef51326c95711b466a02f6a26e1e5a2428b994faefb838f740e"
+        }
+      }
+    ]
+  }
+}

@@ -42,9 +42,21 @@ pub fn run(command: &CheckpointCommand, ctx: &mut Context) -> CommandResult {
                 follow_ups: follow_ups.as_ref(),
             };
             let (settled, recorded, due) = if friction.is_empty() {
+                let line = ctx.replayed_line();
                 let settled = ctx.session_settle_checkpoint(|tx, workspace, session| {
-                    checkpoint::settle(tx, workspace, session, &ids, &settle)
+                    if let (Some(line), Some(given), [id]) = (&line, &follow_ups, &ids[..])
+                        && checkpoint::follow_up_without_item(
+                            tx, workspace, session, *id, line, given,
+                        )?
+                    {
+                        return Ok(None);
+                    }
+                    checkpoint::settle(tx, workspace, session, &ids, &settle).map(Some)
                 })?;
+                // A replay reads no output.
+                let Some(settled) = settled else {
+                    return Ok(Output::new(json!({}), String::new()));
+                };
                 (settled, Vec::new(), Vec::new())
             } else {
                 let given = given_friction(friction)?;
