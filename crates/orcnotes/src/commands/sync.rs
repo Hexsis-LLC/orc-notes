@@ -674,34 +674,37 @@ fn replaced(text: &mut String) -> orcnotes_core::Result<Vec<Value>> {
 /// why it stopped, and the command that syncs it again (sync-service
 /// FR-019).
 fn stopped_workspaces() -> orcnotes_core::Result<Vec<Value>> {
-    use orcnotes_core::sync::stopped;
     let dir = orcnotes_core::store::data_dir()?;
     if !dir.join(orcnotes_core::store::DATABASE_FILE).exists() {
         return Ok(Vec::new());
     }
-    let mut store = orcnotes_core::Store::open(&dir)?;
-    store.read(|tx| {
-        let mut all = Vec::new();
-        for stop in stopped::all(tx)? {
-            let name: String = tx
-                .query_row(
-                    "SELECT name FROM workspaces WHERE gid = ?1",
-                    [&stop.workspace],
-                    |row| row.get(0),
-                )
-                .unwrap_or_else(|_| stop.workspace.clone());
-            all.push(json!({
-                "workspace": name,
-                "gid": stop.workspace,
-                "seq": stop.seq,
-                "op": stop.op,
-                "why": stop.why,
-                "at": stop.at,
-                "command": stopped::command(&name),
-            }));
-        }
-        Ok(all)
-    })
+    orcnotes_core::Store::open(&dir)?.read(stopped_workspaces_in)
+}
+
+/// [`stopped_workspaces`], from the database `conn` reads: what the app's
+/// Settings › Sync lists too (sync-service FR-042).
+pub fn stopped_workspaces_in(conn: &rusqlite::Connection) -> orcnotes_core::Result<Vec<Value>> {
+    use orcnotes_core::sync::stopped;
+    let mut all = Vec::new();
+    for stop in stopped::all(conn)? {
+        let name: String = conn
+            .query_row(
+                "SELECT name FROM workspaces WHERE gid = ?1",
+                [&stop.workspace],
+                |row| row.get(0),
+            )
+            .unwrap_or_else(|_| stop.workspace.clone());
+        all.push(json!({
+            "workspace": name,
+            "gid": stop.workspace,
+            "seq": stop.seq,
+            "op": stop.op,
+            "why": stop.why,
+            "at": stop.at,
+            "command": stopped::command(&name),
+        }));
+    }
+    Ok(all)
 }
 
 /// Each machine the sync service listed once and no longer lists, by global

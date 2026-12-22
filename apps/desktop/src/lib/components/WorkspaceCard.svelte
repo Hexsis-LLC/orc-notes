@@ -7,7 +7,9 @@
 	machine and says it's read-only here, and this machine's says "This
 	machine" while the list holds other machines' too. The card names every
 	open session with its harness, and each machine's row opens that
-	machine's workspace (sync-service FR-030). The whole card opens the
+	machine's workspace (sync-service FR-030). One shared with other machines
+	names them, and the machine another's session runs on; a machine that
+	shares it has no copy to open (FR-042). The whole card opens the
 	workspace. Its columns line up with every other card's.
 -->
 <script lang="ts">
@@ -18,9 +20,11 @@
 	import { locationKind as kindLabel, NO_LOCATION, NO_LOCATION_WHY } from '$lib/format/location';
 	import CopyLink from './CopyLink.svelte';
 	import Icon from './Icon.svelte';
+	import OnMachine from './OnMachine.svelte';
 	import SessionLink from './SessionLink.svelte';
 	import StatusGlyph from './StatusGlyph.svelte';
 	import { keyFor, workspaceKey } from '$lib/nav/machine';
+	import { elsewhere, sharedWith } from './workspace/machines';
 
 	let {
 		workspace,
@@ -44,9 +48,14 @@
 		)
 	);
 	let names = $derived(machines.map(machineName).join(', '));
+	/** The machines that share this very workspace. */
+	let sharing = $derived(
+		new Set(workspace.machines.filter((p) => p.relation === 'shared').map((p) => p.machine.id))
+	);
 	/** Its key: another machine's names the machine, so it opens that copy. */
 	let key = $derived(keyFor(workspace));
 	let sessions = $derived(workspace.sessions ?? []);
+	let shared = $derived(sharedWith(workspace.shared_with));
 
 	/** The key that opens a row's workspace: this machine's, or the machine's copy's. */
 	function placeKey(place: MachinePlace): string {
@@ -71,6 +80,7 @@
 		{:else if labelled}
 			<span class="owner">This machine</span>
 		{/if}
+		{#if shared}<span class="shared">{shared}</span>{/if}
 		{#if workspace.location}
 			<span class="path" title={workspace.location.path}>
 				<span class="visually-hidden">{kindLabel(workspace.location)}</span>
@@ -80,13 +90,15 @@
 			<span class="path none" title={NO_LOCATION_WHY}>{NO_LOCATION}</span>
 		{/if}
 		{#if sessions.length > 0}
-			<span class="sessions">
+			<span class={['sessions', { named: shared }]}>
 				<span class="visually-hidden">Open sessions:</span>
 				{#each sessions as open, index (`${open.machine?.id}/${open.name}`)}
 					{#if index > 0},{/if}
 					<span class="session">
 						<SessionLink workspace={key} session={open.name} />
-						<span class="harness">{harnessName(open.harness)}</span>
+						<span class="harness">{harnessName(open.harness)}</span><OnMachine
+							machine={elsewhere(open.machine, workspace.machine)}
+						/>
 					</span>
 				{/each}
 			</span>
@@ -145,10 +157,10 @@
 	     comes before Copy link, and the list it opens after it. -->
 	{#if connected && workspace.machines.length > 1}
 		<ul class="places" id={listId} hidden={!open} aria-label={`Machines ${workspace.name} is on`}>
-			{#each workspace.machines as place (`${place.machine.id}/${place.workspace}`)}
+			{#each workspace.machines as place (`${place.machine.id}/${place.workspace}/${place.relation}`)}
 				<li class="place">
 					<span class="machine">
-						{#if place.home}
+						{#if place.home || place.relation === 'shared'}
 							<span class="machine-name" title={machineName(place)}>{machineName(place)}</span>
 						{:else}
 							<a
@@ -178,8 +190,14 @@
 								<span class="visually-hidden">{kindLabel(place.location)}</span>
 								{place.location.path}
 							</span>
+						{:else if place.relation === 'shared'}
+							<span class="none">Shares this workspace</span>
 						{:else}
 							<span class="none">Not received yet</span>
+						{/if}
+						{#if sharing.has(place.machine.id) && place.relation === 'same_repository'}
+							<!-- That machine shares this one and holds another for the same repository. -->
+							<span class="as">Its own workspace</span>
 						{/if}
 						{#if place.workspace !== workspace.name}
 							<span class="as">as {place.workspace}</span>
@@ -259,6 +277,18 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
+	}
+	/* A shared workspace's sessions wrap, so each keeps its machine in view. */
+	.sessions.named {
+		white-space: normal;
+		overflow-wrap: anywhere;
+	}
+	/* Every machine it's shared with is named, on as many lines as that takes. */
+	.shared {
+		font: var(--type-meta);
+		color: var(--text-2);
+		overflow-wrap: anywhere;
+		text-wrap: pretty;
 	}
 	.badge {
 		margin-right: var(--space-1);

@@ -2812,7 +2812,7 @@ pub struct VersionDetail {
 /// when none does: confirmed operations always come before unconfirmed
 /// ones, so a version is final exactly when this is NULL (sync-service
 /// FR-019, ADR 0028).
-const UNSETTLED: &str = "(SELECT w.version FROM entry_versions w
+pub(crate) const UNSETTLED: &str = "(SELECT w.version FROM entry_versions w
       JOIN sync_applied a ON a.op = w.op
      WHERE w.entry_id = v.entry_id AND w.version <= v.version AND a.state = 'unconfirmed'
      LIMIT 1)";

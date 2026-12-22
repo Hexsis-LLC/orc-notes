@@ -17,12 +17,16 @@ import type {
 	Instruction,
 	MapNode,
 	Rollup,
+	MachinePlace,
 	MapResult,
 	ReferenceTarget,
+	Session,
 	SessionOverview,
 	SetupOptions,
 	SkillStatus,
-	Version
+	SyncStatus,
+	Version,
+	WorkspaceCard
 } from '../types';
 import setupPrompts from './setup-prompts.json';
 import {
@@ -38,6 +42,15 @@ import {
 	omarchyMachine,
 	thisMachine,
 	omarchyEntries,
+	manySharedEntries,
+	manySharedMachines,
+	manySharedSessions,
+	sharedEntries,
+	sharedMachines,
+	sharedSessions,
+	stoppedWorkspaces,
+	syncConflicts,
+	unfinalVersions,
 	type FixtureEntry
 } from './data';
 
@@ -117,6 +130,88 @@ let fixtureSyncStopped = false;
 
 export function setFixtureSyncStopped(stopped: boolean): void {
 	fixtureSyncStopped = stopped;
+}
+
+/**
+ * Whether the fixtures report this machine's sync conflicts and two
+ * workspaces whose sync stopped (sync-service FR-042): only when a test or a
+ * dev URL asks, with `?sync=conflicts`.
+ */
+let fixtureSyncConflicts = false;
+
+export function setFixtureSyncConflicts(held: boolean): void {
+	fixtureSyncConflicts = held;
+}
+
+/**
+ * Whether this machine's orc-notes is shared (sync-service FR-042): `yes`
+ * with Omarchy and the Build box, whose Omarchy session wrote in it, and
+ * `many` with two more machines, with long names. Only when a test or a dev
+ * URL asks, with `?shared=yes` or `?shared=many`.
+ */
+let fixtureShared: 'no' | 'yes' | 'many' = 'no';
+
+export function setFixtureShared(shared: 'no' | 'yes' | 'many'): void {
+	fixtureShared = shared;
+}
+
+/** What sharing adds to `workspace` as the call in progress reads it, or null. */
+function sharedIn(workspace: string) {
+	if (fixtureShared === 'no' || reading !== null || workspace !== 'orc-notes') return null;
+	return fixtureShared === 'many'
+		? { machines: manySharedMachines, sessions: manySharedSessions, entries: manySharedEntries }
+		: { machines: sharedMachines, sessions: sharedSessions, entries: sharedEntries };
+}
+
+/** The workspace's sessions: this machine's, then those of the machines it's shared with. */
+function sessionsOf(workspace: string): Session[] {
+	const shared = sharedIn(workspace);
+	if (!shared) return sessions;
+	return [...sessions.map((s) => ({ ...s, machine: thisMachine })), ...shared.sessions];
+}
+
+/** A card as the backend gives it: a shared one names the machines that share it. */
+function cardOf(card: WorkspaceCard): WorkspaceCard {
+	const shared = card.read_only ? null : sharedIn(card.name);
+	if (!shared) return card;
+	const [home, ...elsewhere] = card.machines;
+	const places = shared.machines.map((machine, i): MachinePlace => ({
+		machine: { ...machine, slot: i + 2 },
+		this: false,
+		home: false,
+		relation: 'shared',
+		status: i === 0 ? 'live' : 'seen',
+		last_seen: minutesAgo(i * 95),
+		workspace: card.name,
+		location: null
+	}));
+	const others = elsewhere.filter((place) => place.machine.id === omarchyMachine.id);
+	const open = sessionsOf(card.name).filter((session) => session.state === 'open');
+	return {
+		...card,
+		open_sessions: open.length,
+		sessions: open.map(({ name, harness, machine }) => ({
+			name,
+			harness,
+			machine: machine ?? null
+		})),
+		waiting_on_human: list(card.name).filter((e) => !e.deleted && summary(e).needs_human).length,
+		machine: thisMachine,
+		shared_with: shared.machines,
+		machines: [home, ...places, ...others]
+	};
+}
+
+/** Where a version stands in a shared workspace: who wrote it, and whether it's final. */
+function standing(workspace: string, e: FixtureEntry, version: number) {
+	const shared = sharedIn(workspace);
+	if (!shared) return { written_on: null, final: true };
+	const session = e.versions[version - 1].session;
+	const theirs = shared.sessions.find((s) => s.name === session)?.machine;
+	return {
+		written_on: (theirs ?? thisMachine).name,
+		final: !unfinalVersions.has(`${e.id}/${version}`)
+	};
 }
 
 /**
@@ -261,7 +356,7 @@ const connectedStopped = {
 		removed_at: null
 	},
 	last_disconnect: null,
-	stream: { state: 'live', since: '2026-12-04T09:00:00.000Z' },
+	stream: { state: 'live' as const, since: '2026-12-04T09:00:00.000Z' },
 	machines: [
 		{
 			id: 'omarchy',
@@ -286,10 +381,37 @@ const connectedStopped = {
 	skew_seconds: 0,
 	stopped: [stoppedCopy],
 	update_required: null,
+	conflicts: [],
+	stopped_workspaces: [],
 	to_share: [],
 	to_share_machine: { instructions: [], friction_policies: [] },
 	to_renumber: [],
 	renumbered: []
+} satisfies SyncStatus;
+
+/** This machine connected, holding sync conflicts and two workspaces whose sync stopped. */
+const connectedConflicts: SyncStatus = {
+	...connectedStopped,
+	connection: {
+		...connectedStopped.connection,
+		machine: { ...thisMachine, slot: 1 }
+	},
+	machines: [
+		{ ...thisMachine, slot: 1, version: '0.6.0', status: 'live', last_seen: null, this: true },
+		{ ...omarchyMachine, slot: 2, version: '0.6.0', status: 'live', last_seen: null, this: false },
+		{
+			...sharedMachines[1],
+			slot: 3,
+			version: '0.6.0',
+			status: 'seen',
+			last_seen: minutesAgo(190),
+			this: false
+		}
+	],
+	service_version: '0.6.0',
+	stopped: [],
+	conflicts: syncConflicts,
+	stopped_workspaces: stoppedWorkspaces
 };
 
 const linuxUpdates = {
@@ -350,7 +472,8 @@ function list(workspace: string): FixtureEntry[] {
 	const found = reading ? copies[reading]?.[workspace] : entries[workspace];
 	if (!found)
 		throw new Refusal('WORKSPACE_NOT_FOUND', `No workspace named ${workspace}.`, { workspace });
-	return found;
+	const shared = sharedIn(workspace);
+	return shared ? [...found, ...shared.entries] : found;
 }
 
 function find(workspace: string, id: string): FixtureEntry {
@@ -435,6 +558,14 @@ function waitingSince(e: FixtureEntry): string | null {
 	return since;
 }
 
+/** While orc-notes is shared, each entry's owner, whose sessions are named apart. */
+function ownerOf(session: string): Pick<EntrySummary, 'owner'> {
+	const found = sessionsOf('orc-notes').find((s) => s.name === session);
+	return found?.machine
+		? { owner: { session, harness: found.harness, machine: found.machine } }
+		: {};
+}
+
 function summary(e: FixtureEntry): EntrySummary {
 	const last = e.versions[e.versions.length - 1];
 	const { group, needs_human } = statusOf(e.workflow, e.status);
@@ -451,6 +582,7 @@ function summary(e: FixtureEntry): EntrySummary {
 		updated_at: last.written_at,
 		deleted: e.deleted,
 		has_human_note: last.human_note !== null,
+		...ownerOf(e.session),
 		...parkAndDeadline(e, group)
 	};
 }
@@ -602,6 +734,7 @@ function version(workspace: string, id: string, n: number): Version {
 		written_at: found.written_at,
 		session: found.session,
 		changed: found.changed,
+		...standing(workspace, e, n),
 		snapshot: {
 			title: found.title,
 			body: found.body,
@@ -635,7 +768,8 @@ function activity(
 				version: index + 1,
 				session: ver.session,
 				written_at: ver.written_at,
-				changed: ver.changed
+				changed: ver.changed,
+				final: standing(workspace, e, index + 1).final
 			});
 		});
 	}
@@ -650,7 +784,8 @@ function activity(
 			written_at: new Date(
 				Date.parse(all[0]?.written_at ?? new Date().toISOString()) - (3000 + k * 30) * 60_000
 			).toISOString(),
-			changed: ['body']
+			changed: ['body'],
+			final: true
 		});
 	}
 	all.sort((x, y) => Date.parse(x.written_at) - Date.parse(y.written_at));
@@ -679,9 +814,9 @@ function sessionLog(workspace: string, session: string, before?: number) {
  * is due. A closed session's check doesn't run.
  */
 function sessionOverview(workspace: string, name: string): SessionOverview {
-	const found = sessions.find((s) => s.name === name);
+	const found = sessionsOf(workspace).find((s) => s.name === name);
 	if (!found) throw new Refusal('SESSION_NOT_FOUND', `No session named ${name} in ${workspace}.`);
-	const machine = reading ? omarchyMachine : thisMachine;
+	const machine = reading ? omarchyMachine : (found.machine ?? thisMachine);
 	const copy = reading !== null;
 	const harness = copy ? 'pi' : found.harness;
 	const session = { ...found, harness, machine };
@@ -906,7 +1041,7 @@ const handlers: Record<string, (args: Args) => unknown> = {
 		app_schema_version: 3
 	}),
 	workspaces: () => ({
-		workspaces,
+		workspaces: workspaces.map(cardOf),
 		deleted: [...deletedNames].map(([workspace, deleted_at]) => ({
 			workspace,
 			machine: null,
@@ -965,7 +1100,7 @@ const handlers: Record<string, (args: Args) => unknown> = {
 			.map((workspace) => ({
 				workspace,
 				entries: waiting(workspace),
-				machine: null,
+				machine: sharedIn(workspace) ? thisMachine : null,
 				read_only: false
 			}))
 			.filter((g) => g.entries.length > 0);
@@ -991,9 +1126,11 @@ const handlers: Record<string, (args: Args) => unknown> = {
 		const { name, repo_root, created_at, last_activity_at } = card;
 		return {
 			workspace: { name, repo_root, created_at, last_activity_at },
-			sessions,
+			sessions: sessionsOf(name),
 			workflows,
 			reference: card.reference,
+			machine: card.machine ?? thisMachine,
+			shared_with: sharedIn(name)?.machines ?? null,
 			// Another machine's copy says where the read came from; the
 			// fixtures read the same entries for it.
 			...(machine && card.machine
@@ -1039,7 +1176,8 @@ const handlers: Record<string, (args: Args) => unknown> = {
 				session: ver.session,
 				changed: ver.changed,
 				reason: ver.reason,
-				human_note_unchanged: false
+				human_note_unchanged: false,
+				...standing(String(workspace), e, i + 1)
 			}))
 		};
 	},
@@ -1216,23 +1354,27 @@ const handlers: Record<string, (args: Args) => unknown> = {
 	// A machine that isn't connected to a sync service, unless asked for one
 	// whose copy of another stopped.
 	sync_status: () =>
-		fixtureSyncStopped
-			? connectedStopped
-			: {
-					connected: false,
-					connection: null,
-					last_disconnect: null,
-					stream: { state: 'off' },
-					machines: [],
-					service_version: null,
-					skew_seconds: null,
-					stopped: [],
-					update_required: null,
-					to_share: [],
-					to_share_machine: { instructions: [], friction_policies: [] },
-					to_renumber: [],
-					renumbered: []
-				},
+		fixtureSyncConflicts
+			? connectedConflicts
+			: fixtureSyncStopped
+				? connectedStopped
+				: {
+						connected: false,
+						connection: null,
+						last_disconnect: null,
+						stream: { state: 'off' },
+						machines: [],
+						service_version: null,
+						skew_seconds: null,
+						stopped: [],
+						update_required: null,
+						conflicts: [],
+						stopped_workspaces: [],
+						to_share: [],
+						to_share_machine: { instructions: [], friction_policies: [] },
+						to_renumber: [],
+						renumbered: []
+					},
 	// Omarchy's copy, whose orc-notes the workspaces list holds, and the
 	// MacBook Pro's stopped one when asked (sync-service FR-030).
 	other_machines: () => ({

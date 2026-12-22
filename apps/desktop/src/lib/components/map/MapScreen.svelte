@@ -11,10 +11,12 @@
 	import { api, live, type Filter, type MapScope } from '$lib/api';
 	import FilterBar from '$lib/components/entries/FilterBar.svelte';
 	import { getWorkspace } from '$lib/components/workspace/context';
+	import { otherMachines } from '$lib/components/workspace/machines';
 	import { setCrumbs } from '$lib/nav/current.svelte';
 	import { chainTo, entryLineage, workspaceCrumb } from '$lib/nav/lineage';
 	import { dismissedFog as fogPreference } from '$lib/prefs/preferences.svelte';
 	import Icon from '../Icon.svelte';
+	import OnMachine from '../OnMachine.svelte';
 	import Toggle from '../Toggle.svelte';
 	import { dismissedFog, layoutMap, narrows } from './layout';
 	import MapView from './MapView.svelte';
@@ -36,6 +38,7 @@
 	} = $props();
 
 	const context = getWorkspace();
+	let machines = $derived(otherMachines(context?.value));
 
 	const result = live(async () => {
 		const [map, all] = await Promise.all([
@@ -134,7 +137,9 @@
 	<!-- Whose map this is: a session's, which opens its Overview (FR-023). -->
 	<div class="root">
 		<span class="glyph" title="{scope.session}'s map"><Icon name="session" /></span>
-		<h2>{scope.session}</h2>
+		<h2 class={{ named: machines[scope.session] }}>
+			{scope.session}<OnMachine machine={machines[scope.session]} />
+		</h2>
 		<a
 			href={resolve('/w/[workspace]/session/[session]/overview', {
 				workspace,
@@ -161,6 +166,7 @@
 		<MapView
 			{layout}
 			{workspace}
+			{machines}
 			{label}
 			{view}
 			{focus}
@@ -186,9 +192,12 @@
 		padding: var(--space-3) var(--gutter);
 		border-bottom: 1px solid var(--line);
 	}
+	/* On the heading's first line, however many it takes. */
 	.root .glyph {
-		align-self: center;
+		align-self: flex-start;
 		display: flex;
+		align-items: center;
+		height: 24px;
 		color: var(--text-3);
 	}
 	.root .id {
@@ -202,6 +211,11 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		font: 600 15px/24px var(--font-ui);
+	}
+	/* With the machine it's on, a session's heading takes the lines it needs. */
+	.root h2.named {
+		white-space: normal;
+		overflow-wrap: anywhere;
 	}
 	.root a {
 		margin-left: auto;

@@ -21,6 +21,11 @@ export async function load() {
 			fixtures.setFixtureDatabase(database);
 		// A copy of another machine stopped, for the layout tests of issue #114.
 		if (params.get('sync') === 'stopped') fixtures.setFixtureSyncStopped(true);
+		// This machine's orc-notes shared with other machines, and the sync
+		// conflicts and stopped workspaces it holds (sync-service FR-042).
+		const shared = params.get('shared');
+		if (shared === 'yes' || shared === 'many') fixtures.setFixtureShared(shared);
+		if (params.get('sync') === 'conflicts') fixtures.setFixtureSyncConflicts(true);
 		// A delete waiting unsent, and a delete refused, for the workspace-delete screenshots.
 		if (params.get('sync') === 'unsent') fixtures.setFixtureDeletesUnsent(true);
 		if (params.get('delete') === 'refused') fixtures.setFixtureDeleteRefused(true);

@@ -1,13 +1,15 @@
 <!--
-	A workspace's header: its name and repository path, the tabs (List, Map,
+	A workspace's header: its name, repository path, and the machines it's
+	shared with (sync-service FR-042), the tabs (List, Map,
 	Kanban, Activity, Instructions, and a chosen session's Overview, first,
 	and Log, last), and its sessions. Every edge sits on the 24 px gutter, and
 	the tabs share the 40 px row.
 -->
 <script lang="ts">
-	import type { Session, Workspace } from '$lib/api';
+	import type { MachineRef, Session, Workspace } from '$lib/api';
 	import { filterFromParams, filterToSearch } from '$lib/nav/filter';
 	import Icon from '../Icon.svelte';
+	import { otherMachines, sharedWith } from './machines';
 	import SessionsMenu from './SessionsMenu.svelte';
 	import ViewMenu from './ViewMenu.svelte';
 	import { logPath, overviewPath, tabPath, tabs, tabSearch, type WorkspaceTab } from './views';
@@ -17,14 +19,22 @@
 		sessions,
 		current,
 		params,
-		session
+		session,
+		machine = null,
+		shared_with = null
 	}: {
 		workspace: Workspace;
 		sessions: Session[];
 		current: WorkspaceTab;
 		params: URLSearchParams;
 		session: string | null;
+		/** The machine that holds it, and the others it's shared with. */
+		machine?: MachineRef | null;
+		shared_with?: MachineRef[] | null;
 	} = $props();
+
+	let shared = $derived(sharedWith(shared_with));
+	let machines = $derived(otherMachines({ sessions, machine }));
 
 	/** Every tab, with where it goes, for the View menu of a narrow header. */
 	let viewItems = $derived([
@@ -64,6 +74,7 @@
 	<div class="title">
 		<h1>{workspace.name}</h1>
 		{#if workspace.repo_root}<span class="path">{workspace.repo_root}</span>{/if}
+		{#if shared}<span class="shared">{shared}</span>{/if}
 	</div>
 	<!-- A chosen session's two tabs make the row wider, so it folds sooner. -->
 	<div class={['bar', { 'has-session': !!session }]}>
@@ -102,6 +113,7 @@
 		<div class="view-menu"><ViewMenu items={viewItems} {current} /></div>
 		<SessionsMenu
 			{sessions}
+			{machines}
 			selected={session}
 			{filterHref}
 			overviewHref={(name) => overviewPath(workspace.name, name)}
@@ -136,6 +148,11 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
+	}
+	.shared {
+		font: var(--type-meta);
+		color: var(--text-2);
+		overflow-wrap: anywhere;
 	}
 	/* A container, so the tabs drop their icons, then become the View menu,
 	   as the header narrows (FR-013). */

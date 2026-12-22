@@ -8,6 +8,7 @@
 	import { glyphFor, groupLabels, groupOrder } from '$lib/components/entries/state';
 	import StatusGlyph from '$lib/components/StatusGlyph.svelte';
 	import { getWorkspace } from '$lib/components/workspace/context';
+	import { otherMachines } from '$lib/components/workspace/machines';
 	import { setCrumbs, setCurrentTarget } from '$lib/nav/current.svelte';
 	import { chainTo, childrenLineage, type Link } from '$lib/nav/lineage';
 	import { filterFromParams, filterToSearch } from '$lib/nav/filter';
@@ -59,6 +60,8 @@
 	});
 
 	let entries = $derived(result.value?.entries ?? []);
+	/** Other machines' sessions here, whose names need room in the Session column (sync-service FR-042). */
+	let machines = $derived(otherMachines(workspace.value));
 	let needing = $derived(entries.filter((e) => e.needs_human && !e.deleted));
 	let groups = $derived(
 		groupOrder
@@ -79,7 +82,7 @@
 	workflows={workspace.value?.workflows ?? []}
 />
 
-<div class="list">
+<div class={['list', { named: Object.keys(machines).length > 0 }]}>
 	<div class="head" aria-hidden="true">
 		<span>ID</span><span>Title</span><span>Status</span><span class="wide">Workflow</span><span
 			class="wide"
@@ -121,7 +124,7 @@
 						{needing.length}
 					</span>
 				</h2>
-				<EntryRows workspace={name} entries={needing} leads={result.value.leads} />
+				<EntryRows workspace={name} entries={needing} leads={result.value.leads} {machines} />
 			</section>
 		{/if}
 		{#each groups as { group, entries: rows } (group)}
@@ -130,7 +133,7 @@
 					<StatusGlyph state={glyphFor({ needs_human: false, status_group: group })} />
 					<span>{groupLabels[group]}</span><span class="n">{rows.length}</span>
 				</h2>
-				<EntryRows workspace={name} entries={rows} />
+				<EntryRows workspace={name} entries={rows} {machines} />
 			</section>
 		{/each}
 		{#if !filter.all && !filter.deleted}
@@ -152,12 +155,20 @@
 		overflow: auto;
 		padding-bottom: var(--space-6);
 	}
+	/* With another machine's sessions, Session has room for "s1 on Omarchy". */
+	.list.named {
+		--entry-cols: 48px minmax(0, 1fr) 112px 80px clamp(160px, 20cqi, 208px) 56px var(--control);
+	}
 	/* Narrow, the list drops Workflow and Session so titles keep their room. */
 	@container entry-list (max-width: 760px) {
 		.head {
 			--entry-cols: 48px minmax(0, 1fr) 112px 56px var(--control);
 		}
 		.head .wide {
+			display: none;
+		}
+		/* Rows that name machines stack from here, so their header goes. */
+		.named .head {
 			display: none;
 		}
 	}

@@ -62,6 +62,8 @@
 		current={tab}
 		params={page.url.searchParams}
 		{session}
+		machine={detail.value.machine}
+		shared_with={detail.value.shared_with}
 	/>
 {:else if detail.error && !detail.value}
 	<p class="error">Couldn't open {name}: {detail.error.message}</p>

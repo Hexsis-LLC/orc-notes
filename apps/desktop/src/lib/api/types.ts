@@ -36,13 +36,14 @@ export type MachinePlace = {
 	this: boolean;
 	/** The machine whose database holds the card's workspace. */
 	home: boolean;
-	relation: 'home' | 'same_repository';
+	/** `shared`: it shares this very workspace (sync-service FR-042). */
+	relation: 'home' | 'shared' | 'same_repository';
 	/** Null for this machine. */
 	status: 'live' | 'seen' | 'never_connected' | null;
 	last_seen: string | null;
 	/** That machine's workspace's name. */
 	workspace: string;
-	/** Null while that machine hasn't sent it. */
+	/** Null while that machine hasn't sent it, and for a machine it's shared with. */
 	location: Location | null;
 };
 
@@ -71,6 +72,8 @@ export type WorkspaceCard = Workspace & {
 	read_only?: boolean;
 	as_of?: string | null;
 	stopped?: HeldOn['stopped'];
+	/** The other machines it's shared with, or null when it isn't shared (sync-service FR-042). */
+	shared_with?: MachineRef[] | null;
 };
 
 export type Session = {
@@ -247,6 +250,10 @@ export type Version = {
 	entry: string;
 	version: number;
 	written_at: string;
+	/** The machine that wrote it, by name; null for one written before the machine connected. */
+	written_on?: string | null;
+	/** False while the sync service may still renumber it (sync-service FR-019). */
+	final?: boolean;
 	session: string;
 	changed: string[];
 	snapshot: Record<string, unknown> & { has_human_note: boolean };
@@ -270,6 +277,8 @@ export type ActivityItem = {
 	session: string;
 	written_at: string;
 	changed: string[];
+	/** False while the sync service may still renumber it (sync-service FR-019). */
+	final?: boolean;
 };
 
 /** A harness the app can name (session-overview-harness FR-026). */
@@ -523,6 +532,49 @@ export type SyncStatus = {
 	stopped: StoppedCopyInfo[];
 	/** The operation this machine stopped at because this version of Orc Notes can't read it; null while it hasn't (sync-service FR-021). */
 	update_required: UpdateRequired | null;
+	/** Every unsettled sync conflict this machine holds, for people to read; agents settle them (sync-service FR-042). */
+	conflicts: SyncConflict[];
+	/** Each workspace whose sync stopped here (sync-service FR-019, FR-042); empty while not connected. */
+	stopped_workspaces: StoppedWorkspace[];
+};
+
+/** A change the sync service's order made impossible, as `orcnotes sync show` lists it. */
+export type SyncConflict = {
+	/** `sc<N>`, or null until the service numbers it, and for one from an earlier service. */
+	id: string | null;
+	workspace: string;
+	/** Null for a machine's later share of the workspace, which no session made. */
+	session: string | null;
+	/** The machine whose change it is, by name. */
+	machine: string;
+	/** Whether this machine's agents settle it. */
+	here: boolean;
+	/** The refused operation's kind, such as `entry.edit`. */
+	kind: string;
+	/** The refusal's code, and its text as the CLI says it. */
+	code: string;
+	message: string;
+	/** Whether it can only be dropped, never made again as it was. */
+	drop_only: boolean;
+	raised_at: string;
+	/** The machine whose read-only copy holds it, by name; null for this machine's database. */
+	copy: string | null;
+	/** From a machine identity this one had before, or a sync service it left: nothing settles these. */
+	earlier_identity: boolean;
+	earlier_service: boolean;
+};
+
+/** A workspace whose sync stopped here until it's rebuilt (sync-service FR-019). */
+export type StoppedWorkspace = {
+	workspace: string;
+	gid: string;
+	/** The service's sequence number of the operation it stopped at. */
+	seq: number;
+	op: string;
+	why: string;
+	at: string;
+	/** The command that rebuilds it, which an agent runs. */
+	command: string;
 };
 
 /** An operation this machine stopped at: nothing after it applies here until Orc Notes is updated (sync-service FR-021, FR-050). */

@@ -1,7 +1,8 @@
 <!--
 	Rows of entries on one column template, so ID, Status, Workflow, Session,
 	and Changed line up down the whole list (NFR-012). Each row opens the
-	entry, and its copy link copies the entry's reference.
+	entry, and its copy link copies the entry's reference. An entry in another
+	machine's session names that machine (sync-service FR-042).
 -->
 <script lang="ts">
 	import { resolve } from '$lib/nav/route';
@@ -9,6 +10,7 @@
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
 	import { placeKey } from '$lib/nav/places';
 	import CopyLink from '../CopyLink.svelte';
+	import OnMachine from '../OnMachine.svelte';
 	import { levelOf } from '$lib/nav/lineage';
 	import RollupMarks from './RollupMarks.svelte';
 	import StatusGlyph from '../StatusGlyph.svelte';
@@ -17,16 +19,21 @@
 	let {
 		workspace,
 		entries,
-		leads = {}
+		leads = {},
+		machines = {}
 	}: {
 		workspace: string;
 		entries: EntrySummary[];
 		/** Each entry's human-note lead, shown under its title (the Waiting on you band). */
 		leads?: Record<string, string>;
+		/** Each session on another machine than the workspace's, with its name. */
+		machines?: Record<string, string>;
 	} = $props();
+
+	let named = $derived(Object.keys(machines).length > 0);
 </script>
 
-<ol class="rows">
+<ol class={['rows', { named }]}>
 	{#each entries as entry (entry.id)}
 		<li
 			class={['row', { lead: leads[entry.id] !== undefined, deleted: entry.deleted }]}
@@ -73,7 +80,14 @@
 			</span>
 			<span class="status"><StatusGlyph state={glyphFor(entry)} /><span>{entry.status}</span></span>
 			<span class="clip wide">{entry.workflow}</span>
-			<span class="clip wide">{entry.session}</span>
+			<span
+				class="clip wide session"
+				title={machines[entry.session]
+					? `${entry.session} on ${machines[entry.session]}`
+					: undefined}
+			>
+				{entry.session}<OnMachine machine={machines[entry.session]} />
+			</span>
 			<span class="age"><RelativeTime iso={entry.updated_at} short /></span>
 			<span class="copy">
 				<CopyLink
@@ -260,6 +274,49 @@
 		}
 		.copy {
 			grid-area: copy;
+		}
+	}
+	/* Naming machines, the rows stack as soon as Session would go, so it
+	   stays: between the status and when it changed, on as many lines as the
+	   machine's name takes. */
+	@container entry-list (max-width: 760px) {
+		.named .row,
+		.named .row.lead {
+			height: auto;
+			grid-template-columns: 48px auto minmax(0, 1fr) minmax(var(--control), auto);
+			grid-template-areas:
+				'id main main copy'
+				'. status session age';
+			row-gap: var(--space-1);
+			padding-block: var(--space-2);
+		}
+		.named .id {
+			grid-area: id;
+		}
+		.named .main {
+			grid-area: main;
+		}
+		.named .status,
+		.named .session,
+		.named .age {
+			align-self: start;
+			font: var(--type-meta);
+		}
+		.named .status {
+			grid-area: status;
+		}
+		.named .session {
+			grid-area: session;
+			display: block;
+			white-space: normal;
+			overflow-wrap: anywhere;
+		}
+		.named .age {
+			grid-area: age;
+		}
+		.named .copy {
+			grid-area: copy;
+			justify-self: end;
 		}
 	}
 </style>

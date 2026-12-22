@@ -33,12 +33,14 @@
 	} from './camera';
 	import MapCardView from './MapCard.svelte';
 	import { chainOf, geometry, stateLabels, type FogCard, type MapLayout } from './layout';
+	import OnMachine from '../OnMachine.svelte';
 	import KeyToggle from './KeyToggle.svelte';
 	import ZoomControl from './ZoomControl.svelte';
 
 	let {
 		layout,
 		workspace,
+		machines = {},
 		label,
 		matches = null,
 		view = null,
@@ -46,6 +48,8 @@
 	}: {
 		layout: MapLayout;
 		workspace: string;
+		/** Each session on another machine than the workspace's, with its name (sync-service FR-042). */
+		machines?: Record<string, string>;
 		label: string;
 		/** The entries that match the filters, or null when nothing is filtered. */
 		matches?: Set<string> | null;
@@ -424,7 +428,9 @@
 			{#each layout.lanes as lane, i (lane.session ?? i)}
 				<section aria-label={lane.session ? `Session ${lane.session}` : undefined}>
 					{#if lane.session}<h2 class="lane-head">
-							<SessionLink {workspace} session={lane.session} />
+							<SessionLink {workspace} session={lane.session} /><OnMachine
+								machine={machines[lane.session]}
+							/>
 						</h2>{/if}
 					<ol>
 						{#each lane.cards as card (card.id)}
@@ -534,7 +540,11 @@
 				{#each layout.lanes as lane, i (lane.session ?? i)}
 					{#if lane.session}
 						<h2 class="lane-label" style:top="{lane.y + pad.y}px">
-							<SessionLink {workspace} session={lane.session} />
+							<span>
+								<SessionLink {workspace} session={lane.session} /><OnMachine
+									machine={machines[lane.session]}
+								/>
+							</span>
 						</h2>
 					{/if}
 					{#each lane.cards as card (card.id)}

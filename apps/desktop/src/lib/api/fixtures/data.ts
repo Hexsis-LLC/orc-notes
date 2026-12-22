@@ -8,6 +8,8 @@ import type {
 	LogLine,
 	MachinePlace,
 	Session,
+	StoppedWorkspace,
+	SyncConflict,
 	Workflow,
 	WorkspaceCard
 } from '../types';
@@ -240,6 +242,8 @@ export type FixtureEntry = {
 		human_note: string | null;
 		status: string;
 		title: string;
+		/** False while the sync service may still renumber it (sync-service FR-019). */
+		final?: boolean;
 	}[];
 };
 
@@ -970,5 +974,281 @@ export const removedMachineInstructions: Instruction[] = [
 		scope: scope('harness', 't3-code'),
 		owner: macMini,
 		not_applied: 'removed'
+	}
+];
+
+/**
+ * The machines this machine's orc-notes is shared with when a test or a dev
+ * URL asks, with `?shared=yes`; `?shared=many` adds two with long names
+ * (sync-service FR-042).
+ */
+export const sharedMachines = [omarchyRef, { id: buildBox.id, name: buildBox.name }];
+const workstation = {
+	id: '0193a1b2-0000-7000-8000-00000000000e',
+	name: 'Studio workstation under the desk'
+};
+export const manySharedMachines = [
+	...sharedMachines,
+	workstation,
+	{ id: '0193a1b2-0000-7000-8000-00000000000f', name: 'ThinkPad X1 Carbon Gen 13' }
+];
+
+/** The other machines' sessions in the shared orc-notes. */
+export const sharedSessions: Session[] = [
+	{
+		name: 'arch-release',
+		harness: 'codex',
+		state: 'open',
+		created_at: minutesAgo(700),
+		last_activity_at: minutesAgo(12),
+		closed_at: null,
+		unfinished_count: 3,
+		fog_count: 0,
+		machine: omarchyRef
+	}
+];
+export const manySharedSessions: Session[] = [
+	...sharedSessions,
+	{
+		name: 'quarterly-security-review-2026',
+		harness: 'claude-code',
+		state: 'open',
+		created_at: minutesAgo(1900),
+		last_activity_at: minutesAgo(31),
+		closed_at: null,
+		unfinished_count: 1,
+		fog_count: 0,
+		machine: workstation
+	}
+];
+
+const packageNote = `## What this is
+
+Orc Notes ships on Arch as one package. A second package without the desktop app would suit servers.
+
+## What I need from you
+
+Say whether Arch gets a second, CLI-only package.
+
+## Why it needs you
+
+A second package is one more thing to release every time.
+
+## Options
+
+1. Keep one package.
+2. Add a CLI-only package.
+
+## My recommendation
+
+Option 1, until someone asks for the second.
+
+## How to answer
+
+Reply \`1\` or \`2\` in the arch-release chat.`;
+
+/** What those sessions wrote there. */
+export const sharedEntries: FixtureEntry[] = [
+	entry({
+		id: 'e33',
+		title: 'Check the release on Arch Linux',
+		workflow: 'work',
+		status: 'doing',
+		session: 'arch-release',
+		created_at: minutesAgo(690),
+		versions: [
+			{
+				...v(690, ['created'], 'Install it from the AUR.', 'todo', 'Check the release on Arch'),
+				session: 'arch-release'
+			},
+			{
+				...v(
+					41,
+					['status', 'title'],
+					'Install it from the AUR.',
+					'doing',
+					'Check the release on Arch Linux'
+				),
+				session: 'arch-release'
+			}
+		]
+	}),
+	entry({
+		id: 'e34',
+		title: 'Decide whether Arch gets a CLI-only package',
+		workflow: 'question',
+		status: 'asked',
+		session: 'arch-release',
+		parent: 'e33',
+		created_at: minutesAgo(120),
+		versions: [
+			{
+				...v(
+					120,
+					['created', 'human_note'],
+					'The AUR has one package today.',
+					'asked',
+					'Decide whether Arch gets a CLI-only package',
+					packageNote
+				),
+				session: 'arch-release'
+			}
+		]
+	}),
+	entry({
+		id: 'e35',
+		title: 'Time a cold start on the slow disk',
+		workflow: 'work',
+		status: 'todo',
+		session: 'arch-release',
+		parent: 'e4',
+		created_at: minutesAgo(12),
+		versions: [
+			{
+				...v(
+					12,
+					['created'],
+					'Three runs, then the median.',
+					'todo',
+					'Time a cold start on the slow disk'
+				),
+				session: 'arch-release'
+			}
+		]
+	})
+];
+export const manySharedEntries: FixtureEntry[] = [
+	...sharedEntries,
+	entry({
+		id: 'e36',
+		title: "Review who can read the sync service's backups before the security review starts",
+		workflow: 'work',
+		status: 'review',
+		session: 'quarterly-security-review-2026',
+		created_at: minutesAgo(1900),
+		versions: [
+			{
+				...v(
+					1900,
+					['created'],
+					'List every account with access.',
+					'review',
+					"Review who can read the sync service's backups before the security review starts"
+				),
+				session: 'quarterly-security-review-2026'
+			}
+		]
+	})
+];
+
+/**
+ * This machine's versions the sync service hasn't numbered yet, as
+ * `<entry>/<version>`: they're the ones not final.
+ */
+export const unfinalVersions = new Set(['e12/2', 'e28/1', 'e30/2']);
+
+/** Every kind of sync conflict this machine can hold, for `?sync=conflicts` (sync-service FR-042). */
+export const syncConflicts: SyncConflict[] = (
+	[
+		{
+			id: 'sc412',
+			session: 'orchestrator',
+			here: true,
+			kind: 'entry.status',
+			code: 'STATUS_NOT_FOUND',
+			message: "the status 'review' of the workflow 'work', which was merged into 'doing'",
+			drop_only: true,
+			raised_at: minutesAgo(18)
+		},
+		{
+			id: 'sc398',
+			session: 'arch-release',
+			machine: 'Omarchy',
+			kind: 'entry.status',
+			code: 'TRANSITION_NOT_ALLOWED',
+			message: "'e33' can't go from 'done' to 'doing' in the workflow 'work'",
+			raised_at: minutesAgo(64)
+		},
+		{
+			id: null,
+			session: 'poc-build',
+			here: true,
+			kind: 'session.start',
+			code: 'SESSION_EXISTS',
+			message:
+				"another machine's session holds the name 'poc-build', and names are unique regardless of case, deleted sessions included, so this start never applies",
+			drop_only: true,
+			raised_at: minutesAgo(95)
+		},
+		{
+			id: 'sc377',
+			session: null,
+			machine: 'Build box',
+			kind: 'workspace.snapshot',
+			code: 'WORKSPACE_SHARED_FIRST',
+			message:
+				"the workspace 'orc-notes' was shared first by MacBook Pro, and this later share holds changes it doesn't",
+			raised_at: minutesAgo(210)
+		},
+		{
+			id: 'sc355',
+			session: 'orchestrator',
+			here: true,
+			kind: 'entry.add',
+			code: 'WORKFLOW_NOT_FOUND',
+			message: "the workflow 'triage', which was deleted",
+			drop_only: true,
+			raised_at: minutesAgo(400)
+		},
+		{
+			id: 'sc341',
+			session: 'orchestrator',
+			here: true,
+			kind: 'entry.edit',
+			code: 'SESSION_ON_OTHER_MACHINE',
+			message: "the session 'orchestrator' runs on Omarchy now",
+			drop_only: true,
+			raised_at: minutesAgo(1500)
+		},
+		{
+			id: null,
+			session: 'orchestrator',
+			kind: 'entry.edit',
+			code: 'ENTRY_NOT_FOUND',
+			message: "no entry 'e19' in this workspace",
+			raised_at: minutesAgo(20000),
+			earlier_service: true
+		}
+	] satisfies (Partial<SyncConflict> & Pick<SyncConflict, 'kind' | 'code'>)[]
+).map((conflict) => ({
+	workspace: 'orc-notes',
+	machine: 'MacBook Pro',
+	here: false,
+	drop_only: false,
+	copy: null,
+	earlier_identity: false,
+	earlier_service: false,
+	...conflict
+}));
+
+/** Two workspaces whose sync stopped here, for `?sync=conflicts` (sync-service FR-019). */
+export const stoppedWorkspaces: StoppedWorkspace[] = [
+	{
+		workspace: 'orc-notes',
+		gid: '0193a1b2-0000-7000-8000-0000000000f1',
+		seq: 1841,
+		op: '0193a1b2-0000-7000-8000-0000000000f2',
+		why: "the undo log of the operation 0193a1b2-0000-7000-8000-0000000000f2 can't be read: missing row 4 of entry_versions",
+		at: minutesAgo(26),
+		command: "orcnotes sync rebuild orc-notes --reason '<why>'"
+	},
+	{
+		workspace: 'customer-onboarding-automation-2026',
+		gid: '0193a1b2-0000-7000-8000-0000000000f3',
+		seq: 1790,
+		op: '0193a1b2-0000-7000-8000-0000000000f4',
+		why: "rewinding this machine's changes failed: FOREIGN KEY constraint failed",
+		at: minutesAgo(300),
+		command: "orcnotes sync rebuild customer-onboarding-automation-2026 --reason '<why>'"
 	}
 ];

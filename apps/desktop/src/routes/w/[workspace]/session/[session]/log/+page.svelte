@@ -4,7 +4,10 @@
 	older lines load in pages of 100. Copy link copies the session's reference.
 -->
 <script lang="ts">
+	import OnMachine from '$lib/components/OnMachine.svelte';
 	import SessionLink from '$lib/components/SessionLink.svelte';
+	import { getWorkspace } from '$lib/components/workspace/context';
+	import { otherMachine } from '$lib/components/workspace/machines';
 	import { resolve } from '$lib/nav/route';
 	import { page } from '$app/state';
 	import { api, type ReferenceTarget } from '$lib/api';
@@ -15,6 +18,9 @@
 
 	let workspace = $derived(page.params.workspace ?? '');
 	let session = $derived(page.params.session ?? '');
+	const context = getWorkspace();
+	/** The other machine it runs on, in a shared workspace (sync-service FR-042). */
+	let machine = $derived(otherMachine(context?.value, session));
 
 	const log = pagedFeed({
 		key: () => `${page.params.workspace}|${page.params.session}`,
@@ -35,7 +41,7 @@
 
 <div class="log">
 	<div class="logh">
-		<h2><SessionLink {workspace} {session} /> log</h2>
+		<h2><SessionLink {workspace} {session} /> log<OnMachine {machine} /></h2>
 		<span class="n">
 			{log.hasMore || log.items.length === 0
 				? 'Newest first'

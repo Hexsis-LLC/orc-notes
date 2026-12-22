@@ -10,6 +10,8 @@
 	import type { Filter, Group, Session, Workflow } from '$lib/api';
 	import { filterToSearch } from '$lib/nav/filter';
 	import Icon from '../Icon.svelte';
+	import { getWorkspace } from '../workspace/context';
+	import { otherMachines } from '../workspace/machines';
 	import { groupLabels, groupOrder } from './state';
 
 	let {
@@ -26,6 +28,10 @@
 		/** Replaces the done and deleted toggles, as the map does. */
 		end?: Snippet;
 	} = $props();
+
+	const context = getWorkspace();
+	/** Another machine's session names its machine (sync-service FR-042). */
+	let machines = $derived(otherMachines(context?.value));
 
 	let statuses = $derived.by(() => {
 		const chosen = workflows.filter((w) => !filter.workflow || w.name === filter.workflow);
@@ -61,7 +67,9 @@
 			<option value="">Any</option>
 			{#each sessions as session (session.name)}
 				<option value={session.name}>
-					{session.name}{session.state === 'closed' ? ' (closed)' : ''}
+					{session.name}{machines[session.name]
+						? ` on ${machines[session.name]}`
+						: ''}{session.state === 'closed' ? ' (closed)' : ''}
 				</option>
 			{/each}
 		</select>

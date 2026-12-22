@@ -4,7 +4,7 @@
 //! items with their resolutions, and a session's log newest first. They only
 //! read, and they live apart from the CLI's write paths.
 
-use crate::entry::{self, EntrySummary, SUMMARY_SELECT, summary_from_row};
+use crate::entry::{self, EntrySummary, SUMMARY_SELECT, UNSETTLED, summary_from_row};
 use crate::error::Result;
 use crate::reference::{Reference, Target};
 use crate::session;
@@ -169,6 +169,10 @@ pub struct ActivityItem {
     pub session: String,
     pub written_at: String,
     pub changed: Vec<String>,
+    /// Whether its number is settled, as an entry's history says it
+    /// (sync-service FR-019).
+    #[serde(rename = "final")]
+    pub is_final: bool,
 }
 
 /// A page of the activity feed and the cursor for the next, older one.
@@ -190,15 +194,16 @@ pub fn activity(
     let session_row = session
         .map(|name| session::find(conn, workspace, name).map(|found| found.id))
         .transpose()?;
-    let mut stmt = conn.prepare(
-        "SELECT v.id, e.number, e.title, v.version, s.name, v.written_at, v.changed
+    let mut stmt = conn.prepare(&format!(
+        "SELECT v.id, e.number, e.title, v.version, s.name, v.written_at, v.changed,
+                {UNSETTLED} IS NULL
            FROM entry_versions v
            JOIN entries e ON e.id = v.entry_id
            JOIN sessions s ON s.id = v.session_id
           WHERE e.workspace_id = ?1 AND s.deleted_at IS NULL
             AND (?2 IS NULL OR v.session_id = ?2) AND (?3 IS NULL OR v.id < ?3)
-          ORDER BY v.id DESC LIMIT ?4",
-    )?;
+          ORDER BY v.id DESC LIMIT ?4"
+    ))?;
     let mut items = stmt
         .query_map(
             params![workspace.id, session_row, before, PAGE as i64 + 1],
@@ -212,6 +217,7 @@ pub fn activity(
                     session: row.get(4)?,
                     written_at: row.get(5)?,
                     changed: serde_json::from_str(&changed).unwrap_or_default(),
+                    is_final: row.get(7)?,
                 })
             },
         )?

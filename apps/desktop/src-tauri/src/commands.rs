@@ -20,6 +20,7 @@ use orcnotes_core::map::{self, MapScope};
 use orcnotes_core::overview::{self, FogView};
 use orcnotes_core::reference::{self, Reference, Target, ViewFilter};
 use orcnotes_core::rollup::{self, Rollup};
+use orcnotes_core::sync::identity;
 use orcnotes_core::types::StatusGroup;
 use orcnotes_core::updates::{self, ReleaseSource};
 use orcnotes_core::workflow_reference::workflow_reference;
@@ -191,8 +192,9 @@ pub fn database_status(state: &AppState) -> CommandResult {
 }
 
 /// One holder's cards, each with its open sessions and their harnesses,
-/// its machine, whether it's read-only, and a reference that names its
-/// machine when it needs to (sync-service FR-030).
+/// its machine, whether it's read-only, a reference that names its machine
+/// when it needs to (sync-service FR-030), and the machines it's shared
+/// with (FR-042).
 fn cards_of(
     tx: &Connection,
     held: &orcnotes::holders::Holdings,
@@ -220,6 +222,7 @@ fn cards_of(
         row["read_only"] = json!(copy.is_some());
         row["as_of"] = json!(copy.and_then(|copy| copy.as_of.clone()));
         row["stopped"] = json!(copy.and_then(|copy| copy.stopped.clone()));
+        row["shared_with"] = json!(held.shared_with(tx, holder, card.workspace.id)?);
         cards.push(row);
     }
     Ok(cards)
@@ -309,10 +312,20 @@ fn deleted_names(dir: &Path) -> Vec<Value> {
 fn place(card: &mut Value, home: &crate::places::Database, others: &[crate::places::Database]) {
     let name = card["name"].as_str().unwrap_or_default().to_owned();
     let found = home.workspaces.iter().find(|held| held.name == name);
+    let shared: Vec<crate::places::Machine> = card["shared_with"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|machine| crate::places::Machine {
+            id: machine["id"].as_str().map(str::to_owned),
+            name: machine["name"].as_str().map(str::to_owned),
+            slot: None,
+        })
+        .collect();
     card["location"] = json!(found.and_then(|held| held.location.clone()));
     card["machines"] = json!(
         found
-            .map(|held| crate::places::places(home, held, others))
+            .map(|held| crate::places::places(home, held, others, &shared))
             .unwrap_or_default()
     );
 }
@@ -436,7 +449,9 @@ pub fn waiting_on_you(state: &AppState) -> CommandResult {
     Ok(json!({ "total": total, "workspaces": groups }))
 }
 
-/// A workspace with its sessions, open and closed, and its workflows.
+/// A workspace with its sessions, open and closed, its workflows, the
+/// machine that holds it, and the machines it's shared with, or null for
+/// one no other machine links (sync-service FR-042).
 pub fn workspace(state: &AppState, machine: Option<&str>, name: &str) -> CommandResult {
     // Its reference names the owning machine when FR-027 says it should
     // (review round 2, N4).
@@ -451,7 +466,16 @@ pub fn workspace(state: &AppState, machine: Option<&str>, name: &str) -> Command
         let reference = Reference::new(&found.name, Target::Workspace)
             .on(qualifier)
             .to_string();
+        // A machine that left sync still knows which machine it was, so its
+        // own sessions from then aren't shown as another's.
+        let holds = match held.machine_of(&holder) {
+            Some(machine) => Some(machine),
+            None => instruction::this_machine_named(tx)?
+                .map(|(id, name)| orcnotes::holders::Machine { id, name }),
+        };
         Ok(json!({
+            "machine": holds,
+            "shared_with": held.shared_with(tx, &holder, found.id)?,
             "sessions": session::list(tx, &found, true)?,
             "workflows": workflow_reference(tx, &found)?,
             "reference": reference,
@@ -694,7 +718,9 @@ pub fn session_log(
 /// A session's Overview (the track `session-overview-harness`, FR-017):
 /// from this machine's database, or from another machine's copy with the
 /// global, harness, and machine instructions this machine holds that apply
-/// on that machine (FR-020).
+/// on that machine (FR-020). Another machine's session in a workspace shared
+/// with this one is read the same way, from this machine's database
+/// (sync-service FR-042).
 pub fn session_overview(
     state: &AppState,
     machine: Option<&str>,
@@ -702,7 +728,19 @@ pub fn session_overview(
     session: &str,
 ) -> CommandResult {
     let Some(machine) = machine else {
-        return value(state.read(|tx| session_overview::read(tx, &find(tx, name)?, session))?);
+        return value(state.read(|tx| {
+            let found = find(tx, name)?;
+            let runs_on = session::find(tx, &found, session)?.machine;
+            match runs_on {
+                Some(other) if !identity::is_this_machine(tx, &other.id)? => {
+                    let read = session_overview::read_copy(tx, &found, session)?;
+                    let harness = read.session.harness.clone();
+                    let applies = instruction::applicable_on(tx, &harness, Some(&other.id))?;
+                    Ok(read.with_instructions(applies))
+                }
+                _ => session_overview::read(tx, &found, session),
+            }
+        })?);
     };
     let copy = state.read_on(Some(machine), |tx| {
         session_overview::read_copy(tx, &find(tx, name)?, session)
@@ -1290,8 +1328,9 @@ pub fn skill_remove_at(harness: &str, path: &Path) -> CommandResult {
 
 /// This machine's sync connection and what the app's sync worker knows:
 /// the live stream's state and every machine's status (sync-service
-/// FR-013). It reads the connection's files and the worker's state only,
-/// and makes no request.
+/// FR-013), with the sync conflicts this machine holds and each workspace
+/// whose sync stopped here, read-only (FR-042). It makes no request and
+/// writes nothing.
 pub fn sync_status(state: &AppState) -> CommandResult {
     let files = orcnotes_core::sync::settings::Files::in_dir(state.dir());
     let settings = files.read()?;
@@ -1330,6 +1369,19 @@ pub fn sync_status(state: &AppState) -> CommandResult {
     } else {
         None
     };
+    // As `sync show` and `sync status` list them: a paused machine still
+    // holds its conflicts, and a stop matters only while it syncs.
+    let conflicts = if readable {
+        let held = orcnotes::holders::Holdings::read(state.dir())?;
+        state.read(|tx| orcnotes::commands::conflict::unsettled(tx, &held))?
+    } else {
+        Vec::new()
+    };
+    let stopped_workspaces = if readable && settings.connection.is_some() {
+        state.read(orcnotes::commands::sync::stopped_workspaces_in)?
+    } else {
+        Vec::new()
+    };
     let live = state.sync().live();
     Ok(json!({
         "connected": settings.connection.is_some(),
@@ -1341,6 +1393,8 @@ pub fn sync_status(state: &AppState) -> CommandResult {
         "skew_seconds": live.skew_seconds,
         "stopped": live.stopped,
         "update_required": update_required,
+        "conflicts": conflicts,
+        "stopped_workspaces": stopped_workspaces,
         "to_share": preview.workspaces,
         "to_share_machine": preview.machine,
         "to_renumber": preview.renumbered,

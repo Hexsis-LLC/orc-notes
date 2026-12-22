@@ -1,9 +1,9 @@
-import { render, screen } from '@testing-library/svelte';
+import { render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { emit } from '@tauri-apps/api/event';
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { SyncStatus } from '$lib/api';
+import type { StoppedWorkspace, SyncConflict, SyncStatus } from '$lib/api';
 import { clearMocks, mockBackend, type Backend, type Handlers } from '$lib/api/testing';
 import { settle } from '$lib/testing/entries';
 import SyncSettings from './SyncSettings.svelte';
@@ -18,6 +18,8 @@ const notConnected: SyncStatus = {
 	skew_seconds: null,
 	stopped: [],
 	update_required: null,
+	conflicts: [],
+	stopped_workspaces: [],
 	to_share: [],
 	to_share_machine: { instructions: [], friction_policies: [] },
 	to_renumber: [],
@@ -53,6 +55,8 @@ const live = (others: SyncStatus['machines'] = []): SyncStatus => ({
 	skew_seconds: 0,
 	stopped: [],
 	update_required: null,
+	conflicts: [],
+	stopped_workspaces: [],
 	to_share: [],
 	to_share_machine: { instructions: [], friction_policies: [] },
 	to_renumber: [],
@@ -1258,5 +1262,231 @@ describe('Given a disconnect refused because a delete waits unsent', () => {
 	it("Then it disconnects abandoning that workspace's delete", () => {
 		const calls = backend.calls.filter((made) => made.command === 'sync_disconnect');
 		expect(calls.at(-1)?.args.abandon_deletes).toEqual(['tmp-scratch']);
+	});
+});
+
+const conflict = (extra: Partial<SyncConflict> = {}): SyncConflict => ({
+	id: 'sc41',
+	workspace: 'orc-notes',
+	session: 's1',
+	machine: 'mac',
+	here: true,
+	kind: 'entry.status',
+	code: 'TRANSITION_NOT_ALLOWED',
+	message: "'e1' can't go from 'done' to 'doing'",
+	drop_only: false,
+	raised_at: '2026-12-01T10:00:00.000Z',
+	copy: null,
+	earlier_identity: false,
+	earlier_service: false,
+	...extra
+});
+
+const stoppedWorkspace: StoppedWorkspace = {
+	workspace: 'orc-notes',
+	gid: 'g1',
+	seq: 41,
+	op: 'o1',
+	why: 'its undo log is unreadable',
+	at: '2026-12-01T10:00:00.000Z',
+	command: "orcnotes sync rebuild orc-notes --reason '<why>'"
+};
+
+const conflictItems = () =>
+	within(screen.getByRole('list', { name: 'Sync conflicts' })).getAllByRole('listitem');
+/** An element's text with its whitespace collapsed. */
+const textOf = (element: HTMLElement) => (element.textContent ?? '').replace(/\s+/g, ' ').trim();
+
+describe("Given a connected machine holding a sync conflict in this machine's session s1", () => {
+	beforeEach(async () => {
+		mockBackend({ sync_status: () => ({ ...live([omarchy]), conflicts: [conflict()] }) });
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then it names its session and workspace', () => {
+		expect(textOf(conflictItems()[0])).toContain('s1 in orc-notes');
+	});
+
+	it('Then its refusal waits under Details', () => {
+		const refusal = screen.getByText(/'e1' can't go from 'done' to 'doing'/);
+
+		expect((refusal.closest('details') as HTMLDetailsElement).open).toBe(false);
+	});
+
+	it("Then it says the session's agent settles it", () => {
+		expect(textOf(conflictItems()[0])).toContain("This session's agent settles it.");
+	});
+
+	it('Then it offers no control that settles it', () => {
+		expect(within(conflictItems()[0]).queryAllByRole('button')).toEqual([]);
+	});
+});
+
+describe('Given a connected machine holding no sync conflict and no stopped workspace', () => {
+	beforeEach(async () => {
+		mockBackend({ sync_status: () => live() });
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then it lists no conflicts', () => {
+		expect(screen.queryByRole('list', { name: 'Sync conflicts' })).toBeNull();
+	});
+
+	it('Then it lists no stopped workspaces', () => {
+		expect(screen.queryByRole('list', { name: 'Workspaces whose sync stopped' })).toBeNull();
+	});
+});
+
+describe('Given one sync conflict of each kind', () => {
+	const cases: { name: string; extra: Partial<SyncConflict>; says: string }[] = [
+		{
+			name: "one in another machine's session",
+			extra: { here: false, machine: 'omarchy' },
+			says: "This session's agent settles it on omarchy."
+		},
+		{
+			name: 'a session start whose name is taken',
+			extra: { kind: 'session.start', code: 'SESSION_EXISTS', drop_only: true },
+			says: "Another machine's session already has this name"
+		},
+		{
+			name: 'a change in a session that moved',
+			extra: { code: 'SESSION_ON_OTHER_MACHINE', drop_only: true },
+			says: 'This session had moved to another machine'
+		},
+		{
+			name: 'a share from a machine that returned',
+			extra: {
+				session: null,
+				kind: 'workspace.snapshot',
+				code: 'WORKSPACE_SHARED_FIRST',
+				here: false,
+				machine: 'omarchy'
+			},
+			says: 'Another machine had already shared this workspace when omarchy came back to sync'
+		},
+		{
+			name: 'a change that uses a deleted workflow',
+			extra: { code: 'WORKFLOW_NOT_FOUND', drop_only: true },
+			says: 'It uses a workflow this workspace no longer has'
+		},
+		{
+			name: 'a change that uses a removed status',
+			extra: { code: 'STATUS_NOT_FOUND', drop_only: true },
+			says: 'It uses a status its workflow no longer has'
+		},
+		{
+			name: 'one that can only be dropped',
+			extra: { code: 'STATUS_NOT_FOUND', drop_only: true },
+			says: "This session's agent settles it by dropping it, as it can't be made again as it was."
+		},
+		{
+			name: 'one from an earlier sync service',
+			extra: { id: null, here: false, earlier_service: true },
+			says: 'Nothing needs doing'
+		},
+		{
+			name: 'one from before this machine joined again',
+			extra: { here: false, earlier_identity: true },
+			says: 'Nothing needs doing'
+		}
+	];
+
+	afterEach(() => clearMocks());
+
+	it.each(cases)('When it is $name, then it says so in plain words', async ({ extra, says }) => {
+		mockBackend({ sync_status: () => ({ ...live([omarchy]), conflicts: [conflict(extra)] }) });
+		await show();
+
+		expect(textOf(conflictItems()[0])).toContain(says);
+	});
+});
+
+describe('Given a connected machine holding a sync conflict of its own from an earlier service', () => {
+	beforeEach(async () => {
+		const status = live([omarchy]);
+		const own = conflict({
+			id: null,
+			here: false,
+			machine: status.connection!.machine.name,
+			earlier_service: true
+		});
+		mockBackend({ sync_status: () => ({ ...status, conflicts: [own] }) });
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it("Then its session isn't said to be on another machine", () => {
+		expect(textOf(conflictItems()[0])).toContain('s1 in orc-notes');
+	});
+});
+
+describe('Given a connected machine holding 7 sync conflicts', () => {
+	beforeEach(async () => {
+		const conflicts = Array.from({ length: 7 }, (_, i) => conflict({ id: `sc${41 + i}` }));
+		mockBackend({ sync_status: () => ({ ...live(), conflicts }) });
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then it shows the first 5', () => {
+		expect(conflictItems()).toHaveLength(5);
+	});
+
+	describe('When Show 2 more is pressed', () => {
+		beforeEach(async () => {
+			await userEvent.click(screen.getByRole('button', { name: 'Show 2 more' }));
+		});
+
+		it('Then it shows all 7', () => {
+			expect(conflictItems()).toHaveLength(7);
+		});
+	});
+});
+
+describe('Given a connected machine where the sync of orc-notes stopped', () => {
+	beforeEach(async () => {
+		mockBackend({
+			sync_status: () => ({ ...live(), stopped_workspaces: [stoppedWorkspace] })
+		});
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	const item = () =>
+		within(screen.getByRole('list', { name: 'Workspaces whose sync stopped' })).getByRole(
+			'listitem'
+		);
+
+	it('Then it names the workspace', () => {
+		expect(textOf(item())).toContain('orc-notes stopped syncing here');
+	});
+
+	it('Then it gives the reason', () => {
+		expect(textOf(item())).toContain('its undo log is unreadable');
+	});
+
+	it('Then it gives the command that rebuilds it', () => {
+		expect(textOf(item())).toContain("orcnotes sync rebuild orc-notes --reason '<why>'");
+	});
+});
+
+describe('Given a machine whose paused connection left a sync conflict', () => {
+	beforeEach(async () => {
+		mockBackend({ sync_status: () => ({ ...notConnected, conflicts: [conflict()] }) });
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then it still lists the conflict', () => {
+		expect(textOf(conflictItems()[0])).toContain('s1 in orc-notes');
 	});
 });

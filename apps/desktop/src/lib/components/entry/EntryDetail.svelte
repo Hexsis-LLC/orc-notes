@@ -21,7 +21,9 @@
 	import Icon from '../Icon.svelte';
 	import { glyphFor, groupLabels } from '../entries/state';
 	import StatusGlyph from '../StatusGlyph.svelte';
+	import OnMachine from '../OnMachine.svelte';
 	import { getWorkspace } from '../workspace/context';
+	import { otherMachine } from '../workspace/machines';
 	import EntryNotes from './EntryNotes.svelte';
 	import EntryRef from './EntryRef.svelte';
 	import FogList from './FogList.svelte';
@@ -77,6 +79,8 @@
 	let harness = $derived(
 		context?.value?.sessions.find((s) => s.name === data.value?.entry.session)?.harness ?? null
 	);
+	/** The other machine its session runs on, in a shared workspace (sync-service FR-042). */
+	let machine = $derived(otherMachine(context?.value, data.value?.entry.session ?? ''));
 </script>
 
 {#if data.error && !data.value}
@@ -112,6 +116,7 @@
 					entry={e.id}
 					session={e.session}
 					{harness}
+					{machine}
 					written={data.value.written}
 					requested={focusNote}
 					focus={focusNote}
@@ -141,7 +146,9 @@
 					</div>
 					<div class="kv">
 						<dt>Session</dt>
-						<dd><SessionLink {workspace} session={e.session} /></dd>
+						<dd>
+							<span><SessionLink {workspace} session={e.session} /><OnMachine {machine} /></span>
+						</dd>
 					</div>
 					<div class="kv">
 						<dt>Part of</dt>

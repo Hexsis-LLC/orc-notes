@@ -59,6 +59,51 @@ pub fn show(id: Option<&str>, ctx: &mut Context) -> CommandResult {
     Ok(Output::new(data, text))
 }
 
+/// Every unsettled conflict this machine holds, as `sync show` lists them,
+/// for the app's Settings › Sync, which only shows them (sync-service
+/// FR-042): `conn` reads this machine's database. Each says whether this
+/// machine's agents settle it (`here`) and whether it can only be dropped.
+pub fn unsettled(conn: &rusqlite::Connection, holdings: &Holdings) -> Result<Vec<Value>> {
+    let mut listed: Vec<(Conflict, Option<Machine>)> = conflicts::unsettled(conn)?
+        .into_iter()
+        .map(|conflict| (conflict, None))
+        .collect();
+    for copy in &holdings.copies {
+        // A copy that can't be read now is left out, as `sync show` does.
+        let Ok(found) = copy
+            .open()
+            .and_then(|mut store| store.read(conflicts::unsettled))
+        else {
+            continue;
+        };
+        listed.extend(
+            found
+                .into_iter()
+                .map(|conflict| (conflict, Some(copy.machine.clone()))),
+        );
+    }
+    Ok(listed
+        .into_iter()
+        .map(|(conflict, copy)| {
+            json!({
+                "id": conflict.id(),
+                "workspace": conflict.workspace_name,
+                "session": conflict.session_name,
+                "machine": machine_of(holdings, &conflict),
+                "here": copy.is_none() && settles_here(&conflict, holdings),
+                "kind": conflict.kind,
+                "code": conflict.code,
+                "message": message_of(&conflict),
+                "drop_only": conflict.drop_only(),
+                "raised_at": conflict.raised_at,
+                "copy": copy.map(|copy| copy.name),
+                "earlier_identity": conflict.earlier_identity,
+                "earlier_service": conflict.earlier_service,
+            })
+        })
+        .collect())
+}
+
 /// The conflicts `read` finds in this machine's database, then in each
 /// copy here.
 fn everywhere(
@@ -170,27 +215,36 @@ fn machine_of(holdings: &Holdings, conflict: &Conflict) -> String {
 /// in this machine's database, of its own session, numbered.
 fn commands(listed: &Listed, holdings: &Holdings) -> Vec<String> {
     let conflict = &listed.conflict;
-    let mine = holdings
-        .this
-        .as_ref()
-        .is_some_and(|this| this.id == conflict.machine_now);
-    if listed.copy.is_none() && mine && conflict.settled_at.is_none() {
+    if listed.copy.is_none() && settles_here(conflict, holdings) && conflict.settled_at.is_none() {
         conflict.settle_commands()
     } else {
         Vec::new()
     }
 }
 
-fn to_json(listed: &Listed, holdings: &Holdings) -> Value {
-    let conflict = &listed.conflict;
-    // Why only the drop is left, beside the refusal of what conflicted.
-    let message = match conflict.removed_unsaid() {
+/// Whether `conflict`, in this machine's database, holds this machine's
+/// writes, so its agents settle it.
+fn settles_here(conflict: &Conflict, holdings: &Holdings) -> bool {
+    holdings
+        .this
+        .as_ref()
+        .is_some_and(|this| this.id == conflict.machine_now)
+}
+
+/// A conflict's refusal, and why only the drop is left, when the refusal
+/// doesn't say it.
+fn message_of(conflict: &Conflict) -> String {
+    match conflict.removed_unsaid() {
         Some(removed) => format!(
             "{}; and it can't be redone, as it holds an operation that names {removed}, which never comes back",
             conflict.refusal()
         ),
         None => conflict.refusal(),
-    };
+    }
+}
+
+fn to_json(listed: &Listed, holdings: &Holdings) -> Value {
+    let conflict = &listed.conflict;
     json!({
         "id": conflict.id(),
         "workspace": conflict.workspace_name,
@@ -198,7 +252,7 @@ fn to_json(listed: &Listed, holdings: &Holdings) -> Value {
         "machine": machine_of(holdings, conflict),
         "kind": conflict.kind,
         "code": conflict.code,
-        "message": message,
+        "message": message_of(conflict),
         "held": conflict.held.iter().map(|held| json!({"op": held.op, "kind": held.kind})).collect::<Vec<_>>(),
         "raised_at": conflict.raised_at,
         "settled": conflict.settled_at.as_ref().map(|at| json!({

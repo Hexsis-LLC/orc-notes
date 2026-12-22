@@ -10,6 +10,8 @@
 	import { page } from '$app/state';
 	import { api, live, type OverviewInstruction, type ReferenceTarget } from '$lib/api';
 	import Icon from '$lib/components/Icon.svelte';
+	import { getWorkspace } from '$lib/components/workspace/context';
+	import { otherMachine } from '$lib/components/workspace/machines';
 	import { logPath } from '$lib/components/workspace/views';
 	import { cadenceLabel } from '$lib/format/cadence';
 	import { harnessName } from '$lib/format/harness.svelte';
@@ -21,6 +23,9 @@
 
 	let workspace = $derived(page.params.workspace ?? '');
 	let session = $derived(page.params.session ?? '');
+	const context = getWorkspace();
+	/** The other machine it runs on, in a shared workspace (sync-service FR-042). */
+	let otherMachineName = $derived(otherMachine(context?.value, session));
 
 	const overview = live(
 		() => api.sessionOverview(page.params.workspace ?? '', page.params.session ?? ''),
@@ -136,7 +141,9 @@
 					<dt>Machine</dt>
 					<dd>
 						{#if data.held_on}{machineName}
-							<span class="note">Read-only</span>{:else if data.session.machine}{machineName}
+							<span class="note">
+								Read-only
+							</span>{:else if data.session.machine && !otherMachineName}{machineName}
 							<span class="note">This machine</span>{:else}{machineName}{/if}
 					</dd>
 					<dt>State</dt>

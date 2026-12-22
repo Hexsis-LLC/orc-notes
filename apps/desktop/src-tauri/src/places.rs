@@ -48,8 +48,9 @@ pub struct MachinePlace {
     pub this: bool,
     /// The machine whose database holds the card's workspace.
     pub home: bool,
-    /// `home`, or `same_repository` for another machine's workspace for the
-    /// same Git remote.
+    /// `home`, `shared` for a machine that shares this very workspace
+    /// (sync-service FR-042), or `same_repository` for another machine's
+    /// workspace for the same Git remote.
     pub relation: &'static str,
     /// `live`, `seen`, or `never_connected`; null for this machine.
     pub status: Option<String>,
@@ -80,9 +81,15 @@ pub fn held(conn: &Connection) -> orcnotes_core::Result<Vec<Held>> {
 }
 
 /// The machines `held`, a workspace of `home`, is on: `home` first, then each
-/// workspace of `others` with its global ID or its non-null Git remote, by
-/// machine name and then workspace name.
-pub fn places(home: &Database, held: &Held, others: &[Database]) -> Vec<MachinePlace> {
+/// machine it's `shared` with, whose own location of it isn't known here,
+/// and each workspace of `others` with its global ID or its non-null Git
+/// remote, by machine name and then workspace name.
+pub fn places(
+    home: &Database,
+    held: &Held,
+    others: &[Database],
+    shared: &[Machine],
+) -> Vec<MachinePlace> {
     let place = |database: &Database, found: &Held, home: bool| MachinePlace {
         machine: database.machine.clone(),
         this: database.this,
@@ -112,6 +119,21 @@ pub fn places(home: &Database, held: &Held, others: &[Database]) -> Vec<MachineP
                 .map(move |other| place(database, other, false))
         })
         .collect();
+    for machine in shared {
+        let known = others
+            .iter()
+            .find(|database| database.machine.id == machine.id);
+        elsewhere.push(MachinePlace {
+            machine: known.map_or_else(|| machine.clone(), |known| known.machine.clone()),
+            this: false,
+            home: false,
+            relation: "shared",
+            status: known.and_then(|known| known.status.clone()),
+            last_seen: known.and_then(|known| known.last_seen.clone()),
+            workspace: held.name.clone(),
+            location: None,
+        });
+    }
     // By name, with any machine no name is known for last.
     elsewhere.sort_by(|a, b| {
         (
@@ -189,7 +211,7 @@ mod tests {
                     held("other", Some("github.com/acme/other"), "/elsewhere"),
                 ],
             );
-            places(&mac, &mac.workspaces[0], &[omarchy])
+            places(&mac, &mac.workspaces[0], &[omarchy], &[])
         }
 
         #[test]
@@ -237,7 +259,7 @@ mod tests {
             vec![held("app", Some("github.com/acme/app"), "/z")],
         );
 
-        let listed = places(&mac, &mac.workspaces[0], &[unnamed, zeta]);
+        let listed = places(&mac, &mac.workspaces[0], &[unnamed, zeta], &[]);
 
         assert_eq!(listed[2].machine.name, None);
     }
@@ -248,7 +270,7 @@ mod tests {
         let mac = database("mac", true, vec![held("notes", None, "/mac")]);
         let omarchy = database("omarchy", false, vec![held("notes", None, "/omarchy")]);
 
-        let listed = places(&mac, &mac.workspaces[0], &[omarchy]);
+        let listed = places(&mac, &mac.workspaces[0], &[omarchy], &[]);
 
         assert_eq!(listed.len(), 1);
     }
@@ -266,7 +288,7 @@ mod tests {
             vec![held("app", Some("github.com/acme/app"), "/omarchy")],
         );
 
-        let listed = places(&omarchy, &omarchy.workspaces[0], &[mac]);
+        let listed = places(&omarchy, &omarchy.workspaces[0], &[mac], &[]);
 
         assert_eq!(
             listed

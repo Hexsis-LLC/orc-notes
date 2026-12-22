@@ -6,7 +6,9 @@
 	same code as `orcnotes sync`; this page only asks it (ADR 0007). It
 	changes no work but once: connecting shares every workspace and renumbers
 	the instructions it must, both listed here first, and sends exactly what
-	was listed (owner decision "Let the app renumber when it connects").
+	was listed (owner decision "Let the app renumber when it connects"). It
+	also lists, for reading only, the sync conflicts this machine holds and
+	the workspaces whose sync stopped here (FR-042).
 -->
 <script lang="ts">
 	import { onMount } from 'svelte';
@@ -21,10 +23,12 @@
 	} from '$lib/api';
 	import AbandonDeletesDialog from '$lib/components/settings/AbandonDeletesDialog.svelte';
 	import ActionButton from '$lib/components/settings/ActionButton.svelte';
+	import ConflictList from '$lib/components/settings/ConflictList.svelte';
 	import RenumberedList from '$lib/components/settings/RenumberedList.svelte';
 	import StoppedCopy from '$lib/components/sync/StoppedCopy.svelte';
 	import SettingsGroup from '$lib/components/settings/SettingsGroup.svelte';
 	import SettingsRow from '$lib/components/settings/SettingsRow.svelte';
+	import StoppedWorkspaces from '$lib/components/settings/StoppedWorkspaces.svelte';
 	import {
 		linkedUnsentParts,
 		unsentDetails,
@@ -137,6 +141,13 @@
 				status.value?.machines.find((machine) => machine.id === copy.machine)?.name ?? copy.machine
 		}))
 	);
+
+	let conflicts = $derived(status.value?.conflicts ?? []);
+	/** This machine's name on the sync service, or on the last one it left. */
+	let thisMachine = $derived(
+		connection?.machine.name ?? status.value?.last_disconnect?.machine_name ?? null
+	);
+	let stoppedWorkspaces = $derived(status.value?.stopped_workspaces ?? []);
 
 	// The operation this machine stopped at, which this version can't read,
 	// with its writer's name (sync-service FR-021, FR-050).
@@ -325,6 +336,28 @@
 	}
 </script>
 
+{#snippet held()}
+	{#if stoppedWorkspaces.length > 0}
+		<SettingsRow label="Workspaces stopped">
+			{#snippet value()}<StoppedWorkspaces stopped={stoppedWorkspaces} />{/snippet}
+			{#snippet note()}
+				{stoppedWorkspaces.length === 1
+					? "Until it syncs again, agents can't change it on this machine."
+					: "Until they sync again, agents can't change them on this machine."}
+				Every other workspace still syncs.
+			{/snippet}
+		</SettingsRow>
+	{/if}
+	{#if conflicts.length > 0}
+		<SettingsRow label="Sync conflicts">
+			{#snippet value()}<ConflictList {conflicts} machine={thisMachine} />{/snippet}
+			{#snippet note()}
+				Agents settle these with <code>orcnotes sync settle</code>. This app only shows them.
+			{/snippet}
+		</SettingsRow>
+	{/if}
+{/snippet}
+
 <SettingsGroup id="sync-title" title="Sync">
 	{#if status.error && !status.value}
 		<SettingsRow label="Sync">
@@ -430,6 +463,7 @@
 				{/snippet}
 			</SettingsRow>
 		{/if}
+		{@render held()}
 		{#if renumbered.length > 0}
 			<SettingsRow label="Renumbered on connect">
 				{#snippet value()}<RenumberedList moves={renumbered} done />{/snippet}
@@ -583,6 +617,7 @@
 					{/snippet}
 				</SettingsRow>
 			{/if}
+			{@render held()}
 		</form>
 	{/if}
 </SettingsGroup>

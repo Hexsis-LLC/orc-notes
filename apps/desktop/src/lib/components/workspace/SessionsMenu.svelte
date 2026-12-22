@@ -13,12 +13,15 @@
 
 	let {
 		sessions,
+		machines = {},
 		selected = null,
 		filterHref,
 		overviewHref,
 		logHref
 	}: {
 		sessions: Session[];
+		/** Each session on another machine than the workspace's, with its name (sync-service FR-042). */
+		machines?: Record<string, string>;
 		selected?: string | null;
 		filterHref: (session: string | null) => string;
 		overviewHref: (session: string) => string;
@@ -87,6 +90,7 @@
 							<span class="title">{session.name}</span>
 							<span class="meta">
 								<span>{harnessName(session.harness)}</span>
+								{#if machines[session.name]}<span>on {machines[session.name]}</span>{/if}
 								<span><b>{session.unfinished_count}</b> unfinished</span>
 								<span><b>{session.fog_count}</b> fog</span>
 								{#if session.state === 'closed'}<span>closed</span>{/if}
@@ -117,8 +121,10 @@
 <style>
 	.menu {
 		position: relative;
+		min-width: 0;
 	}
 	.trigger {
+		max-width: 100%;
 		height: var(--control);
 		display: inline-flex;
 		align-items: center;
@@ -138,6 +144,7 @@
 		color: var(--text-3);
 	}
 	.count {
+		flex: none;
 		color: var(--text-3);
 		font: var(--type-meta);
 	}

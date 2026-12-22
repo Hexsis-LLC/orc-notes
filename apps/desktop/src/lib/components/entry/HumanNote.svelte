@@ -11,6 +11,7 @@
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
 	import CopyLink from '../CopyLink.svelte';
 	import Icon from '../Icon.svelte';
+	import OnMachine from '../OnMachine.svelte';
 
 	let {
 		note,
@@ -19,6 +20,7 @@
 		written = null,
 		session,
 		harness = null,
+		machine = null,
 		requested = false,
 		focus = false,
 		level = 2
@@ -29,6 +31,8 @@
 		written?: { version: number; at: string } | null;
 		session: string;
 		harness?: string | null;
+		/** The other machine its session runs on, by name (sync-service FR-042). */
+		machine?: string | null;
 		requested?: boolean;
 		focus?: boolean;
 		/** The heading level of "Note for you", under the page's own headings. */
@@ -59,9 +63,8 @@
 			</svelte:element>
 			{#if written}
 				<span class="meta">
-					Written in <SessionLink {workspace} {session} /> · v{written.version} · <RelativeTime
-						iso={written.at}
-					/>
+					Written in <SessionLink {workspace} {session} /><OnMachine {machine} /> · v{written.version}
+					· <RelativeTime iso={written.at} />
 				</span>
 			{/if}
 		</header>
@@ -72,7 +75,7 @@
 			<span>
 				Answer in the agent's chat for session {session}{harness
 					? ` in ${harnessName(harness)}`
-					: ''}. This app can't change entries.
+					: ''}{machine ? ` on ${machine}` : ''}. This app can't change entries.
 			</span>
 		</p>
 	</section>

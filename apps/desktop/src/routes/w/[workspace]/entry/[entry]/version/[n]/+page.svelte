@@ -5,9 +5,12 @@
 	import { api, live } from '$lib/api';
 	import '$lib/components/entry/entry-page.css';
 	import EntryNotes from '$lib/components/entry/EntryNotes.svelte';
+	import { NOT_FINAL_WHY, notFinal } from '$lib/components/entry/final';
 	import { glyphFor } from '$lib/components/entries/state';
+	import OnMachine from '$lib/components/OnMachine.svelte';
 	import StatusGlyph from '$lib/components/StatusGlyph.svelte';
 	import { getWorkspace } from '$lib/components/workspace/context';
+	import { otherMachine } from '$lib/components/workspace/machines';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
 	import { workspaceCrumb } from '$lib/nav/lineage';
 	import { setCrumbs, setCurrentTarget } from '$lib/nav/current.svelte';
@@ -52,6 +55,8 @@
 	let harness = $derived(
 		context?.value?.sessions.find((s) => s.name === data.value?.version.session)?.harness ?? null
 	);
+	/** The other machine its session runs on, in a shared workspace (sync-service FR-042). */
+	let machine = $derived(otherMachine(context?.value, data.value?.version.session ?? ''));
 </script>
 
 {#if !valid}
@@ -75,10 +80,17 @@
 				</span>
 				<span>{String(snapshot.workflow)}</span>
 				<span>
-					<SessionLink {workspace} session={v.session} /> · <RelativeTime iso={v.written_at} />
+					<span>
+						<SessionLink {workspace} session={v.session} /><OnMachine {machine} /> · <RelativeTime
+							iso={v.written_at}
+						/>
+					</span>
 				</span>
 				{#if snapshot.deleted}<span>Deleted</span>{/if}
 			</div>
+			{#if notFinal(context?.value, v)}
+				<p class="unsettled">Not final: {NOT_FINAL_WHY}</p>
+			{/if}
 			<nav class="nav" aria-label="Versions">
 				{#if v.version > 1}
 					<a
@@ -121,6 +133,15 @@
 			{entry}
 			session={v.session}
 			{harness}
+			{machine}
 		/>
 	</div>
 {/if}
+
+<style>
+	.unsettled {
+		margin: 0;
+		color: var(--text-2);
+		text-wrap: pretty;
+	}
+</style>

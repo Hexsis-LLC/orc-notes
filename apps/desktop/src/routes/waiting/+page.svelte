@@ -11,7 +11,9 @@
 	import CopyLink from '$lib/components/CopyLink.svelte';
 	import EntryNotes from '$lib/components/entry/EntryNotes.svelte';
 	import Icon from '$lib/components/Icon.svelte';
+	import OnMachine from '$lib/components/OnMachine.svelte';
 	import StatusGlyph from '$lib/components/StatusGlyph.svelte';
+	import { otherMachines } from '$lib/components/workspace/machines';
 	import Deadline from '$lib/format/Deadline.svelte';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
 	import WaitedFor from '$lib/format/WaitedFor.svelte';
@@ -54,7 +56,9 @@
 					(detail?.sessions ?? []).map((s) => [s.name, s.harness])
 				);
 				items.sort((a, b) => b.summary.updated_at.localeCompare(a.summary.updated_at));
-				return { workspace: ws, machine, items, harnesses };
+				// Another machine's session in a shared workspace names its machine
+				// (sync-service FR-042).
+				return { workspace: ws, machine, items, harnesses, machines: otherMachines(detail) };
 			})
 		);
 		return { total: listed.total, groups };
@@ -109,7 +113,9 @@
 									<!-- How long it has waited, and its deadline when it has one
 									     (wake-triggers-deadlines FR-027). -->
 									<span class="meta">
-										{summary.status} · {summary.session} ·
+										{summary.status} · {summary.session}<OnMachine
+											machine={group.machines[summary.session]}
+										/> ·
 										{#if summary.waiting_since}
 											<WaitedFor since={summary.waiting_since} />
 										{:else}
@@ -139,6 +145,7 @@
 										entry={summary.id}
 										session={summary.session}
 										harness={group.harnesses[summary.session] ?? null}
+										machine={group.machines[summary.session] ?? null}
 										level={4}
 									/>
 								{/if}

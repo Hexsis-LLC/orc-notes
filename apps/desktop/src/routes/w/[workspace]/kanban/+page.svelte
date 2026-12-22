@@ -7,8 +7,10 @@
 	import RollupMarks from '$lib/components/entries/RollupMarks.svelte';
 	import { placeKey } from '$lib/nav/places';
 	import { glyphFor } from '$lib/components/entries/state';
+	import OnMachine from '$lib/components/OnMachine.svelte';
 	import StatusGlyph from '$lib/components/StatusGlyph.svelte';
 	import { getWorkspace } from '$lib/components/workspace/context';
+	import { otherMachines } from '$lib/components/workspace/machines';
 	import { setCurrentTarget } from '$lib/nav/current.svelte';
 	import { filterFromParams } from '$lib/nav/filter';
 
@@ -26,6 +28,7 @@
 	/** Done entries are left out unless Show done (or Show deleted) is on. */
 	const hidden = (group: string) => group === 'done' && !filter.all && !filter.deleted;
 
+	let machines = $derived(otherMachines(workspace.value));
 	let columns = $derived(
 		kanbanColumns(result.value?.entries ?? [], workspace.value?.workflows ?? [], filter.workflow)
 	);
@@ -73,11 +76,13 @@
 										{#if entry.needs_human}<span class="chip">Needs you</span>{/if}
 									</span>
 									<span class="title">{entry.title}</span>
-									<span class="meta">
+									<span class={['meta', { named: machines[entry.session] }]}>
 										<span class="status">
 											<StatusGlyph state={glyphFor(entry)} />{entry.status}
 										</span>
-										<span>{entry.session}</span>
+										<span class="session">
+											{entry.session}<OnMachine machine={machines[entry.session]} />
+										</span>
 										{#if entry.rollup}
 											<!-- A card is one link, so what's inside shows without a list (FR-040). -->
 											<RollupMarks
@@ -186,8 +191,23 @@
 	.status {
 		display: flex;
 		align-items: center;
+		flex: none;
 		gap: 6px;
 		color: var(--text-2);
+	}
+	.session {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	/* With the machine it's on, a session takes the lines it needs. */
+	.named {
+		flex-wrap: wrap;
+	}
+	.named .session {
+		white-space: normal;
+		overflow-wrap: anywhere;
 	}
 	.hint {
 		margin: 0;

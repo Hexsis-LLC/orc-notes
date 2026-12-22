@@ -4,11 +4,14 @@
 	import { page } from '$app/state';
 	import { api, live } from '$lib/api';
 	import { fieldName, fieldValue } from '$lib/components/entry/diff';
+	import { notFinal } from '$lib/components/entry/final';
+	import { getWorkspace } from '$lib/components/workspace/context';
 	import DiffView from '$lib/components/entry/DiffView.svelte';
 	import '$lib/components/entry/entry-page.css';
 	import { workspaceCrumb } from '$lib/nav/lineage';
 	import { setCrumbs, setCurrentTarget } from '$lib/nav/current.svelte';
 
+	const context = getWorkspace();
 	let workspace = $derived(page.params.workspace ?? '');
 	let entry = $derived(page.params.entry ?? '');
 	let range = $derived.by(() => {
@@ -26,7 +29,7 @@
 				api.compare(ws, id, from, to),
 				api.history(ws, id)
 			]);
-			return { diff: diff.diff, versions: history.versions.map((v) => v.version) };
+			return { diff: diff.diff, versions: history.versions };
 		},
 		{ key: () => `${page.params.workspace}/${page.params.entry}/${page.params.range}` }
 	);
@@ -54,6 +57,14 @@
 	}
 </script>
 
+{#snippet versions()}
+	{#each data.value?.versions ?? [] as v (v.version)}
+		<option value={String(v.version)}>
+			v{v.version}{notFinal(context?.value, v) ? ' (not final)' : ''}
+		</option>
+	{/each}
+{/snippet}
+
 {#if data.error && !data.value}
 	<p class="entry-page">Couldn't compare {entry}: {data.error.message}</p>
 {:else if data.value}
@@ -67,7 +78,7 @@
 						value={String(range.from)}
 						onchange={(e) => choose(Number(e.currentTarget.value), range.to)}
 					>
-						{#each data.value.versions as v (v)}<option value={String(v)}>v{v}</option>{/each}
+						{@render versions()}
 					</select>
 				</label>
 				<label class="pick">
@@ -75,7 +86,7 @@
 						value={String(range.to)}
 						onchange={(e) => choose(range.from, Number(e.currentTarget.value))}
 					>
-						{#each data.value.versions as v (v)}<option value={String(v)}>v{v}</option>{/each}
+						{@render versions()}
 					</select>
 				</label>
 			</div>

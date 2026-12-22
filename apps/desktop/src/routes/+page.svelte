@@ -4,6 +4,7 @@
 	import CopyLink from '$lib/components/CopyLink.svelte';
 	import DataMovedNotice from '$lib/components/DataMovedNotice.svelte';
 	import Icon from '$lib/components/Icon.svelte';
+	import { elsewhere } from '$lib/components/workspace/machines';
 	import WorkspaceCard from '$lib/components/WorkspaceCard.svelte';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
 	import { setCrumbs } from '$lib/nav/current.svelte';
@@ -37,6 +38,8 @@
 				group.entries.map((entry) => ({
 					workspace: keyFor(group),
 					machine: group.read_only ? (group.machine?.name ?? null) : null,
+					// Another machine's session in a shared workspace (sync-service FR-042).
+					by: group.read_only ? null : elsewhere(entry.owner?.machine, group.machine),
 					entry
 				}))
 			)
@@ -108,7 +111,7 @@
 				<p class="hint">Nothing needs you right now.</p>
 			{:else}
 				<ol>
-					{#each queue as { workspace, machine, entry } (`${workspace}/${entry.id}`)}
+					{#each queue as { workspace, machine, by, entry } (`${workspace}/${entry.id}`)}
 						<!-- Each opens the entry over its place on the map, so Back shows where it is. -->
 						<li
 							data-place={placeKey(workspace, entry.id)}
@@ -121,7 +124,7 @@
 							>
 								<span class="meta">
 									<span class="ws">
-										{nameOf(workspace)}{#if machine}&nbsp;· {machine}{/if}
+										{nameOf(workspace)}{#if machine ?? by}&nbsp;· {machine ?? by}{/if}
 									</span>
 									<span class="id">{entry.id}</span>
 									<RelativeTime iso={entry.updated_at} />

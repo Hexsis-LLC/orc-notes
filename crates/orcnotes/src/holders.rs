@@ -340,6 +340,47 @@ impl Holdings {
         }))
     }
 
+    /// The machines a workspace is shared with, for the app, which shows it
+    /// as `holder`'s (sync-service FR-042): every machine that links it but
+    /// the holder, under any identity it had, the owning machine first; or
+    /// `None` for one no other machine links.
+    pub fn shared_with(
+        &self,
+        conn: &rusqlite::Connection,
+        holder: &Holder,
+        workspace_id: i64,
+    ) -> Result<Option<Vec<Machine>>> {
+        use orcnotes_core::sync::identity;
+        let Some(linked) = self.linked(conn, holder, workspace_id)? else {
+            return Ok(None);
+        };
+        let mut seen = Vec::new();
+        if let Some(holds) = self.machine_of(holder) {
+            seen.push(identity::current_of(conn, &holds.id)?);
+        }
+        let mut machines = Vec::new();
+        for mut machine in linked.machines {
+            let now = identity::current_of(conn, &machine.id)?;
+            if seen.contains(&now) {
+                continue;
+            }
+            // One the service no longer lists, as this database last knew it.
+            if machine.name == machine.id {
+                let known: Option<String> = conn
+                    .query_row(
+                        "SELECT name FROM machines WHERE gid = ?1 ORDER BY id DESC LIMIT 1",
+                        [&machine.id],
+                        |row| row.get(0),
+                    )
+                    .optional()?;
+                machine.name = known.unwrap_or(machine.name);
+            }
+            seen.push(now);
+            machines.push(machine);
+        }
+        Ok(Some(machines))
+    }
+
     /// The workspace named `name` in this machine's own database with the
     /// machines that link it, when other machines do: a linked workspace,
     /// whose references name its owning machine and resolve here

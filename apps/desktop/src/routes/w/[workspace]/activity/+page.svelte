@@ -3,12 +3,20 @@
 	import { page } from '$app/state';
 	import { api } from '$lib/api';
 	import { fieldName } from '$lib/components/entry/diff';
+	import { notFinal } from '$lib/components/entry/final';
+	import NotFinal from '$lib/components/entry/NotFinal.svelte';
 	import LoadMore from '$lib/components/feed/LoadMore.svelte';
 	import { pagedFeed } from '$lib/components/feed/paged.svelte';
+	import OnMachine from '$lib/components/OnMachine.svelte';
+	import { getWorkspace } from '$lib/components/workspace/context';
+	import { otherMachines } from '$lib/components/workspace/machines';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
 	import { setCurrentTarget } from '$lib/nav/current.svelte';
 
+	const context = getWorkspace();
 	let workspace = $derived(page.params.workspace ?? '');
+	/** Other machines' sessions here, whose names need room in the Session column (sync-service FR-042). */
+	let machines = $derived(otherMachines(context?.value));
 
 	// Every version written in the workspace, newest first, 100 at a time
 	// (FR-011). The sessions menu sets `?session=`.
@@ -38,7 +46,7 @@
 	}
 </script>
 
-<div class="feed">
+<div class={['feed', { named: Object.keys(machines).length > 0 }]}>
 	<div class="head" aria-hidden="true">
 		<span>ID</span><span>Entry</span><span>Changed</span><span class="session">Session</span><span
 			class="when"
@@ -63,10 +71,19 @@
 					<!-- opens() returns a resolved path. -->
 					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
 					<a class="title" href={opens(item.entry, item.version)}>
-						<span class="text">{item.title}</span><span class="v">v{item.version}</span>
+						<span class="text">{item.title}</span><span class="v">
+							v{item.version}
+						</span>{#if notFinal(context?.value, item)}<NotFinal />{/if}
 					</a>
 					<span class="clip changed">{item.changed.map(fieldName).join(', ')}</span>
-					<span class="clip session">{item.session}</span>
+					<span
+						class="clip session"
+						title={machines[item.session]
+							? `${item.session} on ${machines[item.session]}`
+							: undefined}
+					>
+						{item.session}<OnMachine machine={machines[item.session]} />
+					</span>
 					<span class="when"><RelativeTime iso={item.written_at} short /></span>
 				</li>
 			{/each}
@@ -89,6 +106,10 @@
 		min-height: 0;
 		overflow: auto;
 		padding-bottom: var(--space-6);
+	}
+	/* With another machine's sessions, Session has room for "s1 on Omarchy". */
+	.feed.named {
+		--activity-cols: 48px minmax(0, 1fr) minmax(0, 192px) clamp(160px, 20cqi, 208px) 56px;
 	}
 	.head,
 	.row {
@@ -216,6 +237,48 @@
 		.changed,
 		.session {
 			font: var(--type-meta);
+		}
+	}
+	/* Naming machines, the rows stack as soon as Session would go, so it
+	   stays: beside what changed, on as many lines as the machine's name
+	   takes. */
+	@container activity (max-width: 719.98px) {
+		.named .head {
+			display: none;
+		}
+		.named .row {
+			height: auto;
+			grid-template-columns: 48px minmax(0, 1fr) minmax(0, auto) auto;
+			grid-template-areas:
+				'id title title when'
+				'. changed session session';
+			row-gap: 2px;
+			padding-block: var(--space-2);
+		}
+		.named .id {
+			grid-area: id;
+		}
+		.named .title {
+			grid-area: title;
+		}
+		.named .when {
+			grid-area: when;
+		}
+		.named .changed,
+		.named .session {
+			align-self: start;
+			font: var(--type-meta);
+		}
+		.named .changed {
+			grid-area: changed;
+		}
+		.named .session {
+			grid-area: session;
+			display: block;
+			max-width: 50cqi;
+			text-align: right;
+			white-space: normal;
+			overflow-wrap: anywhere;
 		}
 	}
 </style>

@@ -2,14 +2,20 @@
 	An entry's versions (FR-014): each with its number, changed fields, acting
 	session, and time, a link to the entry as it was then, and a link to
 	compare it with the version before. A version that kept the human note
-	as it was says so (agent-friction FR-022).
+	as it was says so (agent-friction FR-022). In a shared workspace, one from
+	another machine names it, and one whose number may still change is marked
+	(sync-service FR-042).
 -->
 <script lang="ts">
 	import SessionLink from '../SessionLink.svelte';
 	import { resolve } from '$lib/nav/route';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
 	import Icon from '../Icon.svelte';
+	import OnMachine from '../OnMachine.svelte';
+	import { getWorkspace } from '../workspace/context';
 	import { fieldName } from './diff';
+	import { notFinal } from './final';
+	import NotFinal from './NotFinal.svelte';
 
 	let {
 		workspace,
@@ -25,9 +31,20 @@
 			session: string;
 			changed: string[];
 			human_note_unchanged?: boolean;
+			written_on?: string | null;
+			final?: boolean;
 		}[];
 		current?: number | null;
 	} = $props();
+
+	const context = getWorkspace();
+
+	/** The other machine that wrote `v`, in a shared workspace. */
+	function machineOf(v: (typeof versions)[number]): string | null {
+		const detail = context?.value;
+		if (!detail?.shared_with || !detail.machine) return null;
+		return v.written_on === detail.machine.name ? null : (v.written_on ?? null);
+	}
 
 	let newestFirst = $derived([...versions].reverse());
 
@@ -56,9 +73,12 @@
 					v{v.version}
 				</a>
 				<span class="main">
-					<span>{described(v)}</span>
+					<span class="what">
+						{described(v)}{#if notFinal(context?.value, v)}<NotFinal />{/if}
+					</span>
 					<span class="by">
-						<SessionLink {workspace} session={v.session} /> · <RelativeTime iso={v.written_at} />
+						<SessionLink {workspace} session={v.session} /><OnMachine machine={machineOf(v)} /> ·
+						<RelativeTime iso={v.written_at} />
 					</span>
 				</span>
 				{#if v.version > 1}
@@ -131,6 +151,12 @@
 		display: flex;
 		flex-direction: column;
 		min-width: 0;
+	}
+	.what {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0 var(--space-2);
 	}
 	.by {
 		font: var(--type-meta);

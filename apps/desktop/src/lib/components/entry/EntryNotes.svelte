@@ -10,6 +10,7 @@
 		entry,
 		session,
 		harness = null,
+		machine = null,
 		written = null,
 		requested = false,
 		focus = false,
@@ -21,6 +22,8 @@
 		entry: string;
 		session: string;
 		harness?: string | null;
+		/** The other machine its session runs on, by name. */
+		machine?: string | null;
 		written?: { version: number; at: string } | null;
 		requested?: boolean;
 		focus?: boolean;
@@ -29,7 +32,18 @@
 </script>
 
 <div class="notes">
-	<HumanNote {note} {workspace} {entry} {session} {harness} {written} {requested} {focus} {level} />
+	<HumanNote
+		{note}
+		{workspace}
+		{entry}
+		{session}
+		{harness}
+		{machine}
+		{written}
+		{requested}
+		{focus}
+		{level}
+	/>
 	<AgentNotes {body} collapsed={note !== null} />
 </div>
 

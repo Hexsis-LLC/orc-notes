@@ -196,6 +196,10 @@ export const api = {
 			sessions: Session[];
 			workflows: Workflow[];
 			reference: string;
+			/** The machine that holds it, or null for a machine that never connected. */
+			machine?: MachineRef | null;
+			/** The other machines it's shared with, or null when it isn't shared (sync-service FR-042). */
+			shared_with?: MachineRef[] | null;
 			held_on?: HeldOn;
 		}>('workspace', on(workspace)),
 	entries: (workspace: string, filter: Filter) =>
@@ -226,6 +230,9 @@ export const api = {
 				reason: string | null;
 				/** Whether the agent kept the human note as it was (agent-friction FR-022). */
 				human_note_unchanged?: boolean;
+				/** The machine that wrote it, by name, and whether its number is settled (sync-service FR-019). */
+				written_on?: string | null;
+				final?: boolean;
 			}[];
 		}>('history', { ...on(workspace), entry }),
 	version: (workspace: string, entry: string, version: number) =>
