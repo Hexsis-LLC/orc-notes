@@ -93,15 +93,22 @@ impl UnsentWrites {
 }
 
 /// The linked workspaces with a write waiting unsent in this machine's
-/// outbox, by global ID and name, which a fresh connect would drop; none
-/// when there's no database.
+/// outbox, by global ID and name, which a fresh connect would drop, and those
+/// with a share only the service this machine was on holds all of
+/// ([`orcnotes_core::sync::left::alone`]); none when there's no database.
 pub fn unsent_linked(files: &Files) -> Result<Vec<(String, String)>> {
     let database = files.dir().join(orcnotes_core::store::DATABASE_FILE);
     if !database.exists() {
         return Ok(Vec::new());
     }
     let store = orcnotes_core::Store::open(files.dir())?;
-    orcnotes_core::sync::snapshot::linked_unsent(store.connection())
+    let mut unsent = orcnotes_core::sync::snapshot::linked_unsent(store.connection())?;
+    for workspace in orcnotes_core::sync::left::alone(store.connection())? {
+        if !unsent.contains(&workspace) {
+            unsent.push(workspace);
+        }
+    }
+    Ok(unsent)
 }
 
 /// The deletes this machine recorded and hasn't sent: the service they wait
@@ -456,6 +463,18 @@ pub fn connect_with(
             store.connection(),
             writes.abandoned(),
         )?;
+        // Another service at the same address is known only once the token
+        // is used, and the share itself refuses it then.
+        let was = match &current.connection {
+            Some(removed) => Some(&removed.service.url),
+            None => current
+                .last_disconnect
+                .as_ref()
+                .map(|last| &last.service_url),
+        };
+        if was.is_some_and(|was| was != url.as_str()) {
+            orcnotes_core::sync::snapshot::refuse_alone(store.connection(), writes.abandoned())?;
+        }
     }
     let planned = preview(files)?;
     let nothing = planned.workspaces.is_empty()

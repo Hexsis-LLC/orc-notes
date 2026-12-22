@@ -831,15 +831,13 @@ pub fn remove_received(conn: &Connection, gid: &str) -> Result<()> {
 
 /// What [`remove_rows`] does with the workspace's sync conflicts.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Conflicts {
+enum Conflicts {
     Remove,
     /// Keeps those from an earlier sync service (`seq` below zero), which
     /// a replacement keeps listed (the owner's "Settle first"), and those
     /// settled on this one, which no share carries (round 14 of #268's
     /// review, M-A).
     KeepEarlierServiceAndSettled,
-    /// Keeps every one, as this machine's own share put back does.
-    Keep,
 }
 
 /// Removes every row of the workspace `workspace` that a snapshot carries,
@@ -871,7 +869,6 @@ fn remove_rows(conn: &Connection, workspace: i64, conflicts: Conflicts) -> Resul
               WHERE workspace_id = ?1 AND seq >= 0 AND settled_at IS NULL",
             [workspace],
         )?,
-        Conflicts::Keep => 0,
     };
     for (name, select) in TABLES.iter().rev() {
         if *name == "machines" {
@@ -887,23 +884,16 @@ fn remove_rows(conn: &Connection, workspace: i64, conflicts: Conflicts) -> Resul
 }
 
 /// The sync conflicts of the workspace `workspace` that a replacement
-/// keeps, as `conflicts` says, each by its row ID and its session's global
-/// ID.
-fn kept_conflicts(
-    conn: &Connection,
-    workspace: i64,
-    conflicts: Conflicts,
-) -> Result<Vec<(i64, Option<String>)>> {
+/// keeps ([`Conflicts::KeepEarlierServiceAndSettled`]), each by its row ID
+/// and its session's global ID.
+fn kept_conflicts(conn: &Connection, workspace: i64) -> Result<Vec<(i64, Option<String>)>> {
     let mut stmt = conn.prepare(
         "SELECT c.id, s.gid FROM sync_conflicts c
            LEFT JOIN sessions s ON s.id = c.session_id
-          WHERE c.workspace_id = ?1 AND (?2 OR c.seq < 0 OR c.settled_at IS NOT NULL)",
+          WHERE c.workspace_id = ?1 AND (c.seq < 0 OR c.settled_at IS NOT NULL)",
     )?;
-    let every = conflicts == Conflicts::Keep;
     Ok(stmt
-        .query_map(rusqlite::params![workspace, every], |row| {
-            Ok((row.get(0)?, row.get(1)?))
-        })?
+        .query_map([workspace], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?)
 }
 
@@ -940,9 +930,8 @@ pub fn replace_received(conn: &Connection, snapshot: &WorkspaceSnapshot) -> Resu
     };
     let kept = match found {
         Some((workspace, Some(_))) => {
-            let conflicts = Conflicts::KeepEarlierServiceAndSettled;
-            let kept = kept_conflicts(conn, workspace, conflicts)?;
-            remove_rows(conn, workspace, conflicts)?;
+            let kept = kept_conflicts(conn, workspace)?;
+            remove_rows(conn, workspace, Conflicts::KeepEarlierServiceAndSettled)?;
             kept
         }
         _ => Vec::new(),
@@ -981,15 +970,6 @@ pub struct Lacked {
 /// held that the snapshot lacks is counted first. A snapshot that [`check`]
 /// refuses fails the write, so nothing is removed.
 pub fn replace(conn: &Connection, snapshot: &WorkspaceSnapshot) -> Result<Lacked> {
-    replace_keeping(conn, snapshot, Conflicts::KeepEarlierServiceAndSettled)
-}
-
-/// [`replace`], keeping the sync conflicts `conflicts` says.
-fn replace_keeping(
-    conn: &Connection,
-    snapshot: &WorkspaceSnapshot,
-    conflicts: Conflicts,
-) -> Result<Lacked> {
     let gid = snapshot
         .workspace_gid()
         .map(str::to_owned)
@@ -1035,8 +1015,8 @@ fn replace_keeping(
     // share carries only the unsettled, so a machine that settled one while
     // the returning machine was away, which that machine's catch-up settled
     // too, would hold no row of it (round 14 of #268's review, M-A).
-    let kept = kept_conflicts(conn, workspace, conflicts)?;
-    remove_rows(conn, workspace, conflicts)?;
+    let kept = kept_conflicts(conn, workspace)?;
+    remove_rows(conn, workspace, Conflicts::KeepEarlierServiceAndSettled)?;
     apply(conn, snapshot)?;
     keep_on(conn, &gid, &kept)?;
     // It stays linked here: its checkout is kept, and one this machine made
@@ -1057,14 +1037,8 @@ fn replace_keeping(
 /// [`replace`] with a state this machine held the workspace `gid` in before,
 /// keeping what isn't the service's to say: the links it has now, whether it
 /// was received, the numbers this machine gave out since, and the numbers its
-/// instructions had before (round 1 of PR #294's review). It keeps the sync
-/// conflicts `conflicts` says.
-pub(crate) fn put_back(
-    conn: &Connection,
-    gid: &str,
-    snapshot: &WorkspaceSnapshot,
-    conflicts: Conflicts,
-) -> Result<()> {
+/// instructions had before (round 1 of PR #294's review).
+pub(crate) fn put_back(conn: &Connection, gid: &str, snapshot: &WorkspaceSnapshot) -> Result<()> {
     for (kept, rows) in [
         ("row", "SELECT * FROM workspaces WHERE gid = ?1"),
         (
@@ -1085,7 +1059,7 @@ pub(crate) fn put_back(
             [gid],
         )?;
     }
-    replace_keeping(conn, snapshot, conflicts)?;
+    replace(conn, snapshot)?;
     for sql in [
         "UPDATE workspaces SET received_at = k.received_at,
                 next_entry_number = MAX(workspaces.next_entry_number, k.next_entry_number),
@@ -1103,27 +1077,6 @@ pub(crate) fn put_back(
         conn.execute(sql, [gid])?;
     }
     Ok(())
-}
-
-/// Puts this machine's own share `share` of the workspace `gid`, written by
-/// `writer`, back as the workspace, then merges into it what the workspace
-/// held ([`crate::sync::later::merge`]). Where both changed a value, the
-/// share's stays, so the next share of the workspace carries all it holds.
-pub(crate) fn bring_back(
-    conn: &Connection,
-    gid: &str,
-    share: &WorkspaceSnapshot,
-    writer: &crate::sync::scope::Machine,
-) -> Result<()> {
-    let id: i64 = conn.query_row("SELECT id FROM workspaces WHERE gid = ?1", [gid], |row| {
-        row.get(0)
-    })?;
-    let held = take(conn, id)?;
-    let conflicts = kept_conflicts(conn, id, Conflicts::Keep)?;
-    put_back(conn, gid, share, Conflicts::Keep)?;
-    crate::sync::later::merge(conn, &held, writer, crate::sync::later::PUT_BACK)?;
-    // Onto the sessions the merge brought too.
-    keep_on(conn, gid, &conflicts)
 }
 
 /// Whether this machine holds anything of the workspace `snapshot` is of
@@ -1642,7 +1595,34 @@ pub fn linked_unsent(conn: &Connection) -> Result<Vec<(String, String)>> {
 /// it, and the other machines that hold the workspace never get it
 /// (sync-service FR-041).
 pub fn refuse_linked_unsent(conn: &Connection, abandoned: &[String]) -> Result<()> {
-    let names: Vec<String> = linked_unsent(conn)?
+    refuse_unsent(linked_unsent(conn)?, abandoned, |names| {
+        format!(
+            "writes to the linked workspaces {names} haven't reached the service this machine was on, and this connect, which makes it a new machine there or moves it to another service, would drop them, so the other machines holding those workspaces would never get them; nothing was shared or changed. Only the user can drop them: don't do it yourself, ask the user whether to run the connect again with `--abandon-unsent` in their own terminal"
+        )
+    })
+}
+
+/// `SYNC_LINKED_UNSENT` when a linked workspace whose global ID isn't in
+/// `abandoned` doesn't hold all of a share of this machine's that the service
+/// it was on has ([`crate::sync::left::alone`]): on another service nobody
+/// can settle it (the owner's "Settle first", for a machine that left sync).
+pub fn refuse_alone(conn: &Connection, abandoned: &[String]) -> Result<()> {
+    let found = crate::sync::left::alone(conn)?;
+    refuse_unsent(found, abandoned, |names| {
+        format!(
+            "what this machine wrote to the linked workspaces {names} while it was out of sync before reached the service it was on, but isn't settled there, and the workspaces here don't hold all of it, so another service would never get the rest; nothing was shared or changed. If that service is still there, connect to it again, run `orcnotes sync now`, settle the conflict `orcnotes sync show` lists there, run `orcnotes sync now` again to send the settle, then connect to this one. If it's gone, only the user can go ahead without the rest, which then stays only in the backup taken first: don't do it yourself, ask the user whether to run the connect again with `--abandon-unsent` in their own terminal"
+        )
+    })
+}
+
+/// `SYNC_LINKED_UNSENT`, saying `why` of the names of those of the workspaces
+/// `found`, by global ID and name, that `abandoned` lacks, if any.
+fn refuse_unsent(
+    found: Vec<(String, String)>,
+    abandoned: &[String],
+    why: impl Fn(&str) -> String,
+) -> Result<()> {
+    let names: Vec<String> = found
         .into_iter()
         .filter(|(gid, _)| !abandoned.contains(gid))
         .map(|(_, name)| name)
@@ -1650,18 +1630,16 @@ pub fn refuse_linked_unsent(conn: &Connection, abandoned: &[String]) -> Result<(
     if names.is_empty() {
         return Ok(());
     }
-    Err(Error::new(
-        ErrorCode::SyncLinkedUnsent,
-        format!(
-            "writes to the linked workspaces {} haven't reached the service this machine was on, and this connect, which makes it a new machine there or moves it to another service, would drop them, so the other machines holding those workspaces would never get them; nothing was shared or changed. Only the user can drop them: don't do it yourself, ask the user whether to run the connect again with `--abandon-unsent` in their own terminal",
-            names.iter().map(|name| format!("'{name}'")).collect::<Vec<_>>().join(", ")
+    let quoted: Vec<String> = names.iter().map(|name| format!("'{name}'")).collect();
+    Err(
+        Error::new(ErrorCode::SyncLinkedUnsent, why(&quoted.join(", "))).with_details(
+            serde_json::json!({
+                "workspaces": names,
+                "step": "connect",
+                "token_used": false,
+            }),
         ),
     )
-    .with_details(serde_json::json!({
-        "workspaces": names,
-        "step": "connect",
-        "token_used": false,
-    })))
 }
 
 /// The workspaces, by global ID, this machine shared with `service`, as
@@ -2107,7 +2085,8 @@ pub fn share_all_abandoning(
     // the database is backed up first, as a renumbering is (the final review
     // of #245, L2).
     let fresh = *backlog == crate::sync::outbox::Backlog::Fresh;
-    // So is a share that can't go back into its workspace, which is dropped.
+    // So is a share that can't go back into its workspace, which is dropped,
+    // or stays behind on the service it reached.
     let abandon_backup = if fresh
         && (!taken_back(
             store.connection(),
@@ -2116,7 +2095,9 @@ pub fn share_all_abandoning(
             abandoned_unsent,
         )?
         .is_empty()
-            || crate::sync::left::any_unsent(store.connection())?)
+            || crate::sync::left::any_unsent(store.connection())?
+            || !abandoned_unsent.is_empty()
+                && !crate::sync::left::alone(store.connection())?.is_empty())
     {
         Some(store.back_up("abandon")?)
     } else {
@@ -2168,6 +2149,13 @@ pub fn share_all_abandoning(
         if fresh {
             refuse_unsent_deletes(tx, &dir, abandoned)?;
             refuse_linked_unsent(tx, abandoned_unsent)?;
+            if tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM sync_state WHERE key = ?1 AND value <> ?2)",
+                [ORDER_SERVICE_KEY, service],
+                |row| row.get(0),
+            )? {
+                refuse_alone(tx, abandoned_unsent)?;
+            }
             let taken = taken_back(tx, service, &writer.this.gid, abandoned_unsent)?;
             if !taken.is_empty() && abandon_backup.is_none() {
                 return Err(Error::new(

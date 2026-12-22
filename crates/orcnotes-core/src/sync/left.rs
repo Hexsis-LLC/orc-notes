@@ -17,7 +17,7 @@
 
 use crate::error::Result;
 use crate::sync::operation::{Envelope, Operation, WorkspaceSnapshot};
-use crate::sync::{links, outbox, scope, snapshot, switch, undo};
+use crate::sync::{later, links, outbox, scope, snapshot, switch, undo};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -39,9 +39,13 @@ pub struct Left {
     /// The workspace as this machine held it, when that isn't `base`.
     held: Option<WorkspaceSnapshot>,
     /// Whether the workspace holds shares of this machine's put back
-    /// ([`keep`]), which the service has.
+    /// ([`keep`]).
     #[serde(default)]
     put_back: bool,
+    /// Whether a share the service has holds what the workspace doesn't
+    /// ([`alone`]).
+    #[serde(default)]
+    alone: bool,
 }
 
 impl Left {
@@ -76,7 +80,11 @@ fn open_shares(conn: &Connection, gid: &str) -> Result<Vec<(Envelope, bool)>> {
     let last = switch::last(conn, gid)?;
     let mut open = Vec::new();
     for (op, sent) in rows {
-        let envelope = outbox::whole(conn, &op)?;
+        // One whose unsent parts a connect or a leave dropped can't be put back
+        // together. Its sent parts stay in the outbox.
+        let Ok(envelope) = outbox::whole(conn, &op) else {
+            continue;
+        };
         if let Operation::WorkspaceSnapshot(body) = &envelope.operation
             && body.args.left.as_ref() == Some(&last)
         {
@@ -100,23 +108,46 @@ pub fn any_unsent(conn: &Connection) -> Result<bool> {
     )?)
 }
 
-/// Puts the shares `open` ([`open_shares`]) back into the workspace `gid`,
-/// which holds what they do from now on. One the service doesn't have goes
-/// from the outbox, since the next share carries it.
-fn put_back(conn: &Connection, gid: &str, open: &[(Envelope, bool)]) -> Result<()> {
+/// Merges this machine's own share `envelope` into the workspace, as a redo
+/// would, and returns what the share alone still holds. An error where any
+/// of it can't go in, or can't be told: the caller takes all of it back.
+fn merge(conn: &Connection, envelope: &Envelope) -> Result<Vec<String>> {
+    let Operation::WorkspaceSnapshot(body) = &envelope.operation else {
+        return Ok(Vec::new());
+    };
+    let mut share = body.args.clone();
+    snapshot::migrate(&mut share, envelope.schema)?;
+    let writer = scope::Machine {
+        gid: envelope.machine.clone(),
+        name: body.writer.name.clone(),
+        slot: body.writer.slot,
+    };
+    let alone = later::merge(conn, &share, &writer, later::PUT_BACK)?;
+    let broken = "SELECT EXISTS (SELECT 1 FROM pragma_foreign_key_check)";
+    if conn.query_row(broken, [], |row| row.get(0))? {
+        return Err(snapshot::refused("the workspace names what it replaces"));
+    }
+    Ok(alone)
+}
+
+/// Puts the shares `open` ([`open_shares`]) back into the workspace, each on
+/// its own, and keeps `left`'s account of them. One that goes in whole and
+/// the service doesn't have goes from the outbox, since the next share
+/// carries it.
+fn put_back(conn: &Connection, open: &[(Envelope, bool)], left: &mut Left) -> Result<()> {
+    let mut unsent = false;
     for (envelope, sent) in open {
-        let Operation::WorkspaceSnapshot(body) = &envelope.operation else {
-            continue;
-        };
-        let mut share = body.args.clone();
-        snapshot::migrate(&mut share, envelope.schema)?;
-        let writer = scope::Machine {
-            gid: envelope.machine.clone(),
-            name: body.writer.name.clone(),
-            slot: body.writer.slot,
-        };
-        snapshot::bring_back(conn, gid, &share, &writer)?;
-        if !sent {
+        conn.execute_batch("SAVEPOINT orcnotes_left")?;
+        let merged = merge(conn, envelope);
+        if merged.is_err() {
+            conn.execute_batch("ROLLBACK TO orcnotes_left")?;
+        }
+        conn.execute_batch("RELEASE orcnotes_left")?;
+        left.put_back |= merged.is_ok();
+        unsent |= merged.is_ok() && !sent;
+        let whole = merged.is_ok_and(|alone| alone.is_empty());
+        left.alone |= *sent && !whole;
+        if whole && !sent {
             conn.execute(
                 "DELETE FROM sync_outbox WHERE sent_at IS NULL
                     AND (op = ?1 OR json_extract(envelope, '$.body.of') = ?1)",
@@ -124,7 +155,31 @@ fn put_back(conn: &Connection, gid: &str, open: &[(Envelope, bool)]) -> Result<(
             )?;
         }
     }
+    // What the service has already needs no other share.
+    if left.put_back && !unsent {
+        let held = snapshot::take_by_gid(conn, &left.workspace)?;
+        left.held = (held.tables != left.base.tables).then_some(held);
+    }
     Ok(())
+}
+
+/// The workspaces, by global ID and name, with a share of this machine's the
+/// service has, nobody has settled, and the workspace doesn't hold all of:
+/// only a conflict of that service has the rest. As this machine would leave
+/// now, where it hasn't yet.
+pub fn alone(conn: &Connection) -> Result<Vec<(String, String)>> {
+    conn.execute_batch("SAVEPOINT orcnotes_alone")?;
+    let found = keep(conn).and_then(|()| {
+        let named = "SELECT w.gid, w.name FROM workspaces w JOIN sync_state s
+                         ON s.key = ?1 || w.gid AND json_extract(s.value, '$.alone')
+                      ORDER BY w.id";
+        Ok(conn
+            .prepare(named)?
+            .query_map([PREFIX], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?)
+    });
+    conn.execute_batch("ROLLBACK TO orcnotes_alone; RELEASE orcnotes_alone")?;
+    found
 }
 
 /// Keeps each workspace linked here as this machine leaves sync, in the
@@ -138,8 +193,10 @@ fn put_back(conn: &Connection, gid: &str, open: &[(Envelope, bool)]) -> Result<(
 /// has settled then go back into the workspace ([`open_shares`]): it may
 /// never join a service again, or only another one, where no share still
 /// unsent and no conflict of this service can be settled (round 1 of PR
-/// #294's review). One that can't go back stays in the outbox, and a fresh
-/// connect asks before it drops it.
+/// #294's review). Each goes into the workspace as a redo would, so nothing
+/// the workspace holds goes (round 2 of that review). One that can't go in
+/// whole stays as it is: unsent, in the outbox, or an unsettled conflict on
+/// the service, and either way a connect that would lose it is refused.
 pub fn keep(conn: &Connection) -> Result<()> {
     let workspaces: Vec<(i64, String)> = conn
         .prepare("SELECT id, gid FROM workspaces ORDER BY id")?
@@ -164,26 +221,16 @@ pub fn keep(conn: &Connection) -> Result<()> {
             continue;
         };
         let open = open_shares(conn, &gid)?;
-        conn.execute_batch("SAVEPOINT orcnotes_left")?;
-        let put_back = !open.is_empty() && put_back(conn, &gid, &open).is_ok();
-        if !put_back {
-            conn.execute_batch("ROLLBACK TO orcnotes_left")?;
-        }
-        conn.execute_batch("RELEASE orcnotes_left")?;
-        // What the service has already needs no other share.
-        let held = if put_back && open.iter().all(|(_, sent)| *sent) {
-            snapshot::take_by_gid(conn, &gid)?
-        } else {
-            held
-        };
-        let left = Left {
+        let mut left = Left {
             switch: switch::last(conn, &gid)?,
             schema: crate::schema::SCHEMA_VERSION,
             held: (held.tables != base.tables).then_some(held),
             base,
-            put_back,
+            put_back: false,
+            alone: false,
             workspace: gid,
         };
+        put_back(conn, &open, &mut left)?;
         conn.execute(
             "INSERT INTO sync_state (key, value) VALUES (?1, ?2)",
             params![
@@ -281,8 +328,7 @@ pub fn restore(conn: &Connection, left: &Left) -> Result<Vec<undo::Unconfirmed>>
     for conflict in &left.base.conflicts {
         conn.execute("DELETE FROM sync_conflicts WHERE op = ?1", [&conflict.op])?;
     }
-    let conflicts = snapshot::Conflicts::KeepEarlierServiceAndSettled;
-    snapshot::put_back(conn, gid, &left.base, conflicts)?;
+    snapshot::put_back(conn, gid, &left.base)?;
     // Their undo logs name rows the kept state replaced.
     for op in &unconfirmed {
         conn.execute("DELETE FROM sync_undo WHERE op = ?1", [&op.op])?;
