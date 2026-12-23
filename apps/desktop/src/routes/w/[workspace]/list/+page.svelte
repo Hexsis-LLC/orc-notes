@@ -11,6 +11,7 @@
 	import { setCrumbs, setCurrentTarget } from '$lib/nav/current.svelte';
 	import { chainTo, childrenLineage, type Link } from '$lib/nav/lineage';
 	import { filterFromParams, filterToSearch } from '$lib/nav/filter';
+	import { nameOf } from '$lib/nav/machine';
 
 	const workspace = getWorkspace();
 	let name = $derived(page.params.workspace ?? '');
@@ -55,7 +56,7 @@
 		const chain = chainTo(parent, (id) => links[id]);
 		return chain.length > 0
 			? childrenLineage(name, chain, 'list')
-			: [{ label: name }, { label: 'List' }, { id: parent, label: '' }];
+			: [{ label: nameOf(name) }, { label: 'List' }, { id: parent, label: '' }];
 	});
 
 	let entries = $derived(result.value?.entries ?? []);

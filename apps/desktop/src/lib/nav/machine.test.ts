@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { keyFor, nameOf, splitKey, toInternal, toVisible, workspaceKey } from './machine';
+import {
+	keyFor,
+	machineOf,
+	nameOf,
+	splitKey,
+	toInternal,
+	toVisible,
+	workspaceKey
+} from './machine';
 
 const MAC = '0193a1b2-0000-7000-8000-0000000000aa';
 
@@ -28,6 +36,10 @@ describe("Given another machine's workspace", () => {
 		expect(toInternal(`/m/${MAC}/w/ai-share/entry/e12`)).toBe(`/w/ai-share@${MAC}/entry/e12`);
 	});
 
+	it('Then the path seen names the machine', () => {
+		expect(machineOf(`/m/${MAC}/w/ai-share/entry/e12`)).toBe(MAC);
+	});
+
 	it("Then a read-only card's key names its machine", () => {
 		expect(keyFor({ name: 'ai-share', read_only: true, machine: { id: MAC } })).toBe(
 			`ai-share@${MAC}`
@@ -42,6 +54,10 @@ describe("Given this machine's workspace", () => {
 
 	it('Then its route is seen as it is', () => {
 		expect(toVisible('/w/ai-share/entry/e12')).toBe('/w/ai-share/entry/e12');
+	});
+
+	it('Then its path names no machine', () => {
+		expect(machineOf('/w/ai-share/entry/e12')).toBeNull();
 	});
 
 	it('Then no path is rerouted', () => {

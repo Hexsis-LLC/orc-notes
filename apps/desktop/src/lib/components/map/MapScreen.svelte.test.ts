@@ -36,7 +36,8 @@ const everything = [
 async function show(
 	map: MapResult,
 	scope: { session?: string; entry?: string },
-	filter: Filter = {}
+	filter: Filter = {},
+	workspace = 'ws'
 ) {
 	mockBackend({
 		map: () => map,
@@ -51,7 +52,7 @@ async function show(
 		}
 	});
 	render(MapScreen, {
-		props: { workspace: 'ws', scope, filter, path: '/w/ws/map' },
+		props: { workspace, scope, filter, path: '/w/ws/map' },
 		context: context()
 	});
 	await settle();
@@ -210,5 +211,15 @@ describe("Given session s1's map", () => {
 				'/w/ws/session/s1/overview'
 			);
 		});
+	});
+});
+
+describe("Given another machine's workspace", () => {
+	afterEach(() => clearMocks());
+
+	it('When its map shows, then its label names the workspace without its machine', async () => {
+		await show(chainSession, {}, {}, 'ws@id-omarchy');
+
+		expect(screen.getAllByRole('region', { name: 'Workspace map: ws' })).not.toEqual([]);
 	});
 });

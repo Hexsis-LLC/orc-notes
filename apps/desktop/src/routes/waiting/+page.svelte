@@ -137,6 +137,7 @@
 										{body}
 										workspace={group.workspace}
 										entry={summary.id}
+										machine={group.machine}
 										session={summary.session}
 										harness={group.harnesses[summary.session] ?? null}
 										level={4}

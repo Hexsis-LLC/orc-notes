@@ -4,7 +4,10 @@
 
 mod support;
 
+use orcnotes_core::Store;
 use orcnotes_core::sync::settings::{Connection, Files, Machine, Service, Settings};
+use orcnotes_core::types::Reason;
+use orcnotes_core::{session, workspace};
 use orcnotes_desktop::commands::{self, TargetArgs};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -387,6 +390,57 @@ mod given_a_copy_of_the_mac_whose_ws_the_mac_deleted {
             listed["deleted"],
             json!([{ "workspace": "ws", "machine": MAC, "deleted_at": "2026-12-08T10:00:00.000Z" }])
         );
+    }
+}
+
+/// A copy of the Mac whose `ws` the Mac renamed to `renamed`, while this
+/// machine keeps its own `ws`.
+fn with_the_macs_ws_renamed() -> Seeded {
+    let seeded = with_a_copy_of_the_mac();
+    let copy = orcnotes::copies::copy_dir(seeded.dir.path(), MAC);
+    Store::open(&copy)
+        .unwrap()
+        .write(|tx| {
+            let ws = workspace::find_by_name(tx, "ws")?;
+            let s1 = session::find(tx, &ws, "s1")?;
+            workspace::rename(tx, &ws, &s1, "renamed", &Reason::new("Clearer", "reason")?)
+        })
+        .unwrap();
+    seeded
+}
+
+// The app follows this refusal to the new name on the same machine
+// (apps/desktop/src/lib/nav/open.ts, issue #327).
+mod given_a_copy_of_the_mac_whose_ws_the_mac_renamed_beside_this_machines_own_ws {
+    use super::*;
+
+    #[test]
+    fn when_a_reference_naming_the_mac_and_the_former_name_is_opened_then_it_is_refused_as_renamed()
+    {
+        let seeded = with_the_macs_ws_renamed();
+
+        let refused =
+            commands::resolve_reference(&seeded.state, "orcnotes://mac@ws/entry/e1").unwrap_err();
+
+        let details = refused.details.unwrap_or_default();
+        assert_eq!(
+            (
+                refused.code.as_str(),
+                &details["workspace"],
+                &details["now"]
+            ),
+            ("WORKSPACE_RENAMED", &json!("ws"), &json!("renamed"))
+        );
+    }
+
+    #[test]
+    fn when_a_reference_naming_the_mac_and_the_new_name_is_opened_then_it_routes_to_the_copy() {
+        let seeded = with_the_macs_ws_renamed();
+
+        let resolved =
+            commands::resolve_reference(&seeded.state, "orcnotes://mac@renamed/entry/e1").unwrap();
+
+        assert_eq!(resolved["route"], format!("/m/{MAC}/w/renamed/entry/e1"));
     }
 }
 
