@@ -180,6 +180,10 @@ A machine whose own database, `orcnotes.db`, was restored from an earlier backup
 
 The machine syncs again, as a new machine, and shares its workspaces as they are in the restored database, with what it wrote since.
 
+A workspace you deleted after the backup comes back on that machine only. The service still holds the delete, so nothing written in the workspace reaches your other machines, though the machine says it was sent. To delete it there again, do it before the machine connects: once `orcnotes sync status` has noticed the removal, run `orcnotes sync disconnect --reason <text>`, then `orcnotes workspace delete <name>` in your own terminal, then connect. Only you can delete it, so an agent following these steps should ask you whether to before it connects.
+
+Once the machine has connected again, don't rename or delete a workspace it had shared before: the machine or the service refuses that with `WORKSPACE_ON_OTHER_MACHINE`, and when it's the service, everything the machine writes after it waits too. Do either before it connects, the same way.
+
 Your other machines keep what it had sent before, read-only, under its old ID. To read what the backup lacks, run `orcnotes workspace list --all-machines` on one of them, which gives that ID, then a read with `--machine <id>`, such as `orcnotes entry list --machine <id> --workspace <name>`. Instructions the machine added after the backup stop applying on the other machines. A new global instruction on the restored machine can take the number of one it lost, and then isn't applied on the other machines ([#315](https://github.com/Hexsis-LLC/orc-notes/issues/315)): remove it on the restored machine and add it again, more than once if needed, so it gets a number that isn't taken.
 
 ## Upgrade

@@ -1003,6 +1003,63 @@ describe("Given a Sync now the service refused because this machine's database l
 	});
 });
 
+describe('Given a refused Sync now still showing on a machine that then reconnects', () => {
+	let status: SyncStatus;
+
+	beforeEach(async () => {
+		status = live();
+		mockBackend({
+			sync_status: () => status,
+			sync_now: () => {
+				throw {
+					code: 'SYNC_OPERATION_REFUSED',
+					message: 'refused (SEQ_CONFLICT)',
+					details: { service_code: 'SEQ_CONFLICT' }
+				};
+			},
+			sync_disconnect: () => (status = notConnected),
+			sync_connect: () => (status = live())
+		});
+		await show();
+		await userEvent.setup().click(screen.getByRole('button', { name: 'Sync now' }));
+		await settle();
+	});
+
+	afterEach(() => clearMocks());
+
+	/** The CLI connects or disconnects, and the page hears of it. */
+	async function changedInATerminal(changed: SyncStatus) {
+		status = changed;
+		await emit('sync-changed');
+		await settle();
+		flushSync();
+	}
+
+	it('When the app disconnects it and a terminal connects it then Sync now shows without the refusal', async () => {
+		await userEvent.setup().click(screen.getByRole('button', { name: 'Disconnect' }));
+		await settle();
+		await changedInATerminal(live());
+
+		expect(screen.getByRole('button', { name: 'Sync now' })).toBeTruthy();
+		expect(screen.queryByText(/remove this machine/)).toBeNull();
+	});
+
+	it('When a terminal disconnects it and the app connects it then Sync now shows without the refusal', async () => {
+		await changedInATerminal(notConnected);
+		const user = userEvent.setup();
+		await user.type(
+			screen.getByRole('textbox', { name: 'Service address' }),
+			'https://sync.example.com'
+		);
+		await user.type(screen.getByLabelText('Connect token'), 'ocs_connect_new');
+		await user.click(screen.getByRole('button', { name: 'Connect' }));
+		await settle();
+
+		expect(screen.getByRole('button', { name: 'Sync now' })).toBeTruthy();
+		expect(screen.queryByText(/remove this machine/)).toBeNull();
+	});
+});
+
 describe('Given a Sync now the service refused because the admin removed this machine', () => {
 	let statusReads = 0;
 

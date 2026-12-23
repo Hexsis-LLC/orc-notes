@@ -190,6 +190,7 @@
 			);
 			token = '';
 			unsent = null;
+			synced = null;
 			toasts.show(`Connected as ${connected.connection?.machine.name ?? 'this machine'}`);
 			void status.refetch();
 		} catch (reason) {
@@ -242,7 +243,7 @@
 					case 'INVALID_OPERATION':
 						return "The sync service refused one of this machine's changes, which trying again won't fix: it's older than this version of Orc Notes and needs upgrading.";
 					case 'SEQ_CONFLICT':
-						return "The sync service refused one of this machine's changes, which trying again won't fix: this machine's database lacks changes it already sent, as after it's restored from an earlier backup. If you restored it, remove this machine in the sync service's web UI and add it again, then disconnect here and connect with its new token. That shares its workspaces again as they are here, and your other machines keep what it had sent before, read-only. If you didn't, please report it at https://github.com/Hexsis-LLC/orc-notes/issues, saying what this page shows.";
+						return "The sync service refused one of this machine's changes, which trying again won't fix: this machine's database lacks changes it already sent, as after it's restored from an earlier backup. If you restored it, remove this machine in the sync service's web UI and add it again, then disconnect here and connect with its new token. That shares its workspaces again as they are here, except any deleted after the backup, and your other machines keep what it had sent before, read-only. If you didn't, please report it at https://github.com/Hexsis-LLC/orc-notes/issues, saying what this page shows.";
 					default:
 						return "The sync service refused one of this machine's changes, which trying again won't fix: this machine and the service disagree about what this machine sent. Please report it at https://github.com/Hexsis-LLC/orc-notes/issues, saying what this page shows.";
 				}
@@ -275,6 +276,7 @@
 		try {
 			await api.syncDisconnect('Disconnected in the app’s Settings.', abandon);
 			unsent = null;
+			synced = null;
 			toasts.show('Disconnected from the sync service');
 			void status.refetch();
 		} catch (reason) {
