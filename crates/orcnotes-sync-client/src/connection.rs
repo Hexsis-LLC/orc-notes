@@ -5,6 +5,7 @@
 use crate::{Client, Failure, Hello, INTERACTIVE, ServiceUrl, Timeouts};
 use orcnotes_core::clock;
 use orcnotes_core::sync::outbox::Backlog;
+use orcnotes_core::sync::restored::{self, Restored};
 use orcnotes_core::sync::settings::{self, Connection, Disconnect, Files, Machine, Service};
 use orcnotes_core::sync::snapshot::Preview;
 use orcnotes_core::types::Reason;
@@ -33,6 +34,9 @@ pub struct Connected {
     /// The copy of the database it took before taking back the unsent writes
     /// a person abandoned (`--abandon-unsent`).
     pub abandon_backup: Option<std::path::PathBuf>,
+    /// What this machine had sent this service before that it no longer has,
+    /// as after its database was restored from an earlier backup.
+    pub restored: Option<Restored>,
 }
 
 /// What the person or agent agreed connecting may share and renumber.
@@ -611,8 +615,19 @@ pub fn connect_with(
         };
         return Err(used_up(&url, &error, kept));
     }
+    // The other machines' copies follow what a new identity shares, so what
+    // this machine lost since its earlier one sent it is said now.
+    let back = current
+        .stay()
+        .is_some_and(|stay| stay.service_id == connection.service.id);
+    let restored = if backlog == Backlog::Fresh && database.exists() {
+        compare_earlier(files, &connection, back, timeouts)?
+    } else {
+        None
+    };
     Ok(Connected {
         connection,
+        restored,
         shared: shared.workspaces,
         waiting_for_catch_up: shared.due,
         shared_machine: shared.machine,
@@ -620,6 +635,30 @@ pub fn connect_with(
         backup: shared.backup,
         abandon_backup: shared.abandon_backup,
     })
+}
+
+/// What this machine had sent under its earlier identities on the service it
+/// just connected to that it no longer has. `back` when it was on that
+/// service last, which a restored database may not know. A comparison the
+/// service didn't answer is left to the next `sync now`.
+fn compare_earlier(
+    files: &Files,
+    connection: &Connection,
+    back: bool,
+    timeouts: Timeouts,
+) -> Result<Option<Restored>> {
+    let mut store = orcnotes_core::Store::open(files.dir())?;
+    let former = orcnotes_core::sync::identity::former_on(
+        store.connection(),
+        &connection.service.id,
+        &connection.machine.id,
+    )?;
+    if former.is_empty() && !back || restored::links_any(store.connection())? {
+        return Ok(None);
+    }
+    store.write(restored::compare_later)?;
+    let _ = crate::restored::compare_earlier(files, timeouts);
+    restored::take_unsaid(&mut store)
 }
 
 /// What holds a switch from the service this machine is paused on, in the

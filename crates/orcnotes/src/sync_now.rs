@@ -5,6 +5,7 @@
 
 use crate::copies::{self, Retrying, Stopped};
 use orcnotes_core::sync::outbox;
+use orcnotes_core::sync::restored::{self, Restored};
 use orcnotes_core::sync::settings::{self, Files};
 use orcnotes_core::{Error, ErrorCode, Result};
 use orcnotes_sync_client::send::{self, State};
@@ -38,6 +39,10 @@ pub struct Synced {
     /// How many of this machine's sent operations it marked to send again,
     /// because the service no longer held them.
     pub resent: usize,
+    /// What it had sent before that its database no longer has, as after
+    /// it's restored from an earlier backup, when it shared its workspaces
+    /// again as they are here.
+    pub restored: Option<Restored>,
     /// The machines' names by ID, as the service last listed them, for the
     /// text.
     #[serde(skip)]
@@ -60,6 +65,9 @@ impl Synced {
                 self.resent,
                 operations(self.resent as u64)
             ));
+        }
+        if let Some(restored) = &self.restored {
+            text.push_str(&format!(" {}", restored.summary));
         }
         if self.rebuilt {
             text.push_str(" The sync service no longer held what this machine had seen, so it rebuilt its copies of the other machines.");
@@ -105,8 +113,11 @@ pub fn retrying_line(retrying: &Retrying) -> String {
 
 /// Sends every operation this machine queued, in sends of up to 100,
 /// ignoring the wait after a failed send, then fetches and applies every
-/// operation the service holds after this machine's cursor.
-pub fn sync_now(files: &Files, timeouts: Timeouts) -> Result<Synced> {
+/// operation the service holds after this machine's cursor. A machine whose
+/// database was restored from an earlier backup first shares its workspaces
+/// again, when `share_again`: that can add and renumber instructions, which
+/// only the CLI does (ADR 0007), so the app's refuses instead.
+pub fn sync_now(files: &Files, timeouts: Timeouts, share_again: bool) -> Result<Synced> {
     let current = files.read()?;
     let Some(connection) = current.connection else {
         let why = if current
@@ -141,16 +152,32 @@ pub fn sync_now(files: &Files, timeouts: Timeouts) -> Result<Synced> {
     crate::linked::rejoin(files.dir())?;
     // What the service lost, as after a restore from an earlier backup, is
     // sent again, even with nothing new queued (review round 2 of PR #101).
-    let resent = send::recover_lost(files, timeouts)
+    let send::Recovered { resent, held } = send::recover_lost(files, timeouts)
+        .map_err(|failure| refusal(files, &url, failure, None))?;
+    // What this machine's own database lost, as after a restore from an
+    // earlier backup, is shared again as it is here (issue #287).
+    let recover = |refused| {
+        orcnotes_sync_client::restored::recover(files, timeouts, held, refused, share_again)
+            .map_err(|failure| refusal(files, &url, failure, None))
+    };
+    let mut recovered = recover(false)?;
+    orcnotes_sync_client::restored::compare_earlier(files, timeouts)
         .map_err(|failure| refusal(files, &url, failure, None))?;
     // Read after what the service lost was marked unsent, so `sent` counts
     // each operation once (review round 3).
-    let waiting_before = waiting(files)?;
+    let mut waiting_before = waiting(files)?;
     let mut report;
     loop {
         let before = waiting(files)?;
         report = send::send(files, timeouts, true);
         if let Some(failure) = report.failure.take() {
+            // Writes made offline since the restore can take its count past
+            // what the service holds, so only the refusal shows it.
+            if !recovered && send::repeats(&failure) && recover(true)? {
+                recovered = true;
+                waiting_before = waiting(files)?;
+                continue;
+            }
             return Err(refusal(files, &url, failure, Some(report.waiting)));
         }
         if report.state != State::Queued || report.waiting == 0 || report.waiting >= before {
@@ -217,6 +244,7 @@ pub fn sync_now(files: &Files, timeouts: Timeouts) -> Result<Synced> {
         ignored: caught.ignored,
         rebuilt: caught.rebuilt,
         resent,
+        restored: restored::take_unsaid(&mut orcnotes_core::Store::open(files.dir())?)?,
         names: files
             .connection()?
             .map(|connection| {

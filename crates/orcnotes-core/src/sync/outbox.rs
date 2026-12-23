@@ -98,12 +98,17 @@ pub fn record_with_op(
     Ok(Some(envelope))
 }
 
+/// The `sync_state` key counting the `machine_seq` of the machine `machine`.
+pub(crate) fn count_key(machine: &str) -> String {
+    format!("machine_seq:{machine}")
+}
+
 /// The next `machine_seq` of the machine `machine`, counted per machine, so
 /// a machine with a new identity, as one removed and added again, starts
 /// at 1 with no gap.
 fn next_seq(tx: &Connection, machine: &str) -> Result<i64> {
     use rusqlite::OptionalExtension;
-    let key = format!("machine_seq:{machine}");
+    let key = count_key(machine);
     let next = tx
         .query_row(
             "SELECT CAST(value AS INTEGER) FROM sync_state WHERE key = ?1",
@@ -438,7 +443,7 @@ pub fn split_over(
         tx.execute(
             "UPDATE sync_state SET value = CAST(CAST(value AS INTEGER) + ?2 AS TEXT)
               WHERE key = ?1",
-            rusqlite::params![format!("machine_seq:{machine}"), count - 1],
+            rusqlite::params![count_key(machine), count - 1],
         )?;
         split += 1;
     }

@@ -480,6 +480,9 @@ mod given_an_unreadable_newest_operation_after_more_than_500 {
                FROM (SELECT id, uid FROM machines WHERE uid = '{omarchy_id}') m,
                     (SELECT kind, envelope, received_at FROM operations ORDER BY seq LIMIT 1) t;"
         ));
+        // Mac counted the 510 it "sent", so it isn't one restored from an
+        // earlier backup.
+        mac.sql("UPDATE sync_state SET value = '100510' WHERE key LIKE 'machine_seq:%'");
         (service, omarchy_id, mac)
     }
 

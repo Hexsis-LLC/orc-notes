@@ -902,6 +902,7 @@ function syncedNow(changes: Record<string, unknown> = {}) {
 		ignored: [],
 		rebuilt: false,
 		resent: 0,
+		restored: null,
 		summary: 'unused',
 		...changes
 	};
@@ -963,13 +964,72 @@ describe('Given a Sync now the service refused for an operation it doesn’t rea
 	});
 });
 
-describe('Given a Sync now the service refused for disagreeing about what was sent', () => {
+describe('Given a Sync now refused as the database was restored from an earlier backup', () => {
 	beforeEach(() =>
 		pressSyncNow(() => {
 			throw {
 				code: 'SYNC_OPERATION_REFUSED',
 				message: 'refused (SEQ_CONFLICT)',
 				details: { service_code: 'SEQ_CONFLICT' }
+			};
+		})
+	);
+
+	afterEach(() => clearMocks());
+
+	it('Then it names the command that syncs it again', () => {
+		expect(screen.getByText(/Run `orcnotes sync now` in a terminal/)).toBeTruthy();
+	});
+});
+
+describe('Given a machine restored from a backup that connects as a new machine', () => {
+	beforeEach(async () => {
+		let connected = false;
+		mockBackend({
+			sync_status: () => (connected ? live() : notConnected),
+			sync_connect: () => {
+				connected = true;
+				return { ...live(), restored: { summary: 'Its copies drop Lost.' } };
+			}
+		});
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('When it connects, then it says what it no longer has', async () => {
+		const user = userEvent.setup();
+		await user.type(
+			screen.getByRole('textbox', { name: 'Service address' }),
+			'https://sync.example.com'
+		);
+		await user.type(screen.getByLabelText('Connect token'), 'ocs_connect_abc');
+		await user.click(screen.getByRole('button', { name: 'Connect' }));
+		await settle();
+
+		expect(screen.getByText(/Its copies drop Lost\./)).toBeTruthy();
+	});
+});
+
+describe('Given a Sync now that found what the machine no longer has', () => {
+	beforeEach(() =>
+		pressSyncNow(() => syncedNow({ restored: { summary: 'Its copies drop Lost.' } }))
+	);
+
+	afterEach(() => clearMocks());
+
+	it('Then it says it', () => {
+		expect(screen.getByText(/Its copies drop Lost\./)).toBeTruthy();
+	});
+});
+
+describe('Given a Sync now the service refused for disagreeing about what was sent', () => {
+	beforeEach(() =>
+		pressSyncNow(() => {
+			throw {
+				code: 'SYNC_OPERATION_REFUSED',
+				message: 'refused (OP_CONFLICT)',
+				details: { service_code: 'OP_CONFLICT' }
 			};
 		})
 	);

@@ -17,6 +17,7 @@ pub mod locate;
 pub mod operation;
 pub mod outbox;
 pub mod receive;
+pub mod restored;
 pub mod scope;
 pub mod settings;
 pub mod snapshot;

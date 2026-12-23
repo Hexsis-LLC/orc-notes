@@ -1352,7 +1352,8 @@ pub fn sync_status(state: &AppState) -> CommandResult {
 /// fetches and applies the other machines' operations at once, through the
 /// same code as `orcnotes sync now`, and wakes a stream waiting to reconnect.
 /// What it did, `{ sent, received, applied, waiting, seq, stopped, summary }`,
-/// or why it couldn't.
+/// or why it couldn't. A machine restored from an earlier backup is refused:
+/// only the CLI's shares its workspaces again.
 pub fn sync_now(state: &AppState) -> CommandResult {
     // Sync now reads and writes the database, which would create or migrate
     // it: until the CLI has, it's refused as the worker waits, and a newer
@@ -1362,7 +1363,7 @@ pub fn sync_now(state: &AppState) -> CommandResult {
         return Err(CommandError::not_ready(&status));
     }
     let files = orcnotes_core::sync::settings::Files::in_dir(state.dir());
-    let synced = orcnotes::sync_now::sync_now(&files, orcnotes_sync_client::INTERACTIVE)?;
+    let synced = orcnotes::sync_now::sync_now(&files, orcnotes_sync_client::INTERACTIVE, false)?;
     state.sync().reconnect_now();
     let mut value = serde_json::to_value(&synced).map_err(orcnotes_core::Error::from)?;
     value["summary"] = Value::String(synced.summary());
@@ -1508,7 +1509,7 @@ pub fn sync_connect(
         machine,
         renumbered: renumber,
     };
-    orcnotes_sync_client::connection::connect(
+    let connected = orcnotes_sync_client::connection::connect(
         &files,
         url,
         token,
@@ -1519,7 +1520,9 @@ pub fn sync_connect(
         orcnotes_sync_client::connection::UnsentWrites::Refuse,
     )?;
     state.sync().settings_changed(true);
-    sync_status(state)
+    let mut status = sync_status(state)?;
+    status["restored"] = json!(connected.restored);
+    Ok(status)
 }
 
 /// Disconnects this machine, as `orcnotes sync disconnect` does, and tells

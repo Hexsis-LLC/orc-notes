@@ -395,7 +395,7 @@ fn machine_share(
 
 /// The key under which this machine records sharing its own global and
 /// harness instructions and policies with `service`.
-fn machine_shared_key(service: &str) -> String {
+pub(crate) fn machine_shared_key(service: &str) -> String {
     format!("shared:{service}:machine")
 }
 
@@ -1420,7 +1420,7 @@ pub fn mirror_machine(conn: &Connection, share: &MachineSnapshot) -> Result<()> 
 /// before the share's transaction, from a plan read outside it, since
 /// `VACUUM INTO` can't run inside one; an instruction added in between can
 /// bring a move that plan didn't have.
-fn ensure_backed_up(
+pub(crate) fn ensure_backed_up(
     renumbered: &[crate::instruction::Renumbered],
     backup: Option<&std::path::Path>,
 ) -> Result<()> {
@@ -2722,12 +2722,23 @@ fn share_operation(
 }
 
 /// The operation of the share `args`, written by `writer`.
-fn snapshot_operation(
+pub(crate) fn snapshot_operation(
     writer: &crate::sync::scope::Writer,
     args: WorkspaceSnapshot,
 ) -> crate::sync::operation::Operation {
-    use crate::sync::operation::{self, Body, MachineInfo, New, Operation, Writer};
-    let body = Body {
+    let body = share_body(writer, args);
+    let mut operation = crate::sync::operation::Operation::WorkspaceSnapshot(body);
+    operation.set_body_version();
+    operation
+}
+
+/// The body of a share of `args`, written by `writer`.
+pub(crate) fn share_body<T>(
+    writer: &crate::sync::scope::Writer,
+    args: T,
+) -> crate::sync::operation::Body<T> {
+    use crate::sync::operation::{self, Body, MachineInfo, New, Writer};
+    Body {
         scrubbed: None,
         v: operation::BODY_VERSION,
         session: None,
@@ -2749,10 +2760,7 @@ fn snapshot_operation(
         },
         expect: Default::default(),
         effects: Default::default(),
-    };
-    let mut operation = Operation::WorkspaceSnapshot(body);
-    operation.set_body_version();
-    operation
+    }
 }
 
 /// Records this machine's share of the workspace `id`, global ID `gid`, as

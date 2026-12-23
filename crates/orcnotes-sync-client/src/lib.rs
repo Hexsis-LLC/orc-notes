@@ -10,6 +10,7 @@
 
 mod budget;
 pub mod connection;
+pub mod restored;
 pub mod send;
 pub mod stream;
 

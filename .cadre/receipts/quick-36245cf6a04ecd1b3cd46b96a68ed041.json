@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-36245cf6a04ecd1b3cd46b96a68ed041",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "dd1588c6ca385a1e4aaa075469499fe8122484f1b2bcdbfd632f0ab5981f7273",
+  "baseCommit": "c58c0659c59da11cee448aa096c28be94d507254",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/restored-backup-syncs-again.json",
+      "sha256": "d69fe86e53dfd975ec329b84794f1055a4c9c5c012765cade3d06f52b56c7b70"
+    }
+  ]
+}

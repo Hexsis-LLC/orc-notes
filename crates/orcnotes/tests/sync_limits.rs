@@ -320,7 +320,7 @@ mod given_a_queued_operation_the_service_refuses {
 /// service holding another operation at this machine's `machine_seq`, says
 /// where to report it.
 #[test]
-fn given_a_queued_operation_the_service_holds_another_at_its_machine_seq_when_the_machine_syncs_now_then_the_refusal_names_where_to_report_it()
+fn given_a_queued_operation_naming_another_machine_when_the_machine_syncs_now_then_the_refusal_names_where_to_report_it()
  {
     let service = SyncService::start();
     let env = Env::new();
@@ -330,7 +330,7 @@ fn given_a_queued_operation_the_service_holds_another_at_its_machine_seq_when_th
     env.sql(
         "UPDATE sync_outbox
             SET sent_at = NULL, seq = NULL,
-                envelope = json_set(envelope, '$.op', '0193a1b2-0000-7000-8000-00000000abcd')
+                envelope = json_set(envelope, '$.machine', '0193a1b2-0000-7000-8000-00000000abcd')
           WHERE id = (SELECT MAX(id) FROM sync_outbox)",
     );
 

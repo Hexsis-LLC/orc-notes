@@ -1,0 +1,547 @@
+{
+  "schemaVersion": 1,
+  "quickId": "restored-backup-syncs-again",
+  "title": "Let a machine restored from an earlier backup sync its next write",
+  "intent": "First half of issue #287: after a machine's database is restored from an earlier backup, it syncs its next write. It shares its own unlinked workspaces and machine part again, whole, after what the sync service holds, and says what it had sent before that it no longer has. Client only; the service and 0.6.0 clients are unchanged.",
+  "outcome": "A machine whose `orcnotes.db` is restored from an earlier backup syncs again with `orcnotes sync now`. The service then holds more of the machine's operations than its database counted, which `hello`'s `machine_seq` or a `SEQ_CONFLICT` shows. The command fetches the machine's own operations, works out what its database lacks, counts on from what the service holds, and sends the machine's own part again whole: a `machine.snapshot`, then a `workspace.snapshot` of each of its own workspaces, with version 1 bodies. The newest share wins, so the other machines' read-only copies end as the restored machine is. `sync now` and `sync connect` return `restored`, null unless something was lost, and say each change the other machines' copies drop, the workspaces the others keep, the workspaces deleted after the backup that are back, and the instructions kept as removed or renumbered. A machine-level instruction added after the backup goes back in as removed, so it stops applying everywhere. A person's waiting deletes stay queued. An ordinary write on the machine stays queued and names `orcnotes sync now`; the app's Sync now refuses and names it too, because the recovery can renumber and add instructions, which the app never does. A machine removed and added again under a new identity makes the same comparison when it connects. Nothing is shared again while a workspace on the machine is linked. The sync service is unchanged. This is the first half of issue #287, which stays open for its second half.",
+  "acceptance": [
+    "A machine restored while online syncs its next write, and the other machine's copy ends with what the restored machine has.",
+    "Writes made offline after a restore, even enough to pass the service's count, reach the other machine's copy.",
+    "sync now names each change the other machines' copies drop and the workspaces shared again, once; after a failure partway, the next sync now still says it.",
+    "Two restores in a row, a move to another service and back, and a machine removed and added again, whether or not it left sync and wrote meanwhile, each end with the restored machine's work on the other machine.",
+    "A machine-level instruction added after the backup is kept as removed on both machines, and the restored machine says so.",
+    "A workspace made after the backup stays in the other machines' copies, and one deleted after it stays deleted there; the restored machine says which.",
+    "A refused write, and the app's Sync now, name `orcnotes sync now`, which recovers the machine.",
+    "A machine that lost nothing is told nothing of a restore.",
+    "The shares have version 1 bodies, as a first share has, and no sync service code changes."
+  ],
+  "affectedPaths": [
+    "apps/desktop/src-tauri/src/commands.rs",
+    "apps/desktop/src-tauri/tests/sync.rs",
+    "apps/desktop/src/lib/api/commands.ts",
+    "apps/desktop/src/lib/api/fixtures/index.ts",
+    "apps/desktop/src/lib/api/types.ts",
+    "apps/desktop/src/lib/components/settings/SyncSettings.svelte",
+    "apps/desktop/src/lib/components/settings/SyncSettings.svelte.test.ts",
+    "crates/orcnotes-core/src/sync/mod.rs",
+    "crates/orcnotes-core/src/sync/outbox.rs",
+    "crates/orcnotes-core/src/sync/restored.rs",
+    "crates/orcnotes-core/src/sync/snapshot.rs",
+    "crates/orcnotes-sync-client/src/connection.rs",
+    "crates/orcnotes-sync-client/src/lib.rs",
+    "crates/orcnotes-sync-client/src/restored.rs",
+    "crates/orcnotes-sync-client/src/send.rs",
+    "crates/orcnotes/src/commands/sync.rs",
+    "crates/orcnotes/src/sync_now.rs",
+    "crates/orcnotes/tests/contract.rs",
+    "crates/orcnotes/tests/restored_backup.rs",
+    "crates/orcnotes/tests/sync_limits.rs",
+    "crates/orcnotes/tests/sync_now.rs",
+    "docs/adr/0004-cli-output-contract.md",
+    "docs/adr/0015-sync-operations-and-ids.md",
+    "docs/design/desktop-app.md",
+    "docs/development/cli.md",
+    "docs/operations/sync-service.md",
+    "skills/orcnotes/SKILL.md"
+  ],
+  "verification": [
+    {
+      "check": "crates/orcnotes/tests/restored_backup.rs through the real CLI and sync service, with the fix switched off and then on",
+      "result": "passed",
+      "evidence": "Off: 22 of the 31 tests then written failed. On: all 32 pass."
+    },
+    {
+      "check": "The orcnotes suites that read sync now, sync connect, sending, shares, copies, identities, and deletes, among them sync_now, sync_send, sync_connect, sync_limits, contract, fresh_connect, copies, receive_delete, session_moves, linked_replay, removed_rows, workspace_link, sync_conflicts, same_service_return, operations, another_service, and replay",
+      "result": "passed",
+      "evidence": "All passed. One of replay's 22, which allows a catch-up 10 s, took 10.7 s while the Mac's load average was over 130, and passed three runs out of three alone. another_service ran in parts, because a time limit cut one run off: 823 of its 844 passed and 21 are ignored."
+    },
+    {
+      "check": "The orcnotes-core outbox, snapshot, share, identity, instruction slot, delete, and switch suites and unit tests, and every orcnotes-sync-client suite",
+      "result": "passed",
+      "evidence": "All passed; one core test is ignored, as before."
+    },
+    {
+      "check": "scripts/test-desktop.sh with sync, commands, workspace_delete, workspace_places, and boundary",
+      "result": "passed",
+      "evidence": "80, 32, 33, 8, and 10 passed, sync on three threads. In a first run at full threads five sync tests that wait 10 s or less for the live worker timed out under load; all five passed in each of two later runs."
+    },
+    {
+      "check": "Front end: vitest for the settings components and the API, svelte-check, ESLint, Prettier, and svelte-autofixer",
+      "result": "passed",
+      "evidence": "218 tests passed; the rest clean."
+    },
+    {
+      "check": "cargo fmt --all --check; cargo clippy --locked for the four crates changed, --all-targets, -D warnings; scripts/check-names.sh after git add",
+      "result": "passed",
+      "evidence": "Clean; names check exit 0."
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "e39c72a55d872c6b44af15d7d525cf84736b8d6dc1eb288889ea01811aab4daa"
+    },
+    {
+      "path": ".cadre/patterns/actionable-refusals.md",
+      "sha256": "4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"
+    },
+    {
+      "path": ".cadre/patterns/core-invariant-guards.md",
+      "sha256": "1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "a4b270f582052015fc33fba26a7e6afd211183400cec5e923882b9d580a9c4dc"
+    },
+    {
+      "path": ".cadre/patterns/scope-guards-to-the-change.md",
+      "sha256": "cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "bc2fde63512c8c86c1e124bcd31e338663abad90cbbd41ca52f30eda72a360b8"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "69c02486a9333698465765d213f7d261f2e4d44ba6e332cb2db38587299ce102"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "4d7a1c48748c7e97182318d7d03c9cf5d2f780aa39866632844387cf9a6f5cc0"
+    },
+    {
+      "path": ".cadre/tracks/agent-friction/state.json",
+      "sha256": "b2fa23ad00a743916bbd5f8299d27189f3167f8ad13fd00fdc7ff6bf9125b9e4"
+    },
+    {
+      "path": ".cadre/tracks/close-to-menu-bar/executions/execution-2026-12-11T19-34-24-567Z.json",
+      "sha256": "e0f7847aa51993b16913882c342e8cd4ed5b6b719b905720bce46cdcc2e19813"
+    },
+    {
+      "path": ".cadre/tracks/close-to-menu-bar/plan.md",
+      "sha256": "c987549c39986e9f455eda763812afd538bc7f40576466e7d164880697fc24cc"
+    },
+    {
+      "path": ".cadre/tracks/close-to-menu-bar/spec.md",
+      "sha256": "46ef219f4230ed60241ead81f2ef21cf326cca30161fad09a81cc8a344f13073"
+    },
+    {
+      "path": ".cadre/tracks/close-to-menu-bar/state.json",
+      "sha256": "fab3f3d91773cbb132a50962de9f4f08435f8256256b92e7829ac6c8fefdf878"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/state.json",
+      "sha256": "9441d7ee3f25706d09872bc0710c7e037cbe70eac9dbfe8f87bd376cdb5a90f6"
+    },
+    {
+      "path": ".cadre/tracks/harness-agent-skills/plan.md",
+      "sha256": "9298d36f76b3f1c948ede21f6f94662db367e2bed3f964a7982d7898feb9d72f"
+    },
+    {
+      "path": ".cadre/tracks/harness-agent-skills/spec.md",
+      "sha256": "bd77cc7afd61b62a31062fad6aa9faa1999cb053e08c5eafc0f5511dbc3663f9"
+    },
+    {
+      "path": ".cadre/tracks/harness-agent-skills/state.json",
+      "sha256": "58c32964ad0610b458583f3e327c66e1c7a50f2ca78c3354c18fc6261136b4fa"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/state.json",
+      "sha256": "89e3d9bfcc06c3d6545ab18562066b338241b7f2037f00caa758d07c67189b6f"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/state.json",
+      "sha256": "7d63f566d6927d07dec94d506a3b7de75280c22fc6d1afaca2a53a220aa74590"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/executions/execution-2026-12-02T12-33-35-318Z.json",
+      "sha256": "a38de0cc4c6c0ca43c9f0e5b18354569518eead4b00e20eac4e0da760b7d09d5"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/plan.md",
+      "sha256": "0b7412f0a7feb1f2ff3e414841a7c97bb39083e70c77e0aec8ee369593a3e81f"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/spec.md",
+      "sha256": "6892b17ad3923683922564554ab855da1b964cf154dc809d37de4766f085a20e"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/state.json",
+      "sha256": "eb2cb3c19d2a5472f589612279de76bdb17706d075615fc52734ae77dd59a2e7"
+    },
+    {
+      "path": ".cadre/tracks/session-overview-harness/state.json",
+      "sha256": "70eb5d102a673ea0fed685d0e70ba2012ecfd44e1f2997cfaa0e0ff262526649"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/executions/execution-2026-12-22T10-20-41-577Z.json",
+      "sha256": "12771939afdbbec5d1d8d5c05471d0593b329e4970201329f35da251b2b1dd8b"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/plan.md",
+      "sha256": "9461b2c53e123e4ff82240aed052cbc80c1d7c7cf431647dccae657b775fec3a"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/spec.md",
+      "sha256": "3d733ef5aea6357efca59fbe5bfacdfd682acf8114dcb407c9aa53d03b606d52"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/state.json",
+      "sha256": "1fb12e11d0f00b759a4d215a60278df1cc7e3f9b93989d40dc46ea4e910b43d9"
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/state.json",
+      "sha256": "d44e099c6a1313787b52249b60e1563c98d7371e6a9a277eceffe31c0e9dc0b7"
+    },
+    {
+      "path": ".cadre/tracks/wake-triggers-deadlines/state.json",
+      "sha256": "c92df944a21437ec0d6e2509e5100f2c36ed6212472ee2fda1ed9256ab318179"
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/state.json",
+      "sha256": "2b655a9ba1ae186035db35aebc05ed82fd298e91346fcbc2de6da1dab7df31a8"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/executions/execution-2026-12-04T13-49-51-750Z.json",
+      "sha256": "b97908f9cec7b860c573668a0e38d0c751d162065042be7cce72f6ae0f50012f"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/plan.md",
+      "sha256": "3423d413a8dbef03bf26009dec0a676bd42a6c4c41642e783f6f28ce6dee346f"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/spec.md",
+      "sha256": "47f2e57a80c09fa1215cfee5c6ba03810f629ce6cf1362c084ad43fcaa0adf8c"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/state.json",
+      "sha256": "14ea422e5a400dbbe631686e51feb7457a78ab05974b6e35a5aec531e24baf1e"
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/state.json",
+      "sha256": "e5383f10605f7c3926990b2f4a2ca1e3734b089cbfcbe5fb4fd9d1207be12f88"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [],
+  "relatedQuickIds": [],
+  "operation": "op:quick-36245cf6a04ecd1b3cd46b96a68ed041",
+  "product": {
+    "baseCommit": "c58c0659c59da11cee448aa096c28be94d507254",
+    "verificationDigest": "9e415efd9fdd25b1f60d8938c57713073b1eaa72c52d138459ba3271340d0c11",
+    "changes": [
+      {
+        "path": "apps/desktop/src-tauri/src/commands.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "5de85a879fbf7a4358837dc4cbce8de4fe07eb9958f449dd11aff6e8b60a0772"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "443000819bca36cb9067f3a58b8b07c834ebb11ffdd5aef0abbce59e3713cd34"
+        }
+      },
+      {
+        "path": "apps/desktop/src-tauri/tests/sync.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "52206d4f15fa2a7e05623a9e4b142eb188b0fe789b5cdc6786a9e917a6844bd9"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "627e24d9f0ff41764ff75a17d5bb91ac6f9e03cf52d71fc9d466875b23ed88a9"
+        }
+      },
+      {
+        "path": "apps/desktop/src/lib/api/commands.ts",
+        "before": {
+          "mode": "100644",
+          "sha256": "b4315fdbcb2d9ca34b2882bee7c38040a536483ad1172d02129bb5475c98ba86"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "4b978671400872d50754224d1cde6c27d6c9797f351bf2ebaf597a1e8be9c605"
+        }
+      },
+      {
+        "path": "apps/desktop/src/lib/api/fixtures/index.ts",
+        "before": {
+          "mode": "100644",
+          "sha256": "2bea15ad6b2ebe0e084e22906093aaa661e14829dcb1b0f83095e3ec86035ba6"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "a40e662cc7e9a27a73cd6447726f60feb2f3770a8c3fbfcb793c4580ffdb3113"
+        }
+      },
+      {
+        "path": "apps/desktop/src/lib/api/types.ts",
+        "before": {
+          "mode": "100644",
+          "sha256": "7b1d02608d710e27369a2409ce3edceb860845cb2bf1b2befcc1e69711c80553"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "f9676db6d0980125fc5fe1d7b9f49b6dedb88a52c66a246ae6844a0fb6c37ae6"
+        }
+      },
+      {
+        "path": "apps/desktop/src/lib/components/settings/SyncSettings.svelte",
+        "before": {
+          "mode": "100644",
+          "sha256": "3e7d5e7f5b01ad011e9b3790a853fa55cb337a33f34ce45d6e916ec55f41758c"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "0e62d72f6538c29c59927e4910192f6877faee04992d00eb9ec664f9deceb1a6"
+        }
+      },
+      {
+        "path": "apps/desktop/src/lib/components/settings/SyncSettings.svelte.test.ts",
+        "before": {
+          "mode": "100644",
+          "sha256": "28dc5e2583fa155e6ffeb3df88a7b1d1f45b7d8f7241e140031b86d0e0a99774"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "022ca26245f50a54cfc440d0e7f879a32cf2c3a86b0a4702cd4384e6d61cc71e"
+        }
+      },
+      {
+        "path": "crates/orcnotes-core/src/sync/mod.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "5a68a5a6e572775755d83dc9fb014d142fc5e060b48fa6fd45f29e3f5b50d260"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "2a541d10f6c5fddc151aa09110dc356d347a3361cfd30b0c28f64264cc1c4387"
+        }
+      },
+      {
+        "path": "crates/orcnotes-core/src/sync/outbox.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "cc375a59ea7c826a0934e866960e0b06e4c12eaf3d1cf8967f19f56363e50b39"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "4038abcd03a88a60a8d3882215315467f36232d6a6e88790975891fa76d19796"
+        }
+      },
+      {
+        "path": "crates/orcnotes-core/src/sync/restored.rs",
+        "before": null,
+        "after": {
+          "mode": "100644",
+          "sha256": "44fe9261d34af3cdb38d018578a72febfd7f012a0440124fc2013b60d4b86ef8"
+        }
+      },
+      {
+        "path": "crates/orcnotes-core/src/sync/snapshot.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "6601479dbdf37666a59147dad1ed6442d533a41e9dc6be762d1d849a9e1666c7"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "35273c31aabfb9c00a79d5751b136faff1c677923e99220e9e5ef38f4027bf80"
+        }
+      },
+      {
+        "path": "crates/orcnotes-sync-client/src/connection.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "eb177ab276a85a4e198483c8a9ba5ef02f2ea4c4bd789941b02b5be619ada4af"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "a124685c95b532ef620d049815fcbd768048d1072a087b5491dd167f9bccdb00"
+        }
+      },
+      {
+        "path": "crates/orcnotes-sync-client/src/lib.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "cfed3228ef86e51b27e5a7b7302f65f26c4f01eab6a3f3873af8fc8dd7a6d6b6"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "2d37bd6bc6c3ddd518e0f752cdc7b13115473d5cbcc08e33817f4bd9fad6b551"
+        }
+      },
+      {
+        "path": "crates/orcnotes-sync-client/src/restored.rs",
+        "before": null,
+        "after": {
+          "mode": "100644",
+          "sha256": "5d416002c1427b1246e9d5f89ec5073f6bb80d098d9c4824f6716671b323ef6f"
+        }
+      },
+      {
+        "path": "crates/orcnotes-sync-client/src/send.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "1de03b5b0a1aa55299942fc9e80749e970dc2d4212b1d43d5e9dc9ff176464ea"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "d6aca2301edb24d339946d4da306073108e326f94ec156ce681ae6c5110c3822"
+        }
+      },
+      {
+        "path": "crates/orcnotes/src/commands/sync.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "559a77c21bfa6fd25be1c354a928d5c2b8eb6077e7fcd3a94508d66cbe6a48ba"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "c9a98a9554da9c827a5222cf6ef82fe25f59cf6534342d93848633e70d10776e"
+        }
+      },
+      {
+        "path": "crates/orcnotes/src/sync_now.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "c130c231719c42829eb117370e7439d8168b0967f76675ca4ddd4f644d36f6dd"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "99d857f9bdd7492e712c6523d234d50a7228e0ea77d7ffaae4ab638a5ac99571"
+        }
+      },
+      {
+        "path": "crates/orcnotes/tests/contract.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "e0d57218ac92d9ed19a6413a05d274da53b246b8f8f3fb0411ed1a5d1edacaf0"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "b763d3a5d6c0f32608150c5412c720ee7cf5240cb84f76b5ac84672b52d988da"
+        }
+      },
+      {
+        "path": "crates/orcnotes/tests/restored_backup.rs",
+        "before": null,
+        "after": {
+          "mode": "100644",
+          "sha256": "5621fcc7d934331d47a787ce3f0c96956e59399b6c2865c19611922289bd0df3"
+        }
+      },
+      {
+        "path": "crates/orcnotes/tests/sync_limits.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "330634aec46a456c0541b58f8fe21ec5067e0ee04c36f6c3f474757832d8e44c"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "5078dd958ca9f4f76ba7a31a7bf6efee67ca60ed5342ac805799919b334e926c"
+        }
+      },
+      {
+        "path": "crates/orcnotes/tests/sync_now.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "2146d51fd546208f7076d217ac534cf3e3fb6d69192ea4b48ed0c4a1dec770f7"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "cb4481f8b2632b89bb6cd79ebc2cf6d63cc4539324462adf2552ac2ccec80dd2"
+        }
+      },
+      {
+        "path": "docs/adr/0004-cli-output-contract.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "097780493d19c89c2915da4cdaea6cb15da0526956cdd6cbd04423972fbab65a"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "04f79eeeba043289d91f84948112a5f4042cf3f124e83f6204d295489a2f5df0"
+        }
+      },
+      {
+        "path": "docs/adr/0015-sync-operations-and-ids.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "e9738b120d50102926962c0c1121410fea039b3d08d6d3598552c5cccddfc8e8"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "bf7b8c51170fa5e1c8a4b161c71f37c33faea0be7556dca420597cda88c77dda"
+        }
+      },
+      {
+        "path": "docs/design/desktop-app.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "083df03f98b42840fcec1adc96a6c1c2b6ab571a16d469c34520c148fd3455ca"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "6bcfe418a95a9c9c125c7a96b03ce59a5cd29dd76a8eced9d4af0294fab2884c"
+        }
+      },
+      {
+        "path": "docs/development/cli.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "e70640d611ee3ab160da9d41d38b87f4257643554b0b2c547622b71a3fac1e45"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "8f3bf265253f15d480ad017a020320b54eb4b659a32487a5febb486057f88ed8"
+        }
+      },
+      {
+        "path": "docs/operations/sync-service.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "6a05f16f0e7726276bcfccf1b3af7d2fd6c2360a62b3ef5deba1893618fa9fda"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "824005fc3459585250ee9b0d90e6f78e508905a0b24486c792a1c9004bd43683"
+        }
+      },
+      {
+        "path": "skills/orcnotes/SKILL.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "cb412de09163d994bb05a5b3c0ce4955c5ad96ce08872bbbc445322b2cc65529"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "b035ee34dfc7dce26515d2b367608fcd19b92d3169e2de632c3c0c59412d9120"
+        }
+      }
+    ]
+  }
+}

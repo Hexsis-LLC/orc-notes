@@ -34,6 +34,7 @@ import type {
 	DeletePreview,
 	WorkspaceDeleted,
 	Renumbered,
+	Restored,
 	SyncStatus,
 	UpdateCheck,
 	UpdateStatus,
@@ -312,7 +313,7 @@ export const api = {
 		renumber: Renumbered[],
 		abandonDeletes: string[] = []
 	) =>
-		call<SyncStatus>('sync_connect', {
+		call<SyncStatus & { restored?: Restored | null }>('sync_connect', {
 			url,
 			token,
 			workspaces,

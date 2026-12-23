@@ -577,6 +577,9 @@ export type StoppedCopyInfo = {
 	cause?: StopCause;
 };
 
+/** What this machine had sent before that its database no longer has; the app shows its sentences. */
+export type Restored = { summary: string };
+
 /** What Sync now did (sync-service FR-024). */
 export type SyncedNow = {
 	sent: number;
@@ -593,6 +596,8 @@ export type SyncedNow = {
 	rebuilt: boolean;
 	/** How many of this machine's operations it sent again, as the service had lost them. */
 	resent: number;
+	/** What this machine had sent before that its database no longer has, as after a restore from an earlier backup. */
+	restored: Restored | null;
 	/** What it did, as a sentence. */
 	summary: string;
 };

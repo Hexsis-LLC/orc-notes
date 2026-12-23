@@ -97,6 +97,11 @@ pub fn run(command: &SyncCommand, json: bool) -> CommandResult {
                     connected.waiting_for_catch_up.join(", ")
                 )
             };
+            let restored = connected
+                .restored
+                .as_ref()
+                .map(|restored| format!(" {}", restored.summary))
+                .unwrap_or_default();
             let connection = &connected.connection;
             Ok(Output::new(
                 json!({
@@ -106,9 +111,10 @@ pub fn run(command: &SyncCommand, json: bool) -> CommandResult {
                     "shared_machine": connected.shared_machine,
                     "renumbered": connected.renumbered,
                     "abandon_backup": connected.abandon_backup,
+                    "restored": connected.restored,
                 }),
                 format!(
-                    "Connected this machine to {} as {}, in slot {}.{shared}{next}{shared_machine}{renumbered}{abandon_backup} It stays connected until `orcnotes sync disconnect --reason <text>`; `orcnotes sync status` shows every machine.",
+                    "Connected this machine to {} as {}, in slot {}.{shared}{next}{shared_machine}{renumbered}{abandon_backup}{restored} It stays connected until `orcnotes sync disconnect --reason <text>`; `orcnotes sync status` shows every machine.",
                     connection.service.url, connection.machine.name, connection.machine.slot
                 ),
             ))
@@ -129,7 +135,8 @@ pub fn run(command: &SyncCommand, json: bool) -> CommandResult {
                 store.set_writer(orcnotes_core::sync::settings::writer(&files)?);
                 store.write(orcnotes_core::sync::locate::record_unlocated)?;
             }
-            let synced = crate::sync_now::sync_now(&files, orcnotes_sync_client::INTERACTIVE)?;
+            let synced =
+                crate::sync_now::sync_now(&files, orcnotes_sync_client::INTERACTIVE, true)?;
             Ok(Output::new(json!(synced), synced.summary()))
         }
         SyncCommand::Rebuild { workspace, reason } => {

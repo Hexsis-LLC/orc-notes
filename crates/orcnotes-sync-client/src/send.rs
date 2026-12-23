@@ -505,6 +505,12 @@ pub fn permanent(failure: &Failure) -> bool {
     )
 }
 
+/// Whether the service refused an operation because it already holds another
+/// of this machine's in its place, or it in another place.
+pub fn repeats(failure: &Failure) -> bool {
+    matches!(failure, Failure::Refused { code, .. } if code == "SEQ_CONFLICT" || code == "OP_CONFLICT")
+}
+
 /// A failed send: what's queued stays queued; a failure waiting may fix,
 /// such as an unreachable service, also starts the wait.
 fn failed(
@@ -588,6 +594,9 @@ fn reason(failure: &Failure) -> String {
             "the sync service no longer knows this machine's token; run `orcnotes sync status`"
                 .to_owned()
         }
+        Failure::Refused { code, .. } if code == "SEQ_CONFLICT" => format!(
+            "the sync service holds changes this machine sent that its database lacks, as after it's restored from an earlier backup ({code}); run `orcnotes sync now`, which shares this machine's workspaces again as they are here and says what it no longer has"
+        ),
         Failure::Refused { code, message, .. } if permanent(failure) => format!(
             "the sync service refused them ({code}: {message}); writes keep trying, and `orcnotes sync now` says what to do"
         ),
@@ -613,15 +622,24 @@ pub fn resend_lost(files: &Files, service_seq: i64) -> orcnotes_core::Result<usi
     store.write(|tx| outbox::resend_from(tx, &machine, service_seq + 1))
 }
 
+/// What [`recover_lost`] did and learned.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Recovered {
+    /// How many operations the service lost, marked as unsent.
+    pub resent: usize,
+    /// This machine's highest `machine_seq` the service holds.
+    pub held: i64,
+}
+
 /// Asks the service for this machine's highest `machine_seq` it holds and
-/// marks what it lost as unsent ([`resend_lost`]). Returns how many.
-pub fn recover_lost(files: &Files, timeouts: Timeouts) -> Result<usize, Failure> {
+/// marks what it lost as unsent ([`resend_lost`]).
+pub fn recover_lost(files: &Files, timeouts: Timeouts) -> Result<Recovered, Failure> {
     let local = |error: orcnotes_core::Error| Failure::Invalid(error.message);
     let Some(connection) = files.connection().map_err(local)? else {
-        return Ok(0);
+        return Ok(Recovered::default());
     };
     let Some(token) = files.token().map_err(local)? else {
-        return Ok(0);
+        return Ok(Recovered::default());
     };
     let url = ServiceUrl::parse(&connection.service.url).map_err(Failure::Invalid)?;
     let hello = Client::new(&url, timeouts).hello(&token)?;
@@ -636,8 +654,11 @@ pub fn recover_lost(files: &Files, timeouts: Timeouts) -> Result<usize, Failure>
     )
     .map_err(local)?;
     match hello.machine.machine_seq {
-        Some(service_seq) => resend_lost(files, service_seq).map_err(local),
-        None => Ok(0),
+        Some(held) => Ok(Recovered {
+            resent: resend_lost(files, held).map_err(local)?,
+            held,
+        }),
+        None => Ok(Recovered::default()),
     }
 }
 

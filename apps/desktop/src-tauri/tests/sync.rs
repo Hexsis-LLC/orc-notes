@@ -1343,6 +1343,34 @@ mod given_a_connected_app_whose_worker_isnt_running_and_another_machines_workspa
     }
 }
 
+/// Sharing its workspaces again can add and renumber instructions, which the
+/// app never does (issue #287).
+#[test]
+fn given_a_restored_database_when_it_syncs_now_then_it_is_left_to_the_cli() {
+    let service = SyncService::start();
+    let (_uid, token) = service.add_machine("mac");
+    let (_dir, _home, state) = app();
+    with_workspace(&state);
+    commands::sync_connect(
+        &state,
+        &service.url(),
+        &token,
+        vec!["orc-notes".to_owned()],
+        Default::default(),
+        Vec::new(),
+        &[],
+    )
+    .unwrap();
+    commands::sync_now(&state).unwrap();
+    let store = orcnotes_core::Store::open(state.dir()).unwrap();
+    let rewind = "UPDATE sync_state SET value = '0' WHERE key LIKE 'machine_seq:%'";
+    store.connection().execute_batch(rewind).unwrap();
+
+    let refused = commands::sync_now(&state).unwrap_err();
+
+    assert_eq!(refused.details.unwrap()["service_code"], "SEQ_CONFLICT");
+}
+
 #[test]
 fn given_a_machine_that_isnt_connected_when_it_syncs_now_then_it_is_refused_as_not_connected() {
     let (_dir, _home, state) = app();

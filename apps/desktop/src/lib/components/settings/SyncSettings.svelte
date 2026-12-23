@@ -203,6 +203,7 @@
 			token = '';
 			unsent = null;
 			toasts.show(`Connected as ${connected.connection?.machine.name ?? 'this machine'}`);
+			if (connected.restored) synced = { text: connected.restored.summary, failed: false };
 			void status.refetch();
 		} catch (reason) {
 			refused(reason, 'connect');
@@ -219,6 +220,7 @@
 			parts.push(
 				`The sync service had lost ${result.resent} of this machine's ${result.resent === 1 ? 'operation' : 'operations'}, which it sent again.`
 			);
+		if (result.restored) parts.push(result.restored.summary);
 		if (result.rebuilt)
 			parts.push(
 				"The sync service had lost what this machine had seen, so it fetched the other machines' work again."
@@ -253,6 +255,8 @@
 					case 'UNKNOWN_KIND':
 					case 'INVALID_OPERATION':
 						return "The sync service refused one of this machine's changes, which trying again won't fix: it's older than this version of Orc Notes and needs upgrading.";
+					case 'SEQ_CONFLICT':
+						return "This machine's database lacks changes it had sent, as after it's restored from an earlier backup. Run `orcnotes sync now` in a terminal: it shares this machine's workspaces again as they are here, and says what it no longer has.";
 					default:
 						return "The sync service refused one of this machine's changes, which trying again won't fix: this machine and the service disagree about what this machine sent. Please report it at https://github.com/Hexsis-LLC/orc-notes/issues, saying what this page shows.";
 				}
