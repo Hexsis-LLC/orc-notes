@@ -1,8 +1,8 @@
 # Plan: Sync the owner's machines through a self-hosted service
 
 - Track: `sync-service`
-- Spec revision: 23
-- Plan revision: 26
+- Spec revision: 24
+- Plan revision: 27
 - Status: proposed
 
 The phases run in order, each on the last, except phase 4, which builds on phase 3's merged code and depends on phase 2 in the graph (below):
@@ -12,11 +12,18 @@ The phases run in order, each on the last, except phase 4, which builds on phase
 3. Phase 3 sends operations and shows other machines' work live and read-only. Its manual gate holds the measurements the plan asks for before two-way sync.
 4. Phase 4 shows every machine's work in the app's main views and the CLI, read-only, with machine-qualified references (issue #115), and lets the CLI read other machines' instructions (issue #116's reading part). No schema change; it ships in 0.5.1.
 5. Phase 5 applies global, harness, and machine instructions across the owner's machines (issue #116), in 0.5.1. It takes schema 9 on top of `workspace-rename`'s schema 8 and its migration on arrival, so it starts once that is on `main`.
-6. Phase 6 is the plan's phase 4a, under the owner's decisions of 2026-12-12: shared workspaces, linked per checkout with `workspace link` (#193), two-way sync for session work in the main database, sync conflicts, and one network budget per command (#202).
-7. Phase 7 is the plan's phase 4b: shared workspace configuration, rename and delete from any linked machine, conflicts over the owner's words in Waiting on you, merging two workspaces, and unlinking a checkout into a fork.
-8. Phase 8 is the track-level check, run headless by the agents.
+6. Phase 6 built most of the plan's phase 4a, the first build of shared workspaces, on `main` and in no release. The owner had it rebuilt on 2026-12-23 ([decision](../../../docs/product-decisions.md#rebuild-shared-workspaces-from-parts-each-written-by-one-machine), [ADR 0031](../../../docs/adr/0031-shared-workspaces-from-parts.md)), so what's left of the phase deletes it.
+7. Phase 7 makes a shared workspace a group of parts, each written by one machine: linking, unlinking, and connecting afresh.
+8. Phase 8 reads every part as one list, in the CLI, then the app.
+9. Phase 9 adds links to another machine's entry, the rule for the name and thresholds, and adopting another machine's workflow change.
+10. Phase 10 takes over another machine's session in a new one.
+11. Phase 11 renames and deletes a shared workspace from any member.
+12. Phase 12 is a generated test of the whole feature.
+13. Phase 13 is the track-level check, run headless by the agents.
 
-Phases 6 and 7 ship together as 0.7.0 (spec FR-050). Each commit group is its own pull request to `main`, stacked where one needs another; none adds a behaviour a release can reach on its own before 0.7.0, and every service change stays compatible with 0.6.0 machines, since the service deploys from `main` (NFR-011).
+Two Quick changes, already being built by others, come before phase 6's remaining tasks and aren't tasks here: step 0, which switches sharing off (the spec's "Step 0" states its outcome), and the fix for a machine restored from an old backup ([#287](https://github.com/Hexsis-LLC/orc-notes/issues/287)). T6.14 starts once both have merged.
+
+Each phase from here leaves `main` releasable, and each commit group is its own pull request to `main`, stacked where one needs another. Until phase 8 lands, a shared workspace's parts read as separate workspaces. Every service change stays compatible with 0.6.0 machines, since the service deploys from `main` (NFR-011). Which release carries shared workspaces is with the owner, and this plan assumes no answer.
 
 Phase 4 depends on phase 2, not phase 3, in the graph. Phase 3's product commits are merged and released in 0.5.0, and only its manual check (T3.10) waits. That check needs a release with issue #114's fix on both machines, which is 0.5.1, the release phase 4 ships in. So the owner checks T3.10 and T4.6 together on 0.5.1.
 
@@ -195,9 +202,9 @@ This phase ships in 0.5.1 and takes schema 9. It starts once `workspace-rename`'
 
 ### Outcome
 
-A checkout joins another machine's workspace with `orcnotes workspace link`, which moves it from that machine's read-only copy into this machine's database (#193). Every machine applies a linked workspace's operations in the service's order: in its database where it links the workspace, otherwise in the owning machine's copy. Own writes apply at once and are rewound and applied again when the service orders another machine's operation before them. Holds travel as facts; history is rebuilt by replay. Session-work clashes become sync conflicts that agents settle with `sync settle --redo|--drop` on every machine. Sessions move only with `session resume --reason --harness`. The CLI catches up on its own, and a command's network steps share one 1.5-second budget (#202). Unlinked workspaces stay as in 0.6.0. A rewind that can't be made rebuilds the workspace from the service, and one that can't be rebuilt stops that workspace's sync where people see it. Manual verification, run headless by the agents: two temporary machines and a third that doesn't link, on a loopback service, do session work on one linked workspace, including a session move and a settled conflict; read the interleaving tests.
+T6.1 to T6.13 and T6.17 to T6.19 built the first shared workspaces: linking, replay into each machine's database, sync conflicts, and session moves. They also gave every command one 1.5-second network budget and the CLI its own catch-up, which stay (FR-038, FR-021). The rebuild of 2026-12-23 replaces the rest. After step 0 has switched it off, T6.14 to T6.16 delete its code, its tests, and its tables, and read-only copies work as in 0.6.0. Manual verification, run headless by the agents: AC-046, with two temporary machines on a loopback service, one upgraded from 0.6.0 and one from a development build that linked a workspace.
 
-Phase 6 takes schemas 11 and 12, the next free numbers on `main` once `session-overview-harness`'s schema 10 reached it first ([PR #205](https://github.com/Hexsis-LLC/orc-notes/pull/205)); a schema that reaches `main` before phase 6 does renumbers it again. Every check uses temporary `HOME`, `ORCNOTES_DATA_DIR`, and `CLAUDE_CONFIG_DIR`, never the owner's data or the deployed service.
+Phase 6 took schemas 11 and 12, and `main` has gone on from there; T6.16 takes the next free number. Every check uses temporary `HOME`, `ORCNOTES_DATA_DIR`, and `CLAUDE_CONFIG_DIR`, never the owner's data or the deployed service.
 
 - [x] T6.1 Load the `docs-governance` and `domain-modeling` skills. Add the register's six entries dated 2026-12-12, quoting the decisions as spec FR-037 does, with the measurements, and dated Changed notes on every decision FR-037 names and every other an agreement search finds, recorded in the phase learning. Check `docs/adr/` on `main` and the open branches for the next free numbers, and write the shared-workspace and two-way replay ADRs with their options; amend ADRs 0004, 0015, 0017, 0019, 0023, 0024, and 0025 where phase 6 changes them. Add **Linked workspace** and **Unconfirmed operation** to `GLOSSARY.md`, and follow **Owning machine**, **Read-only copy**, and **Sync conflict** (FR-037, AC-032). <!-- commit: 03b6c1a5 -->
   - Task dependencies: none
@@ -238,68 +245,155 @@ Phase 6 takes schemas 11 and 12, the next free numbers on `main` once `session-o
 - [x] T6.13 Test first: `workspace link` refused with `MACHINE_UPDATE_REQUIRED` while an owning or linking machine the service lists last reported a version before 0.7.0, naming each such machine and its version and advising to update it and run `orcnotes sync now`, a machine the service no longer lists not counted. Update the skill and amend ADR 0004 (FR-050). <!-- commit: e5615a9e75e8dc923250065898908a846af2f919 -->
   - Task dependencies: T6.3
   - Commit group: link-versions
-- [ ] T6.14 Test first: the app shows a linked workspace in the main views as this machine's, labelled with the machines it's shared with, other machines' sessions and entries labelled, a version not final marked, and Settings › Sync listing conflicts and each workspace whose sync stopped, with its reason and `orcnotes sync rebuild`, read-only; ADR 0007's pinned lists change only as FR-042 says, and ADR 0007 is amended. Use the `svelte` MCP server and `svelte-autofixer` on every changed component; take headless screenshots over demo fixtures, in light and dark, at 360 and 1200 pixels, never of the machine's own screen, for the pull request (FR-042, AC-037).
-  - Task dependencies: T6.6
-  - Commit group: app-shared
-- [ ] T6.15 Test first: recorded two-machine streams of session work on a linked workspace replayed in every interleaving end in identical databases on both machines, with a third machine's copy matching; no write already made is refused on replay because of a hold; recorded 0.6.0 streams still replay, and the service accepts and answers recorded 0.6.0 operations as before (NFR-005, NFR-011, AC-017, AC-038).
-  - Task dependencies: T6.5, T6.9, T6.10
-  - Commit group: interleavings
-- [ ] T6.16 Test first: a rewind that can't be made rebuilding the workspace from the sync service, every operation of it the service numbered from its creation or snapshot, then this machine's unnumbered own operations from the outbox, committing as it goes and carrying on over commands within FR-038's budget, with writes to it refused with `SYNC_WORKSPACE_STOPPED` until it finishes and other workspaces syncing meanwhile; the pc's database ending as the mac's, local IDs aside; a rebuild that fails stopping the workspace's sync, and `sync rebuild <workspace> --reason`, which PR #210 adds to retry the workspace from where it stopped, widened to rebuild it from the service, with its help, the skill, and the two-way replay ADR (FR-019, AC-045).
-  - Task dependencies: T6.4, T6.10
-  - Commit group: rebuild
+- [ ] T6.14 Test first: every test that links a workspace but checks something else, `SYNC_UPDATE_REQUIRED` and deadlines over sync among them, checks it over read-only copies through the built CLI and the service. The pull request lists each such test and where its check went, and shows each rewritten one failing with what it guards broken. No product code changes (FR-052, AC-046).
+  - Task dependencies: T6.10
+  - Commit group: copy-tests
+- [ ] T6.15 Test first: the first build's code is deleted, with the tests that only check it: linking, replay into another machine's database, the undo log and rewinding, sync conflicts, rebuilds, moved sessions, switches and later shares, and the app's part. Proved by the 0.6.0 tests of copies, changes of service, and returns still passing, recorded 0.6.0 operations read and answered as before, and `orcnotes help --json` naming none of it. Take the retired terms out of `GLOSSARY.md`, amend `docs/development/cli.md`, `docs/design/desktop-app.md`, and the skill, and add a note to each ADR that describes the deleted code (0002, 0003, 0004, 0006, 0007, 0029, and 0030) (FR-052, NFR-011, AC-046).
+  - Task dependencies: T6.14
+  - Commit group: delete-sharing
+- [ ] T6.16 Test first: a schema step drops `workspace_links`, `sync_applied`, `sync_undo`, and `sync_conflicts`, backing up first, with its snapshot step. Proved by the built CLI opening a database from 0.6.0, one from each schema `main` has had, and one in which a development build linked a workspace, each keeping its own entries, sessions, and logs and syncing afterwards (FR-043, FR-052, AC-038, AC-046).
+  - Task dependencies: T6.15
+  - Commit group: drop-tables
 - [x] T6.17 Test first ([#248](https://github.com/Hexsis-LLC/orc-notes/issues/248)): after a switch to another service, a session a resume moved onto this machine's identity on the old service stays this machine's on the new service: this machine writes in it, and every database the new service reaches, a linking machine's and a read-only copy's, holds the writes with no sync conflict over them, in a workspace this machine owns and in a linked one. "Treat disconnecting as a pause" stays whole: another service is still a fresh first connect, sharing every workspace with full snapshots, dropping or refusing the writes still unsent as FR-041 says, forgetting what it shared with every service, and counting the new identity from 1; only which identity the moved session's writes are judged by changes. Record the choice in ADR 0028, and update the skill and ADR 0004 if a command's output changes (FR-041, AC-036). <!-- commit: 0b1bc0e1c69a8ba5af912c54f913429f106e11e5 -->
   - Task dependencies: T6.9, T6.12
   - Commit group: moved-session-switch
 - [x] T6.18 Test first ([#266](https://github.com/Hexsis-LLC/orc-notes/issues/266)): after every machine moves from one service to another and back, connecting to the first service again as new machines while it still lists their earlier identities, the owning machine of a linked workspace, a machine that links it, and a machine holding it in a read-only copy, every machine keeps its own sessions, its own linked sessions included, and writes in them, and every database, each machine's own and each copy, names the same owning machine of each workspace. "Treat disconnecting as a pause" stays whole: each move is a fresh first connect to another service, sharing every workspace with full snapshots, dropping or refusing the writes still unsent as FR-041 says, forgetting what it shared with every service, and counting the new identity from 1. ADR 0028's rule that an identity the service still lists stays itself everywhere stays whole too: once back, every database takes an identity the service lists as itself. Record the choice in ADR 0028, and update the skill and ADR 0004 if a command's output changes (FR-041, AC-036). <!-- commit: acd1fb94222275edf38b3e304d7a6720318a790e -->
   - Task dependencies: T6.12, T6.17
   - Commit group: round-trip-switch
-- [ ] T6.19 Test first ([#285](https://github.com/Hexsis-LLC/orc-notes/issues/285), [#275](https://github.com/Hexsis-LLC/orc-notes/issues/275)): after the admin removes a machine and adds it to the same service again, the owning machine of a linked workspace and a machine that links it each, what it wrote there after it left sync is a `WORKSPACE_SHARED_FIRST` conflict on every machine and in a read-only copy, with and without a clash with what the others wrote, the others writing meanwhile or not, `--redo` putting each write on every database once and `--drop` on none; a machine that wrote nothing raising none; a second removal and return; every database naming the identity that first shared the workspace as its owning machine; a pause and resume as before; and a paused machine removed and connected afresh, and a removed one connected with no disconnect, each refused with `SYNC_LINKED_UNSENT` while a linked write waits unsent. What leaving keeps is written in the transaction that ends the machine's waits, and a machine that left with nothing kept still joins. The service's and a 0.6.0 machine's handling of a version 2 share is unchanged. Record the owner's decision of 2026-12-22 in `docs/product-decisions.md`, amend ADRs 0028 and 0019, and update the skill and ADR 0004 if a command's output changes (FR-012, FR-041, AC-036).
+- [x] T6.19 Test first ([#285](https://github.com/Hexsis-LLC/orc-notes/issues/285), [#275](https://github.com/Hexsis-LLC/orc-notes/issues/275)): after the admin removes a machine and adds it to the same service again, the owning machine of a linked workspace and a machine that links it each, what it wrote there after it left sync is a `WORKSPACE_SHARED_FIRST` conflict on every machine and in a read-only copy, with and without a clash with what the others wrote, the others writing meanwhile or not, `--redo` putting each write on every database once and `--drop` on none; a machine that wrote nothing raising none; a second removal and return; every database naming the identity that first shared the workspace as its owning machine; a pause and resume as before; and a paused machine removed and connected afresh, and a removed one connected with no disconnect, each refused with `SYNC_LINKED_UNSENT` while a linked write waits unsent. What leaving keeps is written in the transaction that ends the machine's waits, and a machine that left with nothing kept still joins. The service's and a 0.6.0 machine's handling of a version 2 share is unchanged. Record the owner's decision of 2026-12-22 in `docs/product-decisions.md`, amend ADRs 0028 and 0019, and update the skill and ADR 0004 if a command's output changes (FR-012, FR-041, AC-036). <!-- commit: c3fe196bcf31e7a63c36903385f2b1086bb8624e -->
   - Task dependencies: T6.11, T6.18
   - Commit group: rejoin-same-service
 - [ ] T6.20 User Manual Verification
 
 - Phase completion commit: pending
 
-## Phase 7: Shared configuration, rename and delete everywhere, merging, and unlinking
+## Phase 7: Groups: linking, unlinking, and connecting afresh
 
 - Phase dependencies: P6
 
 ### Outcome
 
-Workflow, status, transition, `move-entries`, threshold, idle-after, workspace instruction, and workspace policy operations replay with `expect` on linked workspaces; the three clash walkthroughs and every row of the configuration table pass in both orders. A conflict over the owner's words needs fresh `--user-said` to settle and shows in Waiting on you; agents settle every other. Any machine that links a workspace renames it (agents) and deletes it (a person), and a delete erases it everywhere. Two workspaces for one repository merge explicitly, with the owner's words, a dry run, clashes refused with the flags that settle them, and a backup on every machine. A linked checkout unlinks into a fork, and its sessions go on there. Manual verification, run headless by the agents: AC-020's session of work, including a rename, a merge, an unlink, and a delete, and a 0.6.0 build stopping at the first new operation; read the walkthrough and merge tests.
+Two machines link a checkout and get a group of two parts, each written only by its own machine, in its own database, with nothing moved, undone, or renumbered. Any member unlinks and keeps only its own part. A machine that pauses, is removed, returns, or moves to another service goes on writing, and connecting afresh loses nothing and shows nothing twice. The parts still read as separate workspaces until phase 8. Manual verification, run headless by the agents: AC-047 to AC-049 and AC-057.
 
-- [ ] T7.1 Test first: workflow, status, transition, and `move-entries` operations with `expect` on a linked workspace; human notes carried by entry ID and rechecked on replay; `--redo` taking each command's own flags; `status set --position` last writer by service order (FR-023, AC-019).
+- [ ] T7.1 Test first: the group and its parts: how a group's ID is agreed when two machines link at once, or each links a third; the schema step, backing up first, with its snapshot step; the operations for joining and leaving, which only the member that joins or leaves writes; and the service carrying them while it answers recorded 0.6.0 operations as before. Proved by the built CLI on three temporary machines and a real service, in every order of arrival. Record the group's ID in ADR 0031 (FR-053, FR-063, AC-047, AC-057).
   - Task dependencies: none
-  - Commit group: workflow-ops
-- [ ] T7.2 Test first: threshold, idle-after, workspace instruction, and workspace friction policy operations with `expect`; identical concurrent changes as no-ops; a threshold change applying from each session's next write after receipt; conflicts over the owner's words needing fresh `--user-said` for `--redo` and `--drop`, marked `needs_user_said`, and listed in `waiting_on_you`; replay applying another machine's edit or removal of a workspace instruction pending in a session here, which today refuses it with `INSTRUCTIONS_PENDING` as the writer's sync conflict ([#242](https://github.com/Hexsis-LLC/orc-notes/issues/242)), the acknowledgement becoming moot and the session's next write getting FR-021's notice, once (FR-021, FR-023, FR-044, AC-018, AC-019, AC-039).
+  - Commit group: groups
+- [ ] T7.2 Test first: `workspace link` making this machine's part with the group's workflows, name, and thresholds; both machines writing offline and online with each copy equal to its writer's part; the owner's words when both sides hold work; `WORKSPACE_NOT_LINKED` in a checkout with no workspace here, and the notice from `init`; each refusal's advice followed by a test. Proved through the built CLI and the service, and by reading each database to show no machine's rows are in another's. Update the skill and ADR 0004 (FR-014, FR-053, FR-054, AC-047).
   - Task dependencies: T7.1
-  - Commit group: settings-ops
-- [ ] T7.3 Test first: `workspace rename` from any machine that links the workspace, its former names on every holder; a person's delete from any linked machine erasing it from every database, the owning machine's included, and every copy, with the record of deletions; the service taking a rename or delete from any linking machine, learned from stored `workspace.link`, `workspace.merge`, and `workspace.unlink` envelopes, a link or merge adding its machine and an unlink dropping it, and refusing the others with `WORKSPACE_ON_OTHER_MACHINE`, with recorded 0.6.0 operations still accepted as before. Amend ADRs 0017, 0023, and 0024, and the skill (FR-045, AC-040, NFR-011).
-  - Task dependencies: none
-  - Commit group: shared-rename-delete
-- [ ] T7.4 Test first: the merging ADR, with its options; phase 7's schema step (merges, forks, and moved short IDs), backing up first, with its snapshot step; `workspace merge <workspace> --machine --session --reason --user-said [--dry-run] [--rename-session|--rename-workflow|--rename-friction-key <old>=<new>]…` with the dry run, `WORKSPACE_MERGE_CLASH`, `MACHINE_UPDATE_REQUIRED` (FR-050), and each part of FR-047; the `workspace.merge` operation replayed on every machine in service order, each backing its database up first, and a plan that no longer fits becoming a conflict over the owner's words; `WORKSPACE_MERGED` pointers and the notices; the service listing and erasing the merging workspace with the surviving one. Add **Merge** to `GLOSSARY.md` and update the skill (FR-046, FR-047, FR-048, AC-041, AC-043).
-  - Task dependencies: T7.2, T7.3
-  - Commit group: merge
-- [ ] T7.5 Test first: `workspace unlink --reason [--name]` making a fork with a new global ID and new row IDs from this machine's applied state, short IDs kept, the checkout moved to it, this machine's sessions continuing there; the `workspace.unlink` operation closing its sessions in the shared workspace as facts, dropping the link on every machine and the service, and the fork shared as a new workspace; `WORKSPACE_UNLINK_UNCONFIRMED` and `SYNC_CONFLICT_PENDING` before anything is written, and each other FR-051 refusal with advice a test follows; rename, delete in both orders, and merge as FR-051 says, the service marking the fork deleted when the delete is ordered first. Add **Fork** to `GLOSSARY.md`, amend the shared-workspace ADR, and update the skill (FR-051, AC-044).
-  - Task dependencies: T7.3, T7.4
-  - Commit group: unlink
-- [ ] T7.6 Test first: the three walkthroughs and every configuration-table row, in both orders, with the plan's refusal texts; a merge and an unlink against each concurrent change they rely on, in both orders, on three machines. Update the skill, `docs/product/overview.md`, `docs/development/cli.md`, `docs/operations/sync-service.md` (upgrading the service before the machines for 0.7.0), and `docs/design/desktop-app.md` (FR-023, FR-050, AC-019, AC-041, AC-044).
-  - Task dependencies: T7.5
-  - Commit group: walkthroughs
-- [ ] T7.7 Test first: the app's Waiting on you lists conflicts over the owner's words; Settings › Workspaces offers Delete… for a linked workspace; a merged workspace's former name opens the surviving one with a toast; after an unlink, the fork shows as this machine's and the shared workspace under its owning machine, read-only. Use the `svelte` MCP server and `svelte-autofixer`, with headless screenshots over demo fixtures in light and dark at 360 and 1200 pixels for the pull request (FR-044, FR-045, FR-049, FR-051, AC-042).
-  - Task dependencies: T7.5
-  - Commit group: app-config
-- [ ] T7.8 User Manual Verification
+  - Commit group: link-parts
+- [ ] T7.3 Test first: `workspace unlink` by any member, the first to share included, with a member away at the time, and linking again; every machine ends with its own part and reads the others as separate workspaces. Proved through the built CLI and the service in every order of arrival. Update the skill (FR-054, AC-048).
+  - Task dependencies: T7.2
+  - Commit group: unlink-parts
+- [ ] T7.4 Test first: connecting afresh with a group: a pause, a removal and return under a new identity or the old one, and a move to another service and back, by one member or all, with writes at each point; each part sent whole, the newest send replacing the older one and none shown twice; no write lost, nothing to settle, and `sync now` working on every machine. Proved through the built CLI and two real services, with every ordering of two moves on two machines (FR-055, AC-049).
+  - Task dependencies: T7.2
+  - Commit group: afresh-parts
+- [ ] T7.5 User Manual Verification
 
 - Phase completion commit: pending
 
-## Phase 8: Track-level User Manual Verification
+## Phase 8: One list from every part
+
+- Phase dependencies: P7
 
 ### Outcome
 
-The agents verify the complete track against the approved specification and acceptance criteria, headless with test data, including AC-020: two temporary machines and a third that doesn't link, on 0.7.0 builds through a loopback service, doing real work on one linked workspace, and a 0.6.0 build beside them stopping at the first new operation until updated.
+A shared workspace reads as one list of every part, in the CLI and the app, offline too, with each entry's and session's machine and each part's age. Manual verification, run headless by the agents: AC-050 and AC-057.
 
-- [ ] T8.1 User Manual Verification
+- [ ] T8.1 Test first: the CLI joins the parts in every read of a shared workspace: entries, sessions, logs, maps, human notes, `changes`, and `waiting`; how a reference shows its machine, so two entries with one short ID are told apart and open on every machine; each part's age; a write to another machine's entry or session refused with what to do instead. Proved through the built CLI on two machines with the service stopped, over parts whose short IDs all clash. Set the limit for a joined read, measure it on a workspace the size of the recorded day, and record both, with the choice of references, in ADR 0031. Amend ADRs 0004 and 0025 and the skill (FR-056, NFR-004, AC-050).
+  - Task dependencies: none
+  - Commit group: joined-cli
+- [ ] T8.2 Test first: the app joins the parts the same way in every main view, search, and Waiting on you, live, read-only, each part's machine and age shown, a reference opening the right entry. Proved by the desktop crate's tests against the same databases as T8.1, comparing the app's lists with the CLI's, and by layout tests. ADR 0007's pinned lists change only as FR-056 needs, and it's amended with `docs/design/desktop-app.md`. Use the `svelte` MCP server and `svelte-autofixer`; take headless screenshots over fixtures in light and dark at 360 and 1200 pixels for the pull request (FR-056, AC-050).
+  - Task dependencies: T8.1
+  - Commit group: joined-app
+- [ ] T8.3 User Manual Verification
+
+- Phase completion commit: pending
+
+## Phase 9: Links, the name and thresholds, and workflows across parts
+
+- Phase dependencies: P8
+
+### Outcome
+
+An entry links to another machine's entry. The name and thresholds end the same on every machine, and nobody is asked to settle a clash. An agent adopts another machine's workflow change when it wants it. Before T9.2 starts, the orchestrator settles how workspace instructions, workspace friction policies, and the idle-after rule behave in a group (the spec's "Not settled"). Manual verification, run headless by the agents: AC-051 to AC-053 and AC-057.
+
+- [ ] T9.1 Test first: "part of", "blocked by", and "related to" links to an entry in another part, by global ID with a label; "not here yet" until it arrives, and when it's deleted, its machine removed, or its part unlinked; finishing a blocked entry judged by what this machine has. Proved through the built CLI and the service in every order of arrival, and in the app's tests. Update the skill (FR-057, AC-051).
+  - Task dependencies: none
+  - Commit group: part-links
+- [ ] T9.2 Test first: the name's and thresholds' rule: a counter and what the writer had seen, never a clock; one winner in every order of arrival; a clash told to each session once with both values, and in Waiting on you when either was in the owner's words; a rename or threshold change allowed on any member. Proved through the built CLI on three machines with clocks set apart, in every order. Update the skill and ADRs 0019 and 0024 (FR-058, AC-052).
+  - Task dependencies: none
+  - Commit group: shared-settings
+- [ ] T9.3 Test first: the notice of another machine's workflow, status, or transition change, and the command that adopts it as this machine's own write, under the rules of making it by hand, with a refusal that says what to do when it can't be taken as it stands. Proved through the built CLI and the service, showing nothing changes until it's adopted. Update the skill and ADR 0004 (FR-059, AC-053).
+  - Task dependencies: none
+  - Commit group: adopt-workflows
+- [ ] T9.4 User Manual Verification
+
+- Phase completion commit: pending
+
+## Phase 10: Taking over a session
+
+- Phase dependencies: P9
+
+### Outcome
+
+An agent carries on another machine's session in a new session of its own, and nothing of the old one moves. Manual verification, run headless by the agents: AC-054 and AC-057.
+
+- [ ] T10.1 Test first: takeover with a reason, making a new session that says what it continues and a new entry for each unfinished one, pointing back to it; what the old machine writes afterwards kept in its part and marked; two machines taking over one session both showing; the new session still this machine's after a return under a new identity; the app showing both ends. Proved through the built CLI on three machines and the service, with the old machine offline and back, and in the app's tests. Update the skill and ADR 0004 (FR-060, AC-054).
+  - Task dependencies: none
+  - Commit group: takeover
+- [ ] T10.2 User Manual Verification
+
+- Phase completion commit: pending
+
+## Phase 11: Rename and delete from any member
+
+- Phase dependencies: P10
+
+### Outcome
+
+Any member renames the shared workspace, and a person on any member deletes it everywhere, whatever was away or writing at the time. Manual verification, run headless by the agents: AC-055 and AC-057.
+
+- [ ] T11.1 Test first: the service taking a rename or a delete from any member and refusing the others, running no rule, erasing every part's operations on a delete, and answering recorded 0.6.0 operations as before. Proved against the real service with recorded operations, with a member that joined, left, or returned under a new identity. Record how in ADR 0031 and amend ADR 0017 and `docs/operations/sync-service.md` (FR-061, FR-063, AC-055, AC-057).
+  - Task dependencies: none
+  - Commit group: service-members
+- [ ] T11.2 Test first: `workspace rename` with former names answering on every machine, and a person's `workspace delete` from any member, erasing every part and copy and keeping the record of deletions; the delete winning over writes before and after it and over a member that was away; a late global change from a deleted part still applying; an agent refused. Proved through the built CLI on three machines and the service, in every order of arrival, reading each database for what's left. Amend ADRs 0023 and 0024 and the skill (FR-061, AC-055).
+  - Task dependencies: T11.1
+  - Commit group: shared-rename-delete
+- [ ] T11.3 Test first: Settings › Workspaces deletes a shared workspace from any member and says what goes from which machines. Proved by the desktop crate's tests against a real service, and by layout tests. Use the `svelte` MCP server and `svelte-autofixer`, with headless screenshots over fixtures in light and dark at 360 and 1200 pixels; amend `docs/design/desktop-app.md` (FR-061, AC-055).
+  - Task dependencies: T11.2
+  - Commit group: app-delete
+- [ ] T11.4 User Manual Verification
+
+- Phase completion commit: pending
+
+## Phase 12: A generated test of the whole feature
+
+- Phase dependencies: P11
+
+### Outcome
+
+A generated test drives the real CLI and service through every kind of action and every ordering of machine moves, and checks ADR 0031's six rules after each history. It covers what the design's model leaves out. Manual verification, run headless by the agents: AC-056, reading the long run's record and the broken versions it caught.
+
+- [ ] T12.1 Test first: the harness: three or more temporary machines on the built CLI, two real services, and a generator for every kind in the operation catalogue, a kind with none failing the test; clashing short IDs and workflow changes, adoptions, links, takeovers, renames, deletes, and global changes; and the checks after each history: ADR 0031's six rules, the same shared workspace on every machine, `sync now` working, no write missing, and each database sound. A failing history prints its seed and steps and is replayed from them. Proved by catching a copy of the code with each of the six rules broken on purpose (FR-062, NFR-005, AC-056).
+  - Task dependencies: none
+  - Commit group: generated-harness
+- [ ] T12.2 Test first: every ordering of machine moves, up to the length the pull request states, and random longer ones: pause, removal, return under the old identity or a new one, and a move to any service, alone or together, at any point, a partial sync included, with writes between them. A bounded run in CI, and a long one recorded in `docs/qualification/`; each history that fails is fixed and kept as a named test (FR-062, AC-056).
+  - Task dependencies: T12.1
+  - Commit group: generated-moves
+- [ ] T12.3 Test first: faults added to the same histories: a process killed at any point of a write, a send, or a catch-up; operations sent in parts; a machine restored from an older backup; checkpoints and holds; and a 0.6.0 build in the group, stopping and catching up once updated. Proved as T12.2 is (FR-062, FR-063, AC-056, AC-057).
+  - Task dependencies: T12.2
+  - Commit group: generated-faults
+- [ ] T12.4 User Manual Verification
+
+- Phase completion commit: pending
+
+## Phase 13: Track-level User Manual Verification
+
+### Outcome
+
+The agents verify the complete track against the approved specification and acceptance criteria, headless with test data, including AC-020 and NFR-004's measurements: three temporary machines through a loopback service doing real work in one shared workspace, with a 0.6.0 build beside them.
+
+- [ ] T13.1 User Manual Verification
 
 - Phase completion commit: pending
 
@@ -307,6 +401,7 @@ The agents verify the complete track against the approved specification and acce
 
 Pending. The owner pre-approved the plan on 2026-11-30; the orchestrator approves this track under that pre-approval.
 
+- Revision 27, 2026-12-23: the owner had shared workspaces rebuilt from parts, each written by one machine, and approved the plan for it ([decision](../../../docs/product-decisions.md#rebuild-shared-workspaces-from-parts-each-written-by-one-machine)); spec revision 24 takes it in. T6.19 is complete, with its commit from execution 2026-12-22T10-20-41-577Z, which is superseded at a quiescent boundary, no task running. What was left of the first build is dropped, since the rebuild replaces what it builds on: the old T6.14 (the app's shared views), T6.15 (interleavings), and T6.16 (rebuilding a workspace), and the whole of the old phases 7 (T7.1 to T7.8) and 8 (T8.1). T6.14 to T6.16 now delete the first build, and phases 7 to 13 are new. Completed tasks keep their text, dependencies, commit groups, and commits. Approved by the orchestrator under the owner's standing rules.
 - Revision 26, 2026-12-22: spec revision 23 takes in the owner's decision of 2026-12-22, "Fix the four (Recommended)": what a machine wrote in a linked workspace after it left sync is a `WORKSPACE_SHARED_FIRST` conflict on every machine once it joins the same service again ([#285](https://github.com/Hexsis-LLC/orc-notes/issues/285)), and every database names the same owning machine ([#275](https://github.com/Hexsis-LLC/orc-notes/issues/275)). T6.18 is complete, with its commit from execution 2026-12-22T02-32-37-826Z, which is superseded at a quiescent boundary, no task running. Phase 6 gains T6.19, the fix of both, in a new commit group, `rejoin-same-service`, depending on T6.11 and T6.18, after the other tasks, so T6.14 to T6.16 keep their numbers; the manual verification becomes T6.20. Every other task keeps its text and commits. Approved by the orchestrator under the owner's standing rules.
 - Revision 25, 2026-12-21: spec revision 22 takes in the owner's decision of 2026-12-21, "Conflict, like a return": on a first move to another service, as on a return, what a machine that waited for another machine's snapshot holds beyond it is a `WORKSPACE_SHARED_FIRST` conflict on every machine, settled before the machine's next move ([PR #268](https://github.com/Hexsis-LLC/orc-notes/pull/268)). T6.18, which #268 delivers, builds it; its text is unchanged. Execution 2026-12-17T01-15-20-650Z is superseded at a quiescent boundary, no task running. The graph and every task's text, dependencies, commit groups and commits are unchanged. Approved by the orchestrator under the owner's standing rules.
 - Revision 24, 2026-12-17: spec revision 21 says that coming back to a service a machine was on before, after another one, keeps every machine's own sessions and one owning machine on every database ([#266](https://github.com/Hexsis-LLC/orc-notes/issues/266)). T6.13 and T6.17 are complete, with their commits from execution 2026-12-16T16-44-35-976Z, which is superseded. Phase 6 gains T6.18, #266's fix, in a new commit group, `round-trip-switch`, depending on T6.12 and T6.17, after the other tasks, so T6.14 to T6.16 keep their numbers; the manual verification becomes T6.19. T6.1 to T6.13 and T6.17 keep their text and commits. Approved by the orchestrator under the owner's standing rules.
