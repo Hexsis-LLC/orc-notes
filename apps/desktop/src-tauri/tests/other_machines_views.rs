@@ -10,7 +10,7 @@ use orcnotes_core::types::Reason;
 use orcnotes_core::{session, workspace};
 use orcnotes_desktop::commands::{self, TargetArgs};
 use serde_json::{Value, json};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use support::{Seeded, seeded};
 
 /// The Mac's global ID: its copy's folder.
@@ -393,19 +393,26 @@ mod given_a_copy_of_the_mac_whose_ws_the_mac_deleted {
     }
 }
 
-/// A copy of the Mac whose `ws` the Mac renamed to `renamed`, while this
-/// machine keeps its own `ws`.
-fn with_the_macs_ws_renamed() -> Seeded {
-    let seeded = with_a_copy_of_the_mac();
-    let copy = orcnotes::copies::copy_dir(seeded.dir.path(), MAC);
-    Store::open(&copy)
+/// Renames `ws` to `to` in the database in `dir`, through its session s1.
+fn rename_ws(dir: &Path, to: &str) {
+    Store::open(dir)
         .unwrap()
         .write(|tx| {
             let ws = workspace::find_by_name(tx, "ws")?;
             let s1 = session::find(tx, &ws, "s1")?;
-            workspace::rename(tx, &ws, &s1, "renamed", &Reason::new("Clearer", "reason")?)
+            workspace::rename(tx, &ws, &s1, to, &Reason::new("Clearer", "reason")?)
         })
         .unwrap();
+}
+
+/// A copy of the Mac whose `ws` the Mac renamed to `renamed`, while this
+/// machine keeps its own `ws`.
+fn with_the_macs_ws_renamed() -> Seeded {
+    let seeded = with_a_copy_of_the_mac();
+    rename_ws(
+        &orcnotes::copies::copy_dir(seeded.dir.path(), MAC),
+        "renamed",
+    );
     seeded
 }
 
@@ -441,6 +448,89 @@ mod given_a_copy_of_the_mac_whose_ws_the_mac_renamed_beside_this_machines_own_ws
             commands::resolve_reference(&seeded.state, "orcnotes://mac@renamed/entry/e1").unwrap();
 
         assert_eq!(resolved["route"], format!("/m/{MAC}/w/renamed/entry/e1"));
+    }
+}
+
+// A reference naming a machine is answered by that machine's work, never by
+// a rename of this machine's own (sync-service FR-027, review of #332).
+mod given_this_machine_renamed_its_own_ws_to_mine {
+    use super::*;
+
+    /// This machine's `ws` renamed to `mine`, beside the Mac's copy.
+    fn setup() -> (Seeded, PathBuf) {
+        let seeded = with_a_copy_of_the_mac();
+        rename_ws(seeded.dir.path(), "mine");
+        let copy = orcnotes::copies::copy_dir(seeded.dir.path(), MAC);
+        (seeded, copy)
+    }
+
+    #[test]
+    fn when_the_macs_ws_was_renamed_too_then_its_reference_is_refused_with_the_macs_new_name() {
+        let (seeded, copy) = setup();
+        rename_ws(&copy, "renamed");
+
+        let refused =
+            commands::resolve_reference(&seeded.state, "orcnotes://mac@ws/entry/e1").unwrap_err();
+
+        let details = refused.details.unwrap_or_default();
+        assert_eq!(
+            (refused.code.as_str(), &details["now"]),
+            ("WORKSPACE_RENAMED", &json!("renamed"))
+        );
+    }
+
+    #[test]
+    fn when_the_mac_has_both_ws_and_mine_then_its_reference_to_ws_routes_to_its_ws() {
+        let (seeded, copy) = setup();
+        Store::open(&copy)
+            .unwrap()
+            .write(|tx| {
+                workspace::init(
+                    tx,
+                    &orcnotes_core::detect::Locator::Named("mine".to_owned()),
+                    None,
+                    &workspace::InitSource::Empty,
+                )
+            })
+            .unwrap();
+
+        let resolved = commands::resolve_reference(&seeded.state, "orcnotes://mac@ws/entry/e1")
+            .map(|resolved| resolved["route"].clone())
+            .map_err(|refused| refused.code);
+
+        assert_eq!(resolved, Ok(json!(format!("/m/{MAC}/w/ws/entry/e1"))));
+    }
+
+    #[test]
+    fn when_the_mac_has_no_ws_then_its_reference_is_refused_as_the_mac_not_having_it() {
+        let (seeded, copy) = setup();
+        rusqlite::Connection::open(copy.join("orcnotes.db"))
+            .unwrap()
+            .execute("UPDATE workspaces SET name = 'kept' WHERE name = 'ws'", [])
+            .unwrap();
+
+        let refused =
+            commands::resolve_reference(&seeded.state, "orcnotes://mac@ws/entry/e1").unwrap_err();
+
+        let details = refused.details.unwrap_or_default();
+        assert_eq!(
+            (refused.code.as_str(), &details["machine"]),
+            ("WORKSPACE_NOT_FOUND", &json!("mac"))
+        );
+    }
+
+    #[test]
+    fn when_a_reference_names_this_machine_and_ws_then_it_is_refused_with_this_machines_new_name() {
+        let (seeded, _copy) = setup();
+
+        let refused =
+            commands::resolve_reference(&seeded.state, "orcnotes://pc@ws/entry/e1").unwrap_err();
+
+        let details = refused.details.unwrap_or_default();
+        assert_eq!(
+            (refused.code.as_str(), &details["now"]),
+            ("WORKSPACE_RENAMED", &json!("mine"))
+        );
     }
 }
 
