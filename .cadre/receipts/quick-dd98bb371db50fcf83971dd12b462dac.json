@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-dd98bb371db50fcf83971dd12b462dac",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "1070a1d097e88faf1c5f48b51e6112cd9b0bbf00296b0802d7f018dbbc07371b",
+  "baseCommit": "d43f087750ae74c388e120bbf31d0d9983316e1f",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/restored-backup-names-way-back.json",
+      "sha256": "4d62154a9208b4236fceb97abdeef09436706daeb985a32221f8d0e7c7f272fc"
+    }
+  ]
+}

@@ -968,8 +968,8 @@ describe('Given a Sync now the service refused for disagreeing about what was se
 		pressSyncNow(() => {
 			throw {
 				code: 'SYNC_OPERATION_REFUSED',
-				message: 'refused (SEQ_CONFLICT)',
-				details: { service_code: 'SEQ_CONFLICT' }
+				message: 'refused (OP_CONFLICT)',
+				details: { service_code: 'OP_CONFLICT' }
 			};
 		})
 	);
@@ -982,6 +982,24 @@ describe('Given a Sync now the service refused for disagreeing about what was se
 
 	it('Then it names where to report it', () => {
 		expect(screen.getByText(/github\.com\/Hexsis-LLC\/orc-notes\/issues/)).toBeTruthy();
+	});
+});
+
+describe("Given a Sync now the service refused because this machine's database lacks what it sent", () => {
+	beforeEach(() =>
+		pressSyncNow(() => {
+			throw {
+				code: 'SYNC_OPERATION_REFUSED',
+				message: 'refused (SEQ_CONFLICT)',
+				details: { service_code: 'SEQ_CONFLICT' }
+			};
+		})
+	);
+
+	afterEach(() => clearMocks());
+
+	it('Then it says to remove this machine and add it again', () => {
+		expect(screen.getByText(/remove this machine .* and add it again/)).toBeTruthy();
 	});
 });
 

@@ -319,6 +319,9 @@ pub(crate) fn refusal(files: &Files, url: &str, failure: Failure, waiting: Optio
                     orcnotes_core::VERSION
                 ),
                 "WORKSPACE_ON_OTHER_MACHINE" => "the service holds another machine as the first sender of the workspace this machine deleted, so it won't erase it there; ask the user what to do, since only they settle it until sync decides who owns a workspace".to_owned(),
+                "SEQ_CONFLICT" => format!(
+                    "if this machine's database was restored from an earlier backup, so it lacks changes it already sent, ask the user to remove this machine in the sync service's web UI and add it again. Then run `orcnotes sync status`, which notices the removal, and `orcnotes sync connect {url} --token <connect-token>` with the new token: that shares its workspaces again as they are here, and the other machines keep what it had sent before, read-only. If nothing was restored, run `orcnotes sync status`, and report it with that output at https://github.com/Hexsis-LLC/orc-notes/issues"
+                ),
                 _ => "this machine and the service disagree about what it sent; run `orcnotes sync status`, and report it with that output at https://github.com/Hexsis-LLC/orc-notes/issues".to_owned(),
             };
             Error::new(
