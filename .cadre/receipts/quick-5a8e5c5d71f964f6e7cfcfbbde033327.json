@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-5a8e5c5d71f964f6e7cfcfbbde033327",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "9d12b0b8eea3152a63af5b0c0cfaf491c2a3f1ccbf0b1439eb964c76c8f1e916",
+  "baseCommit": "248a6c7277b4a6b19657a3ab71cee91e91102f17",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/aur-and-sync-docs-0-7-0.json",
+      "sha256": "c02c03de558f3d41eba53b35f9baea7ab854ec791e1af41cb58436eab1f9f809"
+    }
+  ]
+}
