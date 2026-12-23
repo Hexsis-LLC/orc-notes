@@ -197,7 +197,7 @@ The ID every synced row has beside its short ID or name, the same on every **Mac
 _Avoid_: UUID (alone), remote ID, sync ID
 
 **Workspace snapshot**:
-The **Operation** connecting records for each workspace a **Machine** already has, carrying its rows and their history, so the operations that follow have a starting point on the owner's other machines: once per **Sync service**, and again after a fresh connect, as when the machine left sync or went to another service and back. A newer one replaces the workspace in each **Read-only copy**. One a machine records of what it wrote while it was out of sync replaces nothing: what it holds beyond the workspace is a **Sync conflict**.
+The **Operation** connecting records for each workspace a **Machine** already has, carrying its rows and their history, so the operations that follow have a starting point on the owner's other machines: once per **Sync service**, and again after a fresh connect, as when the machine left sync or went to another service and back. A newer one replaces the workspace in each **Read-only copy**. Retired: one that a machine records of what it wrote while it was out of sync, which replaces nothing and becomes a **Sync conflict**.
 _Avoid_: Snapshot (alone), dump, export
 
 **Machine share**:
@@ -205,23 +205,27 @@ The **Operation** connecting records, once per **Sync service** and again after 
 _Avoid_: Machine snapshot (outside code), global sync
 
 **Outbox**:
-The **Operations** a **Machine** has recorded, kept in its database: those not yet sent to the **Sync service**, and those sent, which it keeps. A paused machine keeps adding to it, to send when it connects again to the same service, but not its writes in a **Workspace** whose **Workspace snapshot** waits until the machine has caught up on a service it came back to, since that snapshot carries them; a machine that left sync, after the admin removed it, adds nothing, and a fresh connect drops what's unsent, since its snapshots carry it. Deleting a shared **Workspace** turns its rows there into **Erased operations**.
+The **Operations** a **Machine** has recorded, kept in its database: those not yet sent to the **Sync service**, and those sent, which it keeps. A paused machine keeps adding to it, to send when it connects again to the same service, but not (retired) its writes in a **Workspace** whose **Workspace snapshot** waits until the machine has caught up on a service it came back to, since that snapshot carries them; a machine that left sync, after the admin removed it, adds nothing, and a fresh connect drops what's unsent, since its snapshots carry it. Deleting a shared **Workspace** turns its rows there into **Erased operations**.
 _Avoid_: Queue (alone), pending changes
 
 **Read-only copy**:
-A **Machine**'s copy of another machine's work, in its data folder, which it applies that machine's **Operations** into and never changes otherwise; the app shows it in its main views and the CLI reads it with `--machine`, labelled with its machine. A **Linked workspace** leaves the copy for the database of each machine that links it; on every other machine it stays in its **Owning machine**'s copy, with the work of every machine that links it.
+A **Machine**'s copy of another machine's work, in its data folder, which it applies that machine's **Operations** into and never changes otherwise; the app shows it in its main views and the CLI reads it with `--machine`, labelled with its machine. Another machine's **Part** of a shared **Workspace** is read from it. Retired: a **Linked workspace** leaves the copy for the database of each machine that links it.
 _Avoid_: Mirror, replica, cache
 
-**Linked workspace**:
-A **Workspace** written on more than one **Machine**: its **Owning machine** and each machine whose checkout joined it with `orcnotes workspace link`, or whose own workspace merged into it with `orcnotes workspace merge`, each of which holds it in its own database until it unlinks. Each **Session** in it still belongs to one machine.
-_Avoid_: Synced workspace, joined workspace
+**Part**:
+One **Machine**'s share of a **Workspace** that several machines share: an ordinary workspace in that machine's own database, with its own **Sessions**, **Entries**, **Session logs**, and **Workflows**, which no other machine ever writes. It has nothing to do with an **Operation** sent in parts, or with a "part of" **Link**.
+_Avoid_: Share, slice, shard, fork
 
-**Unconfirmed operation**:
-An **Operation** a **Machine** has applied to its own database before the **Sync service** has placed it in its order, which the machine undoes and applies again when an earlier operation arrives. Its **Versions** aren't final until it's confirmed.
-_Avoid_: Pending operation, optimistic write, local change
+**Group**:
+The **Parts** that make up one shared **Workspace**, which people and agents read as one list. A **Machine** joins it with `orcnotes workspace link` and leaves it with `orcnotes workspace unlink`, keeping its own part. It is not a **Status group**.
+_Avoid_: Linked workspace, merged workspace, team, cluster
+
+**Takeover**:
+Going on with another **Machine**'s **Session** in a new session on this machine. Each unfinished **Entry** becomes a new entry here that continues the old one, and the old session and its entries stay as they are in their own **Part**.
+_Avoid_: Move, handover, resume (which picks up a session on its own machine)
 
 **Owning machine**:
-The **Machine** that first shared a **Workspace**, which **Machine-qualified references** to it name and whose **Read-only copy** machines that don't link it hold. It changes at most when the machines move to another sync service after the old one stopped listing it: then the machine whose share the new service numbered first owns the workspace, and references naming the former owning machine still resolve to it. A **Linked workspace** also changes on each machine that links it. An **Entry**'s owner is its **Session**, that session's harness, and the session's machine. A global, harness, or machine instruction's owner is the machine that made it, the only one where it changes.
+The one **Machine** that writes a **Workspace**, or one **Part** of a shared one, for as long as it lives; **Machine-qualified references** name it, and other machines read its work from their **Read-only copies**. Retired: the machine that first shared a **Linked workspace**, which others write too and which another service's order can replace. An **Entry**'s owner is its **Session**, that session's harness, and the session's machine. A global, harness, or machine instruction's owner is the machine that made it, the only one where it changes.
 _Avoid_: Home machine, source machine, origin
 
 **Cursor**:
@@ -240,8 +244,20 @@ _Avoid_: Placeholder, stub, redacted operation
 The `workspace.delete` **Operation** the **Sync service** keeps for good once it has erased a **Workspace**, holding its **Global ID** and the scrubbed operations, so a **Machine** that missed the delete still learns of it.
 _Avoid_: Deletion marker, grave
 
-**Sync conflict**:
-An **Operation** that no longer fits once the operations ahead of it in the **Sync service**'s order are applied, held with its **Session**'s later operations that depend on it. It holds that session on every **Machine**, under the same short ID, until an agent settles it by redoing or dropping it; one over the owner's words needs the owner's words to settle. A **Machine** settles its own before it moves to another **Sync service**, unless the service it leaves removed it; a person can move it without waiting for its writes that service hasn't sent back, whose conflicts it then never learns. One left from the service it moved from holds nothing, and nothing settles it.
+### Retired
+
+Terms of the first build of shared workspaces, which **Parts** and **Groups** replace. Use one only for that build's code, still on `main`, and delete it from here with the code. The same goes for each sentence above that starts with "Retired".
+
+**Linked workspace** (retired):
+Replaced by **Group**. A **Workspace** written on more than one **Machine**: its **Owning machine** and each machine whose checkout joined it with `orcnotes workspace link`, or whose own workspace merged into it with `orcnotes workspace merge`, each of which holds it in its own database until it unlinks. Each **Session** in it still belongs to one machine.
+_Avoid_: Synced workspace, joined workspace
+
+**Unconfirmed operation** (retired):
+Nothing replaces it: every write is final. An **Operation** a **Machine** has applied to its own database before the **Sync service** has placed it in its order, which the machine undoes and applies again when an earlier operation arrives. Its **Versions** aren't final until it's confirmed.
+_Avoid_: Pending operation, optimistic write, local change
+
+**Sync conflict** (retired):
+Nothing replaces it: no write is ever left to settle. An **Operation** that no longer fits once the operations ahead of it in the **Sync service**'s order are applied, held with its **Session**'s later operations that depend on it. It holds that session on every **Machine**, under the same short ID, until an agent settles it by redoing or dropping it; one over the owner's words needs the owner's words to settle. A **Machine** settles its own before it moves to another **Sync service**, unless the service it leaves removed it; a person can move it without waiting for its writes that service hasn't sent back, whose conflicts it then never learns. One left from the service it moved from holds nothing, and nothing settles it.
 _Avoid_: Merge conflict, clash (in code), collision
 
 ### Referencing

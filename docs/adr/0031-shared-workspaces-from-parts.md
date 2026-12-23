@@ -1,0 +1,58 @@
+---
+status: accepted
+---
+
+# Share a workspace as a group of parts, each written by one machine
+
+The first build of shared workspaces ([ADR 0027](0027-shared-workspaces.md), [ADR 0028](0028-two-way-replay.md)) put a linked workspace in every linking machine's own database and had each of them write it. It reached `main`, never a release, with 19 open bugs. Nearly all had one of four causes:
+
+- **Writes get undone.** A write wasn't final until the service ordered it, so an earlier write from elsewhere meant undo, apply, redo, and whatever pointed at an undone row broke.
+- **One machine's writes land in two databases.** Shared work went into everyone's own database and the rest into copies, so a global change could name a session that wasn't there.
+- **The true state exists only in one service's order,** so leaving, returning, or changing service merged two histories.
+- **A takeover changes who writes old rows.**
+
+Fixing the bugs one by one leaves the causes, so the owner had it rebuilt ([decision](../product-decisions.md#rebuild-shared-workspaces-from-parts-each-written-by-one-machine)). A shared workspace is now a **Group** of **Parts**, one per machine. Each part is an ordinary workspace in its own machine's database, and every other machine holds it as a **Read-only copy**, as 0.6.0 does. The Cadre track `sync-service` deletes the first build in its phase 6 and builds this from phase 7 ([spec](../../.cadre/tracks/sync-service/spec.md)).
+
+## Rules that always hold
+
+1. Each row has one writing machine, for life. Nothing is undone or renumbered.
+2. A copy equals what its writer had after one of its own writes.
+3. Anything shared is worked out from the parts, and comes out the same in whatever order they arrive.
+4. A reference to another machine's row, or from a global change to its session, is a label. When the row isn't here it shows "not here yet", and never fails.
+5. Connecting afresh sends the machine's own parts whole, and the newest send of a part wins.
+6. Only a person's delete reaches into another machine's database, and it always wins.
+
+## What follows from them
+
+- **A write** commits in its machine's own database, final, and is then queued and relayed to the copies. There is no undo log and no conflict table.
+- **Reads** join the parts into one list, Waiting on you included. Short IDs are per machine, so another machine's entry always shows its machine, and its part shows how old it is.
+- **Name and thresholds** are the only values that can clash. Each carries a counter and which other values its writer had seen. The later one applies. When its writer hadn't seen the other, every session is told, and one set in the owner's words also reaches Waiting on you.
+- **Workflows** are copied when a machine links, and are each part's own from then on. Another machine's change is a notice, with a command to adopt it.
+- **Leaving, returning, or changing service** never merges anything: the part keeps working alone and is then sent whole, and the others' parts reappear as they join.
+- **A takeover** makes a new session here, with the unfinished entries as new entries that continue the old ones. When two machines take over the same session, both show. A line that arrives late for the old session stays in the old part, marked.
+- **Global, harness, and machine instructions** are outside every part, as in 0.6.0. A global change that arrives late from a deleted part still applies.
+
+The costs, which the owner accepted: new entry IDs on a takeover, workflows that can drift apart, and an entry that can be finished while its blocker has just been reopened on another machine.
+
+## Left open for the builders
+
+Each is settled in the pull request that builds it, and recorded here:
+
+- how the machines agree on a group's ID, such as when two of them link at the same time;
+- how joined reads work, and how fast they must be;
+- how a reference or a short ID shows its machine in a joined list;
+- how the service takes a rename or a delete from any member while it still answers a 0.6.0 machine and runs no rule ([ADR 0017](0017-sync-service-stores-and-relays.md)).
+
+## Considered Options
+
+- **Keep the first build and fix its bugs one by one.** Rejected: the four causes stay, and each fix in review found new orderings.
+- **Trim the first build,** with no change of service or takeover while a workspace is linked. Rejected: it still undoes and redoes writes, and 11 of the 19 bugs stay.
+- **The service holds the only true copy and runs the rules.** Rejected: a write made offline waits, or shows and may be undone later. The service would have to upgrade in step with every rule change (ADR 0017), and end-to-end encryption would be ruled out for good.
+- **One machine owns the workspace and applies everyone's writes.** Rejected: the others wait whenever that machine sleeps.
+- **Parts joined when read** (chosen). ADR 0027 rejected this because a rule that spans sessions, such as finishing an entry blocked by another machine's entry, would read two databases with no single transaction or order. That is still true, and is the third cost above. Building the other way showed that it costs far less than undoing writes.
+
+## Evidence, and its limits
+
+A throwaway model of three machines and two services kept every rule over 34,261 random histories of writes, partial syncs, pauses, removals, returns, service moves, takeovers, and deletes, and caught all eight versions with one rule broken on purpose. It has no SQLite, short IDs, operations sent in parts, crashes, restored backups, real checkpoint rules, or workflow changes, so the track tests those through the real CLI and service.
+
+A machine whose database is restored from an old backup still can't sync its next write ([#287](https://github.com/Hexsis-LLC/orc-notes/issues/287)). 0.6.0 has that fault too, and it needs its own fix.
