@@ -87,11 +87,21 @@
 			error = refusal.message;
 		}
 	}
-	// What the last Sync now did, or why it couldn't (sync-service FR-024).
 	let syncing = $state(false);
-	let synced = $state<{ text: string; failed: boolean } | null>(null);
 
 	let connection = $derived(status.value?.connection ?? null);
+	/** Which connection this is: connecting again, here or in a terminal, changes it. */
+	let connectionKey = $derived(
+		connection ? `${connection.machine.id} ${connection.connected_at}` : null
+	);
+	/**
+	 * What the last Sync now did, or why it couldn't (sync-service FR-024).
+	 * It's about the connection it ran on, so another one clears it.
+	 */
+	let synced = $derived.by<{ text: string; failed: boolean } | null>(() => {
+		void connectionKey;
+		return null;
+	});
 	let canConnect = $derived(url.trim() !== '' && token.trim() !== '' && !busy);
 	let toShare = $derived(status.value?.to_share ?? []);
 	let toShareMachine = $derived(
@@ -190,7 +200,6 @@
 			);
 			token = '';
 			unsent = null;
-			synced = null;
 			toasts.show(`Connected as ${connected.connection?.machine.name ?? 'this machine'}`);
 			void status.refetch();
 		} catch (reason) {
@@ -276,7 +285,6 @@
 		try {
 			await api.syncDisconnect('Disconnected in the app’s Settings.', abandon);
 			unsent = null;
-			synced = null;
 			toasts.show('Disconnected from the sync service');
 			void status.refetch();
 		} catch (reason) {

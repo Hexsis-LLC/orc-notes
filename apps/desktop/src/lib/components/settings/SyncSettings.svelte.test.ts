@@ -1003,7 +1003,16 @@ describe("Given a Sync now the service refused because this machine's database l
 	});
 });
 
-describe('Given a refused Sync now still showing on a machine that then reconnects', () => {
+describe('Given a refused Sync now still showing', () => {
+	/** Connected again after the refusal, which gives a new machine ID and time. */
+	const reconnected: SyncStatus = {
+		...live(),
+		connection: {
+			...connection,
+			machine: { ...connection.machine, id: 'm3' },
+			connected_at: '2026-12-23T10:00:00.000Z'
+		}
+	};
 	let status: SyncStatus;
 
 	beforeEach(async () => {
@@ -1018,7 +1027,7 @@ describe('Given a refused Sync now still showing on a machine that then reconnec
 				};
 			},
 			sync_disconnect: () => (status = notConnected),
-			sync_connect: () => (status = live())
+			sync_connect: () => (status = reconnected)
 		});
 		await show();
 		await userEvent.setup().click(screen.getByRole('button', { name: 'Sync now' }));
@@ -1038,7 +1047,7 @@ describe('Given a refused Sync now still showing on a machine that then reconnec
 	it('When the app disconnects it and a terminal connects it then Sync now shows without the refusal', async () => {
 		await userEvent.setup().click(screen.getByRole('button', { name: 'Disconnect' }));
 		await settle();
-		await changedInATerminal(live());
+		await changedInATerminal(reconnected);
 
 		expect(screen.getByRole('button', { name: 'Sync now' })).toBeTruthy();
 		expect(screen.queryByText(/remove this machine/)).toBeNull();
@@ -1057,6 +1066,19 @@ describe('Given a refused Sync now still showing on a machine that then reconnec
 
 		expect(screen.getByRole('button', { name: 'Sync now' })).toBeTruthy();
 		expect(screen.queryByText(/remove this machine/)).toBeNull();
+	});
+
+	it('When a terminal does the whole reconnect then Sync now shows without the refusal', async () => {
+		await changedInATerminal(reconnected);
+
+		expect(screen.getByRole('button', { name: 'Sync now' })).toBeTruthy();
+		expect(screen.queryByText(/remove this machine/)).toBeNull();
+	});
+
+	it('When the status refreshes with the same connection then the refusal still shows', async () => {
+		await changedInATerminal({ ...live([omarchy]), connection: structuredClone(connection) });
+
+		expect(screen.getByText(/remove this machine/)).toBeTruthy();
 	});
 });
 
