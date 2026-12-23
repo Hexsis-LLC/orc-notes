@@ -26,11 +26,14 @@ Fixing the bugs one by one leaves the causes, so the owner had it rebuilt ([deci
 
 - **A write** commits in its machine's own database, final, and is then queued and relayed to the copies. There is no undo log and no conflict table.
 - **Reads** join the parts into one list, Waiting on you included. Short IDs are per machine, so another machine's entry always shows its machine, and its part shows how old it is.
-- **Name and thresholds** are the only values that can clash. Each carries a counter and which other values its writer had seen. The later one applies. When its writer hadn't seen the other, every session is told, and one set in the owner's words also reaches Waiting on you.
-- **Workflows** are copied when a machine links, and are each part's own from then on. Another machine's change is a notice, with a command to adopt it.
+- **Name and thresholds** are the only values that can clash. Each carries a counter and which other values its writer had seen. The later one applies. When its writer hadn't seen the other, every session is told, and one set in the owner's words also reaches Waiting on you, where it stays until someone sets the value again having seen both. A rename is such a change, a write to the member's own part, so the service needs nothing new for it.
+- **Workflows, the idle-after rule, and workspace friction policies** are copied when a machine links, and are each part's own from then on. Another machine's change is a notice, with a command to adopt it. An adopted friction policy keeps the owner's words it was set with.
 - **Leaving, returning, or changing service** never merges anything: the part keeps working alone and is then sent whole, and the others' parts reappear as they join.
 - **A takeover** makes a new session here, with the unfinished entries as new entries that continue the old ones. When two machines take over the same session, both show. A line that arrives late for the old session stays in the old part, marked.
+- **Workspace instructions** work for the group as global ones do for every machine: each applies to every member's sessions, is read from its writer's copy, and changes only on the machine that made it. A machine that unlinks stops applying the others', and they stop applying its own.
 - **Global, harness, and machine instructions** are outside every part, as in 0.6.0. A global change that arrives late from a deleted part still applies.
+
+How workspace instructions, the idle-after rule, and workspace friction policies behave in a group is the orchestrator's engineering choice of 2026-12-23: the plan the owner approved doesn't cover them.
 
 The costs, which the owner accepted: new entry IDs on a takeover, workflows that can drift apart, and an entry that can be finished while its blocker has just been reopened on another machine.
 
@@ -41,7 +44,7 @@ Each is settled in the pull request that builds it, and recorded here:
 - how the machines agree on a group's ID, such as when two of them link at the same time;
 - how joined reads work, and how fast they must be;
 - how a reference or a short ID shows its machine in a joined list;
-- how the service takes a rename or a delete from any member while it still answers a 0.6.0 machine and runs no rule ([ADR 0017](0017-sync-service-stores-and-relays.md)).
+- how the service takes a delete from any member while it still answers a 0.6.0 machine and runs no rule ([ADR 0017](0017-sync-service-stores-and-relays.md)).
 
 ## Considered Options
 
