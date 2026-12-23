@@ -87,11 +87,21 @@
 			error = refusal.message;
 		}
 	}
-	// What the last Sync now did, or why it couldn't (sync-service FR-024).
 	let syncing = $state(false);
-	let synced = $state<{ text: string; failed: boolean } | null>(null);
 
 	let connection = $derived(status.value?.connection ?? null);
+	/** Which connection this is: connecting again, here or in a terminal, changes it. */
+	let connectionKey = $derived(
+		connection ? `${connection.machine.id} ${connection.connected_at}` : null
+	);
+	/**
+	 * What the last Sync now did, or why it couldn't (sync-service FR-024).
+	 * It's about the connection it ran on, so another one clears it.
+	 */
+	let synced = $derived.by<{ text: string; failed: boolean } | null>(() => {
+		void connectionKey;
+		return null;
+	});
 	let canConnect = $derived(url.trim() !== '' && token.trim() !== '' && !busy);
 	let toShare = $derived(status.value?.to_share ?? []);
 	let toShareMachine = $derived(
@@ -241,6 +251,8 @@
 					case 'UNKNOWN_KIND':
 					case 'INVALID_OPERATION':
 						return "The sync service refused one of this machine's changes, which trying again won't fix: it's older than this version of Orc Notes and needs upgrading.";
+					case 'SEQ_CONFLICT':
+						return "The sync service refused one of this machine's changes, which trying again won't fix: this machine's database lacks changes it already sent, as after it's restored from an earlier backup. If you restored it, remove this machine in the sync service's web UI and add it again, then disconnect here and connect with its new token. That shares its workspaces again as they are here, except any deleted after the backup, and your other machines keep what it had sent before, read-only. If you didn't, please report it at https://github.com/Hexsis-LLC/orc-notes/issues, saying what this page shows.";
 					default:
 						return "The sync service refused one of this machine's changes, which trying again won't fix: this machine and the service disagree about what this machine sent. Please report it at https://github.com/Hexsis-LLC/orc-notes/issues, saying what this page shows.";
 				}

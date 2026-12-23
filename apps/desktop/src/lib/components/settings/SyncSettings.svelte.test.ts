@@ -968,8 +968,8 @@ describe('Given a Sync now the service refused for disagreeing about what was se
 		pressSyncNow(() => {
 			throw {
 				code: 'SYNC_OPERATION_REFUSED',
-				message: 'refused (SEQ_CONFLICT)',
-				details: { service_code: 'SEQ_CONFLICT' }
+				message: 'refused (OP_CONFLICT)',
+				details: { service_code: 'OP_CONFLICT' }
 			};
 		})
 	);
@@ -982,6 +982,103 @@ describe('Given a Sync now the service refused for disagreeing about what was se
 
 	it('Then it names where to report it', () => {
 		expect(screen.getByText(/github\.com\/Hexsis-LLC\/orc-notes\/issues/)).toBeTruthy();
+	});
+});
+
+describe("Given a Sync now the service refused because this machine's database lacks what it sent", () => {
+	beforeEach(() =>
+		pressSyncNow(() => {
+			throw {
+				code: 'SYNC_OPERATION_REFUSED',
+				message: 'refused (SEQ_CONFLICT)',
+				details: { service_code: 'SEQ_CONFLICT' }
+			};
+		})
+	);
+
+	afterEach(() => clearMocks());
+
+	it('Then it says to remove this machine and add it again', () => {
+		expect(screen.getByText(/remove this machine .* and add it again/)).toBeTruthy();
+	});
+});
+
+describe('Given a refused Sync now still showing', () => {
+	/** Connected again after the refusal, which gives a new machine ID and time. */
+	const reconnected: SyncStatus = {
+		...live(),
+		connection: {
+			...connection,
+			machine: { ...connection.machine, id: 'm3' },
+			connected_at: '2026-12-23T10:00:00.000Z'
+		}
+	};
+	let status: SyncStatus;
+
+	beforeEach(async () => {
+		status = live();
+		mockBackend({
+			sync_status: () => status,
+			sync_now: () => {
+				throw {
+					code: 'SYNC_OPERATION_REFUSED',
+					message: 'refused (SEQ_CONFLICT)',
+					details: { service_code: 'SEQ_CONFLICT' }
+				};
+			},
+			sync_disconnect: () => (status = notConnected),
+			sync_connect: () => (status = reconnected)
+		});
+		await show();
+		await userEvent.setup().click(screen.getByRole('button', { name: 'Sync now' }));
+		await settle();
+	});
+
+	afterEach(() => clearMocks());
+
+	/** The CLI connects or disconnects, and the page hears of it. */
+	async function changedInATerminal(changed: SyncStatus) {
+		status = changed;
+		await emit('sync-changed');
+		await settle();
+		flushSync();
+	}
+
+	it('When the app disconnects it and a terminal connects it then Sync now shows without the refusal', async () => {
+		await userEvent.setup().click(screen.getByRole('button', { name: 'Disconnect' }));
+		await settle();
+		await changedInATerminal(reconnected);
+
+		expect(screen.getByRole('button', { name: 'Sync now' })).toBeTruthy();
+		expect(screen.queryByText(/remove this machine/)).toBeNull();
+	});
+
+	it('When a terminal disconnects it and the app connects it then Sync now shows without the refusal', async () => {
+		await changedInATerminal(notConnected);
+		const user = userEvent.setup();
+		await user.type(
+			screen.getByRole('textbox', { name: 'Service address' }),
+			'https://sync.example.com'
+		);
+		await user.type(screen.getByLabelText('Connect token'), 'ocs_connect_new');
+		await user.click(screen.getByRole('button', { name: 'Connect' }));
+		await settle();
+
+		expect(screen.getByRole('button', { name: 'Sync now' })).toBeTruthy();
+		expect(screen.queryByText(/remove this machine/)).toBeNull();
+	});
+
+	it('When a terminal does the whole reconnect then Sync now shows without the refusal', async () => {
+		await changedInATerminal(reconnected);
+
+		expect(screen.getByRole('button', { name: 'Sync now' })).toBeTruthy();
+		expect(screen.queryByText(/remove this machine/)).toBeNull();
+	});
+
+	it('When the status refreshes with the same connection then the refusal still shows', async () => {
+		await changedInATerminal({ ...live([omarchy]), connection: structuredClone(connection) });
+
+		expect(screen.getByText(/remove this machine/)).toBeTruthy();
 	});
 });
 
