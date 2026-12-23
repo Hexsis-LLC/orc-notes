@@ -4,6 +4,8 @@ status: accepted
 
 # Share a workspace as a group of parts, each written by one machine
 
+> Amended on 2026-12-23: "Evidence, and its limits" below says a machine restored from an old backup needs its own fix. The owner chose one that names the way back instead of recovering by itself ([decision](../product-decisions.md#name-the-way-back-for-a-machine-restored-from-a-backup)): the sync service still refuses the machine's next write, and `orcnotes sync now` and the app then say to remove the machine there, add it again, and connect it.
+
 The first build of shared workspaces ([ADR 0027](0027-shared-workspaces.md), [ADR 0028](0028-two-way-replay.md)) put a linked workspace in every linking machine's own database and had each of them write it. It reached `main`, never a release, with 19 open bugs. Nearly all had one of four causes:
 
 - **Writes get undone.** A write wasn't final until the service ordered it, so an earlier write from elsewhere meant undo, apply, redo, and whatever pointed at an undone row broke.
