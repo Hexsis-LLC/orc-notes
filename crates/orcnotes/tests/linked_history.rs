@@ -7,6 +7,8 @@
 //! order. A version whose operation, or one before it, isn't confirmed yet
 //! reads `final: false`. `changes --since` and `log --since` select by the
 //! time this machine received a change, and show the time it was written.
+// Only a build that shares workspaces between machines runs these.
+#![cfg(feature = "sharing")]
 
 mod support;
 

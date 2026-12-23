@@ -13,6 +13,8 @@
 //! or a sync conflict names that one. While a write to a linked workspace
 //! waits unsent, the connect is refused with `SYNC_LINKED_UNSENT`, unless a
 //! person abandons them with `--abandon-unsent` at a terminal.
+// Only a build that shares workspaces between machines runs these.
+#![cfg(feature = "sharing")]
 
 mod support;
 

@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-2649ace5db13fb0ec91664f3d88d9436",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "71a7b14db9caa74879343a139ee870e257638fa0d3d5cd0e332b01a12356b665",
+  "baseCommit": "70948a8d4ea35e80767c311bf94af216164c04ca",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/disable-linked-workspaces.json",
+      "sha256": "8ded309645856072eeb07a89f2dcf9aff5290b3697936e630be11c255d3115ad"
+    }
+  ]
+}

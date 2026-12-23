@@ -285,6 +285,9 @@ pub fn record_due(conn: &Connection, due: &Due) -> Result<()> {
 
 /// The share of the workspace `gid` that's due, if one is.
 pub fn due(conn: &Connection, gid: &str) -> Result<Option<Due>> {
+    if !super::SHARING {
+        return Ok(None);
+    }
     let text: Option<String> = conn
         .query_row(
             "SELECT value FROM sync_state WHERE key = ?1",
@@ -297,6 +300,9 @@ pub fn due(conn: &Connection, gid: &str) -> Result<Option<Due>> {
 
 /// Every share that's due, in the order the connect kept them.
 pub fn all_due(conn: &Connection) -> Result<Vec<Due>> {
+    if !super::SHARING {
+        return Ok(Vec::new());
+    }
     let mut stmt =
         conn.prepare("SELECT value FROM sync_state WHERE substr(key, 1, ?1) = ?2 ORDER BY rowid")?;
     let texts = stmt
@@ -358,6 +364,9 @@ pub fn mark_behind(conn: &Connection, gid: &str) -> Result<()> {
 
 /// The workspaces, by global ID, to share again ([`mark_behind`]).
 pub fn behind(conn: &Connection) -> Result<Vec<String>> {
+    if !super::SHARING {
+        return Ok(Vec::new());
+    }
     let mut stmt =
         conn.prepare("SELECT key FROM sync_state WHERE substr(key, 1, ?1) = ?2 ORDER BY rowid")?;
     let keys = stmt

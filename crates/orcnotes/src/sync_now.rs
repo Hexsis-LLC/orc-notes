@@ -4,6 +4,7 @@
 //! couldn't. `orcnotes sync now` and Settings › Sync's Sync now both run it.
 
 use crate::copies::{self, Retrying, Stopped};
+use orcnotes_core::sync::SHARING;
 use orcnotes_core::sync::outbox;
 use orcnotes_core::sync::settings::{self, Files};
 use orcnotes_core::{Error, ErrorCode, Result};
@@ -138,7 +139,9 @@ pub fn sync_now(files: &Files, timeouts: Timeouts) -> Result<Synced> {
     )?;
     // What this machine wrote after it left sync goes in a share before
     // anything arrives (issue #285).
-    crate::linked::rejoin(files.dir())?;
+    if SHARING {
+        crate::linked::rejoin(files.dir())?;
+    }
     // What the service lost, as after a restore from an earlier backup, is
     // sent again, even with nothing new queued (review round 2 of PR #101).
     let resent = send::recover_lost(files, timeouts)
@@ -167,7 +170,11 @@ pub fn sync_now(files: &Files, timeouts: Timeouts) -> Result<Synced> {
     }
     // Caught up, this machine shares what waited for it to catch up on a
     // service it returned to (the owner's decision of 2026-12-17).
-    let shared = crate::linked::share_due(files.dir())?;
+    let shared = if SHARING {
+        crate::linked::share_due(files.dir())?
+    } else {
+        0
+    };
     // What the catch-up recorded goes now too, as a linked workspace's
     // `workspace.link` once another service's first snapshot of it replaced
     // it here (sync-service FR-041), and counts as sent. The catch-up went

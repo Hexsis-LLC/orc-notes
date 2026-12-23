@@ -13,6 +13,8 @@
 //! snapshot s2 numbers decides the owning machine there; a later one
 //! applies as nothing, logged, on every machine, and the machine whose
 //! share lost takes the first one, after backing its database up.
+// Only a build that shares workspaces between machines runs these.
+#![cfg(feature = "sharing")]
 
 mod support;
 

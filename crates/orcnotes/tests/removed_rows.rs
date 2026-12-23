@@ -11,6 +11,8 @@
 //!
 //! The rewind works whatever another workspace on the same machine did since,
 //! a row that took a removed row's ID included (issue #292).
+// Only a build that shares workspaces between machines runs these.
+#![cfg(feature = "sharing")]
 
 mod support;
 

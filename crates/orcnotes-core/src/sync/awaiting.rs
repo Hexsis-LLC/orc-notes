@@ -86,6 +86,9 @@ pub fn record(conn: &Connection, awaiting: &Awaiting) -> Result<()> {
 
 /// What the workspace with global ID `gid` waits for, if it waits.
 pub fn of(conn: &Connection, gid: &str) -> Result<Option<Awaiting>> {
+    if !super::SHARING {
+        return Ok(None);
+    }
     let text: Option<String> = conn
         .query_row(
             "SELECT value FROM sync_state WHERE key = ?1",
@@ -325,6 +328,9 @@ pub fn forget_replaced(conn: &Connection) -> Result<()> {
 /// Every replacement logged here since the last switch of service, oldest
 /// first.
 pub fn replaced(conn: &Connection) -> Result<Vec<Replaced>> {
+    if !super::SHARING {
+        return Ok(Vec::new());
+    }
     let mut stmt =
         conn.prepare("SELECT value FROM sync_state WHERE substr(key, 1, ?1) = ?2 ORDER BY rowid")?;
     let texts = stmt

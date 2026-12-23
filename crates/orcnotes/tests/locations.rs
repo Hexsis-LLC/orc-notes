@@ -222,6 +222,7 @@ mod given_a_connected_machine {
     }
 }
 
+#[cfg(feature = "sharing")]
 #[test]
 /// A received workspace's location is sync phase 4's to send (#115).
 fn given_a_connected_machine_with_a_synced_workspace_when_a_checkout_is_linked_to_it_then_it_sends_no_location()

@@ -453,12 +453,10 @@ fn ensure_deletable(conn: &Connection, target: &Target) -> Result<()> {
     Ok(())
 }
 
-/// Removes the workspace with id ?1 and every row it owns, after setting to
-/// NULL the session references global rows hold, in an order that keeps
-/// every foreign key. Every table is placed in the map of the test
-/// `tests/workspace_delete.rs`, which fails on a table this misses.
-const REMOVE: &[&str] = &[
-    // Global rows keep their history, without the session.
+/// Sets to NULL the session references that global rows hold to the sessions
+/// of the workspace with id ?1, so those rows keep their history without the
+/// session once its rows go.
+const FORGET_SESSIONS: &[&str] = &[
     "UPDATE instruction_events SET session_id = NULL
       WHERE session_id IN (SELECT id FROM sessions WHERE workspace_id = ?1)
         AND instruction_id IN (SELECT id FROM instructions WHERE workspace_id IS NULL)",
@@ -469,6 +467,13 @@ const REMOVE: &[&str] = &[
       WHERE scope = 'global' AND session_id IN (SELECT id FROM sessions WHERE workspace_id = ?1)",
     "UPDATE friction_policy_events SET session_id = NULL
       WHERE scope = 'global' AND session_id IN (SELECT id FROM sessions WHERE workspace_id = ?1)",
+];
+
+/// Removes the workspace with id ?1 and every row it owns, after
+/// [`FORGET_SESSIONS`], in an order that keeps every foreign key. Every table
+/// is placed in the map of the test `tests/workspace_delete.rs`, which fails
+/// on a table this misses.
+const REMOVE: &[&str] = &[
     // Checkpoints and retros, which name entries, fog, log lines, and versions.
     "DELETE FROM checkpoint_items WHERE checkpoint_id IN (SELECT id FROM checkpoints
         WHERE session_id IN (SELECT id FROM sessions WHERE workspace_id = ?1))",
@@ -551,7 +556,16 @@ const REMOVE: &[&str] = &[
     "DELETE FROM workspaces WHERE id = ?1",
 ];
 
+/// Runs [`FORGET_SESSIONS`], before a delete or sync removes the workspace.
+pub(crate) fn forget_sessions(tx: &Connection, workspace: i64) -> Result<()> {
+    for sql in FORGET_SESSIONS {
+        tx.execute(sql, [workspace])?;
+    }
+    Ok(())
+}
+
 pub(crate) fn remove(tx: &Connection, workspace: i64) -> Result<()> {
+    forget_sessions(tx, workspace)?;
     for sql in REMOVE {
         tx.execute(sql, [workspace])?;
     }

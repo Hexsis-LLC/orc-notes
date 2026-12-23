@@ -11,6 +11,11 @@ use std::process::ExitCode;
 fn main() -> ExitCode {
     let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
     let json = args.iter().any(|arg| arg == "--json");
+    let words = words_of(&args);
+    if let Some(refusal) = cli::sharing_refused(&words) {
+        log_usage_error(&words);
+        return output::usage_error(refusal, json);
+    }
     let parsed = cli::Cli::command()
         .try_get_matches_from(&args)
         .and_then(|matches| Ok((cli::Cli::from_arg_matches(&matches)?, matches)))
@@ -27,7 +32,7 @@ fn main() -> ExitCode {
                     Err(failure) => output::output_failed(&failure),
                 },
                 _ => {
-                    log_usage_error(&args);
+                    log_usage_error(&words);
                     output::usage_error(&error.render().to_string(), json)
                 }
             };
@@ -515,7 +520,7 @@ fn log_refusal_in(
 /// could: an environment variable from before the rename, a build that
 /// isn't the installed CLI, or a data folder still to move leaves it
 /// unrecorded, and so does a database that doesn't exist yet (FR-058).
-fn log_usage_error(args: &[std::ffi::OsString]) {
+fn log_usage_error(words: &[String]) {
     if orcnotes_core::renamed::ensure_no_renamed_variables().is_err()
         || skill::ensure_installed_cli().is_err()
     {
@@ -524,21 +529,24 @@ fn log_usage_error(args: &[std::ffi::OsString]) {
     let Some(data_dir) = undisturbed_data_dir() else {
         return;
     };
-    let words: Vec<String> = args
-        .iter()
-        .skip(1)
-        .map(|arg| arg.to_string_lossy().into_owned())
-        .collect();
-    let command = cli::command_path_of(&words);
+    let command = cli::command_path_of(words);
     log_refusal(
         &data_dir,
         orcnotes_core::ErrorCode::Usage.as_str(),
         &command,
-        flag_value(&words, "--session"),
-        flag_value(&words, "--workspace"),
+        flag_value(words, "--session"),
+        flag_value(words, "--workspace"),
         None,
         true,
     );
+}
+
+/// The words of a command line after the program's name.
+fn words_of(args: &[std::ffi::OsString]) -> Vec<String> {
+    args.iter()
+        .skip(1)
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect()
 }
 
 /// The data folder as it stands, without moving the one from before the

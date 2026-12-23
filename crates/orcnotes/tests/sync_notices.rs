@@ -11,6 +11,8 @@
 //! replay refuses to change a workspace instruction that's pending, as the
 //! acknowledgement model does (ADR 0006), so it's a sync conflict of the
 //! writer's session and changes nothing here to give a notice of.
+// Most of these tests, and their helpers, need a shared workspace.
+#![cfg_attr(not(feature = "sharing"), allow(dead_code))]
 
 mod support;
 
@@ -102,6 +104,7 @@ fn log_in_s1(mac: &Env, text: &str) -> Value {
 
 /// The pc moves every entry at `work:todo` to `work:doing`, the mac's
 /// entry in s1 among them.
+#[cfg(feature = "sharing")]
 mod given_the_pc_moved_the_macs_entry {
     use super::*;
 
@@ -172,6 +175,7 @@ mod given_the_pc_moved_the_macs_entry {
 
 /// The pc changes the workspace's checkpoint threshold, which s1 counts
 /// against.
+#[cfg(feature = "sharing")]
 mod given_the_pc_changed_a_threshold {
     use super::*;
 
@@ -200,6 +204,7 @@ mod given_the_pc_changed_a_threshold {
 
 /// The pc gives `work:todo` a time limit, a status rule s1's entries count
 /// against.
+#[cfg(feature = "sharing")]
 mod given_the_pc_changed_a_status_rule {
     use super::*;
 

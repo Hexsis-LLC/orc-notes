@@ -282,6 +282,7 @@ mod given_the_macs_asked_entry_held_on_the_pc {
     }
 }
 
+#[cfg(feature = "sharing")]
 mod given_a_workspace_linked_by_the_mac_and_the_pc_with_an_entry_asked_on_each_and_one_parked_and_one_due_on_the_mac {
     use super::*;
 

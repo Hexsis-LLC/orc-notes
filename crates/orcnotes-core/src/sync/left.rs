@@ -98,6 +98,9 @@ fn open_shares(conn: &Connection, gid: &str) -> Result<Vec<(Envelope, bool)>> {
 /// unsent: a fresh connect puts it back into its workspace ([`keep`]), or,
 /// where it can't, drops it once the person says so, after a backup.
 pub fn any_unsent(conn: &Connection) -> Result<bool> {
+    if !super::SHARING {
+        return Ok(false);
+    }
     Ok(conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM sync_outbox o
            JOIN sync_outbox w ON w.op = IFNULL(json_extract(o.envelope, '$.body.of'), o.op)
@@ -168,6 +171,9 @@ fn put_back(conn: &Connection, open: &[(Envelope, bool)], left: &mut Left) -> Re
 /// only a conflict of that service has the rest. As this machine would leave
 /// now, where it hasn't yet.
 pub fn alone(conn: &Connection) -> Result<Vec<(String, String)>> {
+    if !super::SHARING {
+        return Ok(Vec::new());
+    }
     conn.execute_batch("SAVEPOINT orcnotes_alone")?;
     let found = keep(conn).and_then(|()| {
         let named = "SELECT w.gid, w.name FROM workspaces w JOIN sync_state s
@@ -298,6 +304,9 @@ pub fn due(conn: &Connection) -> Result<Vec<Left>> {
 
 /// Whether this machine still keeps a workspace as it left sync.
 pub fn any(conn: &Connection) -> Result<bool> {
+    if !super::SHARING {
+        return Ok(false);
+    }
     Ok(conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM sync_state WHERE substr(key, 1, ?1) = ?2)",
         params![PREFIX.len() as i64, PREFIX],

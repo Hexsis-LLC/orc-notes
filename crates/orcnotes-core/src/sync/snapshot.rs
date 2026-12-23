@@ -841,9 +841,11 @@ enum Conflicts {
 }
 
 /// Removes every row of the workspace `workspace` that a snapshot carries,
-/// and the bookkeeping rows that name it, which no snapshot carries.
+/// and the bookkeeping rows that name it, which no snapshot carries. Global
+/// rows that name its sessions stay, without the session (issue #309).
 fn remove_rows(conn: &Connection, workspace: i64, conflicts: Conflicts) -> Result<()> {
     conn.pragma_update(None, "defer_foreign_keys", true)?;
+    crate::deletion::forget_sessions(conn, workspace)?;
     conn.execute(
         "DELETE FROM session_check_prints WHERE session_id IN (
              SELECT id FROM sessions WHERE workspace_id = ?1)",
@@ -1576,6 +1578,9 @@ fn refuse_unsent_deletes(
 /// location changes, and records it again after the connect (the final
 /// review of #245, L1).
 pub fn linked_unsent(conn: &Connection) -> Result<Vec<(String, String)>> {
+    if !super::SHARING {
+        return Ok(Vec::new());
+    }
     let mut stmt = conn.prepare(
         "SELECT w.gid, w.name FROM workspaces w
           WHERE EXISTS (SELECT 1 FROM workspace_links l WHERE l.workspace_id = w.id)
@@ -2085,9 +2090,12 @@ pub fn share_all_abandoning(
     // the database is backed up first, as a renumbering is (the final review
     // of #245, L2).
     let fresh = *backlog == crate::sync::outbox::Backlog::Fresh;
+    // Only shared workspaces have anything more to settle on a fresh
+    // connect; without them it sends each workspace afresh, and nothing else.
+    let linking = crate::sync::SHARING && fresh;
     // So is a share that can't go back into its workspace, which is dropped,
     // or stays behind on the service it reached.
-    let abandon_backup = if fresh
+    let abandon_backup = if linking
         && (!taken_back(
             store.connection(),
             service,
@@ -2129,7 +2137,11 @@ pub fn share_all_abandoning(
         // connect forgets it did: one of them is held there already, so it
         // is linked again rather than sent as a snapshot (round 1 of #245's
         // review, M2).
-        let held_there = held_on(tx, service)?;
+        let held_there = if linking {
+            held_on(tx, service)?
+        } else {
+            BTreeSet::new()
+        };
         // What this machine recorded while it wasn't connected goes first,
         // as the owner's "Disconnecting is a pause" has it; a fresh connect
         // drops what's unsent, which a delete nobody abandoned refuses.
@@ -2139,7 +2151,7 @@ pub fn share_all_abandoning(
         let mut unsent_links = BTreeSet::new();
         // The linked workspaces this machine wrote to after it left sync,
         // before the renumbering below changes any (issue #285).
-        let written = if fresh {
+        let written = if linking {
             // One that never disconnected, or paused, hasn't kept them yet.
             crate::sync::left::keep(tx)?;
             crate::sync::left::written(tx)?
@@ -2148,6 +2160,8 @@ pub fn share_all_abandoning(
         };
         if fresh {
             refuse_unsent_deletes(tx, &dir, abandoned)?;
+        }
+        if linking {
             refuse_linked_unsent(tx, abandoned_unsent)?;
             if tx.query_row(
                 "SELECT EXISTS (SELECT 1 FROM sync_state WHERE key = ?1 AND value <> ?2)",
@@ -2178,7 +2192,7 @@ pub fn share_all_abandoning(
         // one the service still lists as a machine of its own: every other
         // machine skips that one too, so this machine records and sends only
         // the rest (round 1 of #245's review, M1).
-        let earlier = if fresh {
+        let earlier = if linking {
             crate::sync::identity::former_on(tx, service, &writer.this.gid)?
         } else {
             Vec::new()
@@ -2282,12 +2296,12 @@ pub fn share_all_abandoning(
         // The snapshots to send, each with its operation's ID.
         let mut snapshots = Vec::new();
         let own = crate::sync::identity::own(tx, &writer.this.gid)?;
-        let listed = if fresh { listed_before(&dir)? } else { None };
+        let listed = if linking { listed_before(&dir)? } else { None };
         // Whether this connect moves this machine from another service,
         // whether it paused there or left sync, so every share it sends
         // names the switches it holds the workspace by (round 1 of #268's
         // review, H3; the extra round, F4).
-        let switching = fresh
+        let switching = linking
             && crate::sync::identity::previous_service(tx, &writer.this.gid)?
                 .is_some_and(|was| was != service);
         // Back on a service it was on before, this machine shares only once
@@ -2302,7 +2316,7 @@ pub fn share_all_abandoning(
         // it caught up there: they stay due on its return (issue #279). A
         // connect to another service has forgotten what `service` holds, so
         // none stays due there.
-        let still_due: Vec<crate::sync::switch::Due> = if fresh {
+        let still_due: Vec<crate::sync::switch::Due> = if linking {
             let left = crate::sync::left::due(tx)?;
             crate::sync::switch::all_due(tx)?
                 .into_iter()
@@ -2312,7 +2326,7 @@ pub fn share_all_abandoning(
         } else {
             Vec::new()
         };
-        if fresh {
+        if linking {
             // What this machine waited for on the service it was on goes;
             // the new one's is worked out below.
             crate::sync::awaiting::clear_all(tx)?;
@@ -2430,7 +2444,7 @@ pub fn share_all_abandoning(
             // it, by the first machine that linked it among those it did;
             // every other machine waits for that snapshot (sync-service
             // FR-041, AC-036).
-            if fresh && let Some(sharer) = another_service_sharer(tx, id, &gid, &writer.this.gid, &own, &listed)? {
+            if linking && let Some(sharer) = another_service_sharer(tx, id, &gid, &writer.this.gid, &own, &listed)? {
                 // The switches this machine holds the workspace by: the
                 // share names them, and a wait keeps the last, so only a
                 // share of a switch made from that state is taken (issue
@@ -2519,7 +2533,7 @@ pub fn share_all_abandoning(
         // what named it names the identity that took over from it on the
         // service this machine leaves, so the snapshots below name that one
         // (ADR 0028, issue #266).
-        if fresh {
+        if linking {
             let listed_now: Vec<String> = writer
                 .known
                 .iter()
@@ -2543,7 +2557,7 @@ pub fn share_all_abandoning(
             // until this machine's catch-up reaches the first snapshot the
             // service numbered: one link from each machine, so every
             // database holds the same row (round 1 of #265's review, L1).
-            if !linked {
+            if crate::sync::SHARING && !linked {
                 crate::sync::links::record_moved(
                     tx,
                     operation::Ref {
@@ -2566,7 +2580,12 @@ pub fn share_all_abandoning(
         }
         crate::sync::locate::record_unlocated(tx)?;
         let mut due = Vec::new();
-        for share in crate::sync::switch::all_due(tx)? {
+        let all_due = if crate::sync::SHARING {
+            crate::sync::switch::all_due(tx)?
+        } else {
+            Vec::new()
+        };
+        for share in all_due {
             let name: Option<String> = tx
                 .query_row(
                     "SELECT name FROM workspaces WHERE gid = ?1",
@@ -2711,6 +2730,9 @@ fn share_operation(
     linked: bool,
     prior: Vec<String>,
 ) -> Result<crate::sync::operation::Operation> {
+    if !crate::sync::SHARING {
+        return Ok(snapshot_operation(writer, take(tx, id)?));
+    }
     let args = WorkspaceSnapshot {
         linked,
         ops: shared_ops(tx, gid, prior.last())?,

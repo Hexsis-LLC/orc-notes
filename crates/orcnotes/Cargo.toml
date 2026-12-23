@@ -15,6 +15,9 @@ path = "src/lib.rs"
 name = "orcnotes"
 path = "src/main.rs"
 
+[features]
+sharing = ["orcnotes-core/sharing", "orcnotes-sync-client/sharing"]
+
 [dependencies]
 clap = { version = "4.6.10", features = ["derive", "env"] }
 orcnotes-core.workspace = true

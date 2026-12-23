@@ -75,6 +75,9 @@ pub fn add(
 /// Every machine that has a row linking `workspace_id`, the machine that
 /// first shared it first, then in the order they linked.
 pub fn of(conn: &Connection, workspace_id: i64) -> Result<Vec<Link>> {
+    if !super::SHARING {
+        return Ok(Vec::new());
+    }
     let mut stmt = conn.prepare(
         "SELECT machine, first, reason, linked_at FROM workspace_links
           WHERE workspace_id = ?1 ORDER BY first DESC, id",

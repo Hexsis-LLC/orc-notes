@@ -184,12 +184,13 @@ impl Store {
     /// write takes one time, this machine's clock when it begins, which
     /// every row it writes carries ([`crate::sync::scope`]). During a
     /// catch-up it runs in a savepoint of the catch-up's transaction
-    /// instead. A connected machine's own write to a workspace held here
-    /// keeps an undo log of what it changed (sync-service FR-019).
+    /// instead. With workspaces shared ([`crate::sync::SHARING`]), a
+    /// connected machine's own write to one held here keeps an undo log of
+    /// what it changed (sync-service FR-019).
     pub fn write<T>(&mut self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
         let writer = self.writer.clone();
         let replaying = crate::sync::scope::time().is_some();
-        let own = writer.is_some() && !replaying;
+        let own = crate::sync::SHARING && writer.is_some() && !replaying;
         let mut session = if own || self.captured.is_some() {
             Some(crate::sync::undo::record(&self.conn)?)
         } else {

@@ -758,30 +758,32 @@ fn shapes() -> Vec<(String, String)> {
         env.json(&["harness", "add", "pi-agent", "--name", "Pi Agent"]),
     );
     record("harness list", env.json(&["harness", "list"]));
-    // A workspace another machine made, as replay leaves it, linked from a
-    // checkout of its own.
-    env.sql(
-        "INSERT INTO workspaces (gid, name, created_at, received_at)
+    if orcnotes_core::sync::SHARING {
+        // A workspace another machine made, as replay leaves it, linked from a
+        // checkout of its own.
+        env.sql(
+            "INSERT INTO workspaces (gid, name, created_at, received_at)
              VALUES ('0193b000-0000-7000-8000-000000000002', 'received', 't', 't')",
-    );
-    let checkout = env.root.path().join("checkout");
-    std::fs::create_dir_all(checkout.join(".git")).unwrap();
-    record(
-        "workspace link",
-        env.run_with(
-            &checkout,
-            &[
-                "--json",
-                "workspace",
-                "link",
-                "received",
-                "--reason",
-                "Shared",
-            ],
-            &[],
-        )
-        .json(),
-    );
+        );
+        let checkout = env.root.path().join("checkout");
+        std::fs::create_dir_all(checkout.join(".git")).unwrap();
+        record(
+            "workspace link",
+            env.run_with(
+                &checkout,
+                &[
+                    "--json",
+                    "workspace",
+                    "link",
+                    "received",
+                    "--reason",
+                    "Shared",
+                ],
+                &[],
+            )
+            .json(),
+        );
+    }
     record("sync status", env.json(&["sync", "status"]));
     // A copy waiting to apply its machine's delete again, as one whose
     // write to this machine's own database failed holds it
@@ -826,6 +828,7 @@ mod given_every_command {
         let actual = shapes();
         let expected: Vec<(String, String)> = PINNED_SHAPES
             .iter()
+            .filter(|(name, _)| orcnotes_core::sync::SHARING || *name != "workspace link")
             .map(|(name, shape)| ((*name).to_owned(), (*shape).to_owned()))
             .collect();
         assert_eq!(actual, expected);
@@ -2301,6 +2304,7 @@ mod given_the_sync_refusals {
         );
     }
 
+    #[cfg(feature = "sharing")]
     #[test]
     fn when_a_checkout_isnt_linked_then_the_refusals_details_have_exactly_the_contract_fields() {
         let env = Env::new();
@@ -2496,6 +2500,7 @@ mod given_the_agent_friction_fields {
 /// The mac, whose workspace `repo` holds its session s1, and the pc, a
 /// checkout of the same repository that links it, both connected to an
 /// in-process sync service (sync-service FR-021).
+#[cfg(feature = "sharing")]
 mod given_a_session_on_another_machine {
     use super::*;
     use support::sync_service::SyncService;
@@ -2582,15 +2587,34 @@ mod given_a_session_on_another_machine {
 
         assert_eq!(shape(&event["details"]), "{moved_to:{id:_,name:_}}");
     }
+}
+
+/// Two machines connected to an in-process sync service (sync-service
+/// FR-021).
+mod given_two_connected_machines {
+    use super::*;
+    use support::sync_service::SyncService;
 
     #[test]
     fn when_a_subagents_next_step_names_no_machine_then_the_refusals_details_have_exactly_the_contract_fields()
      {
-        let (_service, _mac, pc) = setup();
+        let service = SyncService::start();
+        let pc = Env::with_session();
+        for (env, name) in [(&Env::new(), "mac"), (&pc, "pc")] {
+            let (_, token) = service.add_machine(name);
+            env.ok(&[
+                "sync",
+                "connect",
+                &service.url(),
+                "--token",
+                &token,
+                "--share-workspaces",
+            ]);
+        }
 
         let refused = pc.json(&[
             "--session",
-            "p1",
+            "s1",
             "entry",
             "add",
             "Review",

@@ -563,6 +563,9 @@ impl SyncWorker {
         let mut hello_seq: Option<i64> = None;
         let share_failed: std::cell::RefCell<Option<String>> = std::cell::RefCell::new(None);
         let share_due = |hello_seq: Option<i64>| {
+            if !orcnotes_core::sync::SHARING {
+                return;
+            }
             let caught_up =
                 hello_seq.is_some_and(|seq| copies::cursor(dir).is_ok_and(|cursor| cursor >= seq));
             // What this machine wrote after it left sync goes in a share
