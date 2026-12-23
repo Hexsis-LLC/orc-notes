@@ -865,6 +865,8 @@ Changed on 2026-12-12: "Agents still write only to their own machine's work, unt
 
 Changed on 2026-12-23: the 2026-12-12 note above no longer holds. In a shared workspace each machine writes only its own part, and the app shows one list put together from every machine's part, each entry marked with its machine ([decision](#rebuild-shared-workspaces-from-parts-each-written-by-one-machine)).
 
+Changed on 2026-12-23: 0.7.0 ships without shared workspaces, so in it agents still write only to their own machine's work ([decision](#ship-070-without-shared-workspaces)).
+
 ## Apply global and harness instructions on all the owner's machines
 
 Accepted on 2026-12-04. On Omarchy, an orchestrator's session didn't see the owner's harness instruction `i50`, made on the MacBook; the owner said "I expected you to see these global instructions and this may be a bug." Asked whether global and harness instructions should apply on every connected machine or stay per machine, the owner chose "Apply on all my machines" ([#116](https://github.com/Hexsis-LLC/orc-notes/issues/116)), and then said: "It should apply on all machines running T3 code because the instruction is harness-specific, and there could be a harness-plus-machine-specific instruction as well. There is a combination there. An instruction should be able to be machine-specific, harness-specific, or a combination of machine- and harness-specific. Most instructions, I believe, would be either a machine-specific one or a [harness]-specific one, with it very rarely being a combination one." (The transcript says "HANA", speech-to-text for "harness".)
@@ -952,7 +954,9 @@ Accepted on 2026-12-12. The owner decided, relayed by the orchestrator: "**Relea
 
 So neither phase of two-way sync reaches a release alone. Only a 0.7.0 machine records the new operations; the release notes say to upgrade the sync service first, then every machine, and a 0.6.0 machine stops at the first operation it can't read, saying to update. Because the service deploys from `main`, every change to it before 0.7.0 keeps answering 0.6.0 machines as before. A workspace linked on a machine leaves its read-only copy for that machine's database; every other workspace stays in its copy. The orchestrator added, after review round 1 of [PR #206](https://github.com/Hexsis-LLC/orc-notes/pull/206) found that a 0.6.0 machine owning a linked workspace keeps no undo log and so can't rewind its own writes after it upgrades: `workspace link` and `workspace merge` refuse with `MACHINE_UPDATE_REQUIRED` while a machine the sync service lists that owns or links the workspace last reported a version before 0.7.0 ([spec](../.cadre/tracks/sync-service/spec.md), FR-050, NFR-011). A machine the service no longer lists isn't counted: it writes nothing more, and counting it would refuse every link to a workspace whose owning identity was removed and added back, with advice no update could follow, as review round 2 found.
 
-Changed on 2026-12-23: copies of other machines no longer fold into one database where linked. Each machine's part stays separate and is joined when read ([decision](#rebuild-shared-workspaces-from-parts-each-written-by-one-machine)). This note doesn't change which release carries shared workspaces; that question is [open](#open).
+Changed on 2026-12-23: copies of other machines no longer fold into one database where linked. Each machine's part stays separate and is joined when read ([decision](#rebuild-shared-workspaces-from-parts-each-written-by-one-machine)). This note doesn't change which release carries shared workspaces; the next one does.
+
+Changed on 2026-12-23: 0.7.0 ships without shared workspaces, which come in a later release ([decision](#ship-070-without-shared-workspaces)). What stands of this decision is the order to upgrade in: the sync service first, then every machine.
 
 ## Present Orc Notes in the README as a new product
 
@@ -1077,8 +1081,20 @@ It changes seven earlier decisions:
 6. [Shared configuration](#build-sync-to-the-approved-plan) doesn't sync into one: workflows belong to each machine and are adopted on request.
 7. The owner's answers of December 2026 about conflicts after a [return or a change of service](#share-every-workspace-when-a-machine-connects) are no longer needed, because nothing gets replaced.
 
-Whether 0.7.0 ships without shared workspaces is a separate question, still [open](#open). The Cadre track `sync-service` builds the plan ([spec](../.cadre/tracks/sync-service/spec.md), [ADR 0031](adr/0031-shared-workspaces-from-parts.md)).
+0.7.0 ships without shared workspaces, which the owner decided separately ([decision](#ship-070-without-shared-workspaces)). The Cadre track `sync-service` builds the plan ([spec](../.cadre/tracks/sync-service/spec.md), [ADR 0031](adr/0031-shared-workspaces-from-parts.md)).
+
+## Ship 0.7.0 without shared workspaces
+
+Accepted on 2026-12-23. The orchestrator asked "Should 0.7.0 ship without shared workspaces?" and recommended yes. The owner answered: "Yeah, go ahead. I think I already answered this as well."
+
+So 0.7.0 ships without them, and they come in a later release, not named yet. [#314](https://github.com/Hexsis-LLC/orc-notes/pull/314) switched the first build off: no command or screen shares a workspace. Its release notes therefore list only the known problems a person can reach without shared workspaces, not the gaps in the first build that the [note of 2026-12-22](#share-every-workspace-when-a-machine-connects) planned to list. This changes [Ship shared workspaces as 0.7.0, upgrading the service and every machine together](#ship-shared-workspaces-as-070-upgrading-the-service-and-every-machine-together). [Rebuild shared workspaces from parts, each written by one machine](#rebuild-shared-workspaces-from-parts-each-written-by-one-machine) says what they become.
+
+## Name the way back for a machine restored from a backup
+
+Accepted on 2026-12-23. The orchestrator asked: "If you restore Orc Notes from an old backup on a synced machine, its new changes stop syncing (0.6.0 does this too). How should 0.7.0 get that machine syncing again?" The owner chose "Small fix (Recommended)" over "Automatic fix". The small fix read: "The error tells you what to do: remove the machine in the sync service's web page, add it again, connect it. Your other machine keeps the old copy, read-only, so nothing is lost. Downside: afterwards that machine can't rename or delete the workspaces it had shared before; I'd fix that later."
+
+So 0.7.0 carries [#318](https://github.com/Hexsis-LLC/orc-notes/pull/318), and [#313](https://github.com/Hexsis-LLC/orc-notes/pull/313), the automatic fix, was closed unmerged. The sync service still refuses what the restored machine writes next, and `orcnotes sync now` and the app's Sync now name the steps, which the [operator guide](operations/sync-service.md#when-a-machines-own-database-is-restored) gives in full. [#319](https://github.com/Hexsis-LLC/orc-notes/issues/319) tracks the downside.
 
 ## Open
 
-- **Does 0.7.0 ship without shared workspaces?** On 2026-12-12 the owner decided that shared workspaces ship as 0.7.0 ([decision](#ship-shared-workspaces-as-070-upgrading-the-service-and-every-machine-together)). The rebuild raises the question again, and it is put to them apart from [the rebuild plan](#rebuild-shared-workspaces-from-parts-each-written-by-one-machine). Missing: their answer. Until then the 2026-12-12 decision stands.
+- **Which release brings shared workspaces?** 0.7.0 ships without them ([decision](#ship-070-without-shared-workspaces)). Missing: the owner's choice of release for [the rebuild](#rebuild-shared-workspaces-from-parts-each-written-by-one-machine).
