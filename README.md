@@ -179,7 +179,7 @@ A machine connects to your service with `orcnotes sync connect <your address> --
 
 Each connected machine sends its work to your service as operations, as soon as the CLI saves each write, and queues it when the service doesn't answer. The app's **Other machines** page shows each other machine's sessions, entries, and machine-level instructions and friction policies, each labelled with its machine and kept up to date as that machine works. **Sync now**, in Settings › Sync, or `orcnotes sync now`, sends what this machine has queued and fetches the other machines' work at once.
 
-> **Sync is in progress.** Other machines' work is read-only: an agent changes work only on the machine it belongs to, and you can't yet edit another machine's work from this one. Deploy the service from the release tag `v0.6.0` or a later one. When a new release comes out, upgrade the service before your machines, then every machine soon after.
+> **Sync is in progress.** Other machines' work is read-only: an agent changes work only on the machine it belongs to, and you can't yet edit another machine's work from this one. Deploy the service from the release tag `v0.7.0` or a later one. When a new release comes out, upgrade the service before your machines, then every machine soon after.
 
 ### Deploy the sync service
 
@@ -194,7 +194,7 @@ Then deploy it on the platform you use:
 <details>
 <summary><b>On Dokploy</b></summary>
 
-1. Create a **Compose** service (not Stack) from `https://github.com/Hexsis-LLC/orc-notes`, at the release tag `v0.6.0` or a later one, with the compose path `./deploy/sync/docker-compose.yml`.
+1. Create a **Compose** service (not Stack) from `https://github.com/Hexsis-LLC/orc-notes`, at the release tag `v0.7.0` or a later one, with the compose path `./deploy/sync/docker-compose.yml`.
 2. Under **Domains**, add your domain for the service `orcnotes-sync`, container port `8080`, with Let's Encrypt.
 3. Under **Environment**, set `ORCNOTES_SYNC_ADMIN_SECRET` to your secret and `ORCNOTES_SYNC_PUBLIC_URL` to your address, such as `https://sync.example.com`.
 4. Deploy.
@@ -204,7 +204,7 @@ Then deploy it on the platform you use:
 <details>
 <summary><b>On Coolify</b></summary>
 
-1. Add a resource from `https://github.com/Hexsis-LLC/orc-notes`, at the release tag `v0.6.0` or a later one, with the **Docker Compose** build pack. Set **Base Directory** to `/deploy/sync` and **Docker Compose Location** to `/docker-compose.yml`.
+1. Add a resource from `https://github.com/Hexsis-LLC/orc-notes`, at the release tag `v0.7.0` or a later one, with the **Docker Compose** build pack. Set **Base Directory** to `/deploy/sync` and **Docker Compose Location** to `/docker-compose.yml`.
 2. Set the domain on the service `orcnotes-sync` with its port, such as `https://sync.example.com:8080`.
 3. Set `ORCNOTES_SYNC_ADMIN_SECRET` to your secret and `ORCNOTES_SYNC_PUBLIC_URL` to your address, without the port.
 4. Deploy.
@@ -233,7 +233,7 @@ Beyond that, Orc Notes reaches only the sync service you host, and only once you
 
 A connected machine sends its work as operations: a snapshot of each of its workspaces when it first connects to the service, then each write the CLI makes. A workspace's operations carry what Orc Notes records in it, such as its name, its Git remote URL for a workspace made in a repository, sessions, entries, log, and history. They also carry where the workspace lives on your machine, its repository's root or, for a workspace outside any repository, the folder it was made in, so your other machines can show it; the service relays it to your other machines and never shows it in its web UI.
 
-The machine also shares its own global and harness instructions and global friction policies, and tells the service which operations it has applied. It fetches the other machines' operations from the service, keeps a live connection to it while the app runs, and asks it for every machine's status for `orcnotes sync status`. `orcnotes sync disconnect` stops it all, and reaches no network itself.
+The machine also shares its own global and harness instructions, its global friction policies, and the harnesses its agents registered, and tells the service which operations it has applied. It fetches the other machines' operations from the service, keeps a live connection to it while the app runs, and asks it for every machine's status for `orcnotes sync status`. `orcnotes sync disconnect` stops it all, and reaches no network itself.
 
 </details>
 
