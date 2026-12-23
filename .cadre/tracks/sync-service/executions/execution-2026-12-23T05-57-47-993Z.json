@@ -14,7 +14,7 @@
   "executionId": "2026-12-23T05-57-47-993Z",
   "trackId": "sync-service",
   "status": "in_progress",
-  "checkpoint": "P6:running",
+  "checkpoint": "T6.14:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "phase",
@@ -2722,16 +2722,49 @@
         "P5",
         "T6.10"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "314e3008dd8018028675ed8416054bd9e6e2bd53",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "With sharing off: copies_replay 38 passed and 1 ignored, unlinked_moves 35 passed and 1 ignored, update_required 31 passed, waiting 34 passed, restored_backup 4 passed; cargo fmt --check, clippy -D warnings on the orcnotes crate, and scripts/check-names.sh clean. 35 breaks of the product code, each made alone and restored: each of the 63 active new tests failed under at least one. The two ignored tests fail on main (#270, #330). No product code changed.",
+      "approval": "The orchestrator (T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116) approved digest 6e409c72797f1c8279d24c2e8805fb572a52e1465a5b1bc7ad398bc32ef88a99 for this execution's group copy-tests under the owner's standing rules.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The --since test over one batch goes in ignored, as staged; its fix comes later on its own and T6.15 doesn't wait for it (orchestrator).",
+          "The old gated tests stay in place until T6.15."
+        ],
+        "failedApproaches": [
+          "Checking a stale session by replaying with checked holds: a replay already skips that check, so the guard to break is in staleness.rs."
+        ],
+        "openQuestions": [],
+        "nextAction": "Open the pull request with the three-group list and the table of breaks in its description. T6.15 starts once it merges and the orchestrator says so.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/tests/copies_replay.rs",
+            "sha256": "6add78bac8c945ac34066abd3f0c42cb2555070e1c0978661c1771fd457cebfb"
+          },
+          {
+            "path": "crates/orcnotes/tests/restored_backup.rs",
+            "sha256": "4677ed9a6e6b844d46f4e8422751fbfcf346f3e86737c4d91a00371720cd600e"
+          },
+          {
+            "path": "crates/orcnotes/tests/unlinked_moves.rs",
+            "sha256": "51abd4c96a697c71fcc40dff026499965c2c9ce99d88d93376cc640be8a78e66"
+          },
+          {
+            "path": "crates/orcnotes/tests/update_required.rs",
+            "sha256": "975e6c206035a410dd1624de31217bce423b3f4e4e6aeb89e847ced41f0b8c93"
+          },
+          {
+            "path": "crates/orcnotes/tests/waiting.rs",
+            "sha256": "52bdd7fe1da3029239a711a7ef61672f985e927ec4d1551669e10b6a46a0bbde"
+          }
+        ]
+      }
     },
     "T6.15": {
       "commitGroup": "delete-sharing",
