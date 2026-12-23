@@ -58,6 +58,7 @@
 {#if tab && detail.value}
 	<WorkspaceHeader
 		workspace={detail.value.workspace}
+		{key}
 		sessions={detail.value.sessions}
 		current={tab}
 		params={page.url.searchParams}
