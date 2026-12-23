@@ -14,12 +14,15 @@
 
 	let {
 		workspace,
+		key,
 		sessions,
 		current,
 		params,
 		session
 	}: {
 		workspace: Workspace;
+		/** Its key, which every link takes, so another machine's stays on that machine. */
+		key: string;
 		sessions: Session[];
 		current: WorkspaceTab;
 		params: URLSearchParams;
@@ -34,7 +37,7 @@
 						id: 'overview',
 						label: 'Overview',
 						icon: 'overview' as const,
-						href: overviewPath(workspace.name, session)
+						href: overviewPath(key, session)
 					}
 				]
 			: []),
@@ -42,10 +45,10 @@
 			id: tab.id,
 			label: tab.label,
 			icon: tab.icon,
-			href: tabPath(workspace.name, tab.id) + tabSearch(tab.id, params)
+			href: tabPath(key, tab.id) + tabSearch(tab.id, params)
 		})),
 		...(session
-			? [{ id: 'log', label: 'Log', icon: 'log' as const, href: logPath(workspace.name, session) }]
+			? [{ id: 'log', label: 'Log', icon: 'log' as const, href: logPath(key, session) }]
 			: [])
 	]);
 
@@ -54,9 +57,8 @@
 		const tab =
 			current === 'overview' || current === 'log' || current === 'instructions' ? 'list' : current;
 		const filter = { ...filterFromParams(params), session: name ?? undefined };
-		if (tab === 'activity')
-			return tabPath(workspace.name, tab) + filterToSearch({ session: filter.session });
-		return tabPath(workspace.name, tab) + filterToSearch(filter);
+		if (tab === 'activity') return tabPath(key, tab) + filterToSearch({ session: filter.session });
+		return tabPath(key, tab) + filterToSearch(filter);
 	}
 </script>
 
@@ -73,7 +75,7 @@
 			{#if session}
 				<a
 					class={['tab', { on: current === 'overview' }]}
-					href={overviewPath(workspace.name, session)}
+					href={overviewPath(key, session)}
 					aria-current={current === 'overview' ? 'page' : undefined}
 				>
 					<Icon name="overview" /><span>Overview</span>
@@ -82,7 +84,7 @@
 			{#each tabs as tab (tab.id)}
 				<a
 					class={['tab', { on: current === tab.id }]}
-					href={tabPath(workspace.name, tab.id) + tabSearch(tab.id, params)}
+					href={tabPath(key, tab.id) + tabSearch(tab.id, params)}
 					aria-current={current === tab.id ? 'page' : undefined}
 				>
 					<Icon name={tab.icon} /><span>{tab.label}</span>
@@ -91,7 +93,7 @@
 			{#if session}
 				<a
 					class={['tab', { on: current === 'log' }]}
-					href={logPath(workspace.name, session)}
+					href={logPath(key, session)}
 					aria-current={current === 'log' ? 'page' : undefined}
 				>
 					<Icon name="log" /><span>Log</span>
@@ -104,8 +106,8 @@
 			{sessions}
 			selected={session}
 			{filterHref}
-			overviewHref={(name) => overviewPath(workspace.name, name)}
-			logHref={(name) => logPath(workspace.name, name)}
+			overviewHref={(name) => overviewPath(key, name)}
+			logHref={(name) => logPath(key, name)}
 		/>
 	</div>
 </header>

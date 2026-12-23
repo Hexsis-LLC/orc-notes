@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-0b92c76d65f5aed68911c49edccab885",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "96dc6d4acf294d1d243e3a1835571652bbb5b68383dc8f2ee1e81132365d4b2c",
+  "baseCommit": "c3d0aba8a7559ab54343bc8039d1a7505c1e5d52",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/tabs-keep-machine.json",
+      "sha256": "0882cf8661263855ddbbf792aa1157d4d0ceea641c274d39e4bcf93807c76407"
+    }
+  ]
+}
