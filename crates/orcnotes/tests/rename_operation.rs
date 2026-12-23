@@ -276,6 +276,7 @@ mod given_another_machines_workspace_received_here {
         assert_eq!(run.json()["error"]["code"], "WORKSPACE_ON_OTHER_MACHINE");
     }
 
+    #[cfg(feature = "sharing")]
     mod when_its_former_name_is_linked_in_a_checkout {
         use super::*;
 

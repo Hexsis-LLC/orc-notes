@@ -701,6 +701,7 @@ fn given_a_database_it_cant_read_when_its_status_is_read_then_it_says_so() {
 
 /// The operation IDs of the snapshots of the workspace `gid` the machine
 /// `uid` sent `service`, in the service's order.
+#[cfg(feature = "sharing")]
 fn snapshots_sent(service: &SyncService, uid: &str, gid: &str) -> Vec<String> {
     let conn = rusqlite::Connection::open(service.database()).unwrap();
     let mut stmt = conn
@@ -721,6 +722,7 @@ fn snapshots_sent(service: &SyncService, uid: &str, gid: &str) -> Vec<String> {
 /// app's live worker does that as `sync now` does: a machine connected
 /// through the app with a workspace, whose share of it is kept due, as a
 /// fresh connect back to a service it was on keeps it.
+#[cfg(feature = "sharing")]
 mod given_a_live_machine_whose_share_waits_for_its_catch_up {
     use super::*;
 

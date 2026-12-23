@@ -1177,60 +1177,6 @@ describe('Given a connect refused because a delete waits unsent for the old serv
 	});
 });
 
-/**
- * `SYNC_LINKED_UNSENT`, as the core refuses a fresh connect that would drop
- * writes to a linked workspace, in the share after the token was taken.
- */
-const linkedRefusal = {
-	code: 'SYNC_LINKED_UNSENT',
-	message:
-		"writes to the linked workspaces 'repo' haven't reached the service this machine was on. Only the user can drop them: don't do it yourself, ask the user whether to run the connect again with `--abandon-unsent` in their own terminal",
-	details: { workspaces: ['repo'], step: 'connect', token_used: true }
-};
-
-describe('Given a connect refused because writes to a linked workspace wait unsent', () => {
-	const user = userEvent.setup();
-
-	beforeEach(async () => {
-		mockBackend({
-			sync_status: () => notConnected,
-			sync_connect: () => {
-				throw linkedRefusal;
-			}
-		});
-		await show();
-		await user.type(
-			screen.getByRole('textbox', { name: 'Service address' }),
-			'https://sync.example.com'
-		);
-		await user.type(screen.getByLabelText('Connect token'), 'ocs_connect_abc');
-		await user.click(screen.getByRole('button', { name: 'Connect' }));
-		await settle();
-	});
-
-	afterEach(() => clearMocks());
-
-	it("Then it shows the refusal in the app's own words", () => {
-		expect(screen.getByRole('alert').textContent).toMatch(/^\s*Changes to repo here haven't/);
-	});
-
-	it('Then it names the workspace in the mono face', () => {
-		expect(screen.getAllByText('repo', { selector: 'code' }).length).toBeGreaterThan(0);
-	});
-
-	it('Then it points to --abandon-unsent in a terminal', () => {
-		expect(screen.getByRole('alert').textContent).toContain('--abandon-unsent');
-	});
-
-	it('Then the connect token field is empty, since the service took the token', () => {
-		expect((screen.getByLabelText('Connect token') as HTMLInputElement).value).toBe('');
-	});
-
-	it('Then it offers no abandon in the app', () => {
-		expect(screen.queryByRole('button', { name: /Abandon/ })).toBeNull();
-	});
-});
-
 describe('Given a disconnect refused because a delete waits unsent', () => {
 	let backend: Backend;
 	const user = userEvent.setup();

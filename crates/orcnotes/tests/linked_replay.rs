@@ -8,6 +8,8 @@
 //! ordered before own operations already applied, the machine rewinds them,
 //! applies it, and applies them again on top, all in one transaction with
 //! the cursor. Holds are facts the writer recorded, never judged again.
+// Only a build that shares workspaces between machines runs these.
+#![cfg(feature = "sharing")]
 
 mod support;
 

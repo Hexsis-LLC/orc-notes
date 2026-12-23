@@ -265,6 +265,73 @@ mod given_two_workspaces_seeded_across_every_table {
     }
 }
 
+/// Issue #309: sync replaces and removes a workspace's rows with a list of
+/// its own, which a foreign key added later must not break either.
+mod given_rows_outside_a_workspace_naming_it_in_every_column_that_can {
+    use super::*;
+    use orcnotes_core::sync::snapshot as share;
+
+    /// Points each nullable foreign key of the rows no workspace owns at a
+    /// row of `doomed`, by the schema's own list. One in `workspace_id` would
+    /// make the row the workspace's.
+    fn setup() -> Seeded {
+        let seeded = Seeded::new();
+        let conn = seeded.store.connection();
+        let doomed = owned_rows(&seeded, seeded.doomed);
+        let kept = owned_rows(&seeded, seeded.kept);
+        for table in tables(conn) {
+            let owned: Vec<String> = [&doomed, &kept]
+                .iter()
+                .filter_map(|rows| rows.get(table.as_str()))
+                .flatten()
+                .map(i64::to_string)
+                .collect();
+            for (column, target) in nullable_references(conn, &table) {
+                if let Some(row) = doomed.get(target.as_str()).and_then(BTreeSet::first) {
+                    let sql = format!(
+                        "UPDATE {table} SET {column} = {row} WHERE rowid NOT IN ({})",
+                        owned.join(", ")
+                    );
+                    conn.execute(&sql, []).unwrap();
+                }
+            }
+        }
+        seeded
+    }
+
+    fn nullable_references(conn: &Connection, table: &str) -> Vec<(String, String)> {
+        let mut stmt = conn
+            .prepare(
+                "SELECT f.\"from\", f.\"table\" FROM pragma_foreign_key_list(?1) f
+                   JOIN pragma_table_info(?1) c ON c.name = f.\"from\"
+                  WHERE c.\"notnull\" = 0 AND c.name != 'workspace_id'",
+            )
+            .unwrap();
+        stmt.query_map([table], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
+    #[test]
+    fn when_a_newer_snapshot_replaces_it_in_a_copy_then_no_foreign_key_refuses_it() {
+        let mut seeded = setup();
+        let conn = seeded.store.connection();
+        conn.execute(
+            "UPDATE workspaces SET received_at = 't' WHERE id = ?1",
+            [seeded.doomed.0],
+        )
+        .unwrap();
+        let snapshot = share::take(conn, seeded.doomed.0).unwrap();
+
+        let replaced = seeded
+            .store
+            .write(|tx| share::replace_received(tx, &snapshot));
+
+        assert!(replaced.is_ok(), "{replaced:?}");
+    }
+}
+
 mod given_a_workspace_from_another_machine {
     use super::*;
 
@@ -1823,6 +1890,7 @@ mod given_a_received_workspace_with_no_sessions {
     }
 }
 
+#[cfg(feature = "sharing")]
 mod given_a_deleted_checkout_whose_remote_a_synced_workspace_shares {
     use super::*;
 

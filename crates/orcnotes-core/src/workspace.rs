@@ -673,7 +673,7 @@ fn find_live(conn: &Connection, locator: &Locator) -> Result<Workspace> {
     match locator {
         Locator::Repository(root) => match find_by_root(conn, root)? {
             Some(found) => Ok(found),
-            None => Err(match unlinked_for(conn, root)? {
+            None => Err(match unlinked_for(conn, root)?.filter(|_| crate::sync::SHARING) {
                 Some(name) => Error::new(
                     ErrorCode::WorkspaceNotLinked,
                     format!(

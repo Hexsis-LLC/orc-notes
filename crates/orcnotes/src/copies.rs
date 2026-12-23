@@ -17,6 +17,7 @@
 //! whichever linked machine wrote it ([`route`]).
 
 use crate::operations;
+use orcnotes_core::sync::SHARING;
 use orcnotes_core::sync::operation::{Envelope, Operation};
 use orcnotes_core::{Result, Store};
 use serde::{Deserialize, Serialize};
@@ -483,7 +484,9 @@ pub(crate) fn advance(tx: &rusqlite::Connection, key: &str, seq: i64) -> Result<
 pub fn apply(data: &Path, this_machine: &str, ops: &[Relayed]) -> Result<Applied> {
     let mut applied = Applied::default();
     let mut own = crate::linked::Own::new(data);
-    own.rejoin()?;
+    if SHARING {
+        own.rejoin()?;
+    }
     let mut done = ops.len();
     // This machine's own, under the identity it connects as or an earlier
     // one the admin removed (issue #235).
@@ -491,7 +494,10 @@ pub fn apply(data: &Path, this_machine: &str, ops: &[Relayed]) -> Result<Applied
     for (index, op) in ops.iter().enumerate() {
         let machine = op.envelope.machine.as_str();
         if mine.contains(machine) {
-            own.echo(op)?;
+            // Only a shared workspace's writes are held until they're back.
+            if SHARING {
+                own.echo(op)?;
+            }
             continue;
         }
         if !is_machine_id(machine) {
@@ -786,7 +792,8 @@ enum AppliesInto {
 /// operation the writer's copy may hold, nor a share or a workspace's first
 /// operation: one copy rebuilt while the writer writes never takes the
 /// writer's workspace (review round 2 of PR #209, H2). The copy of
-/// `rebuilding`, when given, is read as it stands.
+/// `rebuilding`, when given, is read as it stands. With no workspace shared
+/// ([`SHARING`]), each machine's operations apply only into its own copy.
 fn route_of(
     data: &Path,
     machine: &str,
@@ -798,7 +805,7 @@ fn route_of(
     let Some(gid) = gid else {
         return sender;
     };
-    if applies == AppliesInto::Writer {
+    if !SHARING || applies == AppliesInto::Writer {
         return sender;
     }
     if linked_here(data, gid) {
@@ -1314,6 +1321,8 @@ fn apply_locked_with(dir: &Path, op: &Relayed, pulling: bool) -> Result<Outcome>
     // machine owns, kept there: the copy holds it too, with its owner, so
     // the holds, acknowledgements, and carried-out instructions naming it
     // replay (review round 1 of #142, H2).
+    let sessionless = without_missing_session(&store, applying)?;
+    let applying = sessionless.as_ref().unwrap_or(applying);
     import_instructions(&mut store, dir, applying)?;
     // A workspace other machines link records a conflict rather than stop,
     // as every machine that links it does (sync-service FR-020).
@@ -1362,7 +1371,8 @@ fn apply_locked_with(dir: &Path, op: &Relayed, pulling: bool) -> Result<Outcome>
         Ok(()) => {
             // The share the copy took, numbered by the service this machine
             // is on now (round 15 of #268's review, M2).
-            if matches!(applying.operation, Operation::WorkspaceSnapshot(_))
+            if SHARING
+                && matches!(applying.operation, Operation::WorkspaceSnapshot(_))
                 && let Some(mark) = connection_mark(dir.ancestors().nth(3).unwrap_or(dir))?
             {
                 store.write_unscoped(|tx| {
@@ -1590,9 +1600,45 @@ fn applied_in_copy(
     Ok(Outcome::Applied)
 }
 
+/// `envelope` as the copy `store` applies it, when it names no workspace and
+/// its acting session isn't one the copy holds, as when its machine was
+/// removed and added again, so the copy has only that machine's snapshots:
+/// with no acting session, no holds, and nothing carried out, as a scrubbed
+/// one applies (issue #303). `None` applies it as written.
+fn without_missing_session(store: &Store, envelope: &Envelope) -> Result<Option<Envelope>> {
+    let session = envelope
+        .operation
+        .common(|common| Some(common.session.as_ref()?.gid.clone()));
+    let Some(session) = session.filter(|_| envelope.workspace.is_none()) else {
+        return Ok(None);
+    };
+    if store.connection().query_row(
+        "SELECT EXISTS (SELECT 1 FROM sessions WHERE gid = ?1)",
+        [session],
+        |row| row.get(0),
+    )? {
+        return Ok(None);
+    }
+    let mut value = serde_json::to_value(envelope)?;
+    let body = &mut value["body"];
+    // The acknowledgements it carried out took the first of its new rows'
+    // global IDs.
+    let acks = body["carry_out"].as_array().map_or(0, Vec::len);
+    if let Some(gids) = body["new"]["gids"].as_array_mut() {
+        gids.drain(..acks.min(gids.len()));
+    }
+    body["session"] = serde_json::Value::Null;
+    body["carry_out"] = serde_json::json!([]);
+    body["effects"] = serde_json::json!({"pending": [], "checkpoints": [], "friction_pending": []});
+    Envelope::from_json(&value.to_string()).map(Some)
+}
+
 /// Whether the copy holds the workspace `envelope` acts in as one other
 /// machines link (sync-service FR-040).
 fn linked_in(store: &Store, envelope: &Envelope) -> Result<bool> {
+    if !SHARING {
+        return Ok(false);
+    }
     let Some(gid) = &envelope.workspace else {
         return Ok(false);
     };
@@ -1934,7 +1980,9 @@ fn former_owners(data: &Path) -> Result<()> {
 /// rebuilds the copies from the service's first operation: what a machine
 /// does when the service no longer holds what its cursor names.
 pub fn reset(data: &Path) -> Result<()> {
-    former_owners(data)?;
+    if SHARING {
+        former_owners(data)?;
+    }
     match std::fs::remove_dir_all(copies_dir(data)) {
         Ok(()) => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -2848,6 +2896,7 @@ mod tests {
 
     /// Review of PR #209, L2: a copy being rebuilt can't say whether it
     /// holds the workspace.
+    #[cfg(feature = "sharing")]
     mod given_a_copy_being_rebuilt_and_none_known_to_hold_the_workspace {
         use super::*;
 
@@ -2921,6 +2970,7 @@ mod tests {
     /// Review round 2 of PR #209, H2, and round 3, L: neither the writer's
     /// copy nor the copy being rebuilt can say whether it holds the
     /// workspace.
+    #[cfg(feature = "sharing")]
     mod given_a_copy_being_rebuilt_and_the_writers_copy_unreadable {
         use super::*;
 

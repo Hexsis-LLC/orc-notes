@@ -47,6 +47,9 @@ pub fn record(conn: &Connection, stop: &Stop) -> Result<()> {
 
 /// Where the workspace with global ID `gid` stopped, if it has.
 pub fn of(conn: &Connection, gid: &str) -> Result<Option<Stop>> {
+    if !super::SHARING {
+        return Ok(None);
+    }
     let text: Option<String> = conn
         .query_row(
             "SELECT value FROM sync_state WHERE key = ?1",
@@ -59,6 +62,9 @@ pub fn of(conn: &Connection, gid: &str) -> Result<Option<Stop>> {
 
 /// Every workspace whose sync stopped here, in the order they stopped.
 pub fn all(conn: &Connection) -> Result<Vec<Stop>> {
+    if !super::SHARING {
+        return Ok(Vec::new());
+    }
     let mut stmt =
         conn.prepare("SELECT value FROM sync_state WHERE substr(key, 1, ?1) = ?2 ORDER BY rowid")?;
     let texts = stmt

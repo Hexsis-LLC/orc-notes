@@ -746,6 +746,9 @@ pub fn checkout_root(cwd: &Path) -> Option<PathBuf> {
 /// The refusal for a checkout with no workspace here whose Git remote
 /// another machine's workspace is for (FR-039), or none.
 pub fn not_linked(held: &Holdings, root: &Path) -> Option<Error> {
+    if !orcnotes_core::sync::SHARING {
+        return None;
+    }
     let remote = orcnotes_core::detect::git_remote(root)?;
     let found = held.for_remote(&remote);
     let (copy, name) = found.first()?;
@@ -770,6 +773,9 @@ pub fn not_linked(held: &Holdings, root: &Path) -> Option<Error> {
 /// The notice `init` gives in a checkout another machine's workspace is
 /// for (FR-039), or none.
 pub fn init_notice(held: &Holdings, root: &Path) -> Option<String> {
+    if !orcnotes_core::sync::SHARING {
+        return None;
+    }
     let remote = orcnotes_core::detect::git_remote(root)?;
     let found = held.for_remote(&remote);
     let (copy, name) = found.first()?;

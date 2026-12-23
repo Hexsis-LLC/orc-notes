@@ -10,6 +10,8 @@
 //! machine and in the box's copy, which records it rather than stop. It
 //! holds its session, with the session's later operations, until the
 //! session's agent settles it with `sync settle --redo` or `--drop`.
+// Only a build that shares workspaces between machines runs these.
+#![cfg(feature = "sharing")]
 
 mod support;
 

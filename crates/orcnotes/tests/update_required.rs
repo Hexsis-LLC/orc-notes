@@ -1,8 +1,9 @@
 //! A machine stops at the first operation it can't read, with
 //! `SYNC_UPDATE_REQUIRED`, and goes on once it's updated (sync-service
 //! FR-021, FR-050, AC-018; T6.10), through the in-process sync service: the
-//! mac, whose workspace `repo` is, with the session s1; the pc, which links
-//! it, with the session p1; and the box, which holds the mac's copy.
+//! mac, with its workspace `repo` and the session s1; the pc, with a workspace
+//! `repo` of its own, the session p1, and the mac's copy; and the box, which
+//! only holds copies.
 //!
 //! An operation this build can't read is one of a kind it doesn't know, or
 //! one whose body is at a version newer than this build reads for its kind.
@@ -47,8 +48,8 @@ struct Machines {
     bx: Env,
 }
 
-/// The mac, with the workspace `repo` and its session s1; the pc, linked
-/// to it, with its session p1; and the box; all caught up.
+/// The mac, with its workspace `repo` and the session s1; the pc, with its
+/// own `repo` and the session p1; and the box; all caught up.
 fn setup() -> Machines {
     let service = SyncService::start();
     let (_, token) = service.add_machine("mac");
@@ -62,17 +63,10 @@ fn setup() -> Machines {
     let (_, token) = service.add_machine("pc");
     let pc = Env::new();
     set_origin(&pc);
-    connect(&pc, &service, &token);
-    pc.ok(&["sync", "now"]);
-    pc.ok(&[
-        "workspace",
-        "link",
-        "repo",
-        "--reason",
-        "Work on the parser from the pc too.",
-    ]);
+    pc.ok(&["init"]);
     pc.ok(&["session", "start", "p1", "--harness", "codex"]);
     pc.ack_pending("p1");
+    connect(&pc, &service, &token);
     pc.ok(&["sync", "now"]);
     let (_, token) = service.add_machine("box");
     let bx = Env::new();
@@ -185,17 +179,17 @@ fn envelope(env: &Env, args: &[&str]) -> Value {
     env.run(&all).json()
 }
 
-/// The texts of the log lines `env` holds of the workspace `repo`.
+/// The texts of the log lines `env`'s copy of the mac holds.
 fn log_texts(env: &Env) -> Vec<String> {
-    texts(&envelope(env, &["--workspace", "repo", "log"]))
+    texts(&envelope(
+        env,
+        &["--machine", "mac", "--workspace", "repo", "log"],
+    ))
 }
 
 /// The texts of the log lines the box's copy of the mac holds.
 fn copy_texts(machines: &Machines) -> Vec<String> {
-    texts(&envelope(
-        &machines.bx,
-        &["--machine", "mac", "--workspace", "repo", "log"],
-    ))
+    log_texts(&machines.bx)
 }
 
 fn texts(read: &Value) -> Vec<String> {
@@ -311,16 +305,6 @@ mod given_the_macs_line_is_at_a_body_version_no_build_here_reads {
         let synced = envelope(&machines.pc, &["sync", "now"]);
 
         assert_eq!(synced["error"]["code"], "SYNC_UPDATE_REQUIRED", "{synced}");
-    }
-
-    #[test]
-    fn when_the_pc_syncs_now_then_it_lists_no_conflict() {
-        let (machines, ..) = act(Unreadable::BodyVersion);
-
-        machines.pc.run(&["sync", "now"]);
-
-        let shown = envelope(&machines.pc, &["sync", "show"]);
-        assert_eq!(shown["data"]["conflicts"], serde_json::json!([]), "{shown}");
     }
 
     #[test]
@@ -608,7 +592,8 @@ mod given_the_macs_entry_sent_in_parts_is_of_a_kind_no_build_here_knows {
             .as_str()
             .unwrap()
             .to_owned();
-        rusqlite::Connection::open(machines.pc.data.join("orcnotes.db"))
+        let copy = orcnotes::copies::copy_dir(&machines.pc.data, &machine_id(&machines.mac));
+        rusqlite::Connection::open(copy.join("orcnotes.db"))
             .unwrap()
             .execute(
                 "UPDATE sync_state SET value = json_set(value, '$.text', ?1)
@@ -618,9 +603,12 @@ mod given_the_macs_entry_sent_in_parts_is_of_a_kind_no_build_here_knows {
             .unwrap();
     }
 
-    /// The titles of the entries `env` holds of the workspace `repo`.
+    /// The titles of the entries `env`'s copy of the mac holds.
     fn titles(env: &Env) -> Vec<String> {
-        let read = envelope(env, &["--workspace", "repo", "entry", "list"]);
+        let read = envelope(
+            env,
+            &["--machine", "mac", "--workspace", "repo", "entry", "list"],
+        );
         read["data"]["entries"]
             .as_array()
             .unwrap_or_else(|| panic!("{read}"))
@@ -883,6 +871,7 @@ mod given_a_stale_stop_on_the_box_at_the_pcs_line_before_the_macs {
 
 /// The mac, with `repo`, and the pc, which links it and sends the link;
 /// the mac hasn't received it yet.
+#[cfg(feature = "sharing")]
 fn linked_unreceived() -> (SyncService, Env, Env) {
     let service = SyncService::start();
     let (_, token) = service.add_machine("mac");
@@ -908,6 +897,7 @@ fn linked_unreceived() -> (SyncService, Env, Env) {
 }
 
 /// The envelope of the pc's link of `repo` as the service holds it.
+#[cfg(feature = "sharing")]
 fn held_link(service: &SyncService) -> Value {
     let envelope: String = rusqlite::Connection::open(service.database())
         .unwrap()
@@ -923,6 +913,7 @@ fn held_link(service: &SyncService) -> Value {
 /// The pc's link of `repo` is at a body version past what this build reads
 /// for `workspace.link`, as a link naming the pc's former identities, at 2,
 /// is to a build that reads only 1 (sync-service FR-041).
+#[cfg(feature = "sharing")]
 mod given_the_pcs_link_of_repo_is_at_a_body_version_no_build_here_reads {
     use super::*;
 
@@ -943,6 +934,7 @@ mod given_the_pcs_link_of_repo_is_at_a_body_version_no_build_here_reads {
 }
 
 /// The pc links `repo` for the first time, with no former identity.
+#[cfg(feature = "sharing")]
 mod given_the_pcs_first_link_of_repo {
     use super::*;
 

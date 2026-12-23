@@ -251,11 +251,13 @@ mod given_a_session_on_a_machine_that_isnt_connected {
 }
 
 /// The repository's `origin`, which two checkouts of one repository share.
+#[cfg(feature = "sharing")]
 const ORIGIN: &str = "git@github.com:Acme/App.git";
 
 /// An environment whose repository has `origin` and no workspace here, and
 /// a synced workspace `shared` another machine made for the same remote,
 /// as replay leaves it: no checkout on this machine.
+#[cfg(feature = "sharing")]
 fn synced_elsewhere() -> Env {
     let env = Env::new();
     std::fs::write(
@@ -271,6 +273,7 @@ fn synced_elsewhere() -> Env {
     env
 }
 
+#[cfg(feature = "sharing")]
 mod given_a_checkout_of_a_workspace_synced_from_another_machine {
     use super::*;
 
@@ -315,6 +318,7 @@ mod given_a_checkout_of_a_workspace_synced_from_another_machine {
     }
 }
 
+#[cfg(feature = "sharing")]
 mod given_a_checkout_with_its_own_workspace_and_a_synced_one_for_the_same_remote {
     use super::*;
 

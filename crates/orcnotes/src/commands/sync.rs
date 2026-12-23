@@ -172,7 +172,9 @@ pub fn run(command: &SyncCommand, json: bool) -> CommandResult {
             // What the catch-up couldn't do is said too, as before any
             // other command (round 3 of #251's review, L-4).
             let notices = match files.connection() {
-                Ok(Some(connected)) if connected.removed_at.is_none() => {
+                Ok(Some(connected))
+                    if orcnotes_core::sync::SHARING && connected.removed_at.is_none() =>
+                {
                     crate::copies::before_command(
                         &files,
                         &orcnotes_sync_client::Budget::per_command(),

@@ -3,6 +3,8 @@
 //! AC-035; ADR 0027), through the in-process sync service: the mac, whose
 //! workspace `repo` is; the pc, a checkout of the same repository that
 //! links it; and the box, which doesn't.
+// Only a build that shares workspaces between machines runs these.
+#![cfg(feature = "sharing")]
 
 mod support;
 

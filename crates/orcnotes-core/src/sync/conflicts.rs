@@ -590,6 +590,9 @@ fn read(conn: &Connection, filter: &str, args: impl rusqlite::Params) -> Result<
 
 /// Every unsettled conflict, numbered ones first, in the service's order.
 pub fn unsettled(conn: &Connection) -> Result<Vec<Conflict>> {
+    if !super::SHARING {
+        return Ok(Vec::new());
+    }
     unsettled_rows(conn)?
         .into_iter()
         .map(|conflict| with_removed(conn, conflict))
@@ -815,6 +818,9 @@ const UPDATE_REQUIRED: &str = "update_required";
 
 /// [`Unreturned`] here.
 pub fn unreturned(conn: &Connection) -> Result<Unreturned> {
+    if !super::SHARING {
+        return Ok(Unreturned::default());
+    }
     let mut stmt = conn.prepare(
         "SELECT workspace, COUNT(*) FROM (
              SELECT a.op, a.workspace FROM sync_applied a
@@ -1015,6 +1021,9 @@ pub fn from_earlier_service(conn: &Connection) -> Result<()> {
 /// row `session`, if any: a conflict holds only its own machine's
 /// ([`Conflict::holds_writes_of`]).
 pub fn pending_in(conn: &Connection, session: i64) -> Result<Option<Conflict>> {
+    if !super::SHARING {
+        return Ok(None);
+    }
     let found: Option<(String, String)> = conn
         .query_row(
             "SELECT s.gid, w.gid FROM sessions s JOIN workspaces w ON w.id = s.workspace_id

@@ -926,3 +926,79 @@ mod given_a_machine_that_shares_itself_again_after_its_sessions_acted_on_its_ins
         );
     }
 }
+
+/// Issue #303: a machine removed and added again keeps its sessions in copies
+/// that hold nothing of its workspaces, and a global instruction names the
+/// session that wrote it.
+mod given_a_global_instruction_written_in_a_session_the_copy_lacks {
+    use super::*;
+
+    const RULE_GID: &str = "SELECT gid FROM instructions WHERE text = 'Back up first.'";
+
+    /// A's operations from adding the instruction, which also acknowledges a
+    /// pending one, with the session made unknown, then a second global
+    /// instruction.
+    fn act() -> (Env, Env, String, copies::Applied) {
+        let service = SyncService::start();
+        let (uid, token) = service.add_machine("mac");
+        let a = Env::new();
+        a.ok(&["init"]);
+        let share = "--share-workspaces";
+        a.ok(&["sync", "connect", &service.url(), "--token", &token, share]);
+        a.ok(&["session", "start", "s1", "--harness", "claude-code"]);
+        let sent = relayed(&a, 0).len();
+        for rule in [
+            &["Back up first.", "--for", "i1"][..],
+            &["Say what broke."][..],
+        ] {
+            let add = ["--session", "s1", "instructions", "add"];
+            let whole = ["--layer", "global", "--cadence", "close"];
+            a.ok(&[&add[..], rule, &whole[..]].concat());
+        }
+        let mut ops = relayed(&a, 0).split_off(sent);
+        for op in &mut ops {
+            let mut unknown = serde_json::to_value(&op.envelope).unwrap();
+            unknown["body"]["session"]["gid"] = "0193a1b2-0000-7000-8000-0000000000ee".into();
+            op.envelope = serde_json::from_value(unknown).unwrap();
+        }
+        let b = machine_b();
+        let applied = copies::apply(&b.data, B, &ops).unwrap();
+        (a, b, uid, applied)
+    }
+
+    fn text_in(dir: &Path, sql: &str) -> Vec<String> {
+        let mut store = orcnotes_core::Store::open(dir).unwrap();
+        store
+            .read(|tx| {
+                let mut stmt = tx.prepare(sql)?;
+                let texts = stmt
+                    .query_map([], |row| row.get(0))?
+                    .collect::<rusqlite::Result<_>>()?;
+                Ok(texts)
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn when_b_applies_it_then_no_copy_stops() {
+        let (_, _, _, applied) = act();
+        assert!(applied.stopped.is_empty(), "{:?}", applied.stopped);
+    }
+
+    #[test]
+    fn when_b_applies_it_then_the_copy_holds_it_under_its_global_id() {
+        let (a, b, uid, _) = act();
+        let copy = copies::copy_dir(&b.data, &uid);
+        assert_eq!(text_in(&copy, RULE_GID), text_in(&a.data, RULE_GID));
+    }
+
+    #[test]
+    fn when_b_applies_it_then_the_copy_holds_the_one_written_after_it() {
+        let (_, b, uid, _) = act();
+        let second = "SELECT text FROM instructions WHERE text = 'Say what broke.'";
+        assert_eq!(
+            text_in(&copies::copy_dir(&b.data, &uid), second),
+            ["Say what broke."]
+        );
+    }
+}

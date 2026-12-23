@@ -503,6 +503,11 @@ pub fn runs_here(conn: &Connection, session: &Session) -> Result<bool> {
 /// Whether a session on the machine `gid`, or on none, runs on this
 /// machine, as [`runs_here`] judges it.
 pub fn is_here(conn: &Connection, gid: Option<&str>) -> Result<bool> {
+    // Unless workspaces are shared, only the machine a session runs on
+    // writes in it.
+    if !crate::sync::SHARING {
+        return Ok(true);
+    }
     let Some(gid) = gid else {
         return Ok(true);
     };
@@ -531,6 +536,9 @@ pub fn is_here(conn: &Connection, gid: Option<&str>) -> Result<bool> {
 /// and is the machine a resume moved a session to under its old one (issue
 /// #235).
 pub fn ensure_on_this_machine(conn: &Connection, session: &Session) -> Result<()> {
+    if !crate::sync::SHARING {
+        return Ok(());
+    }
     let Some(machine) = &session.machine else {
         return Ok(());
     };

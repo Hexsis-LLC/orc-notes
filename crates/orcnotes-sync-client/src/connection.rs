@@ -981,7 +981,8 @@ pub fn disconnect(files: &Files, reason: &str, unsent: UnsentDeletes) -> Result<
     // linked workspace as the service has it, so what it writes there from
     // now on reaches the others once it joins that service again (issue
     // #285).
-    if disconnect.paused.is_none()
+    if orcnotes_core::sync::SHARING
+        && disconnect.paused.is_none()
         && files
             .dir()
             .join(orcnotes_core::store::DATABASE_FILE)

@@ -655,6 +655,7 @@ pub enum WorkspaceCommand {
     /// then on agents here write it, shared with every machine that links
     /// it; other machines' sessions in it stay theirs. The link is sent as
     /// every write is.
+    #[command(hide = !orcnotes_core::sync::SHARING)]
     Link {
         /// The workspace's name, as `orcnotes workspace list --all-machines`
         /// lists it.
@@ -860,7 +861,7 @@ pub enum SessionCommand {
         /// Why it resumes here, kept on its events: the session runs on
         /// this machine from now on. Required to move a session that runs
         /// on another machine.
-        #[arg(long)]
+        #[arg(long, hide = !orcnotes_core::sync::SHARING)]
         reason: Option<String>,
         /// Whether a replayed resume moves the session, as its operation
         /// recorded; never given on the command line.
@@ -2167,7 +2168,7 @@ pub enum SyncCommand {
         /// though writes to a linked workspace haven't reached the service
         /// this machine was on, which drops them. Only a person can, at a
         /// terminal, by typing each workspace's name.
-        #[arg(long)]
+        #[arg(long, hide = !orcnotes_core::sync::SHARING)]
         abandon_unsent: bool,
     },
     /// Show the sync service, this machine, and every other machine's
@@ -2193,6 +2194,7 @@ pub enum SyncCommand {
     /// Show the sync conflicts this machine holds, its copies' included:
     /// each with the refusal, the session it holds, the operations held with
     /// it, and the exact commands that settle it.
+    #[command(hide = !orcnotes_core::sync::SHARING)]
     Show {
         /// One conflict, such as sc12.
         id: Option<String>,
@@ -2201,6 +2203,7 @@ pub enum SyncCommand {
     /// session: --redo applies the operations it holds again, in order,
     /// once what refused them is put right; --drop lets them go. Every
     /// machine settles it the same way.
+    #[command(hide = !orcnotes_core::sync::SHARING)]
     Settle {
         /// The conflict, such as sc12.
         id: String,
@@ -2217,6 +2220,7 @@ pub enum SyncCommand {
     /// Sync a linked workspace again whose sync stopped here, from where it
     /// stopped: `orcnotes sync status` lists each one, and a write to it is
     /// refused with SYNC_WORKSPACE_STOPPED until then.
+    #[command(hide = !orcnotes_core::sync::SHARING)]
     Rebuild {
         /// The workspace's name.
         workspace: String,
@@ -2328,16 +2332,50 @@ pub fn command_name(matches: &clap::ArgMatches) -> String {
     names.join(" ")
 }
 
+/// The refusal of a command line that is only of use with workspaces shared
+/// between machines, unless they are ([`orcnotes_core::sync::SHARING`]). It's
+/// judged before the line is parsed, so one with an argument missing or left
+/// over gets it too, and it exits 2 as a usage error does.
+pub fn sharing_refused(words: &[String]) -> Option<&'static str> {
+    let given = |flag: &str| {
+        words
+            .iter()
+            .any(|word| word == flag || word.starts_with(&format!("{flag}=")))
+    };
+    let shares = match command_path_of(words).as_str() {
+        "workspace link" | "sync show" | "sync settle" | "sync rebuild" => true,
+        "sync connect" => given("--abandon-unsent"),
+        "session resume" => given("--reason"),
+        _ => false,
+    };
+    (shares && !orcnotes_core::sync::SHARING).then_some(
+        "error: workspaces aren't shared between machines in this release, so nothing was done\n",
+    )
+}
+
 /// The subcommand path `words` name, such as `entry status`, read from the
 /// command tree rather than the parser, so a command line the parser
 /// refused still names its command: each word that is a subcommand of the
-/// one before is kept, and every other word is skipped. It holds no
-/// argument (retro-findings FR-058).
+/// one before is kept, and every other word is skipped, the value of an
+/// option the command tree has included. It holds no argument
+/// (retro-findings FR-058).
 pub fn command_path_of(words: &[String]) -> String {
     let mut command = <Cli as clap::CommandFactory>::command();
+    // Global options, such as `--workspace`, are the root's.
+    let global: Vec<clap::Arg> = command.get_arguments().cloned().collect();
     let mut names = Vec::new();
-    for word in words {
+    let mut words = words.iter();
+    while let Some(word) = words.next() {
         if word.starts_with('-') {
+            let named = |arg: &clap::Arg| {
+                arg.get_action().takes_values()
+                    && arg
+                        .get_long()
+                        .is_some_and(|long| *word == format!("--{long}"))
+            };
+            if global.iter().chain(command.get_arguments()).any(named) {
+                words.next();
+            }
             continue;
         }
         if command.get_subcommands().next().is_none() {

@@ -9,6 +9,8 @@
 //! is a `WORKSPACE_SHARED_FIRST` sync conflict on every machine, which its
 //! agent redoes or drops, and every machine names the mac's first identity
 //! as `repo`'s owning machine.
+// Only a build that shares workspaces between machines runs these.
+#![cfg(feature = "sharing")]
 
 mod support;
 
