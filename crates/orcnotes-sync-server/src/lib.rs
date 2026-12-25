@@ -352,6 +352,7 @@ pub fn router(state: Arc<AppState>) -> Router {
                 .layer(DefaultBodyLimit::max(ops::MAX_SEND_BYTES)),
         )
         .route("/v1/cursor", post(api::cursor))
+        .route("/v1/replaced", post(api::replaced))
         .fallback(web::not_found)
         .layer(middleware::from_fn(timeout));
     Router::new()

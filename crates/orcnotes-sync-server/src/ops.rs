@@ -35,7 +35,45 @@ pub struct Incoming {
     pub workspace_name: Option<String>,
 }
 
-/// Why the service refused an operation, a send, or a cursor.
+/// The kinds a full copy never replaces, so the service keeps each one a
+/// machine sent, however old (prune-old-work FR-002). A workspace's delete is
+/// its tombstone, and a machine's share carries no machine that
+/// `orcnotes machine add` named, which a later next step may run on: a copy
+/// that never met the name stops at it. Every other kind is replaced: a
+/// workspace's by the workspace's copy, one naming no workspace by the
+/// machine's share.
+pub const ALWAYS_KEPT: [&str; 2] = ["workspace.delete", "machine.add"];
+
+/// What a machine asks the service to drop: its earlier operations of each
+/// workspace a full copy it sent replaces, and, when it names a machine
+/// share, those naming no workspace (prune-old-work FR-001).
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct Replaced {
+    #[serde(default)]
+    pub copies: Vec<WorkspaceCopy>,
+    #[serde(default)]
+    pub machine: Option<CopyRange>,
+}
+
+/// One workspace's full copy, by the workspace's global ID and where the
+/// copy's operations are.
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct WorkspaceCopy {
+    pub workspace: String,
+    #[serde(flatten)]
+    pub range: CopyRange,
+}
+
+/// The first and last `machine_seq` of a full copy's operations: the same
+/// number for one sent whole.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+pub struct CopyRange {
+    pub first: i64,
+    pub last: i64,
+}
+
+/// Why the service refused an operation, a send, a cursor, or an ask to
+/// drop.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Refusal {
     pub status: StatusCode,

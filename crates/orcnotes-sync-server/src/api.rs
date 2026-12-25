@@ -200,6 +200,9 @@ struct Hello {
     service: ServiceView,
     machine: ThisMachine,
     machines: Vec<MachineView>,
+    /// Whether this service drops the changes a newer full copy replaces
+    /// when a machine asks with `POST /v1/replaced` (prune-old-work FR-003).
+    drops_replaced: bool,
 }
 
 #[derive(Serialize)]
@@ -349,6 +352,7 @@ fn hello_body(state: &AppState, machine: &Machine) -> Result<Hello, Response> {
         service: service_view(state)?,
         machine: this_machine(state, machine)?,
         machines: machine_views(state, machine)?,
+        drops_replaced: true,
     })
 }
 
@@ -719,6 +723,51 @@ pub async fn cursor(
         Ok(service) => tagged(
             &machine,
             Json(serde_json::json!({ "seq": seq, "service": service })),
+        ),
+        Err(response) => response,
+    }
+}
+
+/// `POST /v1/replaced`: drops this machine's operations that the full copies
+/// it names replace, and answers how many it dropped (prune-old-work FR-001,
+/// ADR 0017). An ask that doesn't match what the service holds is refused
+/// and drops nothing; asking again is safe.
+pub async fn replaced(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Response {
+    let machine = match authenticate(&state, &headers) {
+        Ok(machine) => machine,
+        Err(response) => return response,
+    };
+    let Ok(asked) = serde_json::from_slice(&body) else {
+        return tagged(
+            &machine,
+            error(
+                StatusCode::BAD_REQUEST,
+                "INVALID_REQUEST",
+                "Send the copies as a JSON object {\"copies\": [{\"workspace\": ID, \"first\": N, \"last\": N}], \"machine\": {\"first\": N, \"last\": N}}, each range in this machine's machine_seq.",
+            ),
+        );
+    };
+    let dropped = match state
+        .store
+        .drop_replaced(&machine, &asked, state.clock.now())
+    {
+        Ok(Ok(dropped)) => dropped,
+        Ok(Err(refusal)) => return tagged(&machine, refused(refusal)),
+        Err(failure) => return store_failed(failure),
+    };
+    if let Some(failure) = dropped.left_readable {
+        state.log(&format!(
+            "couldn't write the database afresh after a drop, so dropped text may still be readable in its files until the next drop: {failure}"
+        ));
+    }
+    match service_view(&state) {
+        Ok(service) => tagged(
+            &machine,
+            Json(serde_json::json!({ "dropped": dropped.operations, "service": service })),
         ),
         Err(response) => response,
     }
