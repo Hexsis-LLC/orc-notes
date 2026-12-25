@@ -364,8 +364,10 @@ pub struct Effects {
 
 impl Effects {
     /// The holds as two machines compare them: by global ID alone, without
-    /// the names their rows had where each judged them, and without the
-    /// checkpoints' own global IDs, which replay gives after.
+    /// the names their rows had where each judged them, without the
+    /// checkpoints' own global IDs, which replay gives after, and without
+    /// the friction items' occurrence marks, row IDs each machine numbers
+    /// itself.
     pub fn judged(&self) -> Effects {
         let bare = |r: &Ref| Ref {
             gid: r.gid.clone(),
@@ -392,6 +394,10 @@ impl Effects {
                         .iter()
                         .map(|item| CheckpointItemEffect {
                             gid: String::new(),
+                            details: crate::checkpoint::with_occurrence_mark(
+                                item.details.as_deref(),
+                                None,
+                            ),
                             ..item.clone()
                         })
                         .collect(),

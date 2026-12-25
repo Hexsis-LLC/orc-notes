@@ -5,7 +5,7 @@ use crate::cli::Cli;
 use orcnotes_core::carry_out::{self, CarryOut};
 use orcnotes_core::checkpoint::{self, CheckpointDue};
 use orcnotes_core::detect::{self, Locator};
-use orcnotes_core::instruction::Instruction;
+use orcnotes_core::instruction::{Instruction, Moment};
 use orcnotes_core::session::{self, Session};
 use orcnotes_core::session_work::{self, WriteOptions};
 use orcnotes_core::workspace::{self, Workspace};
@@ -180,6 +180,21 @@ impl Context {
     /// (workspace-rename FR-004).
     pub fn is_replaying(&self) -> bool {
         self.replaying.is_some()
+    }
+
+    /// Whether the session close replayed into a read-only copy was refused
+    /// over its close instructions, which it then recorded as pending; none
+    /// when the command isn't such a replay, so it judges that itself.
+    pub fn replayed_close_refused(&self) -> Option<bool> {
+        self.replaying
+            .as_ref()
+            .filter(|replaying| replaying.holds == crate::operations::Holds::Recorded)
+            .map(|replaying| {
+                let pending = &replaying.effects.pending;
+                pending
+                    .iter()
+                    .any(|pending| pending.moment == Moment::Close.as_str())
+            })
     }
 
     /// The wake trigger's version the replayed park was written against.
