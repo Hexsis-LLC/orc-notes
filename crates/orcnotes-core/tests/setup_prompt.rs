@@ -76,7 +76,13 @@ mod given_claude_code_and_no_other_choice {
 
     #[test]
     fn then_for_another_version_it_lists_every_copy_of_the_cli_on_the_path() {
-        assert!(prompt("claude-code").contains(&format!("`which -a {CLI}`")));
+        // Windows has no `which`.
+        let list = if cfg!(windows) {
+            "where.exe"
+        } else {
+            "which -a"
+        };
+        assert!(prompt("claude-code").contains(&format!("`{list} {CLI}`")));
     }
 
     #[test]

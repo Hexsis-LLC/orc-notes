@@ -1,6 +1,9 @@
 //! scripts/check-names.sh fails on a name from before the rename to Orc Notes
 //! in a tracked file, except where its allowlist says why (rename track
 //! FR-012). Each test runs it in a temporary Git repository.
+//!
+//! Not on Windows, where neither `task check` nor CI runs the script.
+#![cfg(not(windows))]
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

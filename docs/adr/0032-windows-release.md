@@ -10,6 +10,8 @@ status: accepted
 
 > Amended on 2026-12-25: from the release after 0.8.0 the installer puts its folder on the person's PATH, and the uninstaller takes it out. The section [PATH](#path) is new, and it replaces "Nothing on PATH" under The installer, "The installer adding its folder to PATH. Not now" under Considered Options, and "an installer that adds PATH" under Left for later ([issue #348](https://github.com/Hexsis-LLC/orc-notes/issues/348), [decision](../product-decisions.md#release-orc-notes-for-windows-alongside-macos-and-linux)).
 
+> Amended on 2026-12-25: CI runs the core's and the CLI's Rust tests on Windows for every pull request. That replaces "a CI job that runs the tests on Windows" under Left for later ([issue #352](https://github.com/Hexsis-LLC/orc-notes/issues/352), [setup.md](../development/setup.md#continuous-integration)).
+
 On 2026-12-25 the owner decided that Orc Notes ships for Windows in the same release as macOS and Linux ([decision](../product-decisions.md#release-orc-notes-for-windows-alongside-macos-and-linux)). Installed copies and published advice depend on the installer's name, where it puts things, and how an installed copy learns of a new release, so these choices are hard to change later.
 
 ## The installer

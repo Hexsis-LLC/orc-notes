@@ -3,6 +3,11 @@
 //! Notes is already installed, and always uninstalls, untrusts, and untaps
 //! (release-homebrew FR-006, NFR-005). A stand-in `brew` answers; nothing
 //! touches the real Homebrew.
+//!
+//! Not on Windows, which has no Homebrew. Also, Git Bash's `kill` counts
+//! processes its own way there, so the ID Windows gives for the script could be
+//! that of another program the person runs in Git Bash.
+#![cfg(not(windows))]
 
 mod support;
 
@@ -222,10 +227,6 @@ mod given_an_uninstall_that_removes_another_formula {
     }
 }
 
-// Not on Windows: Git Bash's `kill` counts processes its own way, so the ID
-// Windows gives for the script could be that of another program the person runs
-// in Git Bash.
-#[cfg(not(windows))]
 mod given_ctrl_c_during_the_install {
     use super::*;
 

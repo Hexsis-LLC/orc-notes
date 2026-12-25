@@ -165,6 +165,9 @@ mod given_a_build_that_couldn_t_ship {
         );
     }
 
+    // Not on Windows, where a PATH of only these folders doesn't lead to Git
+    // Bash.
+    #[cfg(not(windows))]
     #[test]
     fn when_pnpm_is_missing_then_it_refuses_naming_the_setup_steps() {
         let (sandbox, repo) = repository();
@@ -387,6 +390,7 @@ fn pinned(tool: &str) -> String {
 
 /// A PATH of the stand-ins but `missing`, and only the system's own folders,
 /// where no real one is.
+#[cfg(not(windows))]
 fn path_without(sandbox: &Sandbox, missing: &str) -> String {
     let bin = sandbox.path().join("bin");
     std::fs::create_dir_all(&bin).unwrap();
