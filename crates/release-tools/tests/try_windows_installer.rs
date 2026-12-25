@@ -30,7 +30,8 @@ mod given_a_github_actions_runner {
     }
 
     #[test]
-    fn when_the_installer_works_then_it_is_run_twice_then_as_the_updater_does_then_uninstalled() {
+    fn when_the_installer_works_then_it_is_run_twice_then_as_the_updater_does_then_by_hand_then_uninstalled()
+     {
         let sandbox = Sandbox::new();
         check(&sandbox, &[]);
         let calls = sandbox.calls();
@@ -44,6 +45,7 @@ mod given_a_github_actions_runner {
                 "setup.exe /S",
                 "setup.exe /S",
                 "setup.exe /S /UPDATE",
+                "setup.exe /S",
                 "uninstall.exe /S"
             ]
         );
@@ -95,6 +97,16 @@ mod given_a_github_actions_runner {
             &[("STAND_IN_FAULT", "path-gets-a-second-one")],
         );
         assert_failed(&result, "after the second install PATH should be String of");
+    }
+
+    // The person may have taken it out on purpose.
+    #[test]
+    fn when_an_update_puts_its_folder_on_path_then_it_fails() {
+        let result = check(
+            &Sandbox::new(),
+            &[("STAND_IN_FAULT", "update-adds-to-path")],
+        );
+        assert_failed(&result, "after the update PATH should be ExpandString of");
     }
 
     #[test]

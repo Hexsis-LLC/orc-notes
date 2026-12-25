@@ -52,35 +52,39 @@ impl Step {
 }
 
 /// What `stored` becomes when `step` is taken for `folder`, or `None` when it
-/// stays as it is. `stored` is `None` where the person has no PATH of their
-/// own, and `variable` gives an environment variable's value.
+/// stays as it is. It fails for a folder that PATH can't hold. `stored` is
+/// `None` where the person has no PATH of their own, and `variable` gives an
+/// environment variable's value.
 pub fn edited(
     stored: Option<&Stored>,
     step: Step,
     folder: &str,
     variable: impl Fn(&str) -> Option<String>,
-) -> Option<Stored> {
+) -> Result<Option<Stored>, &'static str> {
     let text = stored.map_or("", |it| it.text.as_str());
     let expands = stored.is_none_or(|it| it.expands);
-    let wanted = comparable(folder, &variable);
-    let is_folder = |entry: &str| comparable(entry, &variable) == wanted;
+    // Windows finds nothing through a variable it doesn't expand, so such an
+    // entry doesn't stand in for the folder, though it goes with it.
+    let known = |name: &str| variable(name).filter(|_| expands || step == Step::Remove);
+    let wanted = comparable(folder, known);
+    let is_folder = |entry: &&str| comparable(entry, known) == wanted;
     let text = match step {
         // Windows would read these as two entries, or as a variable.
-        Step::Add if folder.contains([';', '%']) => return None,
-        Step::Add if text.split(';').any(is_folder) => return None,
+        Step::Add if folder.contains([';', '%']) => return Err("PATH can't hold this folder"),
+        Step::Add if entries(text).iter().any(is_folder) => return Ok(None),
         Step::Add if text.is_empty() => folder.to_owned(),
         // One that ends in `;` still does, so removing the entry gives back
         // exactly what was there.
         Step::Add if text.ends_with(';') => format!("{text}{folder};"),
         Step::Add => format!("{text};{folder}"),
-        Step::Remove if !text.split(';').any(is_folder) => return None,
-        Step::Remove => text
-            .split(';')
+        Step::Remove if !entries(text).iter().any(is_folder) => return Ok(None),
+        Step::Remove => entries(text)
+            .into_iter()
             .filter(|entry| !is_folder(entry))
             .collect::<Vec<_>>()
             .join(";"),
     };
-    Some(Stored { text, expands })
+    Ok(Some(Stored { text, expands }))
 }
 
 /// The PATH Windows gives a program it starts now: the machine's, then the
@@ -104,9 +108,32 @@ pub fn joined(
         .join(";")
 }
 
+/// The entries of a PATH. A `;` inside a pair of quotes is part of an entry,
+/// and a quote that never closes is a character like any other.
+fn entries(text: &str) -> Vec<&str> {
+    let mut found = Vec::new();
+    let (mut start, mut quoted) = (0, false);
+    for (at, character) in text.char_indices() {
+        match character {
+            '"' => quoted = !quoted && text[at + 1..].contains('"'),
+            ';' if !quoted => {
+                found.push(&text[start..at]);
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+    found.push(&text[start..]);
+    found
+}
+
 /// A PATH entry in the one form every way of writing its folder shares.
 fn comparable(entry: &str, variable: impl Fn(&str) -> Option<String>) -> String {
-    expanded(entry.trim().trim_matches('"'), variable)
+    let entry = entry.trim();
+    let bare = entry
+        .strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'));
+    expanded(bare.unwrap_or(entry), variable)
         .replace('/', "\\")
         .trim_end_matches('\\')
         .to_lowercase()
@@ -189,7 +216,7 @@ mod registry {
             .and_then(|folder| folder.to_str())
             .ok_or("this isn't the installed app")?;
         let key = CURRENT_USER.options().read().write().open(USER)?;
-        let Some(new) = edited(read(&key)?.as_ref(), step, folder, variable) else {
+        let Some(new) = edited(read(&key)?.as_ref(), step, folder, variable)? else {
             return Ok(false);
         };
         if new.expands {

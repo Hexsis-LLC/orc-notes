@@ -175,9 +175,9 @@ mod given_the_installer_s_delivery_on_windows {
     }
 
     #[test]
-    fn then_it_says_to_start_the_agent_again_from_a_new_terminal() {
+    fn then_it_says_to_reopen_the_editor_before_it_calls_the_folder_missing() {
         assert!(windows().contains(
-            "once it's installed, to open a new terminal and start the agent again from it"
+            "once it's installed, to close the program the terminal runs in, such as the editor, open it again, and start the agent again from a new terminal, and give it this prompt again. If the command still isn't found then, the folder is missing"
         ));
     }
 

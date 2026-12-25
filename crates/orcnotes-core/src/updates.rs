@@ -343,9 +343,10 @@ pub fn install_advice(delivery: Delivery) -> String {
     }
 }
 
-/// How a user has their agent see a Path that changed on Windows: a program
-/// keeps the Path it started with.
-pub const START_AGAIN: &str = "open a new terminal and start the agent again from it";
+/// How a user has their agent see a Path that changed on Windows. A program
+/// keeps the Path it started with and hands it on, so a new terminal in an
+/// editor that was open before the change still has the old one.
+pub const START_AGAIN: &str = "close the program the terminal runs in, such as the editor, open it again, and start the agent again from a new terminal";
 
 /// How a user puts `folder` on Path on Windows themselves, through Windows'
 /// own dialog, where the installer couldn't or they took it out. Only the
@@ -1205,9 +1206,11 @@ mod install_advice {
             }
 
             #[test]
-            fn then_it_says_to_start_the_agent_again_from_a_new_terminal() {
+            fn then_it_says_to_reopen_the_editor_and_start_the_agent_from_a_new_terminal() {
                 assert!(
-                    act().contains("open a new terminal and start the agent again from it"),
+                    act().contains(
+                        "close the program the terminal runs in, such as the editor, open it again, and start the agent again from a new terminal"
+                    ),
                     "{}",
                     act()
                 );

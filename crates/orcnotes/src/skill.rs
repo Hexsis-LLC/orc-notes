@@ -585,11 +585,11 @@ mod not_installed_on_windows {
         }
 
         #[test]
-        fn then_the_message_first_says_to_start_the_agent_again_from_a_new_terminal() {
+        fn then_the_message_says_to_reopen_the_editor_before_it_calls_the_folder_missing() {
             let message = act().message;
             assert!(
                 message.contains(
-                    "sees: ask the user to open a new terminal and start the agent again from it. If"
+                    "sees: ask the user to close the program the terminal runs in, such as the editor, open it again, and start the agent again from a new terminal. If `orcnotes` still isn't found there, the folder is missing"
                 ),
                 "{message}"
             );
@@ -600,7 +600,7 @@ mod not_installed_on_windows {
             let message = act().message;
             assert!(
                 message.contains(&format!(
-                    "open \"Edit environment variables for your account\" from the Start menu, select Path in the upper list, click Edit, click New, enter `{FOLDER}`, and click OK in both windows; then open a new terminal and start the agent again from it"
+                    "open \"Edit environment variables for your account\" from the Start menu, select Path in the upper list, click Edit, click New, enter `{FOLDER}`, and click OK in both windows; then close the program the terminal runs in, such as the editor, open it again, and start the agent again from a new terminal"
                 )),
                 "{message}"
             );

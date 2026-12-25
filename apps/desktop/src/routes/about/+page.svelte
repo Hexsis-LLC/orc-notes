@@ -468,8 +468,9 @@
 								This folder isn't on your <code>PATH</code>, where the installer puts it, so agents
 								can't run <code>orcnotes</code>. To add it, open "Edit environment variables for
 								your account" from the Start menu, select Path, click Edit, then New, and enter
-								<span class="path">{folderOf(v.cli.path)}</span>. Then start your agent again from a
-								new terminal.
+								<span class="path">{folderOf(v.cli.path)}</span>. Then close the program your
+								agent's terminal runs in, such as your editor, open it again, and start your agent
+								from a new terminal.
 							</span>
 						{/if}
 					{/snippet}

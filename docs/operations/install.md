@@ -212,7 +212,7 @@ You need Windows 10 or 11 on x86_64.
 ### Install
 
 1. Download the newest release's [orc-notes_x64-setup.exe](https://github.com/Hexsis-LLC/orc-notes/releases/latest/download/orc-notes_x64-setup.exe) and run it. It isn't signed yet, so your browser may ask whether to keep it, and Windows may say "Windows protected your PC": click **More info**, then **Run anyway**. The release's `SHA256SUMS-windows-x86_64` gives its SHA-256, which `Get-FileHash orc-notes_x64-setup.exe` in PowerShell prints.
-2. Open a new terminal and run `orcnotes --version`. A terminal or an agent that was open before keeps the old `PATH`, so start your agent again from a new one.
+2. Open a new terminal and run `orcnotes --version`. A program that was open before keeps the old `PATH`, so close the program your agent's terminal runs in, such as your editor, open it again, and start your agent from a new terminal.
 
 The installer asks for no administrator. It installs, for you alone:
 
@@ -223,7 +223,7 @@ The installer asks for no administrator. It installs, for you alone:
 
 The app keeps its data in `%APPDATA%\com.hexsis.orcnotes`.
 
-**If a new terminal doesn't find `orcnotes`,** the folder is missing from your `PATH`: the installer couldn't change it, or you installed 0.8.0, whose installer doesn't. Open **Edit environment variables for your account** from the Start menu, select **Path** in the upper list, click **Edit**, click **New**, enter `%LOCALAPPDATA%\Orc Notes`, and click **OK** in both windows. Then open a new terminal. Settings' Versions group gives these steps too while the folder is missing, and so does `orcnotes`, run by its full path, when it refuses with `NOT_INSTALLED_CLI`.
+**If a new terminal still doesn't find `orcnotes`** after you closed the program it runs in, such as your editor, and opened it again, the folder is missing from your `PATH`: the installer couldn't change it, or you installed 0.8.0, whose installer doesn't. Open **Edit environment variables for your account** from the Start menu, select **Path** in the upper list, click **Edit**, click **New**, enter `%LOCALAPPDATA%\Orc Notes`, and click **OK** in both windows. Then close that program and open it again once more. Settings' Versions group gives these steps too while the folder is missing, and so does `orcnotes`, run by its full path, when it refuses with `NOT_INSTALLED_CLI`.
 
 ### The window
 
@@ -238,6 +238,7 @@ Every later version updates itself:
 - The app checks for a newer release at most once a day. Settings has the switch that turns update checks off.
 - In Settings, **Update app** downloads the release and checks its signature. **Restart Orc Notes** then installs it, with the CLI, and opens the app again.
 - `orcnotes update` hands the update to the app.
+- An update leaves your `PATH` alone: if you took the folder out, it stays out.
 
 You don't need to stop your agents for that: a command that's running carries on. If another program holds `orcnotes.exe` or the app open for 30 seconds, the installer changes nothing and says so. Close the programs that use Orc Notes, open it again, and try again.
 

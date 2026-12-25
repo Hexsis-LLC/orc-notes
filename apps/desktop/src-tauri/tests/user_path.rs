@@ -44,16 +44,17 @@ fn sz(text: &str) -> Stored {
 }
 
 fn add(stored: &Stored) -> Option<Stored> {
-    edited(Some(stored), Step::Add, FOLDER, variable)
+    edited(Some(stored), Step::Add, FOLDER, variable).unwrap()
 }
 
 fn remove(stored: &Stored) -> Option<Stored> {
-    edited(Some(stored), Step::Remove, FOLDER, variable)
+    edited(Some(stored), Step::Remove, FOLDER, variable).unwrap()
 }
 
 /// A PATH of over 8,000 characters, far more than the 1,024 an NSIS string
-/// holds, with what an edit could spoil: unexpanded variables, a quoted entry, an empty one, a
-/// repeated one, and a folder whose name starts as Orc Notes' does.
+/// holds, with what an edit could spoil: unexpanded variables, a quoted entry,
+/// an empty one, a repeated one, and a folder whose name starts as Orc Notes'
+/// does.
 fn long() -> String {
     let mut entries = vec![
         r"%USERPROFILE%\bin".to_owned(),
@@ -161,6 +162,52 @@ mod given_a_path_windows_does_not_expand {
             Some(sz(r"C:\first"))
         );
     }
+
+    // Windows looks for a folder named `%LOCALAPPDATA%` there, so nothing
+    // finds the CLI through that entry.
+    #[test]
+    fn when_the_folder_is_there_only_as_a_variable_then_adding_it_still_puts_it_last() {
+        const VALUE: &str = r"C:\first;%LOCALAPPDATA%\Orc Notes";
+        assert_eq!(add(&sz(VALUE)), Some(sz(&format!("{VALUE};{FOLDER}"))));
+    }
+
+    #[test]
+    fn when_the_folder_is_there_as_a_variable_then_removing_it_takes_that_out() {
+        assert_eq!(
+            remove(&sz(r"C:\first;%LOCALAPPDATA%\Orc Notes")),
+            Some(sz(r"C:\first"))
+        );
+    }
+}
+
+/// In quotes, `;` is part of a folder's name, so the folder's text there is
+/// part of another entry.
+mod given_a_path_with_one_pair_of_quotes_round_more_than_the_folder {
+    use super::*;
+
+    const VALUES: [&str; 2] = [
+        r#""C:\Tools;C:\Users\Sam\AppData\Local\Orc Notes";C:\next"#,
+        r#""C:\Tools;C:\Users\Sam\AppData\Local\Orc Notes;C:\more";C:\next"#,
+    ];
+
+    #[test]
+    fn when_the_folder_is_removed_then_nothing_changes() {
+        assert_eq!(VALUES.map(|value| remove(&expand_sz(value))), [None, None]);
+    }
+
+    #[test]
+    fn when_the_folder_is_added_and_removed_then_the_value_is_what_it_was() {
+        assert_eq!(
+            VALUES.map(|value| remove(&add(&expand_sz(value)).unwrap())),
+            VALUES.map(|value| Some(expand_sz(value)))
+        );
+    }
+}
+
+#[test]
+fn given_a_path_with_a_quote_that_never_closes_when_the_folder_after_it_is_added_then_nothing_changes()
+ {
+    assert_eq!(add(&expand_sz(&format!(r#"C:\odd";{FOLDER}"#))), None);
 }
 
 mod given_an_empty_path {
@@ -184,22 +231,23 @@ mod given_a_person_with_no_path_of_their_own {
     fn when_the_folder_is_added_then_the_new_value_has_windows_own_type_for_path() {
         assert_eq!(
             edited(None, Step::Add, FOLDER, variable),
-            Some(expand_sz(FOLDER))
+            Ok(Some(expand_sz(FOLDER)))
         );
     }
 
     #[test]
     fn when_the_folder_is_removed_then_no_value_is_made() {
-        assert_eq!(edited(None, Step::Remove, FOLDER, variable), None);
+        assert_eq!(edited(None, Step::Remove, FOLDER, variable), Ok(None));
     }
 }
 
 // Windows would read `D:\a;b` as two folders, and `%b%` as a variable.
 #[test]
-fn given_a_folder_path_cannot_hold_when_it_is_added_then_nothing_changes() {
-    let edits = [r"D:\a;b\Orc Notes", r"D:\%b%\Orc Notes"]
-        .map(|folder| edited(Some(&expand_sz(r"C:\first")), Step::Add, folder, variable));
-    assert_eq!(edits, [None, None]);
+fn given_a_folder_path_cannot_hold_when_it_is_added_then_it_fails_rather_than_finding_nothing_to_change()
+ {
+    let failed = [r"D:\a;b\Orc Notes", r"D:\%b%\Orc Notes"]
+        .map(|folder| edited(Some(&expand_sz(r"C:\first")), Step::Add, folder, variable).is_err());
+    assert_eq!(failed, [true, true]);
 }
 
 mod given_a_registry_value_s_utf_16 {

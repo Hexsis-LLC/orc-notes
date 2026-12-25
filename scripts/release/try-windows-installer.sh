@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Install the built Windows installer on a GitHub Actions runner, install it
-# again over itself while its CLI runs, install it once more as the app's
-# updater does, and uninstall it, checking each step
+# again over itself while its CLI runs, as the app's updater does, and once
+# more by hand, and uninstall it, checking each step
 # (docs/operations/release.md, ADR 0032). The release workflow's Windows job
 # runs it after build-windows.sh.
 #
@@ -14,9 +14,10 @@
 #   - after the second install: the workspace and the entry the installed CLI
 #     made after the first are still there, and an orcnotes.exe that was
 #     running all along carries on and finishes its work;
-#   - after each install: the person's PATH, set here to a value longer than an
-#     NSIS string holds, has the folder once, a program started with it finds
-#     orcnotes, and the rest of the value and its type are as they were;
+#   - after each install by hand: the person's PATH, set here to a value longer
+#     than an NSIS string holds, has the folder once, a program started with it
+#     finds orcnotes, and the rest of the value and its type are as they were;
+#   - after an install as the updater's: PATH without the folder is unchanged;
 #   - after the uninstall: PATH is what it was before, the program's files are
 #     gone, with the one the running orcnotes.exe was moved to, and the data
 #     stays.
@@ -105,7 +106,7 @@ lower() {
 # Run the installer silently, with any other arguments given, then check what
 # it put on the machine.
 install() {
-  local program reported command found
+  local program reported command
   echo "== $1 install =="
   "$installer" /S "${@:2}" || fail "the $1 install failed with exit code $?"
   for program in $programs; do
@@ -123,6 +124,12 @@ install() {
     *) fail "after the $1 install orcnotes:// links open something else: $command" ;;
   esac
   echo "orcnotes:// links: $(printf '%s\n' "$command" | sed -n 's/^.*REG_SZ *//p')"
+}
+
+# Fails unless a program started with the PATH that Windows holds now finds
+# the installed CLI.
+new_terminal_finds_it() {
+  local found
   found=$(pwsh -NoProfile -Command '
     $env:Path = "Machine", "User" | ForEach-Object { [Environment]::GetEnvironmentVariable("Path", $_) } |
       Join-String -Separator ";"
@@ -144,6 +151,7 @@ orcnotes() {
 
 set_user_path String "$long_path"
 install first
+new_terminal_finds_it first
 path_is "the first install" String "$long_path;$folder"
 
 echo "== a workspace and an entry =="
@@ -183,6 +191,7 @@ kill -0 "$running" 2>/dev/null \
   || fail "the orcnotes.exe that was to run during the second install ended before it"
 
 install second
+new_terminal_finds_it second
 path_is "the second install" String "$long_path;$folder"
 entry_is_kept "second install"
 moved=$(find "$installed" -name '*.old*')
@@ -198,13 +207,20 @@ case "$(orcnotes entry show e1 --workspace "$workspace")" in
   *) fail "the orcnotes.exe that ran during the second install didn't write its text" ;;
 esac
 
-# The person wrote the folder themselves, in their own way and place, and the
-# app updates itself: its updater passes /UPDATE.
+# The person took the folder out, and the app updates itself: its updater
+# passes /UPDATE.
+set_user_path ExpandString "%USERPROFILE%\first;$long_path"
+install updating /UPDATE
+path_is "the update" ExpandString "%USERPROFILE%\first;$long_path"
+entry_is_kept "update"
+
+# The person wrote the folder themselves, in their own way and place, and
+# installs by hand.
 by_hand='%localappdata%\ORC NOTES\'
 set_user_path ExpandString "%USERPROFILE%\first;$by_hand;$long_path"
-install updating /UPDATE
-path_is "an update" ExpandString "%USERPROFILE%\first;$by_hand;$long_path"
-entry_is_kept "update"
+install third
+new_terminal_finds_it third
+path_is "the third install" ExpandString "%USERPROFILE%\first;$by_hand;$long_path"
 
 echo "== uninstall =="
 before=$(sha256sum "$data/orcnotes.db" | awk '{ print $1 }')

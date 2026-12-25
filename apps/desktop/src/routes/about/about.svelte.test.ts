@@ -1038,9 +1038,11 @@ describe('Given Settings on Windows with the CLI only beside the app', () => {
 		expect(row).toMatch(/isn't on your PATH, where .* agents can't run orcnotes/);
 	});
 
-	it("Then the CLI's row says to start the agent again from a new terminal", () => {
+	it("Then the CLI's row says to reopen the editor, then start the agent from a new terminal", () => {
 		const row = screen.getByText('orcnotes CLI').parentElement!.textContent!.replace(/\s+/g, ' ');
-		expect(row).toMatch(/Then start your agent again from a new terminal/);
+		expect(row).toMatch(
+			/Then close the program your agent's terminal runs in, such as your editor, open it again, and start your agent from a new terminal/
+		);
 	});
 
 	it('Then the data folder shows in Explorer', () => {

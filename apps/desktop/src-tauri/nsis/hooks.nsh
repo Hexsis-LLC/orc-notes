@@ -4,7 +4,8 @@
 ; The installer puts its folder on the person's own PATH, and the uninstaller
 ; takes it out. The app does both (src/user_path.rs), because NSIS cuts a long
 ; PATH short: nothing here may read or write PATH. A PATH that can't be edited
-; stays as it was, and never stops an install.
+; stays as it was, and never stops an install. When the app updates itself,
+; PATH stays as the person has it.
 ;
 ; Windows won't overwrite or delete a program while it runs, and an agent can
 ; have orcnotes.exe running at any moment. It does let a running program be
@@ -23,7 +24,8 @@ Var MoveTries
 ; The program that can't be moved, or empty.
 Var HeldFile
 
-; What the app's step on PATH ended with.
+; What the app's step on PATH ended with: 0 when PATH changed, 1 when there was
+; nothing to change, and anything else when it couldn't be changed.
 Var PathResult
 
 ; How many times a move is tried, half a second apart: 30 seconds.
@@ -110,10 +112,12 @@ Var PathResult
   ClearErrors
   ExecWait '"${program}" ${flag}' $PathResult
   ${If} ${Errors}
-  ${OrIf} $PathResult = 2
-    DetailPrint "PATH couldn't be changed, so it stays as it was."
-  ${ElseIf} $PathResult = 0
+    StrCpy $PathResult 2
+  ${EndIf}
+  ${If} $PathResult = 0
     SendMessage ${HWND_BROADCAST} ${WM_SETTINGCHANGE} 0 "STR:Environment" /TIMEOUT=5000
+  ${ElseIf} $PathResult <> 1
+    DetailPrint "PATH couldn't be changed, so it stays as it was."
   ${EndIf}
   ClearErrors
 !macroend
@@ -123,7 +127,9 @@ Var PathResult
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
-  !insertmacro ORCNOTES_PATH "$INSTDIR\${MAINBINARYNAME}.exe" "--add-to-path"
+  ${If} $UpdateMode <> 1
+    !insertmacro ORCNOTES_PATH "$INSTDIR\${MAINBINARYNAME}.exe" "--add-to-path"
+  ${EndIf}
   !insertmacro ORCNOTES_DELETE_MOVED
 !macroend
 
