@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 2,
+  "trackId": "windows-release",
+  "title": "Release Orc Notes for Windows",
+  "type": "feature",
+  "status": "planned",
+  "checkpoint": "ready",
+  "revision": 1,
+  "dependencies": [],
+  "commits": {
+    "spec": "op:track-b492fee0ab6c63d950c3322c80559bbc",
+    "plan": "op:track-b492fee0ab6c63d950c3322c80559bbc",
+    "dependencyContext": "op:track-b492fee0ab6c63d950c3322c80559bbc"
+  },
+  "artifactProgress": [],
+  "operation": null,
+  "lastExecution": null,
+  "reviewCycles": [],
+  "history": [
+    {
+      "action": "track",
+      "commit": "op:track-b492fee0ab6c63d950c3322c80559bbc"
+    }
+  ]
+}
