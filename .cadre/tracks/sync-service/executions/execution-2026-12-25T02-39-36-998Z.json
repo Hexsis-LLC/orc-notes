@@ -14,7 +14,7 @@
   "executionId": "2026-12-25T02-39-36-998Z",
   "trackId": "sync-service",
   "status": "in_progress",
-  "checkpoint": "T6.14:completed",
+  "checkpoint": "T6.15:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "phase",
@@ -2786,16 +2786,72 @@
         "P5",
         "T6.14"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "57fb22b10c2bf8a66e04612489ff1f70b9928e9b",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Commits 931bd040 (the deletion) and c9a99170 (the approved main.rs fix), with main merged in at 5221d0e3 (after #368, #369, #373 and #378) as 57fb22b1. Against that main: 116 files, 601 lines added and 55,603 deleted, and 1,331 fewer test functions. On that commit, every suite ran once: the 321 test binaries of every crate but the desktop app's, 6,703 passed, 0 failed, 4 ignored; the desktop crate through scripts/test-desktop.sh, 580 passed; the front end, 1,406 unit and 339 layout tests passed. Among them, the tests of copies, changes of service and returns: copies_replay 53 passed and 1 ignored, unlinked_moves 35 passed and 1 ignored. Recorded operations of earlier releases are still read (replay.rs and earlier_builds.rs), and first_build_gone.rs finds no command, flag or help text of the first build in the CLI's command tree; it reads that tree because `orcnotes help --json`, which the plan names, doesn't exist. Clippy with warnings denied over the whole workspace, cargo fmt, scripts/check-names.sh, svelte-check and the docs' formatting are clean. The 4 ignored tests are ignored on main too: two timings run by hand, #270 and #330. CI's full check still has to pass on the pushed head before the merge.",
+      "approval": "The orchestrator (T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116) approved digest 2d724f646c83c94e2f1cd31ec87353aadb79de45681816a1b25e33ee82d9f000 for this execution's group delete-sharing under the owner's standing rules.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Every edit keeps what the code did with the sharing feature off.",
+          "JSON fields that came with the first build stay at the one value releases give them, recorded in ADR 0004's note.",
+          "The tables workspace_links, sync_applied, sync_undo and sync_conflicts stay until T6.16.",
+          "A copy that meets an operation only a development build recorded (workspace.link as the first build wrote it, sync.settle, version 2 of the shares and of session.resume) stops with SYNC_UPDATE_REQUIRED. No release recorded one.",
+          "main.rs keeps a refusal that names the machine a reference asked. It's a fault main already had, fixed here with the orchestrator's approval."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Whether to drop the JSON fields left at one value; the pull request lists them."
+        ],
+        "nextAction": "T6.16, the schema step that drops the four tables, once this pull request merges and the orchestrator says so.",
+        "sources": [
+          {
+            "path": "GLOSSARY.md",
+            "sha256": "2670fbc9211def273357ec8fb744526656a37fb6ee53ab7298fffb3827dbd1b7"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/atomic_unit.rs",
+            "sha256": "3c901f98c9ce707a11571da855fc688ec2aa0fee72875232d303a92e3df638fe"
+          },
+          {
+            "path": "crates/orcnotes/src/main.rs",
+            "sha256": "bc1078bc530072ed38d5f4135402ede90c2d5a1345abe55e6cf2725247e0f3d5"
+          },
+          {
+            "path": "crates/orcnotes/tests/copies_replay.rs",
+            "sha256": "e8e4cea5808449529068f15c47e516b8b2c2659031f342358051481c25fcabb0"
+          },
+          {
+            "path": "crates/orcnotes/tests/earlier_builds.rs",
+            "sha256": "9ee84993c86085b83c6225351db737135b8da18ce4bfe4e91a862c8a289ae3cc"
+          },
+          {
+            "path": "crates/orcnotes/tests/first_build_gone.rs",
+            "sha256": "42b6a04f0aee1f20c74d809d6a2f6fe68c62451fed6436eeff017167dd26a230"
+          },
+          {
+            "path": "crates/orcnotes/tests/holders.rs",
+            "sha256": "ef2dd26f2f311e16226db84358075e65df3356025dbd5251ac26eaa4415ae161"
+          },
+          {
+            "path": "crates/orcnotes/tests/replay.rs",
+            "sha256": "f92b9358d02490cb895392353c9570c57a8e88a3231acb228e0fabacaa91ebed"
+          },
+          {
+            "path": "docs/adr/0004-cli-output-contract.md",
+            "sha256": "f0bd5f38019219d428ea312a3c0687853acb43a0ce866f30253179feb1825875"
+          },
+          {
+            "path": "docs/development/cli.md",
+            "sha256": "f843d99f7b68cd2281934546c0e82216234b20a73e810065e711958fb2404782"
+          }
+        ]
+      }
     },
     "T6.16": {
       "commitGroup": "drop-tables",
