@@ -44,7 +44,7 @@ pub const EMPTIED_KEPT: i64 = 30 * 24 * 60 * 60;
 pub const READERS_SINCE: &str = "0.10.0";
 
 /// The database schema [`READERS_SINCE`] was last judged against.
-pub const READERS_JUDGED_AT_SCHEMA: i64 = 15;
+pub const READERS_JUDGED_AT_SCHEMA: i64 = 16;
 
 /// The kinds a full copy never replaces, so the service keeps each one a
 /// machine sent, however old (FR-002), and so does the outbox. A workspace's

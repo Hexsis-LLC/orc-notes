@@ -19,6 +19,7 @@ const MIGRATIONS: &[&str] = &[
     MIGRATION_13,
     MIGRATION_14,
     MIGRATION_15,
+    MIGRATION_16,
 ];
 
 /// Builds the schema only up to `target`, on a database that has none, so
@@ -1044,9 +1045,8 @@ CREATE UNIQUE INDEX harnesses_owned ON harnesses(slug, IFNULL(owner_machine, '')
 
 /// Four tables of the first build of shared workspaces (sync-service phase
 /// 6, FR-043; ADRs 0027 and 0028), whose code is gone: `workspace_links`,
-/// `sync_applied`, `sync_undo`, and `sync_conflicts`. Nothing writes them or
-/// uses what they hold; deleting or replacing a workspace only clears its
-/// rows. They stay until a later schema version drops them.
+/// `sync_applied`, `sync_undo`, and `sync_conflicts`. [`MIGRATION_16`] drops
+/// them.
 ///
 /// None of them travels in a snapshot or an operation's rows, and this step
 /// changes no row.
@@ -1269,3 +1269,16 @@ ALTER TABLE entry_versions ADD COLUMN human_note_unchanged INTEGER NOT NULL DEFA
 /// without them
 /// ([ADR 0030](../../../docs/adr/0030-workflow-changes-name-rows-by-global-id.md)).
 const MIGRATION_15: &str = "-- Schema 15 backfills workflow_changes.change in Rust (`after`).";
+
+/// Drops the tables of the first build of shared workspaces, which
+/// [`MIGRATION_11`] made (sync-service FR-052). Every release left them empty,
+/// since none had sharing on. A row a development build left goes with them:
+/// nothing has read one since the first build's code was deleted, and the
+/// backup every migration makes first keeps it. `sync_undo` names rows of
+/// `sync_applied`, so it goes first. This step changes no other row.
+const MIGRATION_16: &str = "
+DROP TABLE sync_undo;
+DROP TABLE sync_applied;
+DROP TABLE sync_conflicts;
+DROP TABLE workspace_links;
+";

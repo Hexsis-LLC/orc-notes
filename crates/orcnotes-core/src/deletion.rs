@@ -550,14 +550,6 @@ const REMOVE: &[&str] = &[
     "DELETE FROM transitions WHERE workflow_id IN (SELECT id FROM workflows WHERE workspace_id = ?1)",
     "DELETE FROM statuses WHERE workflow_id IN (SELECT id FROM workflows WHERE workspace_id = ?1)",
     "DELETE FROM workflows WHERE workspace_id = ?1",
-    // The machines that link it and its sync conflicts (sync-service
-    // phase 6), which name its sessions.
-    "DELETE FROM sync_conflicts WHERE workspace_id = ?1",
-    "DELETE FROM workspace_links WHERE workspace_id = ?1",
-    // The log of its operations applied here, and what undoes them.
-    "DELETE FROM sync_undo WHERE op IN (SELECT a.op FROM sync_applied a
-        JOIN workspaces w ON w.gid = a.workspace WHERE w.id = ?1)",
-    "DELETE FROM sync_applied WHERE workspace IN (SELECT gid FROM workspaces WHERE id = ?1)",
     // What this machine keeps of its sessions' holds and of why each was
     // kept, by their global IDs (prune-old-work FR-008, FR-009, FR-011).
     "DELETE FROM sync_state WHERE key IN (

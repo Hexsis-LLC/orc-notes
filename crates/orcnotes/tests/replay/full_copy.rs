@@ -142,16 +142,14 @@ mod given_every_kind_of_write_replaced_by_full_copies {
 
 /// The tables each database keeps for itself: what it sent, how far it read,
 /// and what its own agent saw. A copy of a machine's work holds none of them.
-const ITS_OWN: [&str; 9] = [
+const ITS_OWN: [&str; 7] = [
     "instruction_renumbers",
     "received_machine_shares",
     "refusals",
     "session_check_prints",
     "skill_acks",
-    "sync_applied",
     "sync_outbox",
     "sync_state",
-    "sync_undo",
 ];
 
 /// Every row of the work in the database in `dir`, each naming the rows it
