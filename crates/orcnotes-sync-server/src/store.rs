@@ -811,7 +811,8 @@ fn drop_replaced_in(
 /// Whether the machine's operations at `range` are one full copy of
 /// `workspace`, or one machine share without one: all there, all with that
 /// label, and either the copy itself or every one of its parts, in order,
-/// and nothing else.
+/// and nothing else. The copy that parts make up must name the workspace and
+/// the machine itself, since a machine applies what it says, not the label.
 fn holds_copy(
     tx: &rusqlite::Transaction<'_>,
     machine: &Machine,
@@ -850,7 +851,12 @@ fn holds_copy(
             return Ok(false);
         }
     }
-    Ok(copy.kind().as_deref() == Some(whole))
+    Ok(copy.whole()
+        == Some(crate::ops::Whole {
+            kind: whole.to_owned(),
+            workspace: workspace.map(str::to_owned),
+            machine: machine.uid.clone(),
+        }))
 }
 
 /// The refusal of an ask whose `copy` replaces a change that may have done

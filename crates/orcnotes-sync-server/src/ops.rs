@@ -3,7 +3,8 @@
 //! can't store as written, and never applies a body. It reads a workspace's
 //! name from the bodies of the kinds that set it, for the web UI, and, when a
 //! machine asks it to drop what a full copy replaces, how a copy sent in
-//! parts is numbered and of what kind it is ([`Joining`]).
+//! parts is numbered, and of what kind, workspace, and machine it is
+//! ([`Joining`]).
 
 use axum::http::StatusCode;
 use orcnotes_core::sync::operation::{ENVELOPE_VERSION, Envelope, Operation};
@@ -80,8 +81,8 @@ pub struct CopyRange {
 }
 
 /// The operation that parts make up, read one part after another in their
-/// machine's order. It takes how each part is numbered, and the kind of the
-/// whole, and nothing of the work inside.
+/// machine's order. It takes how each part is numbered, and the kind, the
+/// workspace, and the machine of the whole, and nothing of the work inside.
 #[derive(Debug, Default)]
 pub struct Joining {
     of: String,
@@ -119,16 +120,19 @@ impl Joining {
         self.held == body.part
     }
 
-    /// The kind of the operation the parts taken make up, once they are all
-    /// of it.
-    pub fn kind(&self) -> Option<String> {
-        #[derive(serde::Deserialize)]
-        struct Whole {
-            kind: String,
-        }
-        let whole: Whole = serde_json::from_str(&self.text).ok()?;
-        (self.held == self.parts).then_some(whole.kind)
+    /// The operation the parts taken make up, once they are all of it.
+    pub fn whole(&self) -> Option<Whole> {
+        let whole = serde_json::from_str(&self.text).ok()?;
+        (self.held == self.parts).then_some(whole)
     }
+}
+
+/// What the service reads of an operation that parts make up.
+#[derive(Debug, PartialEq, serde::Deserialize)]
+pub struct Whole {
+    pub kind: String,
+    pub workspace: Option<String>,
+    pub machine: String,
 }
 
 /// Why the service refused an operation, a send, a cursor, or an ask to

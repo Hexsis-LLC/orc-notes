@@ -436,6 +436,32 @@ mod given_an_ask_that_doesnt_match_what_the_service_holds {
     }
 
     #[tokio::test]
+    async fn when_the_parts_make_up_another_workspaces_copy_then_it_is_refused() {
+        let sent = |machine: &str| {
+            let mut parts = in_parts(&whole_copy(machine, 8, OTHER), 2);
+            for part in &mut parts {
+                part["workspace"] = json!(NOTES);
+            }
+            parts
+        };
+        let reply = act_after(sent, notes_copy(8, 9)).await;
+        assert_eq!((reply.status, reply.code()), mismatch());
+    }
+
+    #[tokio::test]
+    async fn when_the_parts_make_up_another_machines_copy_then_it_is_refused() {
+        let sent = |machine: &str| {
+            let mut parts = in_parts(&whole_copy("another-machine", 8, NOTES), 2);
+            for part in &mut parts {
+                part["machine"] = json!(machine);
+            }
+            parts
+        };
+        let reply = act_after(sent, notes_copy(8, 9)).await;
+        assert_eq!((reply.status, reply.code()), mismatch());
+    }
+
+    #[tokio::test]
     async fn when_the_range_joins_one_copys_start_to_anothers_end_then_it_is_refused() {
         let sent = |machine: &str| {
             let mut parts = in_parts(&whole_copy(machine, 8, NOTES), 2);
@@ -807,6 +833,41 @@ mod given_a_drop_whose_rewrite_is_still_owed {
         let mut seeded = setup().await;
         seeded.service.restart().await;
         assert!(!in_the_files(&seeded.service, "Replaced plan"));
+    }
+
+    /// The database refuses what writing it afresh records first.
+    async fn start_again_and_fail_again() -> Seeded {
+        let mut seeded = setup().await;
+        store(&seeded)
+            .execute_for_tests(
+                "CREATE TRIGGER full BEFORE INSERT ON checkpoint_owed
+                 BEGIN SELECT RAISE(ABORT, 'no space'); END;",
+            )
+            .unwrap();
+        seeded.service.restart().await;
+        assert!(
+            in_the_files(&seeded.service, "Replaced plan"),
+            "it was written afresh"
+        );
+        seeded
+    }
+
+    #[tokio::test]
+    async fn when_it_fails_again_at_the_start_then_the_service_still_answers() {
+        let seeded = start_again_and_fail_again().await;
+        let more = [change(&seeded.a.0, 8, NOTES, "Next plan")];
+        let reply = seeded.service.send_ops(&seeded.a.1, &more).await;
+        assert_eq!(reply.status, 200, "{}", reply.body);
+    }
+
+    #[tokio::test]
+    async fn when_it_fails_again_at_the_start_then_the_log_says_so() {
+        let seeded = start_again_and_fail_again().await;
+        let log = seeded.service.log_text();
+        assert!(
+            log.contains("couldn't write the database afresh after an earlier drop"),
+            "{log}"
+        );
     }
 }
 
