@@ -361,3 +361,20 @@ One High, five Mediums, nine Lows:
 - **H2:** a copy imports each instruction an operation names that its machine kept from another, from this machine's database or the owner's copy, with its owner, rather than the share carrying kept rows: a share is recorded once, so kept rows in it go stale, and acknowledgements and `--for` need the row as much as holds do. Copies list only their own.
 - **L4, L5:** a machine the service no longer lists, and a kept instruction whose update is held back, are kept in `sync_state` (`unlisted_owner:<machine>`, `held_instruction:<gid>`), with no schema change; both stop applying and drop pending state.
 
+
+## Phase 7: Linking, the first version
+
+### Task observations
+
+- T7.1 to T7.3 (`0afe2f6a`, `ea3a0ace`): a membership is one value in `sync_state`, so linking needs no schema step, and a 0.7.0 machine stops at `workspace.group` without losing work. One copy whose links can't be read must leave out its own part only.
+- T7.4 (`4c7cb26d`): machines repeat short IDs, so the app keys an item by its machine's workspace and its ID, and a label that names an item by its ID needs its machine too.
+- T7.5 (`90f0bae3`): a merge is a mark in one part, and what a list shows is worked out from every part's marks on each read. Whatever reads a list's items also has to follow the marks: links, counts, and blockers.
+- T7.6 (`d80fb441`): 39 checks with built binaries, in `docs/qualification/linked-projects-2026-12-25.md`.
+
+### Review round 1 (PR #353)
+
+- **A reference carries its workspace.** Reducing `orcnotes://other/entry/e1` to `e1` read another entry with no notice. A read that takes a reference checks whose workspace it names before it uses the short ID.
+- **One part per machine is a rule to enforce,** not only to state: a second clone could join, and a merge there marked the first clone's entry.
+- **What says that something ended can be deleted.** A deleted workspace took its record of unlinking with it, so the other part's link stood again. Membership leaves out workspaces recorded as deleted.
+- **"Can't be read" isn't "not there":** a delete, a notice, and a count each have to tell the two apart.
+- **A script's check has to read the whole answer.** T7.6's first record said a 0.6.0 machine gave no word that a copy had stopped, because its script read `notices` and not `data.stopped`.

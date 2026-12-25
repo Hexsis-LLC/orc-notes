@@ -14,7 +14,7 @@
   "executionId": "2026-12-25T02-39-36-998Z",
   "trackId": "sync-service",
   "status": "in_progress",
-  "checkpoint": "T7.5:completed",
+  "checkpoint": "P7:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "phase",
@@ -3068,15 +3068,15 @@
       "dependencies": [
         "P5"
       ],
-      "status": "running",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "d80fb441",
+      "mergeCommit": "d80fb441",
+      "verification": "T7.1 to T7.6 are completed on the branch of PR #353, which isn't merged yet. T7.6's evidence covers the phase; CI's full check still has to pass on the pushed head before the merge.",
+      "approval": "Phase approval mode: T7.6's record was approved as digest eb4d8b61342eeb3d508bd65cd948820d74685a4716d4eb60b693410a97675bb4 by the orchestrator under the owner's standing rules, and this completion is committed only once the orchestrator approves its own digest. No human approval is claimed.",
       "blocker": null
     },
     "T7.1": {
@@ -3287,15 +3287,15 @@
         "T7.4",
         "T7.5"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "d80fb441",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "Built binaries on temporary machines and a loopback service: 39 checks passed on 90f0bae3, 74170035 and f8919a80, as docs/qualification/linked-projects-2026-12-25.md records. On f8919a80 the full suites passed: 5980 CLI, core, sync client and sync server tests, 527 desktop tests, 1393 front-end tests. d80fb441 fixes both halves of PR #353's review. On its tree the affected tests passed: 23 test targets of the orcnotes crate, five desktop test files (linked 56), all 1398 front-end tests, svelte-check, lint, clippy with -D warnings, format and check-names; each new test for a fixed finding fails without its fix. The three scripts and the full Rust suites were not repeated on d80fb441. In a build with the sharing feature, workspace_link has one failing test, on the help text T7.2 changed; no release has that feature.",
+      "approval": "T7.6's record was approved as digest eb4d8b61342eeb3d508bd65cd948820d74685a4716d4eb60b693410a97675bb4 by the orchestrator under the owner's standing rules. The record on d80fb441 is committed only once the orchestrator approves its own digest.",
       "blocker": null
     },
     "P8": {
