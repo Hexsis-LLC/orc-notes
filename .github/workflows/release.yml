@@ -1,0 +1,303 @@
+# Builds a release on GitHub's runners and attaches its files to the tag's
+# draft GitHub Release (docs/operations/release.md, ADR 0013). A person or an
+# agent starts it from the terminal, on a tag:
+#
+#   gh workflow run release.yml --ref v0.8.0
+#
+# - check the tag refuses any ref but a `v*` tag of the workspace's version,
+#   and builds release-tools for the last job;
+# - macOS, Linux, and Windows build side by side, and hand over their files
+#   as workflow artifacts;
+# - sign and attach waits until an owner of the organisation approves it on
+#   GitHub, then signs the Mac's update and attaches every platform's files to
+#   the draft. It never publishes: scripts/release/publish-release.sh does,
+#   from the terminal.
+#
+# What holds the updater's key: only `sign and attach`, in the protected
+# `release` environment, after an owner approves it on GitHub. No job that
+# builds code or installs the project's dependencies has a secret, or a token
+# that can write.
+#
+# A dry run, `gh workflow run release.yml --ref <branch> -f dry_run=true`,
+# builds everything unmarked, signs with a throwaway key made in the run, uses
+# no environment, and attaches nothing.
+#
+# Nothing here restores a cache, so no other run reaches what people install.
+# Each build, signing, and publishing script also runs by hand.
+name: Release
+
+run-name: ${{ inputs.dry_run && 'Dry run of' || 'Release' }} ${{ github.ref_name }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Build and sign with a throwaway key, and attach nothing
+        type: boolean
+        default: false
+
+# A job has only the permissions it names itself.
+permissions: {}
+
+# One release run per tag at a time, so two never attach to the same draft at
+# once. A dry run attaches nothing, so it never waits.
+concurrency:
+  group: release-${{ github.ref }}${{ inputs.dry_run && format('-{0}', github.run_id) || '' }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  # Empty for a release and 1 for a dry run, as the build scripts read it.
+  RELEASE_DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
+
+jobs:
+  tag:
+    name: check the tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Refuse any ref but a release tag, except in a dry run
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          case "$RELEASE_DRY_RUN:$REF" in
+            1:* | :refs/tags/v*) ;;
+            *)
+              echo "::error::$REF isn't a release tag; run \`gh workflow run release.yml --ref v<version>\`, or add \`-f dry_run=true\` for a dry run"
+              exit 1
+              ;;
+          esac
+
+      - &tools
+        uses: ./.github/actions/setup-tools
+        with:
+          cache: "false"
+
+      - name: Build release-tools
+        run: cargo build --locked -p release-tools
+
+      - name: Check that the tag names the workspace's version
+        if: env.RELEASE_DRY_RUN != '1'
+        env:
+          TAG: ${{ github.ref_name }}
+        run: target/debug/release-tools check-tag "$TAG"
+
+      # The signing job runs this in a container, and builds nothing itself.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-tools
+          path: target/debug/release-tools
+          if-no-files-found: error
+
+  macos:
+    name: macOS
+    needs: tag
+    # The image with Xcode 27.3, whose SDK the owner's Mac builds with.
+    runs-on: xcode-27
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+    steps:
+      - *checkout
+      - *tools
+
+      - name: Add both Macs' Rust targets
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      - name: Build the app
+        run: scripts/release/build-macos.sh
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos
+          path: target/release-bundle/
+          if-no-files-found: error
+
+  linux:
+    name: Linux
+    needs: tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - *checkout
+      - *tools
+
+      # In an Arch Linux container, which also starts the containers that
+      # check the .deb and the .rpm.
+      - name: Build and check the packages
+        run: scripts/release/build-linux-in-container.sh
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux
+          path: target/release-bundle-linux/
+          # The rendered .SRCINFO.
+          include-hidden-files: true
+          if-no-files-found: error
+
+  windows:
+    name: Windows
+    needs: tag
+    runs-on: windows-2025
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    defaults:
+      run:
+        # Git Bash.
+        shell: bash
+    steps:
+      - *checkout
+
+      # asdf doesn't run on Windows, so each tool comes at the version
+      # .tool-versions pins on its own, and build-windows.sh refuses any
+      # other. rustup is the runner's. pnpm's own install script puts its
+      # program where cmd.exe finds it, which `tauri build` calls it through.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .tool-versions
+          package-manager-cache: false
+
+      - name: Install the pinned Rust and pnpm
+        run: |
+          pinned() { awk -v tool="$1" '$1 == tool { print $2 }' .tool-versions; }
+          rustup toolchain install "$(pinned rust)" --profile minimal --no-self-update
+          npm install --global "pnpm@$(pinned pnpm)"
+
+      - name: Build the installer
+        run: scripts/release/build-windows.sh
+
+      # Only here: the runner is thrown away afterwards, so nobody's machine
+      # gets a build that isn't released.
+      - name: Install it, install it again over itself, and uninstall it
+        timeout-minutes: 10
+        run: scripts/release/try-windows-installer.sh
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows
+          path: target/release-bundle-windows/
+          if-no-files-found: error
+
+  sign:
+    name: sign and attach
+    needs: [tag, macos, linux, windows]
+    if: ${{ !inputs.dry_run }}
+    # Protected: an owner approves each run, only `v*` tags can use it, and it
+    # holds the updater's key and its password.
+    environment: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAURI: ${{ github.workspace }}/target/signer/node_modules/@tauri-apps/cli/tauri.js
+      RELEASE_TOOLS: ${{ github.workspace }}/scripts/release/release-tools-in-container.sh
+      RELEASE_TOOLS_BINARY: ${{ github.workspace }}/target/tools/release-tools
+    steps:
+      # This job holds the key and can write to releases, so it builds
+      # nothing, restores no cache, and installs only Node.js and Tauri's CLI,
+      # which signs. release-tools runs in a container that can only read.
+      - *checkout
+
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .tool-versions
+          package-manager-cache: false
+
+      - &signer
+        name: Install Tauri's CLI
+        run: scripts/release/install-signer.sh target/signer
+
+      - &release-tools
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-tools
+          path: target/tools
+
+      - &macos-files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: macos
+          path: target/release-bundle
+
+      - &linux-files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux
+          path: target/release-bundle-linux
+
+      - &windows-files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows
+          path: target/release-bundle-windows
+
+      # An artifact doesn't keep a file's mode.
+      - &executable
+        name: Make release-tools executable
+        run: chmod +x target/tools/release-tools
+
+      - name: Sign the Mac's update
+        env:
+          ORCNOTES_UPDATER_KEY: ${{ secrets.ORCNOTES_UPDATER_KEY }}
+          ORCNOTES_UPDATER_KEY_PASSWORD: ${{ secrets.ORCNOTES_UPDATER_KEY_PASSWORD }}
+        run: scripts/release/sign-macos.sh target/release-bundle
+
+      # The Mac's files go last: signing again changes them, and a rerun
+      # leaves the others as they are.
+      - name: Attach every platform's files to the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          scripts/release/publish-linux.sh target/release-bundle-linux "$TAG"
+          scripts/release/publish-windows.sh target/release-bundle-windows "$TAG"
+          scripts/release/publish-macos.sh target/release-bundle "$TAG"
+
+  sign-dry-run:
+    name: sign (dry run)
+    needs: [tag, macos, linux, windows]
+    if: ${{ inputs.dry_run }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      RELEASE_TAURI: ${{ github.workspace }}/target/signer/node_modules/@tauri-apps/cli/tauri.js
+      RELEASE_TOOLS: ${{ github.workspace }}/scripts/release/release-tools-in-container.sh
+      RELEASE_TOOLS_BINARY: ${{ github.workspace }}/target/tools/release-tools
+    steps:
+      - *checkout
+      - *node
+      - *signer
+      - *release-tools
+      - *macos-files
+      - *linux-files
+      - *windows-files
+      - *executable
+
+      # As `sign and attach` signs, with a key made here that signs nothing
+      # else.
+      - name: Sign the Mac's update with a throwaway key
+        run: |
+          "$RELEASE_TAURI" signer generate --ci --password throwaway --write-keys target/throwaway.key >/dev/null
+          ORCNOTES_UPDATER_KEY=$(cat target/throwaway.key) ORCNOTES_UPDATER_KEY_PASSWORD=throwaway \
+            RELEASE_PUBLIC_KEY_FILE=target/throwaway.key.pub \
+            scripts/release/sign-macos.sh target/release-bundle
+
+      - name: List what a release would attach
+        run: ls -l target/release-bundle target/release-bundle-linux target/release-bundle-windows && cat target/release-bundle/latest.json
