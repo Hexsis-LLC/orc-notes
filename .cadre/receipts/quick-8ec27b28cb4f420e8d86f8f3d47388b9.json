@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-8ec27b28cb4f420e8d86f8f3d47388b9",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "826bd2e56d4cbf2c415ee8d15ca652d6a253beaa91d863701fa2b61c4b0e659f",
+  "baseCommit": "1fff998f070c15db34bbddd2218b81c7a6cf79cb",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/short-reviews-wording-review.json",
+      "sha256": "85edfa3f94695a988f3c55944b71c97c64dd0a0f2dba9f0b3251293fcc119fa2"
+    }
+  ]
+}

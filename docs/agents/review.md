@@ -24,7 +24,7 @@ High is a security or access-control hole, lost or leaked data, a wrong charge, 
 
 ## Rounds
 
-- **The first round** reviews the whole pull request, against its base, `origin/<base>`.
+- **The first round** reviews the whole pull request, against its base, `origin/<base>`. When it's split, its reviewers cover the whole of it between them, each their own part.
 - **Each later round** reviews only the fix commits, against the head the last round reviewed. It checks that each fix works and breaks nothing near it. A finding outside those commits counts only when it's High.
 - **A pull request that touches sign-in, access control, money, or deleting data** gets one more full round against its base before it merges, after the rounds above come back clean.
 
@@ -52,4 +52,4 @@ When another agent delegates a review to you, its brief adds only what's particu
 
    Then a blank line, then your text. The `leaving-pr-comments` skill, if you have it, writes the same note.
 
-3. **End your report** with `Review <url> of <SHA>: <n> high, <n> medium, <n> low`, then one line per finding: grade, `file:line`, the failure scenario, the fix, and the test that would prove it.
+3. **End your report** with `Review <url> of <SHA>: <n> high, <n> medium, <n> low`, then one line per finding: grade, `file:line`, the failure scenario, the fix, and, for a fault in behaviour, the test that would prove it.

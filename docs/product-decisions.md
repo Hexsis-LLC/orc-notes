@@ -52,7 +52,7 @@ Accepted on 2026-11-26. Agents deliver every change through Cadre's workflow in 
 
 Accepted on 2026-11-26. A pull request merges only after a separate agent reviews it, in rounds, until a round finds nothing High or Medium, and the head that merges is the head that was reviewed. [review.md](agents/review.md) says how.
 
-Changed on 2026-12-25: a review only reads. The owner said, relayed by the orchestrator: "Can you make sure that reviews just review and stop running tests?" The owner wants reviews to be short. So a reviewer reads the diff and reasons about it, and runs no tests, builds, or trials. The builder and CI run the tests, and the reviewer reads CI's result ([decision](#run-the-affected-checks-before-a-push-and-let-ci-run-task-check)). A reviewer reports a suspected fault as read, not reproduced, with the test that would prove it, and the builder writes and runs that test with the fix. A review aims to take under 10 minutes, and a large pull request is split between reviewers.
+Changed on 2026-12-25: a review only reads. The owner said, relayed by the orchestrator: "Can you make sure that reviews just review and stop running tests?" The owner wants reviews to be short. So a reviewer reads the diff and reasons about it, and runs no tests, builds, or trials: the builder and CI run the tests ([decision](#run-the-affected-checks-before-a-push-and-let-ci-run-task-check)). [review.md](agents/review.md) says how agents carry this out, which they may change.
 
 ## Let the orchestrator approve routine changes
 
