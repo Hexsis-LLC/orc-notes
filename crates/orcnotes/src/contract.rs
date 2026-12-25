@@ -126,6 +126,7 @@ mod tests {
         "orcnotes entry history <entry>",
         "orcnotes entry diff <entry> <from> <to>",
         "orcnotes entry delete <entries>... --reason",
+        "orcnotes entry keep-finished --reason",
         "orcnotes entry restore <entry> --reason --human-note --human-note-file --next-step --next-by --runs-on",
         "orcnotes entry reopen <entry> --reason --human-note --human-note-file --next-step --next-by --runs-on",
         "orcnotes entry human-note <entry> --version",

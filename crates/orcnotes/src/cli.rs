@@ -214,6 +214,7 @@ impl Command {
                 | EntryCommand::Next { .. }
                 | EntryCommand::Touch { .. }
                 | EntryCommand::Delete { .. }
+                | EntryCommand::KeepFinished { .. }
                 | EntryCommand::Restore { .. }
                 | EntryCommand::Reopen { .. }
                 | EntryCommand::Link(_)
@@ -357,6 +358,7 @@ impl Command {
                 | EntryCommand::Next { .. }
                 | EntryCommand::Touch { .. }
                 | EntryCommand::Delete { .. }
+                | EntryCommand::KeepFinished { .. }
                 | EntryCommand::Restore { .. }
                 | EntryCommand::Reopen { .. }
                 | EntryCommand::Link(_)
@@ -562,6 +564,7 @@ impl Command {
                 | EntryCommand::Move { .. }
                 | EntryCommand::Touch { .. }
                 | EntryCommand::Delete { .. }
+                | EntryCommand::KeepFinished { .. }
                 | EntryCommand::Restore { .. }
                 | EntryCommand::Reopen { .. }
                 | EntryCommand::Link(_)
@@ -1569,6 +1572,13 @@ pub enum EntryCommand {
         #[arg(value_name = "ENTRY", required = true)]
         entries: Vec<String>,
         /// Why they are deleted, kept in each one's history.
+        #[arg(long)]
+        reason: String,
+    },
+    /// Keep the session's old finished entries when Orc Notes holds its
+    /// writes over them, with why: the reason goes to the session's log.
+    KeepFinished {
+        /// Why they are kept.
         #[arg(long)]
         reason: String,
     },

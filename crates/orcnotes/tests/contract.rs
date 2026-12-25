@@ -1820,6 +1820,7 @@ mod given_the_error_codes {
                 "HARNESS_EXISTS",
                 "WAKE_ON_FINISHED",
                 "ENTRIES_NOT_DELETABLE",
+                "FINISHED_ENTRIES_PENDING",
                 "STALE_SESSIONS",
                 "INVALID_INPUT",
                 "INVALID_REFERENCE",

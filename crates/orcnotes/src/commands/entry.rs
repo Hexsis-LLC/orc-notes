@@ -17,6 +17,7 @@ use orcnotes_core::clock;
 use orcnotes_core::entry::{
     self, ChangeNotes, Diff, Entry, EntryEdit, HumanNoteView, ListFilter, NewEntry, VersionDetail,
 };
+use orcnotes_core::finished;
 use orcnotes_core::fog::{self, FogItem};
 use orcnotes_core::link::{self, LinkKind};
 use orcnotes_core::next_step::NextStep;
@@ -434,10 +435,27 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 ));
             };
             let (deleted, due) = ctx
-                .session_write_with(WriteOptions::on_entry(id), |tx, workspace, session| {
+                .session_write_with(WriteOptions::deleting(id), |tx, workspace, session| {
                     entry::delete(tx, workspace, session, id, &reason)
                 })?;
             Ok(changed("Deleted", &deleted).with_instructions(due))
+        }
+        EntryCommand::KeepFinished { reason } => {
+            let reason = Reason::new(reason, "reason")?;
+            let (logged, due) = ctx.session_write_with(
+                WriteOptions::keeping_finished(),
+                |tx, workspace, session| finished::keep(tx, workspace, session, &reason),
+            )?;
+            let text = format!(
+                "Logged in {}: {}\nOrc Notes asks again once {} more have finished that long ago.",
+                logged.line.session,
+                logged.line.text.trim_end().replace('\n', "\n    "),
+                finished::MORE
+            );
+            Ok(
+                Output::new(json!({"log_line": to_value(&logged.line)}), text)
+                    .with_instructions(due),
+            )
         }
         EntryCommand::Restore {
             entry: id,

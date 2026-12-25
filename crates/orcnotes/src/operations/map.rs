@@ -1104,6 +1104,23 @@ fn entry_operation(n: &Naming<'_>, command: &EntryCommand) -> Result<Operation> 
                 reason: reason.clone(),
             })?)
         }
+        // The line it logs; what was kept is this machine's own.
+        EntryCommand::KeepFinished { reason } => {
+            let session = n.session(n.session.unwrap_or_default())?;
+            let row = n.conn.query_row(
+                "SELECT id FROM sessions WHERE gid = ?1",
+                [&session.gid],
+                |row| row.get(0),
+            )?;
+            let session = orcnotes_core::session::get(n.conn, row)?;
+            Operation::LogAdd(n.body(op::LogAdd {
+                text: orcnotes_core::finished::kept_text(n.conn, &session, reason)?,
+                entries: Vec::new(),
+                follow_ups: Default::default(),
+                next: None,
+                no_promise: true,
+            })?)
+        }
         EntryCommand::Restore {
             entry,
             reason,

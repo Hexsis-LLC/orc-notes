@@ -111,6 +111,8 @@ status: accepted
 
 > Amended on 2026-12-25: `orcnotes entry delete <entry>... --reason <text>` takes several entries (prune-old-work FR-008). With one it returns `{entry}` as before; with several, `{entries}`, in the order they were deleted, each child before its parent. The code `ENTRIES_NOT_DELETABLE` is new, listed before `STALE_SESSIONS`: at least one of several can't go, so none did, and `details.entries` lists each as `{entry, code, message, details}`, with the code and details it's refused with alone. `entry list` takes `--finished-for <duration>`, which goes with neither `--overdue` nor `--deleted`.
 
+> Amended on 2026-12-25: `orcnotes entry keep-finished --reason <text>` is new, a session write that returns `{log_line}`, the line it adds to the session's log, and is refused with `NO_CHANGE` while nothing holds the session over finished entries (prune-old-work FR-009). The code `FINISHED_ENTRIES_PENDING` is new, listed after `ENTRIES_NOT_DELETABLE`, with `details: {session, count, limit, commands: {list, delete, keep}, repeated}`: the session holds `count` entries that finished more than 7 days ago, `limit` (200) or more ([ADR 0006](0006-acknowledgement-model.md)).
+
 Agents parse the `ornotes` CLI's output and branch on its exit codes, so its output is a contract that follows semantic versioning. A breaking change needs the owner's approval and a major version.
 
 ## Text

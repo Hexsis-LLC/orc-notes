@@ -607,3 +607,33 @@ pub fn finished_entries(env: &Env, session: &str, count: usize) -> Vec<String> {
         })
         .unwrap()
 }
+
+/// Every operation `env` recorded, numbered as the service would.
+pub fn recorded_operations(env: &Env) -> Vec<orcnotes::copies::Relayed> {
+    let mut store = orcnotes_core::Store::open(&env.data).unwrap();
+    let envelopes: Vec<orcnotes_core::sync::operation::Envelope> =
+        store.read(orcnotes_core::sync::outbox::all).unwrap();
+    envelopes
+        .into_iter()
+        .enumerate()
+        .map(|(index, envelope)| orcnotes::copies::Relayed {
+            seq: index as i64 + 1,
+            received_at: "2026-12-03T10:00:00.000Z".to_owned(),
+            envelope,
+        })
+        .collect()
+}
+
+/// Another machine that applied `operations` into its copy.
+pub fn machine_with_copy(operations: &[orcnotes::copies::Relayed]) -> Env {
+    let other = Env::new();
+    other.ok(&["init"]);
+    let applied = orcnotes::copies::apply(
+        &other.data,
+        "0193a1b2-0000-7000-8000-00000000000b",
+        operations,
+    )
+    .unwrap();
+    assert_eq!(applied.applied, operations.len());
+    other
+}

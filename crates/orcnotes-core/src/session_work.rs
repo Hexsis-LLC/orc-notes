@@ -50,6 +50,9 @@ pub struct WriteOptions<'a> {
     /// it, as it holds every `log add` that declares nothing (agent-friction
     /// FR-007, FR-019).
     pub log_next_step: Option<(&'a str, &'a NextStep)>,
+    /// Whether the write clears old finished entries, by deleting or keeping
+    /// them, so the hold over them never holds it (prune-old-work FR-009).
+    pub clears_finished: bool,
     /// Which of its command's writes it is.
     pub place: Place,
 }
@@ -156,7 +159,25 @@ impl<'a> WriteOptions<'a> {
     pub fn deleting_several(place: Place) -> WriteOptions<'a> {
         WriteOptions {
             place,
+            clears_finished: true,
             ..Default::default()
+        }
+    }
+
+    /// The options of `entry delete` on `entry` alone.
+    pub fn deleting(entry: &'a str) -> WriteOptions<'a> {
+        WriteOptions {
+            clears_finished: true,
+            ..WriteOptions::on_entry(entry)
+        }
+    }
+
+    /// The options of `entry keep-finished`, which logs why: those of a `log
+    /// add` that promises nothing.
+    pub fn keeping_finished() -> WriteOptions<'a> {
+        WriteOptions {
+            clears_finished: true,
+            ..WriteOptions::skipping_checkpoint()
         }
     }
 
@@ -246,7 +267,10 @@ impl<T> Written<T> {
 /// write's subject is a pending item's entry or fog item, it is `entry next`
 /// giving its entry a new next step, it skips the checkpoint, or it resolves an
 /// overdue entry of the session (check 5), then while it holds an overdue
-/// entry other than `options.resolving` (check 6), then does `work`, settles
+/// entry other than `options.resolving` (check 6), then while it holds too
+/// many entries that finished long ago, unless the write clears them or one
+/// of the two checks before let it through (prune-old-work FR-009), then does
+/// `work`, settles
 /// the items the write resolved, counts the write,
 /// makes the `every:<N>` instructions it brings due pending, and opens a
 /// checkpoint when the write brings one due (spec FR-032). A refusal, or an
@@ -268,6 +292,9 @@ pub fn session_write<T>(
     }
     let marks = checkpoint::WriteMarks::read(conn)?;
     let value = work()?;
+    if options.clears_finished {
+        crate::finished::lift_if_cleared(conn, acting)?;
+    }
     if options.place != Place::Alone {
         session::record_write(conn, acting.id)?;
         checkpoint::resolve_by_write(conn, &marks)?;
@@ -323,7 +350,17 @@ fn ensure_not_held(
         Some((id, next)) if new_next_step(conn, workspace, id, next)? => Some(id),
         _ => options.resolving,
     };
-    crate::staleness::ensure_none_overdue(conn, workspace, acting, resolving)
+    crate::staleness::ensure_none_overdue(conn, workspace, acting, resolving)?;
+    // Last, and never a write another hold let through: one that settles an
+    // open checkpoint's item or resolves an overdue entry, so this hold and
+    // those can't hold each other's way out (prune-old-work FR-009).
+    if options.clears_finished
+        || checkpoint::open_checkpoint(conn, acting)?.is_some()
+        || crate::staleness::resolves_overdue(conn, workspace, acting, resolving)?
+    {
+        return Ok(());
+    }
+    crate::finished::ensure_none_pending(conn, acting, retry)
 }
 
 /// Whether the write gives its subject entry a next step other than the

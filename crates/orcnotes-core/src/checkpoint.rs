@@ -627,6 +627,7 @@ fn open(
             details
         ])?;
     }
+    crate::finished::raise(conn, acting)?;
     load(conn, row)
 }
 

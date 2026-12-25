@@ -10,7 +10,7 @@ use orcnotes_core::sync::operation::{Envelope, Operation};
 use serde_json::{Value, json};
 use std::path::Path;
 use support::sync_service::SyncService;
-use support::{Env, Run};
+use support::{Env, Run, machine_with_copy, recorded_operations};
 
 const REASON: &str = "Their record is no longer needed.";
 
@@ -234,10 +234,10 @@ mod given_a_connected_machine {
                 &token,
                 "--share-workspaces",
             ]);
-            let before = recorded(&env).len();
+            let before = recorded_operations(&env).len();
             let run = delete(&env, &["e1", "e2", "e3"]);
             assert_eq!(run.code, 0, "{}", run.stderr);
-            let operations = recorded(&env);
+            let operations = recorded_operations(&env);
             let made = operations.len() - before;
             (service, env, uid, operations, made)
         }
@@ -322,7 +322,7 @@ mod given_a_connected_machine {
         #[test]
         fn then_another_machines_copy_deletes_each() {
             let (_service, _env, uid, operations, _) = act();
-            let other = applied(&operations);
+            let other = machine_with_copy(&operations);
             assert_eq!(
                 deleted_in(&copies::copy_dir(&other.data, &uid)),
                 ["e1", "e2", "e3"]
@@ -332,7 +332,7 @@ mod given_a_connected_machine {
         #[test]
         fn then_another_machines_copy_counts_the_same_writes() {
             let (_service, env, uid, operations, _) = act();
-            let other = applied(&operations);
+            let other = machine_with_copy(&operations);
             assert_eq!(
                 write_count(&copies::copy_dir(&other.data, &uid)),
                 write_count(&env.data)
@@ -555,33 +555,4 @@ fn finished_ago(env: &Env, id: &str, seconds: i64) {
             rusqlite::params![id, format!("-{seconds}")],
         )
         .unwrap();
-}
-
-/// Every operation `env` recorded, numbered as the service would.
-fn recorded(env: &Env) -> Vec<Relayed> {
-    let mut store = orcnotes_core::Store::open(&env.data).unwrap();
-    let envelopes: Vec<Envelope> = store.read(orcnotes_core::sync::outbox::all).unwrap();
-    envelopes
-        .into_iter()
-        .enumerate()
-        .map(|(index, envelope)| Relayed {
-            seq: index as i64 + 1,
-            received_at: "2026-12-03T10:00:00.000Z".to_owned(),
-            envelope,
-        })
-        .collect()
-}
-
-/// Another machine that applied `operations` into its copy.
-fn applied(operations: &[Relayed]) -> Env {
-    let other = Env::new();
-    other.ok(&["init"]);
-    let applied = copies::apply(
-        &other.data,
-        "0193a1b2-0000-7000-8000-00000000000b",
-        operations,
-    )
-    .unwrap();
-    assert_eq!(applied.applied, operations.len());
-    other
 }
