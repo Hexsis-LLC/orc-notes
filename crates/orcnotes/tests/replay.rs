@@ -312,6 +312,7 @@ fn work(env: &Env) {
         "--append",
         "More.\n",
     ]);
+    s1(&["entry", "edit", &build, "--body", "All of it, rewritten.\n"]);
     s1(&[
         "entry",
         "status",
@@ -533,6 +534,36 @@ fn work(env: &Env) {
         "--next-by",
         "agent",
     ]);
+    let announce = id(
+        s1(&[
+            "entry",
+            "add",
+            "Announce it",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+            "--next-step",
+            "Write it.",
+            "--next-by",
+            "agent",
+        ]),
+        "entry",
+    );
+    // Parked until the build finishes, which it doesn't that day.
+    s1(&[
+        "entry",
+        "next",
+        &announce,
+        "--next-step",
+        "Send it once it's built.",
+        "--next-by",
+        "agent",
+        "--wake-on",
+        &build,
+        "--reason",
+        "Waits on the build.",
+    ]);
     let s2_started = ok(env, &["session", "start", "s2", "--harness", "codex"]);
     let s2 = |args: &[&str]| {
         let mut all = vec!["--session", "s2"];
@@ -543,7 +574,26 @@ fn work(env: &Env) {
         s2(&["instructions", "ack", pending["id"].as_str().unwrap()]);
     }
     s2(&["checkpoint", "run"]);
-    s2(&["checkpoint", "settle", "c1.1", "--outcome", "none"]);
+    s2(&[
+        "checkpoint",
+        "settle",
+        "c1.1",
+        "--outcome",
+        "none",
+        "--note",
+        "Nothing got in the way.",
+    ]);
+    let handed = id(s1(&["fog", "add", "Which machine builds it?"]), "fog_item");
+    s1(&[
+        "fog",
+        "move",
+        &handed,
+        "--to-session",
+        "s2",
+        "--reason",
+        "It goes on in s2.",
+    ]);
+    s2(&["fog", "dismiss", &handed, "--reason", "The build box."]);
     // A friction item settled recording its friction in the same command:
     // `checkpoint.settle` body version 2 (agent-friction FR-002, AC-011).
     s2(&["checkpoint", "run"]);
@@ -653,6 +703,15 @@ fn work(env: &Env) {
             env,
             &noted_json(&format!("{{\"{build}\": \"Look at the build.\"}}")),
         ),
+    ]);
+    s1(&[
+        "workflow",
+        "status",
+        "set",
+        "work",
+        "doing",
+        "--check-within",
+        "2d",
     ]);
     s1(&["workflow", "delete", "reviews"]);
     s1(&[
