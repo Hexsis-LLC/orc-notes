@@ -253,6 +253,23 @@ mod given_a_project_of_two_machines_read_on_the_pc {
     }
 }
 
+/// The pc's workspace was `repo` too until it was renamed, before the link.
+#[test]
+fn given_a_part_the_pc_renamed_when_the_macs_reference_is_shown_then_it_opens_the_macs_entry() {
+    let service = SyncService::start();
+    let _mac = working(&service, "mac", Some(ORIGIN));
+    let pc = working(&service, "pc", Some(ORIGIN));
+    pc.write(&["workspace", "rename", "mine", "--reason", "Clearer name."]);
+    linked(&pc);
+
+    let shown = pc.json(&["entry", "show", "orcnotes://mac@repo/entry/e1"]);
+
+    assert_eq!(
+        shown["data"]["entry"]["title"], "Ship mac's parser",
+        "{shown}"
+    );
+}
+
 /// Each item's `key` and the machine it's marked with, by `key`.
 fn on_machines<'v>(items: &'v Value, key: &str) -> Vec<(&'v str, &'v str)> {
     let mut found: Vec<(&str, &str)> = items

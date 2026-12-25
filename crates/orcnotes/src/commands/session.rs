@@ -228,6 +228,7 @@ fn simple(session: &Session, text: String) -> Output {
 fn close(name: &str, ctx: &mut Context) -> CommandResult {
     let mut due = Vec::new();
     let mut all_stored = true;
+    let refused = ctx.replayed_close_refused();
     let attempt = ctx.session_command(name, |tx, workspace| {
         let found = session::find(tx, workspace, name)?;
         if found.state == SessionState::Open {
@@ -241,7 +242,7 @@ fn close(name: &str, ctx: &mut Context) -> CommandResult {
                 .iter()
                 .all(|instruction| stored.contains(&instruction.row_id));
         }
-        session_work::close(tx, workspace, name)
+        session_work::close_as(tx, workspace, name, refused)
     });
     let (error, stored) = match attempt {
         Ok(session_work::CloseAttempt::Closed(closed)) => {

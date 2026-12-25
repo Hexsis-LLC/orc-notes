@@ -255,7 +255,27 @@ The orchestrator runs these with the owner's go: the Mac's steps on the owner's 
 7. Check the published release, headless and with test data. The orchestrator, or a delegate on the machine, runs these, opens nothing on the desktop, installs nothing on the machine, and records what each check showed in the session log. The owner runs none of them, and the release doesn't wait on them ([decision](../product-decisions.md#let-agents-run-every-check-headless-never-the-owner)).
    - In a temporary folder, download the release's files with `gh release download v0.4.0 --repo Hexsis-LLC/orc-notes`, and check each against `SHA256SUMS` and `SHA256SUMS-linux-x86_64` with `shasum -a 256 -c`.
    - Unpack the Mac's app archive and the Linux tarball there, and run each build's `orcnotes --version` with `ORCNOTES_DATA_DIR`, `CLAUDE_CONFIG_DIR`, and, on Linux, the XDG folders set to temporary folders, as [setup.md](../development/setup.md#develop-on-linux) says.
-   - On the Mac, `brew fetch --cask hexsis-llc/tap/orc-notes` downloads the archive the tap's cask names and checks its digest, without installing it.
+   - On the Mac, download the archive the tap's cask names with a separate, temporary Homebrew, which taps afresh, and compare its digest with the release's. The machine's own Homebrew reads its own copy of the tap, which can be from before the release, so its `brew fetch` can pass on the old version. In the temporary folder that holds `SHA256SUMS`, run:
+
+     ```sh
+     fresh=$(mktemp -d)
+     mkdir "$fresh/home" "$fresh/cache" "$fresh/logs" "$fresh/temp"
+     git clone --depth 1 https://github.com/Homebrew/brew "$fresh/brew"
+     fresh_brew() {
+       env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME="$fresh/home" \
+         HOMEBREW_CACHE="$fresh/cache" HOMEBREW_LOGS="$fresh/logs" HOMEBREW_TEMP="$fresh/temp" \
+         HOMEBREW_NO_ANALYTICS=1 HOMEBREW_NO_AUTO_UPDATE=1 "$fresh/brew/bin/brew" "$@"
+     }
+     fresh_brew tap hexsis-llc/tap
+     fresh_brew trust --cask hexsis-llc/tap/orc-notes
+     fresh_brew fetch --cask hexsis-llc/tap/orc-notes
+     digest=$(shasum -a 256 "$(fresh_brew --cache --cask hexsis-llc/tap/orc-notes)" | cut -d ' ' -f 1)
+     grep "^$digest " SHA256SUMS
+     rm -rf "$fresh"
+     ```
+
+     `grep` prints the archive's line, which names the new version. If it prints nothing, the tap's cask isn't this release's. It installs nothing, and the machine's own Homebrew, its cache, and its trusted taps stay as they are.
+
    - On the Arch machine, build the package from a temporary copy of `main`'s `packaging/aur/orc-notes-bin/` with plain `makepkg`, which downloads the published tarball, checks its digest, and installs nothing. The build already installed the `.deb` and the `.rpm` in clean containers in step 3.
 
    The owner installs a release on their own machines when they choose, as [install.md](install.md) says; that's using it, not a check the release waits on.

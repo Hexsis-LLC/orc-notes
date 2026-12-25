@@ -394,6 +394,21 @@ impl CloseAttempt {
 /// hold the session's next close, though not its other writes, and can't be
 /// removed or edited until each is acknowledged (ADR 0006).
 pub fn close(conn: &Connection, workspace: &Workspace, name: &str) -> Result<CloseAttempt> {
+    close_as(conn, workspace, name, None)
+}
+
+/// [`close`], whose close instructions `refused` judges when given: whether
+/// the attempt was refused over them where it was written, which a replay
+/// into a read-only copy takes as a fact. The copy can't judge it again:
+/// what it holds of another machine's instruction is as it was when an
+/// operation first named it, though that machine may have changed or removed
+/// it since.
+pub fn close_as(
+    conn: &Connection,
+    workspace: &Workspace,
+    name: &str,
+    refused: Option<bool>,
+) -> Result<CloseAttempt> {
     let found = session::find(conn, workspace, name)?;
     if found.state == SessionState::Closed {
         return Err(Error::new(
@@ -426,8 +441,11 @@ pub fn close(conn: &Connection, workspace: &Workspace, name: &str) -> Result<Clo
         )
         .with_details(json!({"unfinished": unfinished, "fog": fog})));
     }
-    let close = instruction::close_due(conn, workspace, &found)?;
-    if !close.is_empty() {
+    let close = match refused {
+        Some(false) => Vec::new(),
+        _ => instruction::close_due(conn, workspace, &found)?,
+    };
+    if !close.is_empty() || refused == Some(true) {
         instruction::make_close_pending(conn, &found, &close)?;
         return Ok(CloseAttempt::Refused(instruction::close_pending_error(
             &found, &close, true,

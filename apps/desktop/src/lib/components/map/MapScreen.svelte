@@ -14,6 +14,7 @@
 	import { localId } from '$lib/nav/machine';
 	import { setCrumbs } from '$lib/nav/current.svelte';
 	import { chainTo, entryLineage, workspaceCrumb } from '$lib/nav/lineage';
+	import { nameOf } from '$lib/nav/machine';
 	import { dismissedFog as fogPreference } from '$lib/prefs/preferences.svelte';
 	import Icon from '../Icon.svelte';
 	import Toggle from '../Toggle.svelte';
@@ -102,7 +103,7 @@
 			? `Entry map: ${scope.entry}`
 			: scope.session
 				? `Session map: ${scope.session}`
-				: `Workspace map: ${workspace}`
+				: `Workspace map: ${nameOf(workspace)}`
 	);
 </script>
 

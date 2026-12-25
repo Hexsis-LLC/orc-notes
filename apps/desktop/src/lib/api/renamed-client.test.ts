@@ -105,6 +105,26 @@ describe('Given the typed client (workspace-rename FR-018, FR-019)', () => {
 		});
 	});
 
+	// The refusal doesn't say whose workspace the reference named, so the
+	// router follows it (open.ts, issue #327).
+	describe('When a reference answers a former name', () => {
+		it('Then the follower is not called', async () => {
+			const followed = vi.fn();
+			setRenameFollower(followed);
+			mockBackend({
+				resolve_reference: () => {
+					throw {
+						code: 'WORKSPACE_RENAMED',
+						message: "the workspace 'ws' is now named 'renamed'",
+						details: { workspace: 'ws', now: 'renamed', renamed_at: 't' }
+					};
+				}
+			});
+			await api.resolveReference('orcnotes://omarchy@ws').catch(() => null);
+			expect(followed).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('When another command fails', () => {
 		it('Then the follower is not called', async () => {
 			const followed = vi.fn();

@@ -8,11 +8,14 @@ import { currentView } from '$lib/nav/current.svelte';
 import { settle, summary, testSessions, testWorkflows } from '$lib/testing/entries';
 import Page from './+page.svelte';
 
-const state = vi.hoisted(() => ({ url: new URL('http://app/w/orc-notes/list') }));
+const state = vi.hoisted(() => ({
+	workspace: 'orc-notes',
+	url: new URL('http://app/w/orc-notes/list')
+}));
 vi.mock('$app/state', () => ({
 	page: {
 		get params() {
-			return { workspace: 'orc-notes' };
+			return { workspace: state.workspace };
 		},
 		get url() {
 			return state.url;
@@ -257,5 +260,25 @@ describe('Given a workspace with no deleted entries, opened with deleted entries
 
 	it('Then the list says there are no deleted entries', () => {
 		expect(screen.getByText('No deleted entries in this workspace.')).toBeTruthy();
+	});
+});
+
+describe("Given another machine's workspace", () => {
+	beforeEach(() => {
+		state.workspace = 'orc-notes@id-omarchy';
+		mockBackend({ entries: () => ({ entries: [], fog: [] }) });
+	});
+
+	afterEach(() => {
+		state.workspace = 'orc-notes';
+		clearMocks();
+	});
+
+	it("When the list shows a missing parent's children, then the breadcrumb names the workspace without its machine", async () => {
+		show('?parent=e7');
+		await settle();
+		flushSync();
+
+		expect(currentView.crumbs[0].label).toBe('orc-notes');
 	});
 });

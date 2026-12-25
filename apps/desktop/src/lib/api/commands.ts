@@ -105,9 +105,9 @@ export type CommandName = (typeof commandNames)[number];
 let renameFollower: ((error: ApiError, machine: string | null) => void) | null = null;
 
 /**
- * Sets the one handler every command's `WORKSPACE_RENAMED` goes to
- * (workspace-rename FR-018), or none with null. The app's root layout sets
- * it, so the client stays free of navigation.
+ * Sets the one handler every command's `WORKSPACE_RENAMED` goes to, but a
+ * reference's (workspace-rename FR-018), or none with null. The app's root
+ * layout sets it, so the client stays free of navigation.
  */
 export function setRenameFollower(
 	follower: ((error: ApiError, machine: string | null) => void) | null
@@ -138,12 +138,15 @@ async function call<T>(command: CommandName, args: Record<string, unknown> = {})
 		// The machine the read named: another machine's workspace was renamed
 		// there, so its key and path name that machine (sync-service FR-030).
 		const machine = typeof args.machine === 'string' ? args.machine : null;
-		if (error.code === 'WORKSPACE_RENAMED') renameFollower?.(error, machine);
 		// A reference names its machine in its own text, which the refusal
-		// doesn't carry, so the router follows its delete (open.ts). A delete
-		// preview's row in Settings › Workspaces is going, and the delete
-		// that took it says so itself (review of #184, L2). The follower says
-		// whether it left the route, which marks the refusal.
+		// doesn't carry, so the router follows its rename and its delete
+		// (open.ts).
+		if (error.code === 'WORKSPACE_RENAMED' && command !== 'resolve_reference') {
+			renameFollower?.(error, machine);
+		}
+		// A delete preview's row in Settings › Workspaces is going, and the
+		// delete that took it says so itself (review of #184, L2). The
+		// follower says whether it left the route, which marks the refusal.
 		if (
 			error.code === 'WORKSPACE_DELETED' &&
 			command !== 'resolve_reference' &&

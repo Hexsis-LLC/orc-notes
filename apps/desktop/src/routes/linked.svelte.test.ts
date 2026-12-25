@@ -128,6 +128,19 @@ describe('Given a workspace linked on three machines', () => {
 		it("Then another machine's entry opens on its machine", () => {
 			expect(hrefs('Which Linux desktops do we test on?')).toContain(`${OMARCHY}/entry/e30`);
 		});
+
+		it("Then each machine's note on its own e30 is named apart", () => {
+			expect(
+				within(main())
+					.getAllByRole('region', { name: /^Note for you on orc-notes e30/ })
+					.map((note) => note.getAttribute('aria-label'))
+					.sort()
+			).toEqual([
+				'Note for you on orc-notes e30',
+				'Note for you on orc-notes e30, on Build box',
+				'Note for you on orc-notes e30, on Omarchy'
+			]);
+		});
 	});
 
 	describe('When the list opens', () => {

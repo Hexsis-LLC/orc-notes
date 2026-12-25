@@ -151,6 +151,9 @@
 										{body}
 										workspace={its}
 										entry={summary.id}
+										machine={summary.read_only
+											? (summary.machine?.name ?? 'another machine')
+											: group.machine}
 										session={summary.session}
 										harness={group.harnesses[localId(group.workspace, summary, summary.session)] ??
 											null}

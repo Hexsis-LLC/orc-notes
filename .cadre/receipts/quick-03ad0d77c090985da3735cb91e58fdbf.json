@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-03ad0d77c090985da3735cb91e58fdbf",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "fb2be364c918d836071210fbc8d30c55451b6a7077f3b8031f4dcfa9625fe6aa",
+  "baseCommit": "edb3196f0732939571220406cc8289681ef706b5",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/small-fixes-after-0-7-0-review.json",
+      "sha256": "c3ebf1b1207a5fab38a1d4db8637395c3846a6ff8ba2722f764323ba191287dd"
+    }
+  ]
+}

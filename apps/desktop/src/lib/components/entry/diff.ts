@@ -41,7 +41,7 @@ const groupWords: Record<string, string> = {
 };
 
 /** The fields whose value is a time, stored in UTC. */
-const timeFields = new Set(['revisit_at']);
+const timeFields = new Set(['revisit_at', 'deadline_at']);
 
 /**
  * A field's value as people read it; a status group reads as words, and a
