@@ -103,6 +103,23 @@ mod given_a_stopped_copy_a_reader_holds_open {
         }
     }
 
+    /// Its marker is the only sign that it isn't whole.
+    #[test]
+    fn when_it_cant_be_emptied_for_a_reset_then_its_rebuilding_marker_stays() {
+        let late = Late::stopped();
+        let marker = late.dir().join(copies::REBUILDING);
+        std::fs::write(&marker, "").unwrap();
+        let writer = late.copy();
+        writer
+            .connection()
+            .execute_batch("BEGIN IMMEDIATE")
+            .unwrap();
+
+        let reset = copies::reset_in_place(&late.env.data);
+
+        assert!(reset.is_err() && marker.exists(), "{reset:?}");
+    }
+
     /// Windows refuses to delete the database the reader holds, so these
     /// take the paths people's machines do.
     #[cfg(windows)]
@@ -131,12 +148,33 @@ mod given_a_stopped_copy_a_reader_holds_open {
 
             assert!(!late.holds_text(GONE));
         }
+
+        /// A new lock file would let two processes write the copy at once.
+        #[test]
+        fn when_the_copies_are_reset_while_one_is_locked_then_it_stays_locked() {
+            let late = Late::stopped();
+            let _reader = late.reader();
+            let lock = || {
+                std::fs::OpenOptions::new()
+                    .create(true)
+                    .truncate(false)
+                    .write(true)
+                    .open(late.dir().join("apply.lock"))
+                    .unwrap()
+            };
+            let held = lock();
+            held.lock().unwrap();
+
+            copies::reset(&late.env.data).unwrap();
+
+            assert!(lock().try_lock().is_err());
+        }
     }
 }
 
 /// As when the person disconnects just as the rebuild starts.
 #[test]
-fn given_a_stopped_copy_and_no_token_when_it_is_rebuilt_then_it_stays_stopped() {
+fn given_a_stopped_copy_and_no_token_when_it_is_rebuilt_then_it_stays_stopped_as_it_was() {
     let late = Late::stopped();
     std::fs::remove_file(
         late.env
@@ -145,9 +183,11 @@ fn given_a_stopped_copy_and_no_token_when_it_is_rebuilt_then_it_stays_stopped() 
     )
     .unwrap();
 
-    let _ = copies::restart_stopped(&late.files(), INTERACTIVE);
+    let refused = copies::restart_stopped(&late.files(), INTERACTIVE).unwrap_err();
 
+    assert!(refused.message.contains("no token"), "{refused:?}");
     assert_eq!(copies::stopped(&late.env.data).unwrap().len(), 1);
+    assert_eq!(lines(&mut late.reader()), [GONE]);
 }
 
 /// A machine that connected after the mac wrote, and its copy of the mac.
