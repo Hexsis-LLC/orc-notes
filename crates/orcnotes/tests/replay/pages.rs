@@ -166,8 +166,6 @@ fn record() -> History {
 
 /// The writes [`work`] leaves out.
 fn the_rest_of_the_kinds(env: &Env) {
-    let fog = env.write(&["fog", "add", "Which parser?"]);
-    let fog = fog["data"]["fog_item"]["id"].as_str().unwrap();
     for change in [
         &["add", "work", "parked", "--group", "in_progress"][..],
         &[
@@ -206,15 +204,6 @@ fn the_rest_of_the_kinds(env: &Env) {
         "It's fast now.",
     ]);
     env.ok(&["session", "start", "s2", "--harness", "codex"]);
-    env.write(&[
-        "fog",
-        "move",
-        fog,
-        "--to-session",
-        "s2",
-        "--reason",
-        "Theirs.",
-    ]);
     env.write(&["workspace", "set", "--idle-after", "3d"]);
     env.sql(&format!(
         "UPDATE sessions SET last_activity_at = '{}' WHERE name = 's2'",

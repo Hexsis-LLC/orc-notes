@@ -14,7 +14,7 @@
   "executionId": "2026-12-25T02-39-36-998Z",
   "trackId": "sync-service",
   "status": "in_progress",
-  "checkpoint": "P7:completed",
+  "checkpoint": "T6.14:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "phase",
@@ -1742,7 +1742,7 @@
         "P3",
         "P5"
       ],
-      "status": "pending",
+      "status": "running",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
@@ -2722,16 +2722,59 @@
         "P5",
         "T6.10"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "453b5277d887db1d20d21edae28e68195326b952",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Product commits 314e3008 and 453b5277 of PR #331, with main merged in at 28a930a3 (after #362). With sharing off: copies_replay 38 passed and 1 ignored, unlinked_moves 35 passed and 1 ignored, update_required 31, waiting 34, restored_backup 4 and replay 40 passed; cargo fmt, clippy -D warnings on the orcnotes crate and scripts/check-names.sh clean. The two ignored tests still fail (#270, #330, both open). With #362 merged in, 8 breaks of the product code, each made alone and restored, failed the tests of the five writes added to replay.rs, of the park's trigger, and of a copy's rebuild. The other breaks ran before that merge, on f73531c1, and weren't repeated. No product code changed. CI's full check still has to pass on the pushed head before the merge.",
+      "approval": "The orchestrator (T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116) approved digest 7b553ea150908b47ba43b08e19ceeff344a79f303e498270424d28ef02f006ef for this execution's group copy-tests under the owner's standing rules.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The --since test over one batch (#330) and the delete on another service (#270) stay ignored; T6.15 doesn't wait for them.",
+          "The old gated tests stay in place until T6.15.",
+          "The execution of plan revision 29, 2026-12-23T05-57-47-993Z, which first recorded T6.14 on this branch, was never merged. Its journal was removed from the branch and stays readable at f73531c1; main's execution of revision 30 is the live one.",
+          "The test that a rebuilt copy holds only its own machine's work was dropped: late_copy.rs checks it."
+        ],
+        "failedApproaches": [
+          "Parking an entry until its own parent finishes in replay.rs: refused as LINK_LOOP, so a separate entry is parked."
+        ],
+        "openQuestions": [],
+        "nextAction": "T6.15, once PR #331 merges and the orchestrator says so.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/tests/copies_replay.rs",
+            "sha256": "663474567143655222ff85e83925afc1fc2733249b2079e4c34e944bb229b732"
+          },
+          {
+            "path": "crates/orcnotes/tests/replay.rs",
+            "sha256": "3719da87914b6ef9138cfbb86127a749e8c87551152eaac95f3f34a8658cbe74"
+          },
+          {
+            "path": "crates/orcnotes/tests/replay/pages.rs",
+            "sha256": "4f7b78195ae5670a6f28f112196d055af4b16db0a288ae87c744ef120d0fda40"
+          },
+          {
+            "path": "crates/orcnotes/tests/restored_backup.rs",
+            "sha256": "4677ed9a6e6b844d46f4e8422751fbfcf346f3e86737c4d91a00371720cd600e"
+          },
+          {
+            "path": "crates/orcnotes/tests/unlinked_moves.rs",
+            "sha256": "483569b69bc39a513f58493786a7e5d2efe61cf114bc60cf9ae8a856d9c9f679"
+          },
+          {
+            "path": "crates/orcnotes/tests/update_required.rs",
+            "sha256": "975e6c206035a410dd1624de31217bce423b3f4e4e6aeb89e847ced41f0b8c93"
+          },
+          {
+            "path": "crates/orcnotes/tests/waiting.rs",
+            "sha256": "52bdd7fe1da3029239a711a7ef61672f985e927ec4d1551669e10b6a46a0bbde"
+          }
+        ]
+      }
     },
     "T6.15": {
       "commitGroup": "delete-sharing",
