@@ -24,8 +24,19 @@ const REWORDED: &str = "Say what broke, and why.";
 mod given_operations_naming_an_instruction_the_copy_holds_only_later {
     use super::*;
 
-    /// Mac, with its instruction added, and what a session does under it.
+    /// Mac, with its instruction added, and what a session does under it,
+    /// read as it was written: without the workspace's full copy after it,
+    /// which would take the place of what the operations left.
     fn act(under_it: fn(&Env, &str)) -> Reading {
+        read(under_it, false)
+    }
+
+    /// The same, with the full copy.
+    fn act_with_its_full_copy(under_it: fn(&Env, &str)) -> Reading {
+        read(under_it, true)
+    }
+
+    fn read(under_it: fn(&Env, &str), full_copy: bool) -> Reading {
         let mac = Mac::connected();
         let id = mac.add_rule();
         mac.env
@@ -37,7 +48,9 @@ mod given_operations_naming_an_instruction_the_copy_holds_only_later {
         let b = Reader::new();
         let mut ops = mac.ops(EARLY);
         ops.retain(|op| op.envelope.operation.kind() != "instructions.add");
-        ops.retain(|op| op.envelope.operation.kind() != "workspace.snapshot" || op.seq < 3);
+        if !full_copy {
+            ops.retain(|op| op.envelope.operation.kind() != "workspace.snapshot" || op.seq < 3);
+        }
         let applied = b.apply(&ops);
         Reading { mac, b, applied }
     }
@@ -187,6 +200,18 @@ mod given_operations_naming_an_instruction_the_copy_holds_only_later {
     }
 
     #[test]
+    fn when_a_full_copy_carries_a_retro_that_names_it_then_the_copy_goes_on() {
+        assert_it_goes_on(&act_with_its_full_copy(record_a_retro));
+    }
+
+    #[test]
+    fn when_a_full_copy_carries_a_retro_that_names_it_then_the_copy_holds_the_retro() {
+        let reading = act_with_its_full_copy(record_a_retro);
+        let summaries = "SELECT summary FROM retros";
+        assert_eq!(reading.b.texts(&reading.mac, summaries), ["It held."]);
+    }
+
+    #[test]
     fn when_one_edits_it_then_the_copy_goes_on() {
         assert_it_goes_on(&act(edit_it));
     }
@@ -311,6 +336,64 @@ mod given_a_full_copy_taken_while_a_global_instruction_was_pending {
         let (mac, b, _) = act();
         let line = "SELECT gid FROM log_lines WHERE text = 'Under it.'";
         assert_eq!(b.texts(&mac, line), texts_in(&mac.env.data, line));
+    }
+}
+
+/// The same, with a harness's and the machine's own pending as well, each
+/// between two that the copy does carry, the workspace's own (#316).
+mod given_a_full_copy_taken_while_instructions_of_every_layer_were_pending {
+    use super::*;
+
+    /// A write that carries them all out, in that order.
+    fn act() -> (Mac, Reader, Applied) {
+        let mac = Mac::connected();
+        for scope in [
+            &["global"][..],
+            &["harness", "--harness", "claude-code"],
+            &["machine", "--machine", "mac"],
+            &["workspace"],
+        ] {
+            let add = ["instructions", "add", RULE, "--cadence", "start"];
+            mac.env.ack_pending("s1");
+            mac.env.write(&[&add[..], &["--layer"], scope].concat());
+        }
+        mac.env
+            .ok(&["session", "start", "s2", "--harness", "claude-code"]);
+        full_copy::record(&mac.env);
+        let listed = mac
+            .env
+            .json(&["--session", "s2", "instructions", "pending"]);
+        let listed = listed["data"]["pending_instructions"].as_array().unwrap();
+        let ids = listed.iter().map(|it| it["id"].as_str().unwrap());
+        let (left_out, own): (Vec<&str>, Vec<&str>) = ids.partition(|id| id.ends_with('0'));
+        assert_eq!((left_out.len(), own.len()), (3, 2));
+        let mut log = vec!["--session", "s2", "log", "add", "Under them."];
+        for id in [left_out[0], own[0], left_out[1], own[1], left_out[2]] {
+            log.extend(["--for", id]);
+        }
+        mac.env.ok(&log);
+        let b = Reader::new();
+        let applied = b.apply(&mac.ops(EARLY));
+        (mac, b, applied)
+    }
+
+    #[test]
+    fn when_a_write_carries_them_all_out_after_then_no_copy_stops() {
+        let (_, _, applied) = act();
+        assert!(applied.stopped.is_empty(), "{:?}", applied.stopped);
+    }
+
+    #[test]
+    fn when_a_write_carries_them_all_out_after_then_each_row_has_the_id_the_mac_gave_it() {
+        let (mac, b, _) = act();
+        let rows = "SELECT i.gid || ' ' || a.gid FROM instruction_acks a
+                      JOIN instructions i ON i.id = a.instruction_id
+                      JOIN sessions s ON s.id = a.session_id
+                     WHERE s.name = 's2' AND i.workspace_id IS NOT NULL
+                     UNION SELECT gid FROM log_lines ORDER BY 1";
+        let written = texts_in(&mac.env.data, rows);
+        assert_eq!(written.len(), 3, "{written:?}");
+        assert_eq!(b.texts(&mac, rows), written);
     }
 }
 

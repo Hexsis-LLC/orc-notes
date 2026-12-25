@@ -261,6 +261,18 @@ pub fn replaying() -> bool {
     })
 }
 
+/// Runs `check`, unless the write in progress is a replay: a rule that asks
+/// about the machine it runs on is judged once, by the machine that wrote
+/// (ADR 0019). Whether an instruction applies here or was removed by now, or
+/// a workspace is this machine's own, has another answer in a copy, and a
+/// refusal there would stop the copy at work its writer has.
+///
+/// A rule on work the copy holds, such as a workflow's transitions, isn't
+/// one of these and keeps running in a replay.
+pub fn judged_by_its_writer(check: impl FnOnce() -> Result<()>) -> Result<()> {
+    if replaying() { Ok(()) } else { check() }
+}
+
 /// When the write in progress is applied here, if one is in progress.
 pub fn applied_at() -> Option<String> {
     CURRENT.with(|current| {

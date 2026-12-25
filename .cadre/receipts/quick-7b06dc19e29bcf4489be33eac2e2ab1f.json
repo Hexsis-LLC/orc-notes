@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-7b06dc19e29bcf4489be33eac2e2ab1f",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "5f97829548504c5b2c4689b79f3758258d4eaaf202b3603f6429c6f782ed2469",
+  "baseCommit": "065ef7633e85ece4a7e6ebd82224a4ba33cd1e8f",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/copies-take-anothers-write.json",
+      "sha256": "6c9e325c30cd23246f1998b6e7a3aa10278dcc32ca3f29114b1b81c6cceae2fc"
+    }
+  ]
+}

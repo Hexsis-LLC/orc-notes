@@ -13,7 +13,7 @@
   "executionId": "2026-12-25T09-54-20-213Z",
   "trackId": "prune-old-work",
   "status": "in_progress",
-  "checkpoint": "P1:completed",
+  "checkpoint": "P2:completed",
   "requestedMode": "parallel",
   "effectiveMode": "parallel",
   "approvalMode": "track",
@@ -218,17 +218,17 @@
       "kind": "phase",
       "phaseId": "P2",
       "dependencies": [],
-      "status": "running",
+      "status": "completed",
       "workerId": "lane-b",
       "workerHistory": [
         "lane-b"
       ],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "fc3e5dbf7e36650f11edd082cb9e1b84318982e3",
+      "mergeCommit": "fc3e5dbf7e36650f11edd082cb9e1b84318982e3",
+      "verification": "T2.1 and T2.2 delivered in 1aac72ff and b179b288 with the review fixes c0ef0a2b and de4ee6ba, merged in pull request #368, and verified by T2.3 at this commit.",
+      "approval": "Track approval mode, which verifies each phase without a human pause, started by the orchestrator's message in T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116.",
       "blocker": null
     },
     "T2.1": {
@@ -237,16 +237,31 @@
       "kind": "task",
       "phaseId": "P2",
       "dependencies": [],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "1aac72ffabf3910008cb4ec76db3ff774c08e9bb",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Recorded from pull request #368, merged as 680b683f. It reports: orcnotes-core's 2,673 tests, the 23 orcnotes test files its review fixes reach plus its unit tests (701 tests), clippy, fmt, docs lint and check-names all pass; CI's task check green at its head de4ee6ba; a build of the v0.8.0 tag applied three of the deletes from a local service with the same result as the sender. Run again for this record on main 863c42a1: crates/orcnotes/tests/delete_many.rs, 30 of 30.",
+      "approval": "Track approval mode, started by the orchestrator's message in T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116, which has phase 2's tasks recorded from lane B's commits.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Each entry deleted together is sent as its own entry.delete, a child before its parent, recorded through scope::next_operation, so one transaction can record several operations.",
+          "Review fixes c0ef0a2b and de4ee6ba, in the same pull request, count old finished entries once per delete command and list every entry a refused delete can't take."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T2.2: the hold over 200 old finished entries.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/tests/delete_many.rs",
+            "sha256": "b19ca3b74c92147aedf71a5a6903d5c1381c25f7717126888f491e17ac59325d"
+          }
+        ]
+      }
     },
     "T2.2": {
       "commitGroup": "finished-hold",
@@ -256,16 +271,33 @@
       "dependencies": [
         "T2.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "b179b28828e0aa0e0f36ffaa0e3e379e2e16b514",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Recorded from pull request #368, merged as 680b683f, whose checks are named under T2.1. Run again for this record on main 863c42a1: crates/orcnotes/tests/finished_hold.rs, 16 of 16.",
+      "approval": "Track approval mode, started by the orchestrator's message in T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116, which has phase 2's tasks recorded from lane B's commits.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The hold is judged after every other hold, never while a checkpoint is open and never for a write that resolves an overdue entry, so no two holds can lock a session.",
+          "Keeping the entries is sent as an ordinary log.add; the hold itself stays on the machine that judges it."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Other refusals on main print a session name unquoted, so their commands break in a session whose name has a space."
+        ],
+        "nextAction": "T2.3: verify the phase.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/tests/finished_hold.rs",
+            "sha256": "970e01bc13f98ea3804af14b4cfaf1bec2efec477b047d13aec548e6ac5b8c3b"
+          }
+        ]
+      }
     },
     "T2.3": {
       "id": "T2.3",
@@ -275,15 +307,15 @@
         "T2.1",
         "T2.2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "fc3e5dbf7e36650f11edd082cb9e1b84318982e3",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "At this commit, which is main 863c42a1 with only the tracks index regenerated: delete_many 30 of 30 and finished_hold 16 of 16, which run the refusal's commands and both sides of the 200-entry limit. Pull request #368, with CI's task check green at de4ee6ba, is merged in it.",
+      "approval": "Track approval mode, which verifies each phase without a human pause, started by the orchestrator's message in T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116.",
       "blocker": null
     },
     "P3": {

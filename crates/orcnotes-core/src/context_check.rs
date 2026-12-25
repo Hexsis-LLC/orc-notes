@@ -431,7 +431,8 @@ fn full_if_missing(kind: CheckAnswer, full: &[String]) -> Vec<String> {
 /// The `--missing` IDs as the applicable instructions' IDs, refusing an ID
 /// no instruction here has with `INSTRUCTION_NOT_FOUND`, and one that
 /// doesn't apply to the session with `INVALID_INPUT`, each listing the IDs
-/// that apply (FR-124).
+/// that apply (FR-124). Which apply is for the writing machine to say, so a
+/// copy takes the IDs as they are (#374).
 fn missing_ids(
     conn: &Connection,
     workspace: &Workspace,
@@ -458,46 +459,48 @@ fn missing_ids(
         let number = instruction::parse_id(id.trim())?;
         instruction::ensure_current(conn, number, Some(workspace.id))?;
         let id = format!("i{number}");
-        if applying.contains(&id) {
-            if !found.contains(&id) {
-                found.push(id);
+        crate::sync::scope::judged_by_its_writer(|| {
+            if applying.contains(&id) {
+                return Ok(());
             }
-            continue;
-        }
-        let details = json!({"id": id, "applicable": applying});
-        return Err(
-            match instruction::get_number(conn, number, Some(workspace)) {
-                // A live instruction of another harness, or one that applies
-                // to no session here.
-                Ok(_) => Error::new(
-                    ErrorCode::InvalidInput,
-                    format!("{id} doesn't apply to this session; {}", listed()),
-                ),
-                // Removed, or not one here at all (FR-131).
-                Err(error) if error.code == ErrorCode::InstructionNotFound => {
-                    let removed: bool = conn.query_row(
-                        "SELECT EXISTS (SELECT 1 FROM instructions WHERE number = ?1
-                        AND (workspace_id = ?2 OR workspace_id IS NULL)
-                        AND removed_at IS NOT NULL)",
-                        params![number, workspace.id],
-                        |row| row.get(0),
-                    )?;
-                    Error::new(
-                        ErrorCode::InstructionNotFound,
-                        if removed {
-                            format!(
-                                "{id} was removed, so it isn't a standing instruction; {}",
-                                listed()
-                            )
-                        } else {
-                            format!("no instruction is {id} here; {}", listed())
-                        },
-                    )
+            let details = json!({"id": id, "applicable": applying});
+            Err(
+                match instruction::get_number(conn, number, Some(workspace)) {
+                    // A live instruction of another harness, or one that
+                    // applies to no session here.
+                    Ok(_) => Error::new(
+                        ErrorCode::InvalidInput,
+                        format!("{id} doesn't apply to this session; {}", listed()),
+                    ),
+                    // Removed, or not one here at all (FR-131).
+                    Err(error) if error.code == ErrorCode::InstructionNotFound => {
+                        let removed: bool = conn.query_row(
+                            "SELECT EXISTS (SELECT 1 FROM instructions WHERE number = ?1
+                            AND (workspace_id = ?2 OR workspace_id IS NULL)
+                            AND removed_at IS NOT NULL)",
+                            params![number, workspace.id],
+                            |row| row.get(0),
+                        )?;
+                        Error::new(
+                            ErrorCode::InstructionNotFound,
+                            if removed {
+                                format!(
+                                    "{id} was removed, so it isn't a standing instruction; {}",
+                                    listed()
+                                )
+                            } else {
+                                format!("no instruction is {id} here; {}", listed())
+                            },
+                        )
+                    }
+                    Err(error) => return Err(error),
                 }
-                Err(error) => return Err(error),
-            }
-            .with_details(details),
-        );
+                .with_details(details),
+            )
+        })?;
+        if !found.contains(&id) {
+            found.push(id);
+        }
     }
     Ok(found)
 }

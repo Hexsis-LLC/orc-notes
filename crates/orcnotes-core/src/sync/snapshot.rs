@@ -5,13 +5,13 @@
 //!
 //! A snapshot copies the workspace's rows table by table with their history,
 //! and the machines its sessions and entries name. A reference to a row
-//! outside it becomes null where the column allows it, and a row that can't
-//! do without one is left out: a pending instruction or acknowledgement of
-//! a global or harness instruction, which apply only on their machine (rule
-//! 5). Those instructions, and the machine's global friction policies, go
-//! in its own share instead ([`take_machine`]), which other machines keep
-//! read-only, labelled ([`keep_machine_share`]). A log mark names the
-//! nearest earlier log line of the workspace. Applying a
+//! outside it becomes null where the row can do without it, and a row that
+//! can't is left out: a pending instruction or acknowledgement of a global or
+//! harness instruction, which apply only on their machine (rule 5), and a
+//! retro's link to one (ADR 0019). Those instructions, and the machine's
+//! global friction policies, go in its own share instead ([`take_machine`]),
+//! which other machines keep read-only, labelled ([`keep_machine_share`]). A
+//! log mark names the nearest earlier log line of the workspace. Applying a
 //! snapshot gives each row its own number plus the receiving table's highest,
 //! so a database that has none of them gets the writer's numbers, and keeps
 //! every global ID, short ID, and the history's operation and machine.
@@ -146,6 +146,18 @@ const LOG_MARKS: &[(&str, &str)] = &[
     ("checkpoints", "opened_log_mark"),
 ];
 
+/// The references that a row can't do without though their column may be
+/// null, since a check ties each to another column of its row: a link's kind
+/// says what it links to.
+const NEEDED: &[(&str, &str)] = &[
+    ("checkpoint_items", "entry_id"),
+    ("checkpoint_items", "fog_id"),
+    ("checkpoint_items", "log_line_id"),
+    ("entry_checklist_items", "settled_session_id"),
+    ("retro_links", "entry_id"),
+    ("retro_links", "instruction_id"),
+];
+
 /// A table's references: column, the table it names, and whether the
 /// column may be null.
 pub(crate) fn references(conn: &Connection, table: &str) -> Result<Vec<(String, String, bool)>> {
@@ -208,9 +220,9 @@ pub fn take(conn: &Connection, workspace: i64) -> Result<WorkspaceSnapshot> {
 }
 
 /// The rows each of `selects` picks, with `param` as its `?1` when given. A
-/// reference to a row outside them becomes null where the column allows it,
-/// a row that can't do without one is left out, and a log mark names the
-/// nearest earlier log line among them.
+/// reference to a row outside them becomes null where the row can do without
+/// it, a row that can't is left out, and a log mark names the nearest earlier
+/// log line among them.
 fn take_tables(
     conn: &Connection,
     selects: &[(&str, &str)],
@@ -262,7 +274,7 @@ fn take_tables(
                         .range(..=value)
                         .next_back()
                         .map_or(Value::Null, |line| Value::from(*line));
-                } else if *nullable {
+                } else if *nullable && !NEEDED.contains(&(*table, column.as_str())) {
                     row[index] = Value::Null;
                 } else {
                     continue 'rows;
@@ -1600,9 +1612,9 @@ pub fn unshared(conn: &Connection, service: Option<&str>) -> Result<Vec<String>>
 pub const OLDEST_MIGRATABLE: i64 = 7;
 
 /// Brings `snapshot`, written at `schema`, to this build's schema, one step
-/// per schema, as a database of that schema is migrated (ADR 0019). A
-/// snapshot from a newer schema, or from one older than
-/// [`OLDEST_MIGRATABLE`], is refused, and changes nothing.
+/// per schema, as a database of that schema is migrated (ADR 0019), without
+/// the links that name nothing. A snapshot from a newer schema, or from one
+/// older than [`OLDEST_MIGRATABLE`], is refused, and changes nothing.
 pub fn migrate(snapshot: &mut WorkspaceSnapshot, schema: i64) -> Result<()> {
     let current = crate::schema::SCHEMA_VERSION;
     if !(OLDEST_MIGRATABLE..=current).contains(&schema) {
@@ -1631,7 +1643,30 @@ pub fn migrate(snapshot: &mut WorkspaceSnapshot, schema: i64) -> Result<()> {
             }
         }
     }
+    leave_out_empty_links(snapshot);
     Ok(())
+}
+
+/// Leaves out a retro's link to an instruction that names none. Versions up
+/// to 0.9.0 sent one for each global, harness, or machine instruction a retro
+/// named, and no database takes the row (#376); a copy taken since leaves it
+/// out itself. The rest of [`NEEDED`] names rows of the same workspace, which
+/// its copy always carries, so a row without one of those is a fault.
+fn leave_out_empty_links(snapshot: &mut WorkspaceSnapshot) {
+    let links = snapshot
+        .tables
+        .iter_mut()
+        .filter(|table| table.table == "retro_links");
+    for links in links {
+        let place = |name: &str| links.columns.iter().position(|column| column == name);
+        let (Some(kind), Some(instruction)) = (place("kind"), place("instruction_id")) else {
+            continue;
+        };
+        links.rows.retain(|row| {
+            let of = |index: usize| row.get(index).unwrap_or(&Value::Null);
+            of(kind) != "instruction" || !of(instruction).is_null()
+        });
+    }
 }
 
 /// Brings a machine's share (`machine.snapshot`), written at `schema`, to
@@ -1947,5 +1982,44 @@ mod tests {
     #[test]
     fn given_a_renumbering_with_a_backup_before_it_then_it_goes_ahead() {
         assert!(ensure_backed_up(&moved(), Some(std::path::Path::new("backup"))).is_ok());
+    }
+
+    /// A reference the schema ties to another column, as a link's kind ties
+    /// its instruction, can't become null alone: the row would be refused
+    /// where it's applied, and the copy would stop (#376). `workspace_id` is
+    /// left out: a workspace's copy always carries its workspace, and a
+    /// machine's share only rows that name none.
+    #[test]
+    fn given_the_schema_when_a_check_ties_a_reference_to_another_column_then_its_row_needs_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::Store::open(dir.path()).unwrap();
+        let conn = store.connection();
+        let mut tied = Vec::new();
+        for (table, _) in TABLES.iter().chain(MACHINE_TABLES) {
+            let sql: String = conn
+                .query_row(
+                    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?1",
+                    [table],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            let sql = sql.split_whitespace().collect::<Vec<_>>().join(" ");
+            for (column, _, nullable) in references(conn, table).unwrap() {
+                let ties = ["IS NULL", "IS NOT NULL"].iter().any(|is| {
+                    sql.contains(&format!("({column} {is}) ="))
+                        || sql.contains(&format!("= ({column} {is})"))
+                });
+                if nullable && ties && column != "workspace_id" {
+                    tied.push((*table, column));
+                }
+            }
+        }
+        tied.sort();
+        let mut needed: Vec<(&str, String)> = NEEDED
+            .iter()
+            .map(|(table, column)| (*table, (*column).to_owned()))
+            .collect();
+        needed.sort();
+        assert_eq!(tied, needed);
     }
 }

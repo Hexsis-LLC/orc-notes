@@ -844,6 +844,26 @@ pub fn get_number(
     number: i64,
     workspace: Option<&Workspace>,
 ) -> Result<Instruction> {
+    let instruction = get_even_removed(conn, number, workspace)?;
+    if let Some(removal) = &instruction.removal {
+        let id = &instruction.id;
+        return Err(Error::new(
+            ErrorCode::InstructionNotFound,
+            format!(
+                "{id} was removed ({}), so it can't change; run `orcnotes instructions list --removed` to see removed instructions, or add a new one",
+                removal.removed_reason
+            ),
+        ));
+    }
+    Ok(instruction)
+}
+
+/// [`get_number`], giving a removed instruction too.
+pub(crate) fn get_even_removed(
+    conn: &Connection,
+    number: i64,
+    workspace: Option<&Workspace>,
+) -> Result<Instruction> {
     let id = format!("i{number}");
     let id = id.as_str();
     // Workspace instructions are numbered per workspace: this workspace's
@@ -863,15 +883,6 @@ pub fn get_number(
         && instruction.workspace_id != workspace.map(|workspace| workspace.id)
     {
         return Err(not_found(id));
-    }
-    if let Some(removal) = &instruction.removal {
-        return Err(Error::new(
-            ErrorCode::InstructionNotFound,
-            format!(
-                "{id} was removed ({}), so it can't change; run `orcnotes instructions list --removed` to see removed instructions, or add a new one",
-                removal.removed_reason
-            ),
-        ));
     }
     Ok(instruction)
 }
