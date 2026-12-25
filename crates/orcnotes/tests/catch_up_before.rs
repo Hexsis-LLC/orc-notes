@@ -150,6 +150,34 @@ fn connects_after(service: &SyncService, delay: Duration) -> String {
     url
 }
 
+/// A listener in front of `service` that passes each request on `delay` after
+/// it came, over however many connections. Returns its URL.
+fn answers_after(service: &SyncService, delay: Duration) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let upstream = service.url().trim_start_matches("http://").to_owned();
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let mut server = TcpStream::connect(&upstream).unwrap();
+            pipe(server.try_clone().unwrap(), stream.try_clone().unwrap());
+            std::thread::spawn(move || {
+                let mut buffer = [0; 16 * 1024];
+                while let Ok(n) = stream.read(&mut buffer) {
+                    // The client sends each request's head in one write.
+                    if buffer[..n].windows(11).any(|text| text == b" HTTP/1.1\r\n") {
+                        std::thread::sleep(delay);
+                    }
+                    if n == 0 || server.write_all(&buffer[..n]).is_err() {
+                        break;
+                    }
+                }
+                let _ = server.shutdown(std::net::Shutdown::Write);
+            });
+        }
+    });
+    url
+}
+
 /// Copies what `from` reads into `to`, on a thread of its own.
 fn pipe(mut from: TcpStream, mut to: TcpStream) {
     std::thread::spawn(move || {
@@ -307,6 +335,29 @@ mod given_a_line_slow_to_connect {
         bx.ok(&["--machine", "mac", "--workspace", "repo", "log"]);
 
         let fetched = cursor(&bx) - before;
+        assert!(fetched > 80, "{fetched}");
+    }
+}
+
+/// 300 of the box's own operations at the service, on a line where every
+/// answer takes long to begin, and then arrives at once.
+mod given_a_line_slow_to_answer {
+    use super::*;
+
+    /// The box starts at cursor 0, so its first request is its first page.
+    /// Its third page, of 64, comes about 800 ms in, and makes 84. If the wait
+    /// for an answer kept the pages from growing, they'd stay at 16, and the
+    /// four there's time for would make 52.
+    #[test]
+    fn when_the_box_reads_then_its_pages_grow_past_16() {
+        let (service, _mac, bx) = setup();
+        add_own_operations(&service, &bx, 300);
+        bx.sql("DELETE FROM sync_state WHERE key IN ('cursor', 'cursor_op')");
+        point_at(&bx, &answers_after(&service, Duration::from_millis(270)));
+
+        bx.ok(&["--machine", "mac", "--workspace", "repo", "log"]);
+
+        let fetched = cursor(&bx);
         assert!(fetched > 80, "{fetched}");
     }
 }

@@ -168,6 +168,19 @@ fn write_state(tx: &Database, machine: &str, state: &State) -> Result<()> {
     Ok(())
 }
 
+/// Has the next look count every identity's changes, in `tx`, once unsent
+/// operations were dropped: a round's copies may be among them, and each
+/// identity's `machine_seq` went back. What was emptied stays recorded, for
+/// its rows to be deleted in time.
+pub(crate) fn count_afresh(tx: &Database) -> Result<()> {
+    tx.execute(
+        "UPDATE sync_state SET value = json_set(value, '$.count_at', 0)
+          WHERE key LIKE ?1",
+        [state_key("%")],
+    )?;
+    Ok(())
+}
+
 /// Whether `at` was less than `seconds` ago. A time ahead of the clock, which
 /// was set back since, counts as long ago, so nothing waits for it.
 fn within(at: Option<&str>, seconds: i64) -> bool {

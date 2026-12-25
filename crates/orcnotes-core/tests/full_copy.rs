@@ -94,6 +94,24 @@ mod given_a_round_recorded_a_while_ago_and_enough_changes_since {
     }
 }
 
+/// As when the machine connects to another service before its copies went,
+/// which drops what it hadn't sent and counts on from what it had.
+mod given_a_round_dropped_by_a_connect_to_another_service {
+    use super::*;
+
+    #[test]
+    fn when_it_is_back_a_day_later_then_a_round_is_recorded_again() {
+        let mut test = sender();
+        change(&mut test, "test", STARTS_A_ROUND);
+        send(&mut test);
+        round(&mut test).expect("a round");
+        test.write(|tx| outbox::settle_backlog(tx, &outbox::Backlog::Fresh));
+        age(&mut test, "$.recorded_at", DAY);
+
+        assert_eq!(round(&mut test), Some(1));
+    }
+}
+
 mod given_changes_that_a_round_already_copied {
     use super::*;
 

@@ -160,7 +160,7 @@ pub fn settle_backlog(tx: &Connection, backlog: &Backlog) -> Result<()> {
                   WHERE key LIKE 'machine_seq:%'",
                 [],
             )?;
-            Ok(())
+            crate::sync::full_copy::count_afresh(tx)
         }
     }
 }
