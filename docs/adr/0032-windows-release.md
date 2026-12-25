@@ -26,6 +26,7 @@ The core's `Delivery` has a third value, `Installer`. As on Linux, the app check
 - **Shortcuts are Linux's,** with F5 for refresh too, which WebView2 would otherwise take to reload the page.
 - **Settings finds the CLI without a shell:** on the app's own PATH, then beside the app. `app_versions` says which with `cli.on_path`.
 - **WebView2's profile is in the data folder,** `%APPDATA%\com.hexsis.orcnotes\webview`, so a test's data folder holds everything the app writes.
+- **A copy in use is emptied, not deleted.** Windows won't delete a database the open app holds, so a read-only copy that has to be rebuilt, or forgotten once the service is restored from a backup, is emptied in place through SQLite's backup API and rebuilt into. What it held leaves the file and its log too, as deleting them does elsewhere.
 
 ## The build and the release
 

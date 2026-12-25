@@ -13,7 +13,7 @@
 
 use crate::deletion::{Recorded, append, checkpoint, remove};
 use crate::error::Result;
-use crate::store::Store;
+use crate::store::{BUSY_TIMEOUT, DATABASE_FILE, Store};
 use crate::sync::operation::{Envelope, Operation};
 use rusqlite::OptionalExtension;
 use std::path::Path;
@@ -109,7 +109,7 @@ pub fn apply_workspace_delete(
     // The dropped parts' text stays in the write-ahead log until a
     // checkpoint, on every part, not only the last (review of #184).
     if dropped_parts > 0 {
-        settle_checkpoint(copy);
+        settle_checkpoint(copy.connection());
     }
     if !last {
         return Ok(Applied {
@@ -219,7 +219,7 @@ pub fn drop_securely<T>(
         owe_checkpoint(tx)?;
         f(tx)
     })?;
-    settle_checkpoint(copy);
+    settle_checkpoint(copy.connection());
     Ok(value)
 }
 
@@ -234,10 +234,49 @@ fn owe_checkpoint(tx: &rusqlite::Connection) -> Result<()> {
 
 /// Runs the checkpoint `copy` owes, waiting for readers, and clears the
 /// mark once it takes. Best-effort: a failure leaves it owed.
-fn settle_checkpoint(copy: &mut Store) {
-    if checkpoint(copy.connection(), crate::store::BUSY_TIMEOUT).unwrap_or(false) {
-        let _ = clear_owed(copy.connection());
+fn settle_checkpoint(copy: &rusqlite::Connection) {
+    if checkpoint(copy, BUSY_TIMEOUT).unwrap_or(false) {
+        let _ = clear_owed(copy);
     }
+}
+
+/// Empties the read-only copy in `dir` through its open database, for a
+/// platform that can't delete a file another connection holds: Windows,
+/// while the app is open.
+///
+/// SQLite's backup API restores an empty database, at this core's schema,
+/// over it. In a WAL database that is one ordinary write transaction, so a
+/// reader, in this process or another, never blocks it and is never cut off:
+/// it finishes on what it was reading, and sees the empty copy next. A reset
+/// (`SQLITE_DBCONFIG_RESET_DATABASE` and `VACUUM`) would leave a database
+/// with no schema until a second transaction made one. It waits up to
+/// [`BUSY_TIMEOUT`] for another writer, and a failure changes nothing.
+///
+/// A deleted file takes its content with it, which a copy rebuilt over a
+/// workspace the user deleted relies on. Here the `TRUNCATE` checkpoint does
+/// that: it writes every page the empty database has, and cuts the file and
+/// its log to them. One a reader blocks stays owed, as for a drop of parts.
+pub fn empty_in_place(dir: &Path) -> Result<()> {
+    let path = dir.join(DATABASE_FILE);
+    if !path.exists() {
+        return Ok(());
+    }
+    let mut empty = rusqlite::Connection::open_in_memory()?;
+    crate::sync::scope::register(&empty)?;
+    crate::schema::migrate(&mut empty, |_| Ok(()))?;
+    owe_checkpoint(&empty)?;
+    let mut copy = rusqlite::Connection::open(&path)?;
+    copy.busy_timeout(BUSY_TIMEOUT)?;
+    copy.pragma_update(None, "journal_mode", "WAL")?;
+    let restored = rusqlite::backup::Backup::new(&empty, &mut copy)?.step(-1)?;
+    if restored != rusqlite::backup::StepResult::Done {
+        return Err(crate::Error::new(
+            crate::ErrorCode::DatabaseBusy,
+            "another process is writing it",
+        ));
+    }
+    settle_checkpoint(&copy);
+    Ok(())
 }
 
 fn clear_owed(conn: &rusqlite::Connection) -> rusqlite::Result<usize> {

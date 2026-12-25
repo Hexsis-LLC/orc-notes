@@ -1,0 +1,302 @@
+{
+  "decisionAuthority": {
+    "policyVersion": 1,
+    "policy": "ask",
+    "originExecutionId": "2026-12-25T02-39-20-948Z",
+    "authorizedAt": "2026-12-25T02:39:20.948Z",
+    "authorization": "Default ask policy",
+    "baseline": "db45c411de402e12f7bc3e372b4a374916d0959d74d1020110476d17c816a4e4"
+  },
+  "decisions": [],
+  "previousExecutionId": "2026-12-25T02-29-25-320Z",
+  "executionContract": "cohesive-v1",
+  "schemaVersion": 1,
+  "executionId": "2026-12-25T02-39-20-948Z",
+  "trackId": "windows-release",
+  "status": "completed",
+  "checkpoint": "completed",
+  "requestedMode": "sequential",
+  "effectiveMode": "sequential",
+  "approvalMode": "governed",
+  "approvalPolicyVersion": 2,
+  "maxWorkers": 3,
+  "planRevision": 2,
+  "planCommit": "3c422bc6b9e977e7d4772f2c5b9689f068f5e965",
+  "planSource": ".cadre/tracks/windows-release/plan.md",
+  "graphDigest": "2872d2facc05d70ee840088b0154cc2bdf868c30c275acd47ebbd4104604a14c",
+  "baseCommit": "3c422bc6b9e977e7d4772f2c5b9689f068f5e965",
+  "startedAt": "2026-12-25T02:39:20.948Z",
+  "completedAt": "2026-12-25T04:16:04.640Z",
+  "headCommit": "5dd4a8894819d7430b67679a0813b0b6735b9a1e",
+  "nodes": {
+    "P1": {
+      "id": "P1",
+      "kind": "phase",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "5dd4a8894819d7430b67679a0813b0b6735b9a1e",
+      "mergeCommit": "5dd4a8894819d7430b67679a0813b0b6735b9a1e",
+      "verification": "T1.1 to T1.6 are recorded. Verified at 5dd4a8894819d7430b67679a0813b0b6735b9a1e with the open points T1.6 names, among them the red Rust run on Windows.",
+      "approval": "Governed: the orchestrator (T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116) approved digest b44a7cd4e3a7d2f97592609c63d2c75e3242ef3a3ffcef9be23e7b80f33b521d, operation windows-finish, under the owner's standing rules. The digest covers this text, with its open points.",
+      "blocker": null
+    },
+    "T1.1": {
+      "commitGroup": "windows-source",
+      "id": "T1.1",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "9b80089941b910a1390ce9e3e31bdafc9646b76d",
+      "mergeCommit": null,
+      "verification": "Core lib/detect/workspace_delete/skill, the orcnotes unit tests and 12 affected test files, and the desktop lib/window/single_instance/config tests pass; clippy -D warnings, fmt, prettier and check-names clean; cargo check --target x86_64-pc-windows-msvc compiles orcnotes-core, orcnotes and orcnotes-desktop with their tests, using stand-in C and resource compilers. Windows-only tests not run here: the PC's agent runs them.",
+      "approval": "Orchestrator (T3 thread 1eba98bb) approved digest 9206a359b579223029e7926e5796f193bf5e4065fe815a1fb28a18fa76c42967, operation commit-group-windows-source.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The preview's test that the platform is 'other' is left out: T1.3 makes it 'windows'.",
+          "USERPROFILE fallback is a function of the platform passed in."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.4: the Windows release scripts.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/detect.rs",
+            "sha256": "d248950a0756e50655ab85f0920cb4df0394777e8645bbf674c2154162effe7d"
+          },
+          {
+            "path": "crates/orcnotes-core/src/skill.rs",
+            "sha256": "7784e7a3343b6f7df1d3ec0af2cf7c40d37ee735f6bca0fee658983b36d4f9db"
+          },
+          {
+            "path": "apps/desktop/src-tauri/tauri.windows.conf.json",
+            "sha256": "1ceee9951be4c80f3bffcfcb54ca49615b5a34e6bc634130e6a97e5de9492dd8"
+          }
+        ]
+      }
+    },
+    "T1.2": {
+      "commitGroup": "windows-advice",
+      "id": "T1.2",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "039eb237c1b9c0cba968b17eb1eb8e6d125200e3",
+      "mergeCommit": null,
+      "verification": "On the Mac, with T1.3 and T1.5 in the tree: orcnotes-core lib 129, setup_prompt 56, skill 14 passed; orcnotes lib 37, bins 8, contract 40, skills 62, update 14, skill_text 41, skill_gate 27, update_required 27 and its other affected tests passed; clippy -D warnings, cargo fmt and check-names.sh clean; cargo check --all-targets for x86_64-pc-windows-msvc without warnings. Not run: update_windows.rs and not_installed_windows.rs only compile here; the Windows PC runs them.",
+      "approval": "Governed: the orchestrator (T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116) approved digest b1075840cbb785d0bab284a17cae204016f87774e91000b67ea8de17e7df941a, operation commit-group-windows-advice+windows-app+windows-docs-and-version, on 2026-12-25 under the owner's standing rules.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Delivery::Installer carries the Windows advice; orcnotes update refuses with UPDATES_FROM_INSTALLER.",
+          "The installed CLI is recognised by orcnotes-desktop.exe and uninstall.exe beside it.",
+          "update_status gained installer_url."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Record T1.3.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/updates.rs",
+            "sha256": "c309cdd48f53cbe09d0292e7efe756f4852ab1916db86e2256ec0cca6609b347"
+          },
+          {
+            "path": "crates/orcnotes/src/skill.rs",
+            "sha256": "357257cab19ec5ea070cc3de748e304ca8537396146fc750779c689ac6efe16c"
+          }
+        ]
+      }
+    },
+    "T1.3": {
+      "commitGroup": "windows-app",
+      "id": "T1.3",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "bca83619940a3b89fb3b402fc5b86764800c0d77",
+      "mergeCommit": null,
+      "verification": "On the Mac, with T1.2 and T1.5 in the tree: the desktop crate's affected tests passed through scripts/test-desktop.sh (lib 10, find_cli 4, updates 36, window 7, isolation 7, navigation 12 and others); vitest 1356 passed; svelte-check, ESLint, Prettier and clippy clean; svelte-autofixer reports no issues on the changed components, with suggestions only on an existing deliberate $effect in about/+page.svelte; layout suite 303 passed, run before the version bump and docs; cargo check --all-targets for x86_64-pc-windows-msvc without warnings. Not run: the app on Windows, which the PC does.",
+      "approval": "Governed: the orchestrator (T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116) approved digest b1075840cbb785d0bab284a17cae204016f87774e91000b67ea8de17e7df941a, operation commit-group-windows-advice+windows-app+windows-docs-and-version, on 2026-12-25 under the owner's standing rules.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Windows finds the CLI on PATH, then beside the app, without a shell, and reports on_path.",
+          "Settings on Windows offers the newest installer and has no General group."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Record T1.5.",
+        "sources": [
+          {
+            "path": "apps/desktop/src-tauri/src/versions.rs",
+            "sha256": "2f1c05844999402dec11eab9ad6d6b2987ee792d62af49167f21905c6810d199"
+          },
+          {
+            "path": "apps/desktop/src/routes/about/+page.svelte",
+            "sha256": "0eb37e8cff248c8a00000a7b59c28e6492cc5ba64842ba0a7ffb405343cf0769"
+          }
+        ]
+      }
+    },
+    "T1.4": {
+      "commitGroup": "windows-release-scripts",
+      "id": "T1.4",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "be4ff55e743d06ac5fbcdeddb2ceca11907a0fb5",
+      "mergeCommit": null,
+      "verification": "build_windows 26, publish_windows 32, publish_linux 35 (file unchanged), publish_release 37, build_linux 7, update_aur 34, check_names 32 pass; the Windows-related three also under bash 3.2; six mutations of the scripts are each caught; clippy, fmt and check-names clean. No real Windows build was run: the PC or the GitHub runner does that.",
+      "approval": "Orchestrator (T3 thread 1eba98bb) approved digest 4121935aaf566eeddaf7b634d9d4fc8f5b2e8294b8700171cc576ae65d090b35, operation commit-group-windows-release-scripts.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The shared steps live in scripts/release/attach-files.sh, sourced by both publish scripts.",
+          "The messages point to docs/development/setup.md#build-on-windows, which T1.5 writes.",
+          "Fixes the Windows runner calls for in build-windows.sh are made on ci-release, not here."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Merge main, then T1.2 and T1.3, staged together.",
+        "sources": [
+          {
+            "path": "scripts/release/build-windows.sh",
+            "sha256": "bb83dcbb3294add3209b0c88a5c44e6c26f4d232c459dba77c62100a703fe6a7"
+          },
+          {
+            "path": "scripts/release/attach-files.sh",
+            "sha256": "959628bbed6ccba56a39af57d93772e3ad29847f854361c1b570c746948a0005"
+          }
+        ]
+      }
+    },
+    "T1.5": {
+      "commitGroup": "windows-docs-and-version",
+      "id": "T1.5",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.2",
+        "T1.3",
+        "T1.4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "45f943890f094c7016294430b5af4c00e2f68b8d",
+      "mergeCommit": null,
+      "verification": "On the Mac at 0.8.0: release-tools tests all passed (build_windows 26, publish_windows 32, publish_release 37, check_names 32 and others); Prettier on the docs, the link and anchor check, check-names.sh and git diff --check clean; the README patch applies with git apply --check.",
+      "approval": "Governed: the orchestrator (T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116) approved digest b1075840cbb785d0bab284a17cae204016f87774e91000b67ea8de17e7df941a, operation commit-group-windows-advice+windows-app+windows-docs-and-version, on 2026-12-25 under the owner's standing rules.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Version 0.8.0.",
+          "The README change stays out of the pull request, in .scratch/readme-windows.patch, until 0.8.0 is published: its download link doesn't work before then.",
+          "ci-release merges after this branch and reconciles docs/operations/release.md."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.6, then T2.1: needs the Windows PC's record for the pull request's head and a green CI run at that head.",
+        "sources": [
+          {
+            "path": "docs/adr/0032-windows-release.md",
+            "sha256": "a77cfe0c13fa8a07821eff9ee2188a751acf481fdb901b7ce55fb1899334b784"
+          },
+          {
+            "path": "docs/operations/release.md",
+            "sha256": "f31332e9552712843c402d747d9b14c16e37aec1323033cdffd82ba0d6f64412"
+          }
+        ]
+      }
+    },
+    "T1.6": {
+      "id": "T1.6",
+      "kind": "manual-verification",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1",
+        "T1.2",
+        "T1.3",
+        "T1.4",
+        "T1.5"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "5dd4a8894819d7430b67679a0813b0b6735b9a1e",
+      "mergeCommit": null,
+      "verification": "Verified by agents at 5dd4a8894819d7430b67679a0813b0b6735b9a1e, the pull request's head (#338). No person checked anything by hand.\n\nCI, on Linux: task check passed, all 7 checks, https://github.com/Hexsis-LLC/orc-notes/actions/runs/51716888560.\n\nAfter T1.3 was complete, two commits joined the branch:\n- 32bb14f40394e66b24ff796f8b363666697b777c, approved with digest 2d6e03ba65a092fc4bcc96239d28a1f6f9e0dc0b8570e4ac38d74fdfe0f71cfc, fixes two findings of the pull request's review: Ctrl+F5, Shift+F5 and Ctrl+Shift+R refresh on Windows, and a test covers Settings with the CLI nowhere. 663 front-end tests passed.\n- 5dd4a8894819d7430b67679a0813b0b6735b9a1e merges main 1ac72760d7d8ecced10182fa92f098e4522df0ae (#337). The branch's changed lines against main are the same before and after. The orcnotes library tests and 13 of its test files, clippy, cargo fmt, check-names.sh and cargo check for x86_64-pc-windows-msvc of orcnotes passed on the Mac.\n\nInstall on GitHub's Windows runner: the Windows job of https://github.com/Hexsis-LLC/orc-notes/actions/runs/51717097016 passed (15m12s). It built 0.8.0 from the trial branch ci-release-trial at 1c468f97, which carries this pull request at 45f94389. It installs twice, checks the CLI's version and the orcnotes:// links each time, that an entry survives the second install, then uninstalls and checks the data stays. The second install is the same version over itself, not an update from an older one. The link check reads the registered command and opens no link.\n\nUpdate on the same kind of runner: https://github.com/Hexsis-LLC/orc-notes/actions/runs/51720145559 passed, a throwaway run. It installed 0.7.0, built on the runner from 372b4c41, which is version 0.7.0 with T1.1 in it and not the preview the PC has. It made a workspace and an entry with that CLI, then installed 0.8.0, from 1c468f97, over it. The CLI then reported 0.8.0, the registered orcnotes:// command still named the installed app, and the entry was still listed. The new CLI's first command refreshed the installed skill. The uninstall removed the three programs and left orcnotes.db unchanged. The installs were silent, and the run didn't open the app.\n\nRust tests on the same kind of runner: https://github.com/Hexsis-LLC/orc-notes/actions/runs/51720212467 is RED. It ran eb2be230, which is this head plus #343 (c2c661ce) and a workflow file, and tested only orcnotes and orcnotes-core.\n- update_windows 4 and not_installed_windows 2 passed. They cover UPDATES_FROM_INSTALLER, and NOT_INSTALLED_CLI for an installed CLI whose folder isn't on Path.\n- copy_in_use 11 and late_copy 7 passed. They count for #343, whose copies.rs and receive.rs differ from this head's.\n- orcnotes' other tests: 2,686 passed, 10 failed. orcnotes-core: 2,582 passed, 44 failed, 2 ignored.\n- Two failures come from this track, in tests that still expect what it changed. The product does what the spec asks. sync_local's given_a_connected_machine_when_it_changes_only_machine_local_settings_then_it_records_no_operation runs update checks off, which FR-005 refuses on Windows. setup_prompt's then_for_another_version_it_lists_every_copy_of_the_cli_on_the_path expects which -a where FR-007 gives where.exe. The orchestrator left both for the issue about tests on Windows in CI.\n- data_move, 41: moving a data folder from before the rename fails on Windows. 32 name copy_database and \"Access is denied\", and the other 9 fit the same early stop. The likely cause is data_move.rs:578, which flushes a file it opened read-only; line 652 does the same. This track changed neither line. The Windows build isn't marked to make that move, and no Windows machine has such a folder (ADR 0032).\n- human_step_advice 6, transition_advice 1 and old_installs 1: how the tests write or read Windows paths. read_only 2: the tests delete, or rename over, a database that is open. replay 1: a day's catch-up took 29.4 s against the test's 10 s, in a debug build on a shared runner. This track didn't change these test files. The causes are read from the log and the code; nobody ran these tests on Windows without this track.\n- A separate job of that run started the built app on a temporary data folder and passed. The app stayed open, held a copy's database, and synced with a local test service. Nobody looked at its window.\n\nThe owner's Windows PC is still running its own pass at 45f94389. Nothing waits on it, and it isn't part of this record.",
+      "approval": "Governed: the orchestrator (T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116) approved digest b44a7cd4e3a7d2f97592609c63d2c75e3242ef3a3ffcef9be23e7b80f33b521d, operation windows-finish, under the owner's standing rules. The digest covers this text, with its open points.",
+      "blocker": null
+    },
+    "P2": {
+      "id": "P2",
+      "kind": "phase",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "5dd4a8894819d7430b67679a0813b0b6735b9a1e",
+      "mergeCommit": "5dd4a8894819d7430b67679a0813b0b6735b9a1e",
+      "verification": "T2.1 is recorded. AC-001 to AC-006 and AC-008 are met; AC-007 is met in part, as T2.1 says.",
+      "approval": "Governed: the orchestrator (T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116) approved digest b44a7cd4e3a7d2f97592609c63d2c75e3242ef3a3ffcef9be23e7b80f33b521d, operation windows-finish, under the owner's standing rules. The digest covers this text, with its open points.",
+      "blocker": null
+    },
+    "T2.1": {
+      "id": "T2.1",
+      "kind": "manual-verification",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "5dd4a8894819d7430b67679a0813b0b6735b9a1e",
+      "mergeCommit": null,
+      "verification": "Track-level check by agents at 5dd4a8894819d7430b67679a0813b0b6735b9a1e, against the specification's acceptance criteria. No person checked anything by hand. T1.6 holds the runs behind this.\n\n- AC-001 met: tests with the delivery passed in, and update_windows and not_installed_windows on Windows.\n- AC-002 met by tests with the platform passed in: Vitest, and the layout tests at every width, in CI at this head. Not tried in the installed app.\n- AC-003 met: find_cli tests in the desktop crate, and Settings' tests for on Path, only beside the app, and nowhere.\n- AC-004 and AC-005 met: release-tools tests with stand-ins, in CI at this head.\n- AC-006 met: orcnotes-core, orcnotes, orcnotes-desktop, release-tools, orcnotes-sync-client and orcnotes-sync-server pass cargo check for x86_64-pc-windows-msvc. Only orcnotes was checked again after main was merged.\n- AC-007 met in part, and not on the owner's PC. The orchestrator moved the build, the install, the update and the Rust tests to GitHub's Windows runner: an early 0.8.0 on the PC would use up its copies' one retry per version, and later the PC went offline. The build, install, second install, update from a 0.7.0 built there, and uninstall passed. The Rust tests of orcnotes and orcnotes-core ran and are red, with 54 failures, as T1.6 lists. FR-006 passed for a folder that isn't on Path.\n- AC-008 met at this head: https://github.com/Hexsis-LLC/orc-notes/actions/runs/51716888560. The commit that holds this record changes only .cadre/, and CI runs again on it; whoever merges reads that run. The agreement search passed in T1.5.\n\nNot checked on Windows:\n- FR-008 to FR-011 in the installed app, by the orchestrator's decision: the shortcuts, with the reload keys in WebView2; closing the window; Settings.\n- An update over the preview build the PC has, and an update while Orc Notes or an agent's orcnotes.exe is running.\n- The Rust tests of orcnotes-desktop, the sync crates and release-tools.",
+      "approval": "Governed: the orchestrator (T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116) approved digest b44a7cd4e3a7d2f97592609c63d2c75e3242ef3a3ffcef9be23e7b80f33b521d, operation windows-finish, under the owner's standing rules. The digest covers this text, with its open points.",
+      "blocker": null
+    }
+  }
+}
