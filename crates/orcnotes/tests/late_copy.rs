@@ -78,6 +78,7 @@ mod given_a_writer_that_deleted_a_workspace_with_friction_after_it_connected {
         let synced = late.json(&["sync", "now"]);
 
         assert_eq!(stops(&synced), Vec::<String>::new());
+        assert_eq!(recorded_friction(&copy_of(&late, &mac)).len(), 1);
     }
 }
 
@@ -151,6 +152,24 @@ mod given_two_copies_an_earlier_version_stopped_that_name_each_others_instructio
     #[test]
     fn when_the_machine_syncs_now_then_each_copy_holds_its_machines_last_line() {
         let (_service, both, late) = setup();
+
+        late.ok(&["sync", "now"]);
+
+        assert_eq!(
+            both.map(|machine| last_line(&copy_of(&late, &machine))),
+            ["Under the other's."; 2]
+        );
+    }
+
+    /// The first can't be written, as on a failing disk: neither rebuilt nor
+    /// stopped again.
+    #[test]
+    fn when_one_cant_be_written_during_a_rebuild_then_the_next_sync_now_rebuilds_both() {
+        let (_service, both, late) = setup();
+        let blocked = block_the_first_copy(&late, &both);
+        let failed = late.run(&["sync", "now"]);
+        assert_ne!(failed.code, 0, "{failed:?}");
+        std::fs::remove_dir(blocked).unwrap();
 
         late.ok(&["sync", "now"]);
 
@@ -307,6 +326,21 @@ fn stop_at_the_start(late: &Env, machine: &Machine) {
             [copies::STOPPED, &stopped.to_string()],
         )
         .unwrap();
+}
+
+/// Keeps `late` from writing the copy it rebuilds first, one an interrupted
+/// rebuild left with only its marker: a folder stands where SQLite's journal
+/// goes. Returns that folder.
+fn block_the_first_copy(late: &Env, machines: &[Machine; 2]) -> std::path::PathBuf {
+    let dir = copies::copy_dir(&late.data, &machines[0].uid);
+    let database = dir.join(orcnotes_core::store::DATABASE_FILE);
+    for suffix in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(format!("{}{suffix}", database.display()));
+    }
+    std::fs::write(dir.join(copies::REBUILDING), "").unwrap();
+    let journal = std::path::PathBuf::from(format!("{}-journal", database.display()));
+    std::fs::create_dir(&journal).unwrap();
+    journal
 }
 
 /// Why each stopped copy a `sync now` lists stopped.

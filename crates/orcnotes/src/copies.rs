@@ -1698,7 +1698,7 @@ pub(crate) fn held_parts(conn: &rusqlite::Connection, of: &str) -> Result<Vec<He
 /// Pulls again the operations of each copy waiting to (workspace-delete
 /// FR-011): with its `apply.lock` held, its cursor goes back to just before
 /// the first part it dropped, and every operation of its machine the
-/// service holds after that is applied in order, as `rebuild_copy` applies
+/// service holds after that is applied in order, as `rebuild_copies` applies
 /// them from the first. Operations it had already applied come before
 /// that point, so none applies twice. Returns what it pulled.
 ///
@@ -2137,8 +2137,10 @@ fn try_delete_again(dir: &Path, copy: &Stopped) -> Result<()> {
 /// Clears the copies in `rebuilds` and rebuilds them together from the
 /// service's first operation. Each one's rebuilding marker holds its stop
 /// throughout, so a process that ends part-way leaves markers the next
-/// [`restart_stopped`] resumes from; they go once every copy is whole or
-/// stopped again.
+/// [`restart_stopped`] resumes from. A marker goes once its copy is whole or
+/// stopped again; one whose stop can't be written, as on a full disk, keeps
+/// it, so that copy is resumed too rather than left part-built with nothing
+/// to say so (review of PR #337).
 fn rebuild_locked(
     files: &orcnotes_core::sync::settings::Files,
     timeouts: orcnotes_sync_client::Timeouts,
@@ -2147,29 +2149,48 @@ fn rebuild_locked(
     if rebuilds.is_empty() {
         return Ok(());
     }
-    let mut markers = Vec::new();
-    for Rebuild { dir, stop, .. } in rebuilds {
-        // Readers leave the copy out while it's rebuilt (sync-service
-        // FR-026). The marker is written whole or not at all: a process that
-        // ends while writing it leaves no half-written one (review of #132,
-        // L-a).
-        let partial = dir.join(format!("{REBUILDING}.partial"));
-        std::fs::write(&partial, serde_json::to_string(stop)?)?;
-        std::fs::rename(&partial, dir.join(REBUILDING))?;
-        markers.push(Rebuilt(dir.join(REBUILDING)));
-    }
+    mark_rebuilding(rebuilds)?;
     let rebuilt = rebuilds
         .iter()
         .try_for_each(clear_copy)
         .and_then(|()| rebuild_copies(files, timeouts, rebuilds));
-    if rebuilt.is_err() {
+    for Rebuild { dir, stop, .. } in rebuilds {
         // Stopped again as they were, so the next Sync now tries again
         // rather than applying later operations into a part-built copy.
-        for Rebuild { dir, stop, .. } in rebuilds {
-            write_stopped(dir, stop)?;
+        if rebuilt.is_ok() || write_stopped(dir, stop).is_ok() {
+            let _ = std::fs::remove_file(dir.join(REBUILDING));
         }
     }
     rebuilt
+}
+
+/// Writes each copy's rebuilding marker, holding its stop. When one can't be
+/// written, those this call added go again, their copies untouched, and one
+/// an interrupted rebuild left stays, the only sign that its copy isn't
+/// whole.
+fn mark_rebuilding(rebuilds: &[Rebuild]) -> Result<()> {
+    let mut added = Vec::new();
+    let marked = rebuilds.iter().try_for_each(|Rebuild { dir, stop, .. }| {
+        // Readers leave the copy out while it's rebuilt (sync-service
+        // FR-026). The marker is written whole or not at all: a process that
+        // ends while writing it leaves no half-written one (review of #132,
+        // L-a).
+        let marker = dir.join(REBUILDING);
+        let left = marker.exists();
+        let partial = dir.join(format!("{REBUILDING}.partial"));
+        std::fs::write(&partial, serde_json::to_string(stop)?)?;
+        std::fs::rename(&partial, &marker)?;
+        if !left {
+            added.push(marker);
+        }
+        Ok(())
+    });
+    if marked.is_err() {
+        for marker in added {
+            let _ = std::fs::remove_file(marker);
+        }
+    }
+    marked
 }
 
 /// Removes the copy's database, for its rebuild.
@@ -2196,16 +2217,6 @@ fn clear_copy(Rebuild { dir, stop, .. }: &Rebuild) -> Result<()> {
         })?;
     }
     Ok(())
-}
-
-/// Removes a copy's rebuilding marker when the rebuild ends, however it
-/// ends.
-struct Rebuilt(PathBuf);
-
-impl Drop for Rebuilt {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-    }
 }
 
 /// Applies every operation the service holds of the machines of `rebuilds`
