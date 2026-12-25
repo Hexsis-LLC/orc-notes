@@ -97,6 +97,9 @@ orcnotes session start check --harness claude-code --workspace "$workspace" >/de
 orcnotes instructions ack i1 --session check --workspace "$workspace" >/dev/null
 orcnotes entry add "$title" --workflow work --status todo --next-step "Look for it" \
   --next-by agent --session check --workspace "$workspace" >/dev/null
+# The first write opens a checkpoint, which holds the next one until it's
+# settled.
+orcnotes checkpoint settle c1.1 --outcome none --session check --workspace "$workspace" >/dev/null
 
 # Fails unless the data folder and what it holds are there.
 entry_is_kept() {
