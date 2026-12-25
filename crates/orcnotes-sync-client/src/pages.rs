@@ -82,9 +82,12 @@ impl Pages {
                 };
             }
         };
-        let grown = GROWTH as u32;
-        if answer.bytes.saturating_mul(GROWTH) <= ANSWER_BYTES
-            && started.elapsed().saturating_mul(grown) <= client.timeouts.whole
+        // Only the answer's arrival takes longer for a larger page: connecting
+        // and the wait for it to begin don't.
+        let took = started.elapsed();
+        let larger = took + answer.arrived.took.saturating_mul(GROWTH as u32 - 1);
+        if answer.arrived.bytes.saturating_mul(GROWTH) <= ANSWER_BYTES
+            && larger <= client.timeouts.whole.saturating_sub(took)
         {
             self.size = asked.saturating_mul(GROWTH).min(PAGE);
         }

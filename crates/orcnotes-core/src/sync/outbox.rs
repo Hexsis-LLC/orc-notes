@@ -476,15 +476,31 @@ pub(crate) fn chunks(text: &str, limit: usize) -> Vec<String> {
     pieces
 }
 
+/// The highest `machine_seq` of the machine `machine`'s sent operations, 0
+/// when none is.
+pub fn highest_sent(conn: &Connection, machine: &str) -> Result<i64> {
+    Ok(conn.query_row(
+        "SELECT IFNULL(MAX(machine_seq), 0) FROM sync_outbox
+          WHERE machine = ?1 AND sent_at IS NOT NULL",
+        [machine],
+        |row| row.get(0),
+    )?)
+}
+
 /// Marks the machine `machine`'s operations from `machine_seq` `from` on
 /// unsent again, so they're sent again: the service lost them, as when it
 /// was restored from an earlier backup, and answered that it expects `from`
 /// next (review B M2 of PR #101). Returns how many it marked.
 pub fn resend_from(tx: &Connection, machine: &str, from: i64) -> Result<usize> {
+    resend_between(tx, machine, from, i64::MAX)
+}
+
+/// [`resend_from`], up to the `machine_seq` `last`.
+pub fn resend_between(tx: &Connection, machine: &str, from: i64, last: i64) -> Result<usize> {
     let marked = tx.execute(
         "UPDATE sync_outbox SET sent_at = NULL, seq = NULL
-          WHERE machine = ?1 AND machine_seq >= ?2 AND sent_at IS NOT NULL",
-        rusqlite::params![machine, from],
+          WHERE machine = ?1 AND machine_seq BETWEEN ?2 AND ?3 AND sent_at IS NOT NULL",
+        rusqlite::params![machine, from, last],
     )?;
     if marked > 0 {
         crate::sync::full_copy::unconfirm(tx, machine)?;

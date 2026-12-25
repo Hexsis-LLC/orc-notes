@@ -622,8 +622,8 @@ export type OldChanges =
 			/** The service's refusal. */
 			code: string;
 			message: string;
-			/** When this machine tries again with a new copy. */
-			again_at: string;
+			/** When this machine tries again with a new copy; null once that has passed, so at the next sync. */
+			again_at: string | null;
 			why: string;
 			way_out: string;
 	  };

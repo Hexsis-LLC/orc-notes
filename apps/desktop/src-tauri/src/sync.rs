@@ -565,16 +565,20 @@ impl SyncWorker {
     /// Takes in what the service's `hello` says: sends again what the
     /// service lost, as after a restore from a backup (review round 2), and
     /// keeps its list of machines, for the CLI too (review round 2 of
-    /// PR #142, M1).
+    /// PR #142, M1). `sent_before` is what this machine had sent before it
+    /// asked for that `hello`.
     fn take_hello(
         &self,
         files: &Files,
         connection: &Connection,
         hello: Hello,
+        sent_before: i64,
         on_change: &dyn Fn(),
     ) {
         let lost = match hello.machine.machine_seq {
-            Some(service_seq) => orcnotes_sync_client::send::resend_lost(files, service_seq),
+            Some(service_seq) => {
+                orcnotes_sync_client::send::resend_lost(files, service_seq, sent_before)
+            }
             // A service before it said, such as 0.4.0.
             None => Ok(0),
         };
@@ -717,8 +721,10 @@ impl SyncWorker {
         // names each machine whose work the catch-up brings, and what the
         // service lost is sent again, as `sync now` does. The stream's hello
         // does both again.
+        let highest_sent = || orcnotes_sync_client::send::highest_sent(&files).unwrap_or(0);
+        let sent_before = highest_sent();
         match client.hello(token) {
-            Ok(hello) => self.take_hello(&files, connection, hello, on_change),
+            Ok(hello) => self.take_hello(&files, connection, hello, sent_before, on_change),
             Err(failure) => crate::applog::line(format!(
                 "sync: couldn't read the machines the service lists before catching up: {failure}"
             )),
@@ -775,6 +781,7 @@ impl SyncWorker {
             }
         }
         let cursor = copies::cursor(dir).unwrap_or(0);
+        let sent_before = highest_sent();
         let mut events = match stream::open_after(
             url,
             token,
@@ -830,7 +837,7 @@ impl SyncWorker {
                             // thread of its own so the stream and sends go on
                             // (issue #114, review of PR #129).
                             self.restart_stopped_copies(dir);
-                            self.take_hello(&files, connection, hello, on_change);
+                            self.take_hello(&files, connection, hello, sent_before, on_change);
                         }
                         send_queued();
                         report();

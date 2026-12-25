@@ -132,6 +132,47 @@ mod given_two_processes_in_one_round {
     }
 }
 
+/// The app read what the service holds of this machine, then a `sync now`
+/// sent more and had some of it dropped before the app acted on it.
+mod given_a_hello_older_than_a_round {
+    use super::*;
+    use orcnotes_core::sync::settings::Files;
+    use orcnotes_sync_client::{Client, INTERACTIVE, ServiceUrl, send};
+
+    /// `sync now` runs as `round` does between the hello and its use.
+    fn act(round: impl FnOnce(&Machine)) -> Machine {
+        let (service, mac, _) = enough_changes("0.10.0");
+        let files = Files::in_dir(&mac.env.data);
+        let sent_before = send::highest_sent(&files).unwrap();
+        let url = ServiceUrl::parse(&service.url()).unwrap();
+        let token = files.token().unwrap().unwrap();
+        let hello = Client::new(&url, INTERACTIVE).hello(&token).unwrap();
+        mac.repeat_a_line(20);
+        round(&mac);
+
+        let held = hello.machine.machine_seq.unwrap();
+        send::resend_lost(&files, held, sent_before).unwrap();
+        mac.env.run(&["sync", "now"]);
+        mac
+    }
+
+    fn assert_nothing_waits(mac: &Machine) {
+        assert!(ask(mac, "SELECT SUM(sent_at IS NULL) = 0 FROM sync_outbox"));
+    }
+
+    #[test]
+    fn when_it_is_used_once_the_service_dropped_them_then_the_next_sync_leaves_nothing_waiting() {
+        assert_nothing_waits(&act(|mac| mac.end_at("round:dropped")));
+    }
+
+    #[test]
+    fn when_it_is_used_once_the_round_is_done_then_the_next_sync_leaves_nothing_waiting() {
+        assert_nothing_waits(&act(|mac| {
+            mac.sync();
+        }));
+    }
+}
+
 /// AC-004.
 mod given_a_service_restored_from_a_backup {
     use super::*;
@@ -174,6 +215,30 @@ mod given_a_service_restored_from_a_backup {
         let (service, ..) = made_before_the_copy();
         let left = "SELECT COUNT(*) FROM operations WHERE kind = 'log.add'";
         assert_eq!(number(&service, left), 0);
+    }
+
+    /// The mac has emptied its first machine share by then, and sends it again
+    /// so, with nothing in it.
+    #[test]
+    fn when_it_was_made_before_two_rounds_then_a_new_machine_ends_with_the_same_work() {
+        let (service, mac, _) = enough_changes("0.10.0");
+        let backup = mac.env.root.path().join("service.db");
+        service.back_up(&backup);
+        mac.sync();
+        mac.repeat_a_line(2_000);
+        mac.hand_over(&service);
+        mac.a_day_later();
+        reports(&service, "0.10.0");
+        mac.sync();
+        let shares = "SELECT COUNT(*) = 1 FROM sync_outbox WHERE kind = 'machine.snapshot'";
+        assert!(ask(&mac, shares), "the first share isn't emptied");
+        service.restore(&backup);
+        reports(&service, "0.10.0");
+        mac.sync();
+        let new = Machine::reading(&service, "new");
+        new.sync();
+
+        assert_same(&new.work_of(&mac), &mac.work());
     }
 
     /// One made once the copy was sent, before the ask.

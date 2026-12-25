@@ -1,6 +1,7 @@
 //! A machine's full copies of its workspaces and its machine share, recorded
 //! as it records them on connecting, and its ask to drop what they replace
-//! (prune-old-work FR-001): no command does either yet.
+//! (prune-old-work FR-001). `sync now` does both itself when a round is due;
+//! here a test does each when it wants to, however few the changes.
 
 use super::Env;
 use orcnotes_core::sync::operation::{

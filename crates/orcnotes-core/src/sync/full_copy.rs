@@ -103,13 +103,15 @@ pub fn gate(connection: &Connection) -> Gate {
 }
 
 /// What this machine knows about its full copies, under [`state_key`].
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 struct State {
     /// When the last round was recorded.
     recorded_at: Option<String>,
-    /// This machine's `machine_seq` at the end of the last round.
-    counter: i64,
+    /// The lowest `machine_seq` at which some workspace can have enough
+    /// changes to start a round: until this machine's reaches it, nothing is
+    /// counted.
+    count_at: i64,
     /// The operation of the latest machine share.
     share: Option<String>,
     /// Each workspace's global ID, and the operation of its latest copy.
@@ -123,7 +125,7 @@ struct State {
     emptied: Vec<Emptied>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct Refused {
     code: String,
     message: String,
@@ -131,7 +133,7 @@ struct Refused {
 
 /// The operations emptied `at`: those before each `machine_seq`, by the
 /// workspace they name, or `None` for those naming none.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct Emptied {
     at: String,
     before: Vec<(Option<String>, i64)>,
@@ -232,6 +234,9 @@ struct Counted {
     join: BTreeSet<String>,
     /// Where each workspace's last full copy ends.
     copied: BTreeMap<String, i64>,
+    /// The `State::count_at` this count gives, or `None` when nothing was
+    /// counted.
+    count_at: Option<i64>,
 }
 
 fn count(conn: &Database, machine: &str, state: &State) -> Result<Counted> {
@@ -245,9 +250,9 @@ fn count(conn: &Database, machine: &str, state: &State) -> Result<Counted> {
         start: BTreeSet::new(),
         join: BTreeSet::new(),
         copied,
+        count_at: None,
     };
-    // Most looks end here. A workspace the last round left out had fewer than
-    // `JOINS_A_ROUND` changes then, so it can't have enough to start one yet.
+    // Most looks end here.
     let counter: i64 = conn
         .query_row(
             "SELECT CAST(value AS INTEGER) FROM sync_state WHERE key = ?1",
@@ -256,8 +261,7 @@ fn count(conn: &Database, machine: &str, state: &State) -> Result<Counted> {
         )
         .optional()?
         .unwrap_or(0);
-    if counter - state.counter < (STARTS_A_ROUND - JOINS_A_ROUND) as i64 && state.refused.is_none()
-    {
+    if counter < state.count_at.max(STARTS_A_ROUND as i64) && state.refused.is_none() {
         return Ok(counted);
     }
     let mut changes: BTreeMap<String, u64> = BTreeMap::new();
@@ -280,10 +284,10 @@ fn count(conn: &Database, machine: &str, state: &State) -> Result<Counted> {
         }
     }
     let own = own_workspaces(conn)?;
+    changes.retain(|gid, _| own.contains_key(gid));
+    let most = changes.values().copied().max().unwrap_or(0);
+    counted.count_at = Some(counter + STARTS_A_ROUND.saturating_sub(most) as i64);
     for (gid, count) in changes {
-        if !own.contains_key(&gid) {
-            continue;
-        }
         if count >= STARTS_A_ROUND {
             counted.start.insert(gid.clone());
         }
@@ -295,14 +299,14 @@ fn count(conn: &Database, machine: &str, state: &State) -> Result<Counted> {
 }
 
 /// The workspaces a round would copy now, by global ID; none when no round
-/// is due.
-fn due(conn: &Database, machine: &str) -> Result<BTreeSet<String>> {
-    let state = read_state(conn, machine)?;
+/// is due, and then `state` holds what this look settled.
+fn due(conn: &Database, machine: &str, state: &mut State) -> Result<BTreeSet<String>> {
     if within(state.recorded_at.as_deref(), ROUND_EVERY) {
         return Ok(BTreeSet::new());
     }
-    let counted = count(conn, machine, &state)?;
+    let counted = count(conn, machine, state)?;
     if counted.start.is_empty() && state.refused.is_none() {
+        state.count_at = counted.count_at.unwrap_or(state.count_at);
         return Ok(BTreeSet::new());
     }
     let own = own_workspaces(conn)?;
@@ -334,6 +338,12 @@ fn due(conn: &Database, machine: &str) -> Result<BTreeSet<String>> {
         copying.extend(made);
     }
     copying.retain(|gid| own.contains_key(gid));
+    // Every workspace the refused round copied is gone, and no other has
+    // enough changes to join one: nothing is left to try again.
+    if copying.is_empty() {
+        state.refused = None;
+        state.share = None;
+    }
     Ok(copying)
 }
 
@@ -423,7 +433,12 @@ pub fn record_due(store: &mut Store, connection: &Connection) -> Result<Option<u
         return Ok(None);
     }
     let machine = &connection.machine.id;
-    if store.read(|conn| due(conn, machine))?.is_empty() {
+    let nothing_new = store.read(|conn| {
+        let before = read_state(conn, machine)?;
+        let mut state = before.clone();
+        Ok(due(conn, machine, &mut state)?.is_empty() && state == before)
+    })?;
+    if nothing_new {
         return Ok(None);
     }
     let writer = settings::writer_of(connection);
@@ -432,11 +447,13 @@ pub fn record_due(store: &mut Store, connection: &Connection) -> Result<Option<u
     // Another process may have recorded it since, so it's judged again under
     // the write lock.
     let recorded = store.write(|tx| {
-        let copying = due(tx, machine)?;
+        let mut state = read_state(tx, machine)?;
+        let copying = due(tx, machine, &mut state)?;
         if copying.is_empty() {
+            write_state(tx, machine, &state)?;
             return Ok(None);
         }
-        record(tx, &writer, &copying)?;
+        record(tx, &writer, &copying, state)?;
         Ok(Some(copying.len()))
     });
     store.set_writer(before);
@@ -446,10 +463,14 @@ pub fn record_due(store: &mut Store, connection: &Connection) -> Result<Option<u
 /// Records the machine share, then a full copy of each workspace in
 /// `copying`, then where each is and what it's linked to, which a copy
 /// doesn't carry.
-fn record(tx: &Database, writer: &scope::Writer, copying: &BTreeSet<String>) -> Result<()> {
+fn record(
+    tx: &Database,
+    writer: &scope::Writer,
+    copying: &BTreeSet<String>,
+    mut state: State,
+) -> Result<()> {
     let machine = &writer.this.gid;
     let own = own_workspaces(tx)?;
-    let mut state = read_state(tx, machine)?;
     // Each is split as soon as it's recorded, so the ones after it are never
     // renumbered.
     let share = scope::new_gid();
@@ -472,11 +493,13 @@ fn record(tx: &Database, writer: &scope::Writer, copying: &BTreeSet<String>) -> 
     }
     locate::record_unlocated(tx)?;
     group::record_unsent(tx)?;
-    state.counter = tx.query_row(
+    let counter: i64 = tx.query_row(
         "SELECT MAX(machine_seq) FROM sync_outbox WHERE machine = ?1",
         [machine],
         |row| row.get(0),
     )?;
+    // Each workspace this round leaves out has fewer than `JOINS_A_ROUND`.
+    state.count_at = counter + (STARTS_A_ROUND - JOINS_A_ROUND) as i64;
     state.copies.retain(|gid, _| own.contains_key(gid));
     state.recorded_at = Some(crate::clock::now());
     state.confirmed_at = None;
@@ -552,7 +575,9 @@ impl Ask {
 /// The ask that is due now: the last round is sent whole, the service hasn't
 /// confirmed it for a day, and the gate is open. It names the latest copy of
 /// every workspace still here, since a workspace's sessions may have changed
-/// what the share replaces before an earlier round (ADR 0017).
+/// what the share replaces before an earlier round (ADR 0017). A workspace's
+/// delete goes first: until the service has it, it still holds that workspace's
+/// changes, and refuses an ask that leaves its copy out.
 pub fn next_ask(conn: &Database, connection: &Connection) -> Result<Option<Ask>> {
     if gate(connection) != Gate::Open {
         return Ok(None);
@@ -563,6 +588,15 @@ pub fn next_ask(conn: &Database, connection: &Connection) -> Result<Option<Ask>>
         return Ok(None);
     };
     if state.refused.is_some() || within(state.confirmed_at.as_deref(), ROUND_EVERY) {
+        return Ok(None);
+    }
+    let deleting: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sync_outbox
+                         WHERE machine = ?1 AND kind = 'workspace.delete' AND sent_at IS NULL)",
+        [machine],
+        |row| row.get(0),
+    )?;
+    if deleting {
         return Ok(None);
     }
     let Some(shared) = range(conn, &share)? else {
@@ -685,11 +719,15 @@ fn empty(tx: &Database, id: i64) -> Result<()> {
     Ok(())
 }
 
-/// Deletes the rows emptied 30 days ago or longer.
+/// Deletes the rows emptied 30 days ago or longer. A time ahead of the clock,
+/// which was set back since, counts as just now, so they stay.
 fn delete_emptied(tx: &Database, machine: &str, state: &mut State) -> Result<()> {
-    let (kept, old): (Vec<_>, Vec<_>) = std::mem::take(&mut state.emptied)
-        .into_iter()
-        .partition(|emptied| within(Some(&emptied.at), EMPTIED_KEPT));
+    let (kept, old): (Vec<_>, Vec<_>) =
+        std::mem::take(&mut state.emptied)
+            .into_iter()
+            .partition(|emptied| {
+                crate::clock::seconds_since(&emptied.at).is_none_or(|since| since < EMPTIED_KEPT)
+            });
     state.emptied = kept;
     for (workspace, before) in old.iter().flat_map(|emptied| &emptied.before) {
         tx.execute(
@@ -745,11 +783,13 @@ pub enum HeldBack {
     Machines { machines: Vec<Behind> },
     /// The service doesn't drop replaced changes.
     Service,
-    /// The service refused, and a new round is due at `again_at`.
+    /// The service refused, and a new round is due at `again_at`, or at the
+    /// next sync when there's none: a daily repeat is refused long after its
+    /// round.
     Refused {
         code: String,
         message: String,
-        again_at: String,
+        again_at: Option<String>,
     },
 }
 
@@ -765,8 +805,9 @@ pub fn held_back(conn: &Database, connection: &Connection) -> Result<Option<Held
             return Ok(Some(HeldBack::Refused {
                 code: refused.code.clone(),
                 message: refused.message.clone(),
-                again_at: crate::clock::later(recorded_at, ROUND_EVERY)
-                    .unwrap_or_else(|| recorded_at.clone()),
+                again_at: within(Some(recorded_at), ROUND_EVERY)
+                    .then(|| crate::clock::later(recorded_at, ROUND_EVERY))
+                    .flatten(),
             }));
         }
         (Gate::Open | Gate::Unknown, ..) => return Ok(None),
@@ -848,8 +889,11 @@ impl HeldBack {
             }
             HeldBack::Service => None,
             HeldBack::Refused { again_at, .. } => Some(format!(
-                "Nothing is lost. This machine tries again with a new copy after {}.",
-                again(again_at)
+                "Nothing is lost. This machine tries again with a new copy {}.",
+                again_at.as_deref().map_or_else(
+                    || "at the next sync".to_owned(),
+                    |at| format!("after {}", again(at))
+                )
             )),
         }
     }

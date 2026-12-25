@@ -1000,6 +1000,27 @@ describe('Given old changes the service refused to drop', () => {
 	});
 });
 
+describe('Given a refusal whose time to try again has passed', () => {
+	const way_out = 'Nothing is lost. This machine tries again with a new copy at the next sync.';
+
+	beforeEach(() =>
+		showHeldBack({
+			reason: 'refused',
+			code: 'REPLACED_MISMATCH',
+			message: "That isn't one full copy.",
+			again_at: null,
+			why: "The sync service refused to drop old changes (REPLACED_MISMATCH: That isn't one full copy).",
+			way_out
+		})
+	);
+
+	afterEach(() => clearMocks());
+
+	it('Then it says this machine tries again at the next sync', () => {
+		expect(screen.getByText(way_out)).toBeTruthy();
+	});
+});
+
 describe('Given nothing that keeps old changes on the service', () => {
 	afterEach(() => clearMocks());
 

@@ -175,9 +175,9 @@ fn start_worker(state: &AppState) {
     state.sync().spawn(state.dir(), || {});
 }
 
-/// Waits up to ten seconds for `done`.
+/// Waits up to a minute for `done`: a round took 7 seconds on a busy runner.
 fn eventually(done: impl Fn() -> bool) -> bool {
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(60);
     while !done() {
         if Instant::now() > deadline {
             return false;

@@ -72,9 +72,9 @@ fn point_at(env: &Env, url: &str) {
 }
 
 /// A listener in front of `service` that passes on the first `limit`
-/// connections it takes and holds every later one open, never answering.
-/// Returns its URL, the limit, which a test may raise, and how many
-/// connections it took.
+/// requests it takes, over however many connections, and never answers a later
+/// one. Returns its URL, the limit, which a test may raise, and how many
+/// requests it took.
 fn answers_at_most(
     service: &SyncService,
     limit: usize,
@@ -86,16 +86,25 @@ fn answers_at_most(
     let taken = Arc::new(AtomicUsize::new(0));
     let (allowed, count) = (Arc::clone(&limit), Arc::clone(&taken));
     std::thread::spawn(move || {
-        let mut held = Vec::new();
-        for stream in listener.incoming().flatten() {
-            let n = count.fetch_add(1, Ordering::SeqCst);
-            if n >= allowed.load(Ordering::SeqCst) {
-                held.push(stream);
-                continue;
-            }
-            let server = TcpStream::connect(&upstream).unwrap();
-            pipe(stream.try_clone().unwrap(), server.try_clone().unwrap());
-            pipe(server, stream);
+        for mut stream in listener.incoming().flatten() {
+            let mut server = TcpStream::connect(&upstream).unwrap();
+            pipe(server.try_clone().unwrap(), stream.try_clone().unwrap());
+            let (allowed, count) = (Arc::clone(&allowed), Arc::clone(&count));
+            std::thread::spawn(move || {
+                let mut buffer = [0; 16 * 1024];
+                let mut held = false;
+                while let Ok(n) = stream.read(&mut buffer) {
+                    // The client sends each request's head in one write.
+                    if buffer[..n].windows(11).any(|text| text == b" HTTP/1.1\r\n") {
+                        held =
+                            count.fetch_add(1, Ordering::SeqCst) >= allowed.load(Ordering::SeqCst);
+                    }
+                    if n == 0 || !held && server.write_all(&buffer[..n]).is_err() {
+                        break;
+                    }
+                }
+                let _ = server.shutdown(std::net::Shutdown::Write);
+            });
         }
     });
     (url, limit, taken)
@@ -116,6 +125,26 @@ fn carries_at_most(service: &SyncService, bytes: u64) -> String {
                 let _ = std::io::copy(&mut server.take(bytes), &mut stream);
                 stream
             }));
+        }
+    });
+    url
+}
+
+/// A listener in front of `service` on a line that is slow to respond: each
+/// new connection takes `delay` before it carries anything. Returns its URL.
+fn connects_after(service: &SyncService, delay: Duration) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let upstream = service.url().trim_start_matches("http://").to_owned();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let upstream = upstream.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(delay);
+                let server = TcpStream::connect(upstream).unwrap();
+                pipe(stream.try_clone().unwrap(), server.try_clone().unwrap());
+                pipe(server, stream);
+            });
         }
     });
     url
@@ -260,6 +289,25 @@ mod given_a_line_too_slow_for_a_whole_page {
         bx.ok(&["--machine", "mac", "--workspace", "repo", "log"]);
 
         assert!(cursor(&bx) > before);
+    }
+}
+
+/// 300 of the box's own operations at the service, on a line whose
+/// connections each take as long as one over TLS at a 90 ms round trip.
+mod given_a_line_slow_to_connect {
+    use super::*;
+
+    #[test]
+    fn when_the_box_reads_then_it_fetches_more_than_a_few_small_pages() {
+        let (service, _mac, bx) = setup();
+        let before = cursor(&bx);
+        add_own_operations(&service, &bx, 300);
+        point_at(&bx, &connects_after(&service, Duration::from_millis(270)));
+
+        bx.ok(&["--machine", "mac", "--workspace", "repo", "log"]);
+
+        let fetched = cursor(&bx) - before;
+        assert!(fetched > 80, "{fetched}");
     }
 }
 

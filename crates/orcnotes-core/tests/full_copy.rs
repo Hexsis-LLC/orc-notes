@@ -65,7 +65,9 @@ mod given_a_small_workspace_beside_one_that_starts_a_round {
     #[test]
     fn when_no_workspace_starts_a_round_then_it_waits() {
         let mut test = sender();
+        add_workspace(&mut test, "small", &InitSource::Empty);
         change(&mut test, "test", STARTS_A_ROUND - 1);
+        change(&mut test, "small", JOINS_A_ROUND);
 
         assert_eq!(round(&mut test), None);
     }
@@ -117,6 +119,44 @@ mod given_changes_that_a_round_already_copied {
         age(&mut test, "$.recorded_at", DAY);
 
         assert_eq!(round(&mut test), Some(1));
+    }
+}
+
+/// The app looks every 15 seconds, and a look reads the whole outbox.
+mod given_changes_enough_for_a_round_only_together {
+    use super::*;
+
+    const HALF: u64 = STARTS_A_ROUND / 2;
+
+    /// Two workspaces with half of a round's changes each, looked at once.
+    fn looked_at() -> TestWorkspace {
+        let mut test = sender();
+        add_workspace(&mut test, "small", &InitSource::Empty);
+        change(&mut test, "test", HALF);
+        change(&mut test, "small", HALF);
+        assert_eq!(round(&mut test), None);
+        test
+    }
+
+    /// They'd be enough if they were counted.
+    #[test]
+    fn when_neither_can_have_reached_the_limit_since_then_they_are_not_counted_again() {
+        let mut test = looked_at();
+        let (small, large) = (gid(&mut test, "small"), gid(&mut test, "test"));
+        test.write(|tx| {
+            let moved = "UPDATE sync_outbox SET workspace = ?2 WHERE workspace = ?1";
+            Ok(tx.execute(moved, [small, large])?)
+        });
+
+        assert_eq!(round(&mut test), None);
+    }
+
+    #[test]
+    fn when_one_reaches_the_limit_then_a_round_is_recorded() {
+        let mut test = looked_at();
+        change(&mut test, "test", HALF);
+
+        assert_eq!(round(&mut test), Some(2));
     }
 }
 
@@ -387,6 +427,18 @@ mod given_a_round_sent {
         assert_eq!(ask(&mut test).unwrap().copies, []);
     }
 
+    /// The service still holds the making of a workspace deleted here until
+    /// it takes the delete, and refuses an ask that leaves its copy out.
+    #[test]
+    fn when_a_workspaces_delete_is_not_sent_yet_then_the_ask_waits_for_it() {
+        let mut test = setup();
+        record(&mut test, Some("another"), "workspace.delete", json!({}));
+        let waiting = ask(&mut test);
+        send(&mut test);
+
+        assert_eq!((waiting.is_some(), ask(&mut test).is_some()), (false, true));
+    }
+
     mod when_the_service_confirms {
         use super::*;
 
@@ -427,6 +479,14 @@ mod given_a_round_sent {
         fn then_no_operation_holds_their_text() {
             let mut test = act();
             assert_eq!(count(&mut test, &format!("envelope LIKE '%{TEXT}%'")), 0);
+        }
+
+        /// SQLite may keep a few in the unused part of a page.
+        #[test]
+        fn then_the_database_files_hold_almost_none_of_their_text() {
+            let test = act();
+            let left = times_in_files(&test, TEXT);
+            assert!(left < 20, "{left} of {STARTS_A_ROUND}");
         }
 
         #[test]
@@ -513,6 +573,12 @@ mod given_operations_emptied_a_while_ago {
     fn when_it_was_30_days_then_they_are_deleted() {
         assert_eq!(act(30 * DAY), 0);
     }
+
+    /// As after the clock is set back.
+    #[test]
+    fn when_it_was_at_a_time_still_to_come_then_they_stay() {
+        assert_eq!(act(-DAY), STARTS_A_ROUND as i64);
+    }
 }
 
 mod given_an_ask_the_service_refused {
@@ -553,12 +619,59 @@ mod given_an_ask_the_service_refused {
         );
     }
 
+    /// When a new copy is due, for a round recorded `ago`.
+    fn again_at(ago: i64) -> (Option<String>, String) {
+        let mut test = setup();
+        age(&mut test, "$.recorded_at", ago);
+        let ready = connection(Some(READERS_SINCE));
+        match test.read(|tx| full_copy::held_back(tx, &ready)) {
+            Some(HeldBack::Refused { again_at, .. }) => (again_at, recorded_at(&mut test)),
+            held => panic!("{held:?}"),
+        }
+    }
+
+    #[test]
+    fn when_its_round_is_an_hour_old_then_it_tries_again_a_day_after_the_round() {
+        let (again_at, recorded_at) = again_at(60 * 60);
+        assert_eq!(again_at, orcnotes_core::clock::later(&recorded_at, DAY));
+    }
+
+    /// The ask is repeated daily, so its refusal can come long after.
+    #[test]
+    fn when_its_round_is_days_old_then_no_time_is_left_to_wait_for() {
+        assert_eq!(again_at(3 * DAY).0, None);
+    }
+
     #[test]
     fn when_a_day_has_passed_then_a_new_round_copies_the_same_without_new_changes() {
         let mut test = setup();
         age(&mut test, "$.recorded_at", DAY);
 
         assert_eq!(round(&mut test), Some(1));
+    }
+
+    mod when_its_workspaces_are_gone_a_day_later {
+        use super::*;
+
+        fn act() -> TestWorkspace {
+            let mut test = setup();
+            test.write(|tx| Ok(tx.execute("UPDATE workspaces SET gid = 'another'", [])?));
+            age(&mut test, "$.recorded_at", DAY);
+            assert_eq!(round(&mut test), None);
+            test
+        }
+
+        #[test]
+        fn then_nothing_is_held_back() {
+            let ready = connection(Some(READERS_SINCE));
+            let held = act().read(|tx| full_copy::held_back(tx, &ready));
+            assert_eq!(held, None);
+        }
+
+        #[test]
+        fn then_there_is_no_ask() {
+            assert_eq!(ask(&mut act()), None);
+        }
     }
 }
 
@@ -627,16 +740,28 @@ mod given_what_holds_old_changes_back {
         );
     }
 
+    fn refused(again_at: Option<&str>) -> String {
+        said(&HeldBack::Refused {
+            code: "REPLACED_MISMATCH".to_owned(),
+            message: "That isn't one full copy.".to_owned(),
+            again_at: again_at.map(str::to_owned),
+        })
+    }
+
     #[test]
     fn when_the_service_refused_then_it_says_why_and_when_it_tries_again() {
         assert_eq!(
-            said(&HeldBack::Refused {
-                code: "REPLACED_MISMATCH".to_owned(),
-                message: "That isn't one full copy.".to_owned(),
-                again_at: "tomorrow".to_owned(),
-            }),
+            refused(Some("tomorrow")),
             "The sync service refused to drop old changes (REPLACED_MISMATCH: That isn't one full copy). Nothing is lost. This machine tries again with a new copy after tomorrow."
         );
+    }
+
+    #[test]
+    fn when_a_new_copy_is_due_already_then_it_says_it_tries_again_at_the_next_sync() {
+        let said = refused(None);
+        let end = "This machine tries again with a new copy at the next sync.";
+
+        assert!(said.ends_with(end), "{said}");
     }
 }
 
@@ -823,6 +948,28 @@ fn insert(
     tx.prepare_cached("INSERT OR REPLACE INTO sync_state (key, value) VALUES (?1, ?2)")?
         .execute([&key, &seq.to_string()])?;
     Ok(())
+}
+
+fn recorded_at(test: &mut TestWorkspace) -> String {
+    let sql = "SELECT value ->> '$.recorded_at' FROM sync_state WHERE key = ?1";
+    let key = full_copy::state_key(THIS);
+    test.read(|tx| Ok(tx.query_row(sql, [key], |row| row.get(0))?))
+}
+
+/// How many times the database's files hold `text`.
+fn times_in_files(test: &TestWorkspace, text: &str) -> usize {
+    let files = std::fs::read_dir(test.test.dir.path()).unwrap();
+    let files = files.map(|file| file.unwrap().path());
+    files
+        // SQLite's lock on the shared-memory file keeps Windows from reading
+        // it; it holds page numbers only.
+        .filter(|path| path.is_file() && !path.to_string_lossy().ends_with("-shm"))
+        .map(|path| {
+            let bytes = std::fs::read(path).unwrap();
+            let found = bytes.windows(text.len());
+            found.filter(|bytes| *bytes == text.as_bytes()).count()
+        })
+        .sum()
 }
 
 /// The names of the workspaces the last round copied, in order.

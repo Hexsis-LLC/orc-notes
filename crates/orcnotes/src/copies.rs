@@ -2376,11 +2376,10 @@ impl Limits<'_> {
         self,
         url: &orcnotes_sync_client::ServiceUrl,
     ) -> Option<orcnotes_sync_client::Client> {
-        let timeouts = match self {
-            Limits::Fixed(timeouts) => Some(timeouts),
-            Limits::Budget(budget) => budget.timeouts(),
-        }?;
-        Some(orcnotes_sync_client::Client::new(url, timeouts))
+        match self {
+            Limits::Fixed(timeouts) => Some(orcnotes_sync_client::Client::new(url, timeouts)),
+            Limits::Budget(budget) => budget.client(url),
+        }
     }
 }
 

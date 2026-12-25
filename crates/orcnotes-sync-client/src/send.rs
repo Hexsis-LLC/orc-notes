@@ -98,9 +98,9 @@ impl Client {
     /// `POST /v1/ops` with envelopes as recorded, oldest first.
     fn send_ops(&self, machine_token: &str, envelopes: &[String]) -> Result<SendAnswer, Failure> {
         let body = format!("{{\"ops\":[{}]}}", envelopes.join(","));
-        self.send(|agent| {
-            agent
-                .post(self.url().join("/v1/ops"))
+        self.send(|client| {
+            client
+                .post("/v1/ops")
                 .header("authorization", format!("Bearer {machine_token}"))
                 .header("orcnotes-version", orcnotes_core::VERSION)
                 .header(crate::TIME_HEADER, orcnotes_core::clock::system_now())
@@ -136,10 +136,10 @@ impl Limits<'_> {
         }
     }
 
-    fn next(self) -> Option<Timeouts> {
+    fn next(self, url: &ServiceUrl) -> Option<Client> {
         match self {
-            Limits::Fixed(timeouts) => Some(timeouts),
-            Limits::Budget(budget) => budget.timeouts(),
+            Limits::Fixed(timeouts) => Some(Client::new(url, timeouts)),
+            Limits::Budget(budget) => budget.client(url),
         }
     }
 
@@ -360,7 +360,7 @@ fn try_send(
                 failure: None,
             });
         }
-        let Some(timeouts) = limits.next() else {
+        let Some(client) = limits.next(&url) else {
             return Ok(ran_out(
                 limits.total().unwrap_or(Budget::PER_COMMAND),
                 waiting_now,
@@ -368,7 +368,7 @@ fn try_send(
             ));
         };
         let envelopes = batch(&unsent, cap, max_bytes);
-        match Client::new(&url, timeouts).send_ops(&token, &envelopes) {
+        match client.send_ops(&token, &envelopes) {
             Ok(answer) => {
                 let sent: Vec<(String, i64)> =
                     answer.ops.into_iter().map(|op| (op.op, op.seq)).collect();
@@ -605,19 +605,33 @@ fn reason(failure: &Failure) -> String {
     }
 }
 
+/// The highest `machine_seq` this machine has sent, 0 when it has sent none.
+pub fn highest_sent(files: &Files) -> orcnotes_core::Result<i64> {
+    let Some(connection) = files.connection()? else {
+        return Ok(0);
+    };
+    outbox::highest_sent(open(files)?.connection(), &connection.machine.id)
+}
+
 /// Marks again as unsent what this machine sent that the service no longer
 /// holds: `service_seq` is the highest `machine_seq` of this machine the
 /// service holds, as its `hello` says. A service restored from an earlier
 /// backup lost the rest, and a machine with nothing queued would never meet
-/// the `SEQ_GAP` that says so (review round 2 of PR #101). Returns how many
-/// it marked.
-pub fn resend_lost(files: &Files, service_seq: i64) -> orcnotes_core::Result<usize> {
+/// the `SEQ_GAP` that says so (review round 2 of PR #101). `sent_before` is
+/// [`highest_sent`] from before the hello was asked for: what another process
+/// sent since isn't lost, and the service may have dropped it for a full copy
+/// already, so it would refuse it for good. Returns how many it marked.
+pub fn resend_lost(
+    files: &Files,
+    service_seq: i64,
+    sent_before: i64,
+) -> orcnotes_core::Result<usize> {
     let Some(connection) = files.connection()? else {
         return Ok(0);
     };
     let mut store = open(files)?;
     let machine = connection.machine.id;
-    store.write(|tx| outbox::resend_from(tx, &machine, service_seq + 1))
+    store.write(|tx| outbox::resend_between(tx, &machine, service_seq + 1, sent_before))
 }
 
 /// Asks the service for this machine's highest `machine_seq` it holds and
@@ -631,6 +645,7 @@ pub fn recover_lost(files: &Files, timeouts: Timeouts) -> Result<usize, Failure>
         return Ok(0);
     };
     let url = ServiceUrl::parse(&connection.service.url).map_err(Failure::Invalid)?;
+    let sent_before = highest_sent(files).map_err(local)?;
     let hello = Client::new(&url, timeouts).hello(&token)?;
     // The service's list of machines comes with it; keep it (review round 2
     // of PR #142, M1).
@@ -642,7 +657,7 @@ pub fn recover_lost(files: &Files, timeouts: Timeouts) -> Result<usize, Failure>
     )
     .map_err(local)?;
     match hello.machine.machine_seq {
-        Some(service_seq) => resend_lost(files, service_seq).map_err(local),
+        Some(service_seq) => resend_lost(files, service_seq, sent_before).map_err(local),
         None => Ok(0),
     }
 }
