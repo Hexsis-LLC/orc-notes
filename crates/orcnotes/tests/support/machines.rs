@@ -192,6 +192,33 @@ impl Machine {
             .unwrap();
     }
 
+    /// Has 2,000 changes to its workspace `repo` sent already, so a round
+    /// of full copies is due: one of its own again and again. They leave
+    /// nothing in its database, so a machine that reads one ends with the
+    /// same work only once it reads the copy that replaces it.
+    pub fn have_a_round_due(&self, service: &SyncService) {
+        self.env.sql(
+            "INSERT INTO sync_outbox
+                 (op, machine, machine_seq, workspace, kind, envelope, recorded_at)
+             WITH RECURSIVE nth(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM nth WHERE n < 2000)
+             SELECT '0193a1b2-0000-7000-8000-' || lower(hex(randomblob(6))), machine,
+                    (SELECT MAX(machine_seq) FROM sync_outbox) + n, workspace, kind, envelope,
+                    recorded_at
+               FROM nth, (SELECT * FROM sync_outbox
+                           WHERE kind IN ('log.add', 'entry.add', 'session.start')
+                             AND workspace = (SELECT gid FROM workspaces WHERE received_at IS NULL
+                                               ORDER BY id LIMIT 1)
+                           ORDER BY id DESC LIMIT 1);
+             UPDATE sync_outbox
+                SET envelope = json_set(envelope, '$.op', op, '$.machine_seq', machine_seq,
+                                        '$.body.new.gids[0]', op)
+              WHERE sent_at IS NULL;
+             UPDATE sync_state SET value = (SELECT MAX(machine_seq) FROM sync_outbox)
+              WHERE key LIKE 'machine_seq:%';",
+        );
+        self.hand_over(service);
+    }
+
     /// Puts everything unsent in the service's database, as sending it in
     /// pages leaves it, since thousands of operations take a minute to send
     /// in a debug build.
@@ -236,6 +263,57 @@ impl Machine {
     pub fn copy_of(&self, other: &Machine) -> PathBuf {
         copies::copy_dir(&self.env.data, &other.uid)
     }
+}
+
+/// The mac with a little over 2,000 changes the service holds, so a round of
+/// full copies is due, and the box, which last reported `version`.
+pub fn enough_changes(version: &str) -> (SyncService, Machine, Machine) {
+    let service = SyncService::start();
+    let mac = Machine::working(&service, "mac");
+    let other = Machine::reading(&service, "box");
+    other.sync();
+    mac.make_changes(10);
+    mac.repeat_a_line(2_000);
+    mac.hand_over(&service);
+    reports(&service, version);
+    (service, mac, other)
+}
+
+impl Machine {
+    /// `sync now` ends at `point`, as a kill ends it.
+    pub fn end_at(&self, point: &str) {
+        let env = &self.env;
+        let ends = [("ORCNOTES_TEST_END_AT", point)];
+        let killed = env.run_with(&env.repo, &["sync", "now"], &ends);
+        assert_eq!(killed.code, copies::ENDED_IN_A_TEST, "{killed:?}");
+    }
+
+    /// Its last round of full copies is over a day old.
+    pub fn a_day_later(&self) {
+        let yesterday = orcnotes_core::clock::seconds_ago(25 * 60 * 60);
+        self.env.sql(&format!(
+            "UPDATE sync_state
+                SET value = json_set(value, '$.recorded_at', '{yesterday}',
+                                     '$.confirmed_at', '{yesterday}')
+              WHERE key LIKE 'full_copies:%'"
+        ));
+    }
+}
+
+/// Every machine last reported `version`, as one on that release does.
+pub fn reports(service: &SyncService, version: &str) {
+    service.execute(&format!("UPDATE machines SET version = '{version}'"));
+}
+
+/// How many operations the service holds.
+pub fn held(service: &SyncService) -> i64 {
+    number(service, "SELECT COUNT(*) FROM operations")
+}
+
+/// What `sql` counts in the service's database.
+pub fn number(service: &SyncService, sql: &str) -> i64 {
+    let store = rusqlite::Connection::open(service.database()).unwrap();
+    store.query_row(sql, [], |row| row.get(0)).unwrap()
 }
 
 /// Every row a machine's work is made of, by its workspace, or `machine`

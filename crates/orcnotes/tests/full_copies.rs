@@ -8,27 +8,8 @@
 mod support;
 
 use serde_json::{Value, json};
-use support::machines::{Machine, assert_same};
+use support::machines::{Machine, assert_same, enough_changes, held, number};
 use support::sync_service::SyncService;
-
-/// The mac with a little over 2,000 changes the service holds, and the box,
-/// which last reported `version`.
-fn enough_changes(version: &str) -> (SyncService, Machine, Machine) {
-    let service = SyncService::start();
-    let mac = Machine::working(&service, "mac");
-    let other = Machine::reading(&service, "box");
-    other.sync();
-    mac.make_changes(10);
-    mac.repeat_a_line(2_000);
-    mac.hand_over(&service);
-    reports(&service, version);
-    (service, mac, other)
-}
-
-/// Every machine last reported `version`, as one on that release does.
-fn reports(service: &SyncService, version: &str) {
-    service.execute(&format!("UPDATE machines SET version = '{version}'"));
-}
 
 fn status(machine: &Machine) -> Value {
     machine.env.json(&["sync", "status"])["data"].take()
@@ -65,6 +46,17 @@ mod given_enough_changes_and_machines_that_read_copies {
         new.sync();
 
         assert_same(&new.work_of(&mac), &mac.work());
+    }
+
+    /// The next command would fetch them all otherwise, within its 1.5
+    /// seconds (NFR-004).
+    #[test]
+    fn when_it_syncs_now_then_it_has_seen_the_copies_it_sent() {
+        let (service, mac, _) = enough_changes("0.10.0");
+        mac.sync();
+
+        let seen = orcnotes::copies::cursor(&mac.env.data).unwrap();
+        assert_eq!(seen, service.last_seq());
     }
 
     #[test]
@@ -150,14 +142,4 @@ mod given_an_ask_the_service_refuses {
         let (_service, mac) = act();
         assert_eq!(status(&mac)["old_changes"]["code"], "REPLACED_MISMATCH");
     }
-}
-
-/// How many operations the service holds.
-fn held(service: &SyncService) -> i64 {
-    number(service, "SELECT COUNT(*) FROM operations")
-}
-
-fn number(service: &SyncService, sql: &str) -> i64 {
-    let store = rusqlite::Connection::open(service.database()).unwrap();
-    store.query_row(sql, [], |row| row.get(0)).unwrap()
 }

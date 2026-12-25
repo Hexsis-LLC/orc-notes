@@ -11,6 +11,7 @@
 mod budget;
 pub mod connection;
 pub mod full_copies;
+pub mod in_a_test;
 pub mod pages;
 pub mod send;
 pub mod stream;

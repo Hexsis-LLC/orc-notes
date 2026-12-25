@@ -101,6 +101,26 @@ fn answers_at_most(
     (url, limit, taken)
 }
 
+/// A listener in front of `service` on a line too slow for a large answer:
+/// it carries the first `bytes` of each and never the rest. Returns its URL.
+fn carries_at_most(service: &SyncService, bytes: u64) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let upstream = service.url().trim_start_matches("http://").to_owned();
+    std::thread::spawn(move || {
+        let mut held = Vec::new();
+        for mut stream in listener.incoming().flatten() {
+            let server = TcpStream::connect(&upstream).unwrap();
+            pipe(stream.try_clone().unwrap(), server.try_clone().unwrap());
+            held.push(std::thread::spawn(move || {
+                let _ = std::io::copy(&mut server.take(bytes), &mut stream);
+                stream
+            }));
+        }
+    });
+    url
+}
+
 /// Copies what `from` reads into `to`, on a thread of its own.
 fn pipe(mut from: TcpStream, mut to: TcpStream) {
     std::thread::spawn(move || {
@@ -115,7 +135,7 @@ fn pipe(mut from: TcpStream, mut to: TcpStream) {
 }
 
 /// Adds `n` operations of the box's own at the service, after everything
-/// it has seen: one more than a catch-up's page of 500 makes two pages.
+/// it has seen: one more than the largest page holds.
 /// Each copies the service's smallest operation, so a page is served well
 /// within the command's 1.5 seconds even in a debug build; copies of
 /// the first, a whole workspace's share, made a page take most of them.
@@ -188,7 +208,7 @@ mod given_the_macs_line_is_of_a_kind_no_build_here_knows {
     }
 }
 
-/// 501 of the box's own operations at the service, two pages, and a service
+/// 501 of the box's own operations at the service, several pages, and a service
 /// that answers the first page's requests and nothing after.
 mod given_a_service_that_stops_answering_after_the_first_page {
     use super::*;
@@ -209,7 +229,7 @@ mod given_a_service_that_stops_answering_after_the_first_page {
 
         bx.ok(&["--machine", "mac", "--workspace", "repo", "log"]);
 
-        assert_eq!(cursor(&bx), before + 500);
+        assert_eq!(cursor(&bx), before + 4);
     }
 
     #[test]
@@ -221,6 +241,25 @@ mod given_a_service_that_stops_answering_after_the_first_page {
         bx.ok(&["--machine", "mac", "--workspace", "repo", "log"]);
 
         assert_eq!(cursor(&bx), service.last_seq());
+    }
+}
+
+/// 501 of the box's own operations at the service, on a line that never
+/// carries a whole page of them, as one with the parts of full copies
+/// (prune-old-work NFR-004).
+mod given_a_line_too_slow_for_a_whole_page {
+    use super::*;
+
+    #[test]
+    fn when_the_box_reads_then_it_keeps_what_the_line_carried() {
+        let (service, _mac, bx) = setup();
+        let before = cursor(&bx);
+        add_own_operations(&service, &bx, 501);
+        point_at(&bx, &carries_at_most(&service, 40_000));
+
+        bx.ok(&["--machine", "mac", "--workspace", "repo", "log"]);
+
+        assert!(cursor(&bx) > before);
     }
 }
 

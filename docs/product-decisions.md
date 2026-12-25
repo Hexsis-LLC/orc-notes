@@ -688,7 +688,7 @@ Changed on 2026-12-12: decision 2's "merging is later" is reversed: the owner ch
 
 Changed on 2026-12-23: the owner approved rebuilding shared workspaces from parts, each written by one machine ([decision](#rebuild-shared-workspaces-from-parts-each-written-by-one-machine)). Decision 2: two workspaces for one repository join as a group instead of merging. Decision 6: a session no longer moves; its work continues in a new session on the other machine. Decision 19: two threshold changes made apart are no conflict to settle; the later one applies and the other is shown. The rule that shared configuration syncs and is checked again on replay no longer holds for workflows, which belong to each machine and are adopted on request.
 
-Changed on 2026-12-25: decision 13, "the service keeps every operation for now", ends: the service may forget the changes a newer full copy from the same machine replaces. Decided, not built yet ([decision](#let-the-service-forget-changes-a-newer-full-copy-replaces)).
+Changed on 2026-12-25: decision 13, "the service keeps every operation for now", ends: the service may forget the changes a newer full copy from the same machine replaces ([decision](#let-the-service-forget-changes-a-newer-full-copy-replaces)).
 
 ## Run task check in CI on every pull request
 
@@ -867,7 +867,7 @@ The orchestrator decided the rest under the owner's standing rules:
 - The track gates on `sync-service` phase 3 in its plan, rather than with a Cadre dependency.
 - A delete queued on a machine the admin then removes is kept: leaving the removed connection, or connecting again under a new identity, is refused with `SYNC_DELETE_UNSENT` until the person abandons it with `--abandon-deletes`, which, like the delete, only a person at a terminal can do.
 - Operations that change the machine's global rows, written in one of the workspace's sessions, are kept in a scrubbed form as the machine's global history, holding only the acting session's ID and name.
-- A shared workspace that a live workspace was copied from is refused with `WORKSPACE_COPY_SOURCE`, and the service erases a workspace only for the machine that first sent it, until `sync-service` phase 4 settles copies and ownership.
+- A shared workspace that a live workspace was copied from is refused with `WORKSPACE_COPY_SOURCE`, and the service erases a workspace only for the machine that first sent it, until `sync-service` phase 4 settles copies and ownership. Changed on 2026-12-26: the refusal ends once a full copy of the workspace made from it has replaced its creation, since a machine that reads the copy no longer needs the workspace it was made from ([ADR 0023](adr/0023-let-only-a-person-delete-a-workspace.md)).
 - A machine refuses to delete a workspace it first shared under an earlier identity, one the admin removed before re-adding the machine, with `WORKSPACE_ON_OTHER_MACHINE`, since the service still holds that identity as the owner. A `sync_state` key per identity, `identity:<machine id>`, names the service each of the machine's identities belongs to, so a switch of service never trips the check.
 - Before the merge, the owner checks deleting everywhere on this Mac: the app and a second CLI, each with its own temporary folders, against a sync service on loopback.
 
@@ -1253,7 +1253,9 @@ Accepted on 2026-12-25. Asked whether the sync service may forget old changes th
 
 This changes decision 13, "The service keeps every operation for now", in [Build sync to the approved plan](#build-sync-to-the-approved-plan).
 
-Built in part on 2026-12-25: the service drops replaced changes when a machine asks ([ADR 0017](adr/0017-sync-service-stores-and-relays.md)). No machine asks yet, so today it still keeps every operation except a deleted workspace's.
+Built in part on 2026-12-25: the service drops replaced changes when a machine asks ([ADR 0017](adr/0017-sync-service-stores-and-relays.md)).
+
+Built on 2026-12-26 for 0.10.0: `orcnotes sync now` and the app send a full copy of every workspace with 200 or more of a machine's own changes since its last one, once one of them has 2,000, at most once a day, and then ask the service to drop what the copies replace. They do so only while the service can drop and every other machine it lists has reported 0.10.0 or later, since an earlier release can stop at a copy's work ([#316](https://github.com/Hexsis-LLC/orc-notes/issues/316)). `orcnotes sync status` and Settings › Sync name the machines that keep old changes on the service.
 
 ## Drop old log lines and settled checkpoints after 30 days
 

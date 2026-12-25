@@ -4,6 +4,7 @@
 //! `orcnotes sync now` and the app's sync worker run it once they've caught
 //! up; an ordinary write never does.
 
+use crate::in_a_test::end_here_in_a_test;
 use crate::{Client, Dropped, Failure, ServiceUrl, Timeouts, send};
 use orcnotes_core::sync::full_copy::{self, Ask};
 use orcnotes_core::sync::outbox;
@@ -41,6 +42,7 @@ pub fn run(files: &Files, timeouts: Timeouts) -> orcnotes_core::Result<Round> {
     }
     let mut store = orcnotes_core::Store::open(files.dir())?;
     if let Some(copied) = full_copy::record_due(&mut store, &connection)? {
+        end_here_in_a_test("round:recorded");
         round.copied = copied;
         let before = outbox::waiting(store.connection())?;
         round.stopped = send_all(files, timeouts)?;
@@ -51,7 +53,9 @@ pub fn run(files: &Files, timeouts: Timeouts) -> orcnotes_core::Result<Round> {
     };
     match drop_replaced(files, &connection, &ask, timeouts) {
         Ok(dropped) => {
+            end_here_in_a_test("round:dropped");
             full_copy::confirm(&mut store, &connection, &ask)?;
+            end_here_in_a_test("round:emptied");
             round.dropped = dropped.dropped;
         }
         Err(Failure::Refused {
@@ -75,6 +79,7 @@ fn send_all(files: &Files, timeouts: Timeouts) -> orcnotes_core::Result<Option<S
     let mut before = u64::MAX;
     loop {
         let report = send::send(files, timeouts, true);
+        end_here_in_a_test("round:sent");
         if report.failure.is_some() || report.waiting == 0 || report.waiting >= before {
             return Ok(report.reason);
         }

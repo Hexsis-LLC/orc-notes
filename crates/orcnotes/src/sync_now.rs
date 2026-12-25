@@ -235,6 +235,18 @@ pub fn sync_now(files: &Files, timeouts: Timeouts) -> Result<Synced> {
     // next run goes on with it, and `sync status` says what holds it back.
     let round = orcnotes_sync_client::full_copies::run(files, timeouts)?;
     sent_after += round.sent;
+    // The copies it just sent come back, as every operation does. Taken now,
+    // they don't use up the next command's 1.5 seconds; if this fails, the
+    // next commands and syncs go on with it.
+    if round.sent > 0
+        && let Ok(again) = copies::catch_up(files, timeouts)
+    {
+        caught.received += again.received;
+        caught.applied += again.applied;
+        caught.cursor = again.cursor;
+        caught.rebuilt |= again.rebuilt;
+        caught.ignored.extend(again.ignored);
+    }
     let waiting = waiting(files)?;
     Ok(Synced {
         sent: waiting_before.saturating_sub(queued) + sent_after,

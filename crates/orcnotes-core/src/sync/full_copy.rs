@@ -604,8 +604,9 @@ fn sent_up_to(conn: &Database, machine: &str, last: i64) -> Result<bool> {
 /// their text (FR-007). SQLite may still hold a few of them in the unused part
 /// of a page it had moved a row out of, until the page is reused. Each keeps
 /// its IDs and numbers for 30 days, so a service restored from a backup can be
-/// sent it again. Returns how many it emptied. When the service has lost something since, or a newer round was
-/// recorded, it changes nothing: the next ask settles it.
+/// sent it again. When the service has lost something since, or a newer round
+/// was recorded, it changes nothing: the next ask settles it. Returns how many
+/// it emptied.
 pub fn confirm(store: &mut Store, connection: &Connection, ask: &Ask) -> Result<usize> {
     let machine = &connection.machine.id;
     let replaces = ask.replaces();

@@ -1,0 +1,291 @@
+//! A round of full copies that ends at any step, or meets another process or
+//! a service restored from a backup, loses no work (prune-old-work AC-004,
+//! AC-005).
+
+// A build that shares workspaces sends no full copy of a linked one yet, and
+// deleting a workspace needs a terminal.
+#![cfg(all(unix, not(feature = "sharing")))]
+
+mod support;
+
+use support::machines::{Machine, assert_same, enough_changes, held, number, reports};
+use support::sync_service::SyncService;
+use support::terminal::{Stdout, run_at_terminal};
+
+/// How many operations the service holds at most once a round is done.
+const A_FEW: i64 = 50;
+
+/// `sync now` ends at one step as a kill ends it, with nothing closed.
+mod given_a_round_that_is_killed {
+    use super::*;
+
+    /// The mac's run ends at `point`, and its next one is let finish.
+    fn act(point: &str) -> (SyncService, Machine) {
+        let (service, mac, _) = enough_changes("0.10.0");
+        // The copy takes two sends: more than one holds.
+        mac.env
+            .sql("UPDATE log_lines SET text = text || hex(randomblob(700)) WHERE id > 20");
+        mac.end_at(point);
+        reports(&service, "0.10.0");
+        mac.sync();
+        (service, mac)
+    }
+
+    /// The service has dropped the old changes, the mac holds none of them
+    /// either, and a new machine reads the same work from the copy.
+    fn assert_finished((service, mac): (SyncService, Machine)) {
+        let new = Machine::reading(&service, "new");
+        new.sync();
+        assert_same(&new.work_of(&mac), &mac.work());
+        let left = held(&service);
+        assert!(left < A_FEW, "the service holds {left}");
+        let left = mac.recorded();
+        let left = left.iter().filter(|op| op["kind"] == "log.add").count();
+        assert_eq!(left, 0, "log lines in the mac's outbox");
+    }
+
+    #[test]
+    fn when_it_ends_once_its_copies_are_recorded_then_the_next_run_finishes_it() {
+        assert_finished(act("round:recorded"));
+    }
+
+    #[test]
+    fn when_it_ends_partway_through_sending_then_the_next_run_finishes_it() {
+        assert_finished(act("round:sent"));
+    }
+
+    #[test]
+    fn when_it_ends_after_the_service_dropped_them_then_the_next_run_finishes_it() {
+        assert_finished(act("round:dropped"));
+    }
+
+    #[test]
+    fn when_it_ends_once_its_own_are_emptied_then_the_next_run_leaves_it_finished() {
+        assert_finished(act("round:emptied"));
+    }
+
+    #[test]
+    fn when_it_ends_partway_through_sending_then_some_of_the_copy_is_sent() {
+        let (_service, mac, _) = enough_changes("0.10.0");
+        mac.env
+            .sql("UPDATE log_lines SET text = text || hex(randomblob(700)) WHERE id > 20");
+        mac.end_at("round:sent");
+
+        let parts = "SELECT COUNT(*) > SUM(sent_at IS NULL) AND SUM(sent_at IS NULL) > 0
+                       FROM sync_outbox WHERE kind = 'operation.part'";
+        assert!(ask(&mac, parts));
+    }
+}
+
+/// Two processes of one machine, as the app and a `sync now`, reach the same
+/// round.
+mod given_two_processes_in_one_round {
+    use super::*;
+
+    /// One waits at `point` while another runs whole, then goes on.
+    fn act(point: &str) -> (SyncService, Machine) {
+        let (service, mac, _) = enough_changes("0.10.0");
+        let waiting = mac.env.root.path().join("waiting");
+        let command = mac.env.command(&mac.env.repo);
+        let one = std::process::Command::new(command.get_program())
+            .args(["sync", "now"])
+            .envs(
+                command
+                    .get_envs()
+                    .filter_map(|(key, value)| Some((key, value?))),
+            )
+            .env("ORCNOTES_TEST_WAIT_AT", point)
+            .env("ORCNOTES_TEST_WAIT_FILE", &waiting)
+            .stdout(std::process::Stdio::null())
+            .spawn();
+        let mut one = one.unwrap();
+        while !waiting.exists() {
+            assert_eq!(one.try_wait().unwrap(), None);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        reports(&service, "0.10.0");
+        mac.sync();
+        std::fs::remove_file(&waiting).unwrap();
+        assert!(one.wait().unwrap().success());
+        (service, mac)
+    }
+
+    fn assert_one_round((service, mac): (SyncService, Machine)) {
+        let new = Machine::reading(&service, "new");
+        new.sync();
+        assert_same(&new.work_of(&mac), &mac.work());
+        // One on connecting, dropped by now, and one in the round.
+        let shares = "SELECT COUNT(*) FROM operations WHERE kind = 'machine.snapshot'";
+        assert_eq!(number(&service, shares), 1);
+    }
+
+    #[test]
+    fn when_one_had_recorded_the_copies_then_there_is_one_round() {
+        assert_one_round(act("round:recorded"));
+    }
+
+    #[test]
+    fn when_one_had_sent_them_then_there_is_one_round() {
+        assert_one_round(act("round:sent"));
+    }
+
+    #[test]
+    fn when_one_had_the_service_drop_them_then_there_is_one_round() {
+        assert_one_round(act("round:dropped"));
+    }
+}
+
+/// AC-004.
+mod given_a_service_restored_from_a_backup {
+    use super::*;
+
+    /// One made with half the changes there, before the copy: after it the mac
+    /// made the rest, sent its copy, and had them all dropped, and the box
+    /// read that.
+    fn made_before_the_copy() -> (SyncService, Machine, Machine) {
+        let (service, mac, other) = enough_changes("0.10.0");
+        let backup = mac.env.root.path().join("service.db");
+        service.back_up(&backup);
+        mac.repeat_a_line(300);
+        mac.hand_over(&service);
+        mac.sync();
+        other.sync();
+        service.restore(&backup);
+        reports(&service, "0.10.0");
+        mac.sync();
+        other.sync();
+        (service, mac, other)
+    }
+
+    #[test]
+    fn when_it_was_made_before_the_copy_then_a_new_machine_ends_with_the_same_work() {
+        let (service, mac, _) = made_before_the_copy();
+        let new = Machine::reading(&service, "new");
+        new.sync();
+
+        assert_same(&new.work_of(&mac), &mac.work());
+    }
+
+    #[test]
+    fn when_it_was_made_before_the_copy_then_a_machine_that_read_the_copy_keeps_the_same_work() {
+        let (_service, mac, other) = made_before_the_copy();
+        assert_same(&other.work_of(&mac), &mac.work());
+    }
+
+    #[test]
+    fn when_it_was_made_before_the_copy_then_the_next_sync_has_the_old_changes_dropped_again() {
+        let (service, ..) = made_before_the_copy();
+        let left = "SELECT COUNT(*) FROM operations WHERE kind = 'log.add'";
+        assert_eq!(number(&service, left), 0);
+    }
+
+    /// One made once the copy was sent, before the ask.
+    fn made_between_the_copy_and_the_drop() -> (SyncService, Machine, Machine) {
+        let (service, mac, other) = enough_changes("0.10.0");
+        mac.end_at("round:sent");
+        let backup = mac.env.root.path().join("service.db");
+        service.back_up(&backup);
+        reports(&service, "0.10.0");
+        mac.sync();
+        other.sync();
+        service.restore(&backup);
+        mac.sync();
+        other.sync();
+        (service, mac, other)
+    }
+
+    #[test]
+    fn when_it_was_made_before_the_drop_then_a_new_machine_ends_with_the_same_work() {
+        let (service, mac, _) = made_between_the_copy_and_the_drop();
+        let new = Machine::reading(&service, "new");
+        new.sync();
+
+        assert_same(&new.work_of(&mac), &mac.work());
+    }
+
+    #[test]
+    fn when_it_was_made_before_the_drop_then_a_machine_that_read_the_copy_keeps_the_same_work() {
+        let (_service, mac, other) = made_between_the_copy_and_the_drop();
+        assert_same(&other.work_of(&mac), &mac.work());
+    }
+
+    /// Nothing tells the mac of the restore, so only a repeated ask finds it.
+    #[test]
+    fn when_it_was_made_before_the_drop_then_the_next_days_ask_has_them_dropped_again() {
+        let (service, mac, _) = made_between_the_copy_and_the_drop();
+        reports(&service, "0.10.0");
+        mac.a_day_later();
+        mac.sync();
+
+        let left = "SELECT COUNT(*) FROM operations WHERE kind = 'log.add'";
+        assert_eq!(number(&service, left), 0);
+    }
+}
+
+/// The ask is repeated once a day, and nearly always has nothing to drop.
+#[test]
+fn given_a_round_the_service_confirmed_when_it_is_asked_again_a_day_later_then_its_database_isnt_rewritten()
+ {
+    let (service, mac, _) = enough_changes("0.10.0");
+    mac.sync();
+    let rewrites = "SELECT COUNT(*) FROM events WHERE kind = 'replaced_rewritten'";
+    let before = number(&service, rewrites);
+    reports(&service, "0.10.0");
+    mac.a_day_later();
+    mac.sync();
+
+    let asked = "SELECT value ->> '$.confirmed_at' > datetime('now', '-1 hour')
+                   FROM sync_state WHERE key LIKE 'full_copies:%'";
+    assert!(ask(&mac, asked), "it didn't ask again");
+    assert_eq!((before, number(&service, rewrites)), (1, 1));
+}
+
+/// A machine away since before the mac made `second` from `repo`. A full copy
+/// of `second` replaced its making, so nothing keeps `repo` any more, and the
+/// mac's person deletes it.
+mod given_a_workspace_made_from_one_deleted_after_the_drop {
+    use super::*;
+
+    fn act() -> (SyncService, Machine, Machine) {
+        let (service, mac, away) = enough_changes("0.10.0");
+        away.sync();
+        let folder = mac.env.root.path().join("second");
+        std::fs::create_dir_all(folder.join(".git")).unwrap();
+        let made = mac.env.run_with(&folder, &["init", "--from", "repo"], &[]);
+        assert_eq!(made.code, 0, "{made:?}");
+        reports(&service, "0.10.0");
+        mac.sync();
+        let made = "SELECT COUNT(*) FROM operations WHERE kind = 'workspace.create'";
+        assert_eq!(number(&service, made), 0, "the making of `second` stays");
+        let env = &mac.env;
+        let delete = ["workspace", "delete", "repo"];
+        let deleted = run_at_terminal(env, &env.repo, &delete, b"repo\n", Stdout::Terminal);
+        assert_eq!(deleted.code, 0, "{deleted:?}");
+        mac.sync();
+        (service, mac, away)
+    }
+
+    #[test]
+    fn when_the_machine_that_was_away_returns_then_it_ends_with_the_same_work() {
+        let (_service, mac, away) = act();
+        away.sync();
+
+        assert_same(&away.work_of(&mac), &mac.work());
+    }
+
+    #[test]
+    fn when_a_new_machine_reads_then_it_ends_with_the_same_work() {
+        let (service, mac, _) = act();
+        let new = Machine::reading(&service, "new");
+        new.sync();
+
+        assert_same(&new.work_of(&mac), &mac.work());
+    }
+}
+
+/// Whether `sql` holds in the machine's own database.
+fn ask(machine: &Machine, sql: &str) -> bool {
+    let store = orcnotes_core::Store::open(&machine.env.data).unwrap();
+    let conn = store.connection();
+    conn.query_row(sql, [], |row| row.get(0)).unwrap()
+}

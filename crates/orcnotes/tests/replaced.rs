@@ -11,11 +11,12 @@
 mod support;
 
 use orcnotes::copies;
+use orcnotes_core::sync::full_copy::READERS_SINCE;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use support::linked::{go_offline, go_online, linked};
-use support::machines::{Machine, RARELY, assert_same};
+use support::machines::{Machine, RARELY, assert_same, reports};
 use support::sync_service::SyncService;
 use support::{Env, full_copy};
 
@@ -378,6 +379,40 @@ fn given_workspaces_made_from_another_when_all_their_changes_go_then_a_new_machi
     assert_same(&new.work_of(&mac), &mac.work());
 }
 
+/// An entry's next step and a checkpoint keep how far the log was, which may
+/// be a line of another workspace, and that one's copy may come first.
+#[test]
+fn given_work_that_followed_another_workspaces_log_line_when_that_ones_copy_comes_then_no_copy_stops()
+ {
+    let service = SyncService::start();
+    let mac = Machine::working(&service, "mac");
+    let second = second_workspace(&mac.env, &["init"]);
+    start_in(&mac.env, &second, "s1");
+    mac.sync();
+    let reader = Machine::reading(&service, "box");
+    // So `repo`'s lines come back under other row numbers.
+    let acting = ["--session", "s1"];
+    let first = ["log", "add", "A line of `second`.", "--no-promise"];
+    in_folder(&mac.env, &second, &[&acting[..], &first].concat());
+    let settle = ["checkpoint", "settle", "c1.1", "--outcome", "none"];
+    in_folder(&mac.env, &second, &[&acting[..], &settle].concat());
+    mac.env.write(&["log", "add", "A line of `repo`."]);
+    let place = ["--workflow", "work", "--status", "todo"];
+    let add = ["--session", "s1", "entry", "add", "Follow it"];
+    let next = ["--next-step", "Read it.", "--next-by", "agent"];
+    in_folder(&mac.env, &second, &[&add[..], &place, &next].concat());
+    mac.sync();
+    reader.sync();
+    // Its round copies only `repo`.
+    mac.have_a_round_due(&service);
+    reports(&service, READERS_SINCE);
+    mac.sync();
+
+    let synced = reader.env.json(&["sync", "now"]);
+
+    assert_eq!(synced["data"]["stopped"], json!([]));
+}
+
 /// Settling friction adds a global instruction under its workspace's label.
 #[test]
 fn given_a_settlement_that_added_a_global_instruction_when_it_goes_then_a_new_machine_ends_with_the_same_work()
@@ -490,9 +525,37 @@ mod given_any_order_of_writes_syncs_copies_and_drops {
         run(4);
     }
 
+    /// The machines' own rounds, some of them killed, in place of copies the
+    /// test records and asks about.
+    #[test]
+    fn when_the_machines_run_their_own_rounds_then_each_ends_with_the_others_work_order_1() {
+        run_with_rounds(1);
+    }
+
+    #[test]
+    fn when_the_machines_run_their_own_rounds_then_each_ends_with_the_others_work_order_2() {
+        run_with_rounds(2);
+    }
+
     fn run(seed: u64) {
+        run_fleet(Fleet::new(seed), seed, STEPS);
+    }
+
+    /// Fewer steps, since each round has 2,000 changes.
+    fn run_with_rounds(seed: u64) {
         let mut fleet = Fleet::new(seed);
-        for _ in 0..STEPS {
+        fleet.own_rounds = true;
+        // Whatever each reports, as this build isn't numbered so yet.
+        fleet.service.execute(&format!(
+            "CREATE TRIGGER newer AFTER UPDATE OF version ON machines
+             BEGIN UPDATE machines SET version = '{READERS_SINCE}' WHERE id = NEW.id; END;
+             UPDATE machines SET version = '{READERS_SINCE}';"
+        ));
+        run_fleet(fleet, seed, STEPS / 2);
+    }
+
+    fn run_fleet(mut fleet: Fleet, seed: u64, steps: usize) {
+        for _ in 0..steps {
             fleet.step();
         }
         for writer in 0..WRITERS {
@@ -539,6 +602,8 @@ mod given_any_order_of_writes_syncs_copies_and_drops {
         read: Vec<Vec<Read>>,
         random: u64,
         did: Vec<String>,
+        /// Whether each drop comes of a machine's own round of full copies.
+        own_rounds: bool,
     }
 
     /// How far a machine had read, and each instruction its copies held then,
@@ -628,6 +693,7 @@ mod given_any_order_of_writes_syncs_copies_and_drops {
                 read: NAMES.iter().map(|_| Vec::new()).collect(),
                 random: seed,
                 did: Vec::new(),
+                own_rounds: false,
             }
         }
 
@@ -656,6 +722,7 @@ mod given_any_order_of_writes_syncs_copies_and_drops {
                     go_offline(&self.machines[any].env);
                     format!("{} goes offline", NAMES[any])
                 }
+                13..=20 if self.own_rounds => self.round(writer),
                 13 => {
                     self.record(writer);
                     format!("{} records a copy", NAMES[writer])
@@ -784,6 +851,41 @@ mod given_any_order_of_writes_syncs_copies_and_drops {
             let start = ["session", "start", &name, "--harness", "codex"];
             self.machines[writer].env.ok(&start);
             waiting.push(name);
+        }
+
+        /// The writer's own round, with every other machine on a release that
+        /// reads its copies: let finish, as another syncs, or killed, to go
+        /// on with its next sync.
+        fn round(&mut self, writer: usize) -> String {
+            let how = self.pick(6);
+            let machine = &self.machines[writer];
+            go_online(&machine.env);
+            // The change that is made again and again.
+            machine.env.ack_pending("s1");
+            machine.env.write(&["log", "add", "Before a round."]);
+            machine.sync();
+            machine.a_day_later();
+            machine.have_a_round_due(&self.service);
+            let points = ["round:recorded", "round:sent", "round:dropped"];
+            if let Some(point) = points.get(how) {
+                machine.end_at(point);
+                return format!("{}'s round ends at {point}", NAMES[writer]);
+            }
+            let other = &self.machines[(writer + 1) % NAMES.len()];
+            let synced = std::thread::scope(|threads| {
+                if how == 3 {
+                    go_online(&other.env);
+                    threads.spawn(|| other.sync());
+                }
+                machine.sync()
+            });
+            let dropped = &synced["data"]["dropped"];
+            assert!(
+                dropped.as_i64() >= Some(2_000),
+                "{synced} after {:?}",
+                self.did
+            );
+            format!("{}'s round has {dropped} dropped", NAMES[writer])
         }
 
         fn record(&mut self, writer: usize) {
