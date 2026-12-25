@@ -6,6 +6,8 @@ status: accepted
 
 > Amended on 2026-12-25: GitHub Actions makes the Windows build, with the same `build-windows.sh`, on a `windows-2025` runner. The runner is thrown away afterwards, so the job also installs the installer twice, checks that the data stays, and uninstalls it (`try-windows-installer.sh`) ([decision](../product-decisions.md#build-each-release-in-github-actions-approved-by-an-owner), [ADR 0013](0013-release-pipeline.md)).
 
+> Amended on 2026-12-25: from the release after 0.8.0 the app updates itself on Windows. The section [Updates](#updates) is rewritten; it said that nothing checks for updates and that `orcnotes update` refuses with `UPDATES_FROM_INSTALLER`. This replaces "Tauri's updater on Windows. Not now" under Considered Options and "an updater" under Left for later ([decision](../product-decisions.md#update-orc-notes-from-the-app-on-windows), [spec](../../.cadre/tracks/windows-updater/spec.md)).
+
 On 2026-12-25 the owner decided that Orc Notes ships for Windows in the same release as macOS and Linux ([decision](../product-decisions.md#release-orc-notes-for-windows-alongside-macos-and-linux)). Installed copies and published advice depend on the installer's name, where it puts things, and how an installed copy learns of a new release, so these choices are hard to change later.
 
 ## The installer
@@ -18,7 +20,15 @@ On 2026-12-25 the owner decided that Orc Notes ships for Windows in the same rel
 
 ## Updates
 
-The core's `Delivery` has a third value, `Installer`. As on Linux, the app checks for nothing. `orcnotes update` and `orcnotes update checks` refuse with `UPDATES_FROM_INSTALLER`, whose `details.download` is the installer's link, and Settings has a button that opens it. Every function that words the advice takes the delivery as an argument, so CI, which runs on Linux, tests what Windows says.
+The core's `Delivery` has a third value, `Installer`: the app's updater downloads the installer and runs it. Every function that words the advice takes the delivery as an argument, so CI, which runs on Linux, tests what Windows says.
+
+- **Tauri's updater plugin, as on macOS** ([ADR 0011](0011-desktop-app-updater.md)), with the same endpoint and public key. `latest.json` has one entry for Windows, `windows-x86_64`: the release's own installer and its signature.
+- **Download, then restart.** The plugin's install starts the installer and ends the app at once. So Update app only downloads and verifies, the app keeps the verified file in memory, and Restart Orc Notes hands it to the plugin. A person who quits first downloads it again.
+- **The CLI hands off through Windows' shell.** `orcnotes update` opens `orcnotes://app/update` with the app beside it. Started directly, the app would inherit the caller's output pipe and keep an agent's command waiting until the app closed.
+- **The installer moves the programs aside** (`nsis/hooks.nsh`). Windows won't overwrite a running program but lets it be renamed. Before the installer or the uninstaller changes anything, it renames `orcnotes.exe` and the app to `<name>.old<number>`, so a running `orcnotes.exe` carries on from there. If either can't be renamed for 30 seconds, it puts back what it moved, says why, and stops with exit code 2. A moved file goes at the end, or with the next install or uninstall.
+- **0.8.0 has no updater,** so the person installs the next release by hand, from the link that always gives the newest.
+
+Rejected: waiting until no `orcnotes.exe` runs, since one started between the wait and the copy still leaves half an install; ending an agent's process; and installing as soon as the download ends, which would close the app without the person asking.
 
 ## The app on Windows
 
@@ -33,7 +43,7 @@ The core's `Delivery` has a third value, `Installer`. As on Linux, the app check
 - **Built on Windows,** by `scripts/release/build-windows.sh` in Git Bash. asdf doesn't run there, so the script checks Rust, Node.js, and pnpm against `.tool-versions` itself. It refuses a binary for another processor, one that needs the Visual C++ runtime, an app that would open a console, and an installer without the CLI.
 - **NSIS stays in `target/`.** Tauri downloads it into `target/.tauri` and checks its hash, so the build changes nothing else on the machine.
 - **Not marked as a release build.** `ORCNOTES_RELEASE_BUILD` lets an app move a data folder from before the rename ([ADR 0012](0012-rename-to-orc-notes.md)), which no Windows machine has.
-- **Published with the rest.** `publish-windows.sh` attaches the installer and `SHA256SUMS-windows-x86_64` to the tag's draft, with the steps `publish-linux.sh` uses (`attach-files.sh`). `publish-release.sh --publish` refuses a draft without them, so the advice's link always works.
+- **Published with the rest.** `publish-windows.sh` attaches the installer, its update signature, and `SHA256SUMS-windows-x86_64` to the tag's draft, with the steps `publish-linux.sh` uses (`attach-files.sh`). `publish-release.sh --publish` refuses a draft without them, so the advice's link always works.
 
 ## Considered Options
 

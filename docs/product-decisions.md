@@ -159,6 +159,8 @@ Changed on 2026-11-30: a CLI on a connected machine sends each write to the owne
 
 Changed on 2026-12-25: on Windows, `orcnotes update` and `orcnotes update checks` refuse with `UPDATES_FROM_INSTALLER` and give the installer's link, because the Windows app has no updater and checks for nothing ([decision](#release-orc-notes-for-windows-alongside-macos-and-linux)).
 
+Changed on 2026-12-25: from the release after 0.8.0, `orcnotes update` and `orcnotes update checks` do on Windows what they do on macOS, and `UPDATES_FROM_INSTALLER` is gone ([decision](#update-orc-notes-from-the-app-on-windows)).
+
 ## Keep the desktop app read-only for work
 
 Accepted on 2026-11-28. In v1 the desktop app shows, live, what orchestrators are tracking, and lets people copy links; it changes no session or entry and sends no notifications. It may manage OR Notes itself: its skill, the CLI and app versions, and updates. This may change in a later version.
@@ -204,6 +206,8 @@ Changed on 2026-11-30: the Linux build also ships as a `.deb` for Debian and Ubu
 Changed on 2026-12-11: the owner no longer tests Homebrew releases, or any other; agents check each release headless ([decision](#let-agents-run-every-check-headless-never-the-owner)).
 
 Changed on 2026-12-25: from 0.8.0 the bundle also ships for Windows x86_64, as an installer attached to the same GitHub Release. The app doesn't update itself there: the person runs the newest installer, which updates the app and the CLI together ([decision](#release-orc-notes-for-windows-alongside-macos-and-linux)).
+
+Changed on 2026-12-25: from the release after 0.8.0 the app updates itself on Windows too, with the CLI, by downloading and running the newest installer ([decision](#update-orc-notes-from-the-app-on-windows)).
 
 ## License OR Notes under MIT
 
@@ -438,6 +442,8 @@ Changed on 2026-11-30: the updates are switched on, with the updater key the own
 Changed on 2026-11-30: on Linux, Settings shows no update-check switch, Check now, or Update app, because the Linux app has no updater; its Updates group shows the commands that update the package, with Copy ([decision](#release-orc-notes-for-arch-linux-through-the-aur)).
 
 Changed on 2026-12-25: on Windows, Settings shows no update-check switch, Check now, or Update app either; its Updates group has a button that downloads the newest installer ([decision](#release-orc-notes-for-windows-alongside-macos-and-linux)).
+
+Changed on 2026-12-25: from the release after 0.8.0, Settings on Windows shows macOS's rows: the switch, Check now, and Update app, which downloads the update and installs it when the person restarts ([decision](#update-orc-notes-from-the-app-on-windows)).
 
 ## Hide the map's key, ring the canvas only for the keyboard, and dot its background
 
@@ -777,6 +783,8 @@ Changed on 2026-12-25: the release workflow is a Linux build, so it uses Docker,
 Accepted on 2026-12-02. Asked whether a release may be published from the Mac before its Linux files are attached, which would leave the `.deb`'s and the `.rpm`'s update advice (`releases/latest/download/…`) failing until they were, the owner chose "Always require Linux", relayed by the orchestrator. So `publish-release.sh --publish` publishes a release only when its draft holds the Mac's files and all four Linux files (the tarball, the `.deb`, the `.rpm`, and `SHA256SUMS-linux-x86_64`), each with the digest its checksum file gives; there is no Mac-only path, and the draft waits for the Linux build. `publish-linux.sh` can still attach to a published release, but only for releases from before this rule. The Cadre track `release-deb-rpm` carries this out ([spec](../.cadre/tracks/release-deb-rpm/spec.md), [ADR 0020](adr/0020-deb-and-rpm-packages.md)). This narrows [Release Orc Notes for Arch Linux through the AUR](#release-orc-notes-for-arch-linux-through-the-aur), whose Linux files could be attached after the Mac had published.
 
 Changed on 2026-12-25: a release is published only with its Windows files too: the draft must also hold `orc-notes_x64-setup.exe` and `SHA256SUMS-windows-x86_64`, and the installer's digest must be the one that file gives, because the Windows update advice names `releases/latest/download/orc-notes_x64-setup.exe` ([decision](#release-orc-notes-for-windows-alongside-macos-and-linux)).
+
+Changed on 2026-12-25: the draft must also hold `orc-notes_x64-setup.exe.sig`, the Windows update's signature, and `latest.json` must name both platforms' updates ([decision](#update-orc-notes-from-the-app-on-windows)).
 
 Changed on 2026-12-25: the release workflow attaches the Mac's, the Linux, and the Windows files together, so the draft no longer waits for the owner's Arch machine. `publish-release.sh --publish` still refuses a draft that lacks any of them, and now checks the draft itself, with no build folder ([decision](#build-each-release-in-github-actions-approved-by-an-owner)).
 
@@ -1178,6 +1186,8 @@ So from 0.8.0 each release also carries Orc Notes for Windows 10 and 11 on x86_6
 
 Left for later: a CI job that runs the tests on Windows, code signing, an updater, a tray icon, and an installer that adds PATH. This widens [Ship one bundle from GitHub Releases, macOS first](#ship-one-bundle-from-github-releases-macos-first) and [Publish each release only with its Linux files](#publish-each-release-only-with-its-linux-files).
 
+Changed on 2026-12-25: "No updater" no longer holds. From the release after 0.8.0 the Windows app checks for updates and installs them, as on macOS ([decision](#update-orc-notes-from-the-app-on-windows)).
+
 ## Build each release in GitHub Actions, approved by an owner
 
 Accepted on 2026-12-25. The owner said, relayed by the orchestrator: "I want you to: move all our builds into GitHub CI; make it protected; use GitHub Secrets; approval by me only, or repository owners rather. The workflow is a manual workflow that is started by a manual tag. Essentially, we can start a tag, create a tag, and then use that tag to then create the workflow or start the workflow. The workflow will add the artifacts of each of them to that release tag. […] once you push everything to main, you want to cut a release, create a tag, and you are able to: create the release, run the workflow, add the published artifacts. All of those things should be able to be done by you, and when I say by you, I mean from the terminal, from the GitHub CLI, everything. Do that."
@@ -1192,6 +1202,22 @@ So, from 0.8.0:
 On edge cases the owner said the same day: "don't get held up on the 1% of rare cases where things might break. We can fix that when we need to."
 
 [release.md](operations/release.md) is the runbook, and [ADR 0013](adr/0013-release-pipeline.md) records the design. This replaces "Ignore GitHub CI... Upload the build from CLI releases", of 2026-11-30, in [Release Orc Notes unsigned through our own Homebrew tap](#release-orc-notes-unsigned-through-our-own-homebrew-tap), and "Builds stay local" in [Release Orc Notes for Arch Linux through the AUR](#release-orc-notes-for-arch-linux-through-the-aur). It widens [Run task check in CI on every pull request](#run-task-check-in-ci-on-every-pull-request) beyond `task check`.
+
+## Update Orc Notes from the app on Windows
+
+Accepted on 2026-12-25. The owner opened Settings on Windows, saw no update there, and asked: "On Windows, isn't an update available through the GUI?" The orchestrator relayed it and approved the rest, in the Cadre track `windows-updater`, under the owner's standing rules ([issue #339](https://github.com/Hexsis-LLC/orc-notes/issues/339), [spec](../.cadre/tracks/windows-updater/spec.md), [ADR 0032](adr/0032-windows-release.md#updates)).
+
+So, from the release after 0.8.0:
+
+- **As on macOS.** Settings checks for a release at most once a day while the switch is on, offers it, and installs it. The sidebar offers it too, and `orcnotes update` hands it to the app.
+- **The person restarts.** Update app downloads the release and checks its signature. Restart Orc Notes then runs the installer, which closes the app, updates the app and the CLI together, and opens the app again.
+- **An agent's work goes on.** The installer never ends an `orcnotes` command. One that runs during the update carries on, and if a program holds a file so that it can't be updated, the installer changes nothing and says so.
+- **The same key and approval.** The job that signs the Mac's update signs the Windows installer too. No secret is added, and an owner approves each release once, as before.
+- **One last installer by hand.** 0.8.0 on Windows has no updater, so the person installs the next release from the same download link.
+
+On rare cases the owner said the same day: "don't get held up on the 1% of rare cases where things might break. We can fix that when we need to." The spec lists what is left out.
+
+This replaces "No updater" in [Release Orc Notes for Windows alongside macOS and Linux](#release-orc-notes-for-windows-alongside-macos-and-linux). Linux is unchanged: the package manager updates Orc Notes there.
 
 ## Open
 

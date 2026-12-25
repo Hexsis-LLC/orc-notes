@@ -130,7 +130,7 @@ A database that an earlier build of 0.2.0 already moved to version 3 migrates to
 
 ## Updates
 
-The CLI makes no update request of its own. `orcnotes update` reads what the app's last update check wrote to `settings.json` in the data folder and, when the CLI is inside `Orc Notes.app`, opens `orcnotes://app/update` with that app, which installs the update; a build from a checkout refuses with `NOT_BUNDLED_CLI` and updates with `git pull` and `task install`. `orcnotes update checks on|off` sets the switch the app's Settings shares. Its tests (`crates/orcnotes/tests/update.rs`) copy the built CLI into a temporary `Orc Notes.app` and put a stand-in `open` first on `PATH`, so no app launches.
+The CLI makes no update request of its own. `orcnotes update` reads what the app's last update check wrote to `settings.json` in the data folder and, when the CLI is inside `Orc Notes.app`, or on Windows beside the installed app, opens `orcnotes://app/update` with that app, which installs the update; a build from a checkout refuses with `NOT_BUNDLED_CLI` and updates with `git pull` and `task install`. `orcnotes update checks on|off` sets the switch the app's Settings shares. Its tests (`crates/orcnotes/tests/update.rs`) copy the built CLI into a temporary `Orc Notes.app` and put a stand-in `open` first on `PATH`, so no app launches. On Windows, `tests/update_windows.rs` puts a stand-in app beside a copy of the CLI and checks that the command returns, with its output captured, while that app still runs.
 
 ## Sync
 
