@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-50378c393d9bd25a1eaab7cc12891a31",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "5028bdf10f747a7ea13e6fb009d4a1e8f83cef44feabcf43fffed5377a3d6dbd",
+  "baseCommit": "4d5346f5fbd4023f64ea361b55259352a4959b78",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/windows-copy-rebuild.json",
+      "sha256": "78365bb94cad6268005cf1f31ae090763e85ed6e2e4585b8b7b62a9e22ac9f65"
+    }
+  ]
+}

@@ -1,0 +1,316 @@
+{
+  "schemaVersion": 1,
+  "quickId": "windows-copy-rebuild",
+  "title": "Rebuild and reset copies on Windows while the app holds them open",
+  "intent": "Rebuild a stopped copy, and reset the copies, on Windows while the open app holds their databases open: empty a database that can't be deleted in place, leaving none of its content in the file, and rebuild into it.",
+  "outcome": "Where Windows refuses to delete a copy's database because it's in use (os error 32), the copy is emptied in place and rebuilt into, both when a stopped copy restarts and when the copies are reset after the service is restored from a backup. SQLite's backup API restores an empty database over it in one WAL write transaction, so open readers carry on and see the new work next. A TRUNCATE checkpoint then takes what the copy held out of the file and its log, waiting up to 5 seconds for a reader; one a reader blocks stays owed and is retried whenever the copy opens. On a reset, a copy's other files go too, its migrations' backups included, but apply.lock stays. When it can't be emptied, the copy goes back to stopped and the error says to quit Orc Notes and run `orcnotes sync now`. Where deleting works, copies are deleted as before. A rebuild that finds the connection or token gone now fails, so its copies go back to stopped instead of staying empty. late_copy runs on Windows, but for the scenarios that delete a workspace at a terminal. ADR 0032 has a line on it.",
+  "acceptance": [
+    "A stopped copy a reader holds open is rebuilt in place, equal to one rebuilt by deleting, and the open reader sees the new work.",
+    "Nothing the copy held before is left in its folder after an in-place rebuild or reset.",
+    "A reader in the middle of a read doesn't stop the rebuild.",
+    "A rebuild with no token leaves the copy stopped.",
+    "macOS and Linux still delete the copies' databases and folders."
+  ],
+  "affectedPaths": [
+    "crates/orcnotes-core/src/sync/receive.rs",
+    "crates/orcnotes/src/copies.rs",
+    "crates/orcnotes/tests/copy_in_use.rs",
+    "crates/orcnotes/tests/late_copy.rs",
+    "docs/adr/0032-windows-release.md"
+  ],
+  "verification": [
+    {
+      "check": "cargo test --locked -p orcnotes --test copy_in_use --test late_copy, on macOS",
+      "result": "passed",
+      "evidence": "7 and 10 passed. With the checkpoint after emptying taken out, the reset test that looks for the old text fails; with the missing-token error taken out, the test that the copy stays stopped fails."
+    },
+    {
+      "check": "cargo test --locked -p orcnotes --lib and copy_in_use, late_copy, copies, copies_rename, sync_now, holders, receive_delete, workspace_delete_round_trip, restored_backup, another_service, machine_reads, same_service_return",
+      "result": "passed",
+      "evidence": "359 passed, 0 failed."
+    },
+    {
+      "check": "cargo test --locked -p orcnotes-core --lib --test workspace_delete --test store",
+      "result": "passed",
+      "evidence": "255 passed, 0 failed."
+    },
+    {
+      "check": "scripts/test-desktop.sh --test rebuilding_copy --test sync --test workspace_delete",
+      "result": "passed",
+      "evidence": "110 passed, 0 failed."
+    },
+    {
+      "check": "cargo check --locked --tests --target x86_64-pc-windows-msvc -p orcnotes -p orcnotes-core, and clippy for that target on the library, copy_in_use, and late_copy",
+      "result": "passed",
+      "evidence": "Exit 0 with no warnings, on a Mac with a stand-in C compiler that writes empty objects, since only types are checked. No test has run on Windows yet; the two Windows-only tests are compiled only."
+    },
+    {
+      "check": "cargo clippy --locked --workspace --all-targets -- -D warnings, cargo fmt --all --check, Prettier on the ADR, scripts/check-names.sh after git add, git diff --cached --check",
+      "result": "passed",
+      "evidence": "All exit 0."
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "e39c72a55d872c6b44af15d7d525cf84736b8d6dc1eb288889ea01811aab4daa"
+    },
+    {
+      "path": ".cadre/patterns/actionable-refusals.md",
+      "sha256": "4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"
+    },
+    {
+      "path": ".cadre/patterns/core-invariant-guards.md",
+      "sha256": "1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "a4b270f582052015fc33fba26a7e6afd211183400cec5e923882b9d580a9c4dc"
+    },
+    {
+      "path": ".cadre/patterns/scope-guards-to-the-change.md",
+      "sha256": "cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "bc2fde63512c8c86c1e124bcd31e338663abad90cbbd41ca52f30eda72a360b8"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "69c02486a9333698465765d213f7d261f2e4d44ba6e332cb2db38587299ce102"
+    },
+    {
+      "path": ".cadre/quick/late-machine-copy-stops-review.json",
+      "sha256": "7d6c19e71f311ca08631fd60ba1514c74ce91f43c09494508955777873cb0395"
+    },
+    {
+      "path": ".cadre/quick/late-machine-copy-stops.json",
+      "sha256": "21acbe21d2710bb8177bd2a149a28679e6952862f1c1aea99c2d10a263a9c240"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "4d7a1c48748c7e97182318d7d03c9cf5d2f780aa39866632844387cf9a6f5cc0"
+    },
+    {
+      "path": ".cadre/tracks/agent-friction/state.json",
+      "sha256": "b2fa23ad00a743916bbd5f8299d27189f3167f8ad13fd00fdc7ff6bf9125b9e4"
+    },
+    {
+      "path": ".cadre/tracks/close-to-menu-bar/executions/execution-2026-12-11T19-34-24-567Z.json",
+      "sha256": "e0f7847aa51993b16913882c342e8cd4ed5b6b719b905720bce46cdcc2e19813"
+    },
+    {
+      "path": ".cadre/tracks/close-to-menu-bar/plan.md",
+      "sha256": "c987549c39986e9f455eda763812afd538bc7f40576466e7d164880697fc24cc"
+    },
+    {
+      "path": ".cadre/tracks/close-to-menu-bar/spec.md",
+      "sha256": "46ef219f4230ed60241ead81f2ef21cf326cca30161fad09a81cc8a344f13073"
+    },
+    {
+      "path": ".cadre/tracks/close-to-menu-bar/state.json",
+      "sha256": "fab3f3d91773cbb132a50962de9f4f08435f8256256b92e7829ac6c8fefdf878"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/state.json",
+      "sha256": "9441d7ee3f25706d09872bc0710c7e037cbe70eac9dbfe8f87bd376cdb5a90f6"
+    },
+    {
+      "path": ".cadre/tracks/harness-agent-skills/plan.md",
+      "sha256": "9298d36f76b3f1c948ede21f6f94662db367e2bed3f964a7982d7898feb9d72f"
+    },
+    {
+      "path": ".cadre/tracks/harness-agent-skills/spec.md",
+      "sha256": "bd77cc7afd61b62a31062fad6aa9faa1999cb053e08c5eafc0f5511dbc3663f9"
+    },
+    {
+      "path": ".cadre/tracks/harness-agent-skills/state.json",
+      "sha256": "58c32964ad0610b458583f3e327c66e1c7a50f2ca78c3354c18fc6261136b4fa"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/state.json",
+      "sha256": "89e3d9bfcc06c3d6545ab18562066b338241b7f2037f00caa758d07c67189b6f"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/state.json",
+      "sha256": "7d63f566d6927d07dec94d506a3b7de75280c22fc6d1afaca2a53a220aa74590"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/executions/execution-2026-12-02T12-33-35-318Z.json",
+      "sha256": "a38de0cc4c6c0ca43c9f0e5b18354569518eead4b00e20eac4e0da760b7d09d5"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/plan.md",
+      "sha256": "0b7412f0a7feb1f2ff3e414841a7c97bb39083e70c77e0aec8ee369593a3e81f"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/spec.md",
+      "sha256": "6892b17ad3923683922564554ab855da1b964cf154dc809d37de4766f085a20e"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/state.json",
+      "sha256": "eb2cb3c19d2a5472f589612279de76bdb17706d075615fc52734ae77dd59a2e7"
+    },
+    {
+      "path": ".cadre/tracks/session-overview-harness/state.json",
+      "sha256": "70eb5d102a673ea0fed685d0e70ba2012ecfd44e1f2997cfaa0e0ff262526649"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/executions/execution-2026-12-22T10-20-41-577Z.json",
+      "sha256": "9a5283fbc30bfed4042e4fdf9acf19fd3c8c6319d266b520aa798bf683e4a647"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/plan.md",
+      "sha256": "42d80abb2ad6f70b58260d246ec3e7195a1d7712eb8d671b422f89f53420a58f"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/spec.md",
+      "sha256": "770994891b42a2c300ee802af1269252c28636c48dafbea47c73e0ceb6d205ae"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/state.json",
+      "sha256": "bc2bccbd82ba1b3c44d7ab49cc06c982df56dac6baa5b99d8c493f0ad546b58d"
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/state.json",
+      "sha256": "d44e099c6a1313787b52249b60e1563c98d7371e6a9a277eceffe31c0e9dc0b7"
+    },
+    {
+      "path": ".cadre/tracks/wake-triggers-deadlines/state.json",
+      "sha256": "c92df944a21437ec0d6e2509e5100f2c36ed6212472ee2fda1ed9256ab318179"
+    },
+    {
+      "path": ".cadre/tracks/windows-release/executions/execution-2026-12-25T02-29-25-320Z.json",
+      "sha256": "eb224329b201ad507d9dd34d9cc784d7f145d5a39244220f9ebd9c0e53a554cd"
+    },
+    {
+      "path": ".cadre/tracks/windows-release/plan.md",
+      "sha256": "e42874de1a89a17e01980c365232d29f76d593439ce7f53703b57c026a460ba6"
+    },
+    {
+      "path": ".cadre/tracks/windows-release/spec.md",
+      "sha256": "363c51f6822d58540bb976003a70ade0714f144d615afd979f5cf8591d7fd575"
+    },
+    {
+      "path": ".cadre/tracks/windows-release/state.json",
+      "sha256": "ba079379d6761b7fba990027f53b6743fc3caf2df564e6499b295f1f73d719a5"
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/spec.md",
+      "sha256": "3f3a0d24259e8476ea9294380ba50bcd87dbe6b7544435f5e9c93135e3f25092"
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/state.json",
+      "sha256": "2b655a9ba1ae186035db35aebc05ed82fd298e91346fcbc2de6da1dab7df31a8"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/executions/execution-2026-12-04T13-49-51-750Z.json",
+      "sha256": "b97908f9cec7b860c573668a0e38d0c751d162065042be7cce72f6ae0f50012f"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/plan.md",
+      "sha256": "3423d413a8dbef03bf26009dec0a676bd42a6c4c41642e783f6f28ce6dee346f"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/spec.md",
+      "sha256": "47f2e57a80c09fa1215cfee5c6ba03810f629ce6cf1362c084ad43fcaa0adf8c"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/state.json",
+      "sha256": "14ea422e5a400dbbe631686e51feb7457a78ab05974b6e35a5aec531e24baf1e"
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/state.json",
+      "sha256": "e5383f10605f7c3926990b2f4a2ca1e3734b089cbfcbe5fb4fd9d1207be12f88"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [],
+  "relatedQuickIds": [
+    "late-machine-copy-stops",
+    "late-machine-copy-stops-review"
+  ],
+  "operation": "op:quick-50378c393d9bd25a1eaab7cc12891a31",
+  "product": {
+    "baseCommit": "4d5346f5fbd4023f64ea361b55259352a4959b78",
+    "verificationDigest": "24c23ec8baf854149f826fd44c48010d7428bb61c643808ad2d4abd4531ded6b",
+    "changes": [
+      {
+        "path": "crates/orcnotes-core/src/sync/receive.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "9c4ee8be3f309ecde8559634fd0a39188a244bf93db73c58d2b3032a4434eedc"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "9782a6c205b1cacd7fb5cf504fcc7cee9f6232f9d13a821157d8686655d16c4b"
+        }
+      },
+      {
+        "path": "crates/orcnotes/src/copies.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "9d9242630385254bd0b119fb98574e7b530ba5ac8089bab76c8bb7d541b0ad0e"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "d8e4bc1f6e182b5afc949bf42fb04fbdd4e097f9f885d9cacb2e9c546d7aec14"
+        }
+      },
+      {
+        "path": "crates/orcnotes/tests/copy_in_use.rs",
+        "before": null,
+        "after": {
+          "mode": "100644",
+          "sha256": "9a444746ce84fa21b2ee6caba74da92422d78e166679aa59e9208a1ace4946fb"
+        }
+      },
+      {
+        "path": "crates/orcnotes/tests/late_copy.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "8f36cef3b2e7cc5af06b0a96a6a9aa7563434214be19c7b00654aa333a66bb46"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "72d8e6aa7892be3e4438f2c07e0d0e4f5e6e0f492db83356d3f6090da6d622bf"
+        }
+      },
+      {
+        "path": "docs/adr/0032-windows-release.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "a77cfe0c13fa8a07821eff9ee2188a751acf481fdb901b7ce55fb1899334b784"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "4694dd3889b8cabc8ff950f97e4916a46fcfb0d3d475d11ef60219dedbe06669"
+        }
+      }
+    ]
+  }
+}

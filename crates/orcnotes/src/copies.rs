@@ -1980,13 +1980,22 @@ fn former_owners(data: &Path) -> Result<()> {
 /// rebuilds the copies from the service's first operation: what a machine
 /// does when the service no longer holds what its cursor names.
 pub fn reset(data: &Path) -> Result<()> {
+    reset_with(data, false)
+}
+
+/// [`reset`], as where the copies' databases are in use and can't be
+/// deleted, so a test on any platform runs it.
+#[doc(hidden)]
+pub fn reset_in_place(data: &Path) -> Result<()> {
+    reset_with(data, true)
+}
+
+fn reset_with(data: &Path, in_place: bool) -> Result<()> {
     if SHARING {
         former_owners(data)?;
     }
-    match std::fs::remove_dir_all(copies_dir(data)) {
-        Ok(()) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error.into()),
+    if in_place || !deleted(std::fs::remove_dir_all(copies_dir(data)))? {
+        empty_copies(data, in_place)?;
     }
     let mut store = Store::open(data)?;
     store.write(|tx| {
@@ -1995,6 +2004,63 @@ pub fn reset(data: &Path) -> Result<()> {
             rusqlite::params![CURSOR, CURSOR_OP, UPDATE_REQUIRED],
         )?;
         Ok(())
+    })
+}
+
+/// Whether a delete worked, or there was nothing to delete; `false` when the
+/// file is in use, which only Windows refuses to delete.
+fn deleted(delete: std::io::Result<()>) -> Result<bool> {
+    /// Windows' `ERROR_SHARING_VIOLATION`.
+    const IN_USE: i32 = 32;
+    match delete {
+        Ok(()) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(true),
+        Err(error) if cfg!(windows) && error.raw_os_error() == Some(IN_USE) => Ok(false),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// Deletes each copy's folder, or, where its database is in use or when
+/// `in_place`, empties it: everything else in it goes, the backups its
+/// migrations made and a rebuilding marker included, but `apply.lock`, which
+/// another process may hold.
+fn empty_copies(data: &Path, in_place: bool) -> Result<()> {
+    let Ok(copies) = std::fs::read_dir(copies_dir(data)) else {
+        return Ok(());
+    };
+    for copy in copies.flatten().filter(|copy| copy.path().is_dir()) {
+        if !in_place && deleted(std::fs::remove_dir_all(copy.path()))? {
+            continue;
+        }
+        for file in std::fs::read_dir(copy.path())? {
+            let file = file?;
+            let name = file.file_name();
+            let name = name.to_string_lossy();
+            let database = ["", "-wal", "-shm"]
+                .iter()
+                .any(|suffix| *name == format!("{}{suffix}", orcnotes_core::store::DATABASE_FILE));
+            if !database && name != "apply.lock" {
+                std::fs::remove_file(file.path())?;
+            }
+        }
+        empty_in_place(&copy.path())?;
+    }
+    Ok(())
+}
+
+/// [`receive::empty_in_place`](orcnotes_core::sync::receive::empty_in_place),
+/// whose failure says what a person can do: with the app quit, the database
+/// is deleted.
+fn empty_in_place(dir: &Path) -> Result<()> {
+    orcnotes_core::sync::receive::empty_in_place(dir).map_err(|error| {
+        orcnotes_core::Error::new(
+            orcnotes_core::ErrorCode::DatabaseBusy,
+            format!(
+                "the copy of another machine's work in {} is in use, so it can't be rebuilt ({}); quit Orc Notes and run `orcnotes sync now`",
+                dir.display(),
+                error.message
+            ),
+        )
     })
 }
 
@@ -2014,6 +2080,24 @@ pub fn reset(data: &Path) -> Result<()> {
 pub fn restart_stopped(
     files: &orcnotes_core::sync::settings::Files,
     timeouts: orcnotes_sync_client::Timeouts,
+) -> Result<Vec<String>> {
+    restart_stopped_with(files, timeouts, false)
+}
+
+/// [`restart_stopped`], as where the copies' databases are in use and can't
+/// be deleted, so a test on any platform runs it.
+#[doc(hidden)]
+pub fn restart_stopped_in_place(
+    files: &orcnotes_core::sync::settings::Files,
+    timeouts: orcnotes_sync_client::Timeouts,
+) -> Result<Vec<String>> {
+    restart_stopped_with(files, timeouts, true)
+}
+
+fn restart_stopped_with(
+    files: &orcnotes_core::sync::settings::Files,
+    timeouts: orcnotes_sync_client::Timeouts,
+    in_place: bool,
 ) -> Result<Vec<String>> {
     let data = files.dir();
     let mut restarted = Vec::new();
@@ -2060,7 +2144,7 @@ pub fn restart_stopped(
         }
         break rebuilds;
     };
-    rebuild_locked(files, timeouts, &rebuilds)?;
+    rebuild_locked(files, timeouts, &rebuilds, in_place)?;
     restarted.extend(rebuilds.into_iter().map(|rebuild| rebuild.machine));
     Ok(restarted)
 }
@@ -2074,8 +2158,9 @@ struct Rebuild {
     _lock: std::fs::File,
 }
 
-/// The rebuilds a process left part-way, ended before its guard removed the
-/// marker: no one holds the copy's lock, so it's rebuilt again from the stop
+/// The rebuilds left part-way, whose marker stayed because the process ended
+/// first, or because the copy's stop couldn't be written when the rebuild
+/// failed: no one holds the copy's lock, so it's rebuilt again from the stop
 /// the marker kept (review round 3 of #132, M1). One whose lock is held is
 /// still being rebuilt, and is left alone.
 fn left_part_way(data: &Path) -> Result<Vec<Rebuild>> {
@@ -2145,6 +2230,7 @@ fn rebuild_locked(
     files: &orcnotes_core::sync::settings::Files,
     timeouts: orcnotes_sync_client::Timeouts,
     rebuilds: &[Rebuild],
+    in_place: bool,
 ) -> Result<()> {
     if rebuilds.is_empty() {
         return Ok(());
@@ -2152,7 +2238,7 @@ fn rebuild_locked(
     mark_rebuilding(rebuilds)?;
     let rebuilt = rebuilds
         .iter()
-        .try_for_each(clear_copy)
+        .try_for_each(|rebuild| clear_copy(rebuild, in_place))
         .and_then(|()| rebuild_copies(files, timeouts, rebuilds));
     for Rebuild { dir, stop, .. } in rebuilds {
         // Stopped again as they were, so the next Sync now tries again
@@ -2193,15 +2279,17 @@ fn mark_rebuilding(rebuilds: &[Rebuild]) -> Result<()> {
     marked
 }
 
-/// Removes the copy's database, for its rebuild.
-fn clear_copy(Rebuild { dir, stop, .. }: &Rebuild) -> Result<()> {
+/// Removes the copy's database, for its rebuild, or empties it when it's in
+/// use and can't be deleted, or when `in_place`.
+fn clear_copy(Rebuild { dir, stop, .. }: &Rebuild, in_place: bool) -> Result<()> {
+    let mut gone = !in_place;
     for suffix in ["", "-wal", "-shm"] {
+        // The database goes first, so one in use keeps its log.
         let path = dir.join(format!("{}{suffix}", orcnotes_core::store::DATABASE_FILE));
-        match std::fs::remove_file(&path) {
-            Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error.into()),
-        }
+        gone = gone && deleted(std::fs::remove_file(&path))?;
+    }
+    if !gone {
+        empty_in_place(dir)?;
     }
     if stop.version == REBUILD {
         // Kept in the fresh copy, so a delete that runs out of tries at the
@@ -2230,8 +2318,13 @@ fn rebuild_copies(
 ) -> Result<()> {
     use orcnotes_core::{Error, ErrorCode};
     use orcnotes_sync_client::{Client, ServiceUrl};
+    // The copies are cleared by now, so without a service they go back to
+    // stopped.
     let (Some(connection), Some(token)) = (files.connection()?, files.token()?) else {
-        return Ok(());
+        return Err(Error::new(
+            ErrorCode::SyncNotConnected,
+            "this machine isn't connected to a sync service, so its stopped copies weren't rebuilt",
+        ));
     };
     let url = ServiceUrl::parse(&connection.service.url)
         .map_err(|why| Error::new(ErrorCode::Storage, why))?;

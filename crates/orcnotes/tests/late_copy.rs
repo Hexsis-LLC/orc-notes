@@ -2,7 +2,6 @@
 //! the service's first operation, into its read-only copies (sync-service
 //! FR-018): its rows are numbered otherwise than the writers', and it
 //! judges nothing again that the writer judged by its own rows (FR-019).
-#![cfg(unix)]
 
 mod support;
 
@@ -11,12 +10,15 @@ use orcnotes_core::Store;
 use serde_json::Value;
 use support::Env;
 use support::sync_service::SyncService;
+#[cfg(unix)]
 use support::terminal::{Stdout, run_at_terminal};
 
 const REASON: &str = "It isn't needed any more.";
 
 /// The writer's deleted workspace held friction the service erased, so the
-/// writer numbers its later friction above what a late copy does.
+/// writer numbers its later friction above what a late copy does. Only a
+/// person at a terminal deletes a workspace, which these tests play on Unix.
+#[cfg(unix)]
 mod given_a_writer_that_deleted_a_workspace_with_friction_after_it_connected {
     use super::*;
 
@@ -378,6 +380,7 @@ fn in_second_workspace(env: &Env, args: &[&str]) {
 }
 
 /// Records friction in the workspace `other`, sent, then deletes it.
+#[cfg(unix)]
 fn add_friction_then_delete_its_workspace(env: &Env) {
     for key in ["shell:a", "shell:b", "shell:c"] {
         in_second_workspace(env, &["friction", "add", "shell", "--key", key]);
