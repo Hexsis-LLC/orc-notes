@@ -233,7 +233,6 @@ fn connected_in(dir: &std::path::Path, url: &str) -> Files {
                 machine: machine.clone(),
                 machines: vec![machine.clone()],
                 connected_at: "2026-12-12T00:00:00.000Z".to_owned(),
-                arrived_at: None,
                 removed_at: None,
                 machines_seq: None,
             }),

@@ -4,6 +4,8 @@ status: accepted
 
 # Name the rows a workflow change touches by global ID, in schema version 15
 
+> Amended on 2026-12-25: the first build of shared workspaces, which no release had, is deleted ([decision](../product-decisions.md#rebuild-shared-workspaces-from-parts-each-written-by-one-machine), [ADR 0031](0031-shared-workspaces-from-parts.md)), and with it the redo of a later share, the only reader of the global IDs a workflow change records, and `sync show`'s `unsure` mark. Schema 15 and what it records stand: each workflow change still records its `ids`, and workspace snapshots carry them.
+
 > Amended on 2026-12-22: a workflow's `delete` also records `statuses`, the statuses it takes away, so a sync conflict over an operation that names one of them alone says what took it away ([#277](https://github.com/Hexsis-LLC/orc-notes/issues/277)).
 
 > Amended on 2026-12-19: a change that lacks an ID its judgement needs is no longer matched by name; the redo holds the share's change back and lists it as unsure, keeping the workspace's write (round 12 of [#268](https://github.com/Hexsis-LLC/orc-notes/pull/268)'s review).

@@ -10,8 +10,8 @@
 //! clear` change it; finishing keeps it in history. On replay the writer's
 //! judgement stands: a move needs no reason and the time need not be in the
 //! future, and a change whose effect is already so is refused with
-//! `NO_CHANGE`, which replay logs as applying as nothing; a finished entry
-//! is still refused, which becomes a sync conflict (FR-034).
+//! `NO_CHANGE`, which a copy takes as applying as nothing; a finished entry
+//! is still refused, which stops the copy.
 
 use crate::clock;
 use crate::entry::{self, Entry};

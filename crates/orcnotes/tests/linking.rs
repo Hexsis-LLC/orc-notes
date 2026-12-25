@@ -1,8 +1,6 @@
 //! `orcnotes workspace link` and `unlink` between machines on one sync
 //! service, each with its own checkout of one repository (sync-service
 //! FR-064).
-#![cfg(not(feature = "sharing"))]
-
 mod support;
 
 use support::Env;

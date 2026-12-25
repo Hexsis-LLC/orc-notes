@@ -1895,50 +1895,6 @@ mod given_a_received_workspace_with_no_sessions {
     }
 }
 
-#[cfg(feature = "sharing")]
-mod given_a_deleted_checkout_whose_remote_a_synced_workspace_shares {
-    use super::*;
-
-    #[test]
-    fn when_the_checkout_is_located_then_it_is_refused_as_not_linked() {
-        let mut seeded = Seeded::new();
-        let repos = tempfile::tempdir().unwrap();
-        let mut roots = Vec::new();
-        for name in ["checkout", "elsewhere"] {
-            let root = repos.path().join(name);
-            support::git::init_repository(&root);
-            support::git::git(
-                &root,
-                &[
-                    "remote",
-                    "add",
-                    "origin",
-                    "https://example.invalid/shared.git",
-                ],
-            );
-            roots.push(root.canonicalize().unwrap());
-        }
-        for (root, name) in roots.iter().zip(["checkout", "synced"]) {
-            let locator = Locator::Repository(root.clone());
-            seeded
-                .store
-                .write(|tx| workspace::init(tx, &locator, Some(name), &InitSource::Empty))
-                .unwrap();
-        }
-        seeded
-            .store
-            .connection()
-            .execute(
-                "UPDATE workspaces SET repo_root = NULL, received_at = ?1 WHERE name = 'synced'",
-                [AT],
-            )
-            .unwrap();
-        workspace::delete(&mut seeded.store, "checkout").unwrap();
-        let error = locate(&mut seeded, Locator::Repository(roots[0].clone()));
-        assert_eq!(error.code, ErrorCode::WorkspaceNotLinked);
-    }
-}
-
 mod given_a_reader_holding_the_write_ahead_log {
     use super::*;
 

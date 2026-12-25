@@ -510,9 +510,7 @@ mod given_a_workspace_a_copy_holds_since_early {
 }
 
 /// B stopped reading halfway through a full copy in parts, whose rest the
-/// service then dropped for a newer one. With sharing, such
-/// parts may be another machine's, so they stay.
-#[cfg(not(feature = "sharing"))]
+/// service then dropped for a newer one.
 #[test]
 fn given_parts_of_a_copy_that_never_finished_when_a_newer_copy_applies_then_none_stay() {
     let mac = Mac::connected();
@@ -547,7 +545,6 @@ fn given_parts_of_a_copy_that_never_finished_when_a_newer_copy_applies_then_none
 
 /// B stopped halfway through a copy in parts whose rest the service then
 /// dropped, and the newer copy's own parts come in two pages.
-#[cfg(not(feature = "sharing"))]
 mod given_a_copy_cut_off_halfway_and_a_newer_one_in_parts_on_two_pages {
     use super::*;
 

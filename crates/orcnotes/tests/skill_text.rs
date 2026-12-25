@@ -35,7 +35,7 @@ mod given_the_repository_skill {
     fn then_it_names_every_error_code_the_strict_cli_added() {
         let missing: Vec<&str> = strict_cli_codes()
             .into_iter()
-            .filter(|code| !SHARING_CODES.contains(code) && !SKILL.contains(&format!("`{code}`")))
+            .filter(|code| !SKILL.contains(&format!("`{code}`")))
             .collect();
         assert!(missing.is_empty(), "the skill doesn't name {missing:?}");
     }
@@ -438,19 +438,6 @@ fn top_level_commands() -> Vec<String> {
     assert!(!commands.is_empty(), "no commands in: {help}");
     commands
 }
-
-/// The codes only the first build of shared workspaces gives, which is
-/// switched off (`orcnotes_core::sync::SHARING`), so the skill leaves them
-/// out.
-const SHARING_CODES: [&str; 7] = [
-    "SYNC_COPY_STOPPED",
-    "SYNC_CONFLICT_PENDING",
-    "SYNC_CONFLICT_NOT_FOUND",
-    "SYNC_WORKSPACE_STOPPED",
-    "WORKSPACE_SHARED_FIRST",
-    "SYNC_LINKED_UNSENT",
-    "MACHINE_UPDATE_REQUIRED",
-];
 
 /// The codes the strict-CLI track added, `NOT_INSTALLED_CLI` to
 /// `STALE_SESSIONS` in [`ErrorCode::ALL`].

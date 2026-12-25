@@ -275,33 +275,6 @@ mod given_another_machines_workspace_received_here {
         );
         assert_eq!(run.json()["error"]["code"], "WORKSPACE_ON_OTHER_MACHINE");
     }
-
-    #[cfg(feature = "sharing")]
-    mod when_its_former_name_is_linked_in_a_checkout {
-        use super::*;
-
-        fn act() -> (SyncService, Env, Run) {
-            let (service, _a, b) = setup();
-            let run = b.run(&["--json", "workspace", "link", "repo", "--reason", "Shared"]);
-            (service, b, run)
-        }
-
-        #[test]
-        fn then_it_is_refused_with_workspace_renamed() {
-            let (_service, _b, run) = act();
-            assert_eq!(run.json()["error"]["code"], "WORKSPACE_RENAMED");
-        }
-
-        #[test]
-        fn then_its_advice_links_the_new_name() {
-            let (_service, b, run) = act();
-            let message = run.json()["error"]["message"].as_str().unwrap().to_owned();
-            let advice: Vec<&str> = message.split('`').skip(1).step_by(2).collect();
-            assert_eq!(advice, ["orcnotes workspace link renamed --reason Shared"]);
-            let words: Vec<&str> = advice[0].split(' ').skip(1).collect();
-            assert_eq!(b.run(&words).code, 0);
-        }
-    }
 }
 
 mod given_a_workspace_renamed_before_its_machine_connected {

@@ -266,10 +266,7 @@ impl Command {
                 SyncCommand::Connect { .. }
                 | SyncCommand::Status
                 | SyncCommand::Disconnect { .. }
-                | SyncCommand::Now
-                | SyncCommand::Rebuild { .. } => Kind::Skills,
-                SyncCommand::Show { .. } => Kind::Read,
-                SyncCommand::Settle { .. } => Kind::Write,
+                | SyncCommand::Now => Kind::Skills,
             },
             Command::Machine(command) => match command {
                 MachineCommand::Add { .. } => Kind::Write,
@@ -286,8 +283,6 @@ impl Command {
 const NO_SESSION: &str = "it neither acts in a session nor filters by one";
 const NAMES_ITS_SESSION: &str =
     "a `session` subcommand acts in the session it names as its argument";
-const SETTLES_IN_ITS_SESSION: &str =
-    "`sync settle` acts in the session the conflict holds, which it names";
 const MAPS_AN_ENTRY: &str =
     "`map --entry` maps the entry wherever it is, so it can't be limited to a session";
 
@@ -417,10 +412,7 @@ impl Command {
                 SyncCommand::Connect { .. }
                 | SyncCommand::Status
                 | SyncCommand::Disconnect { .. }
-                | SyncCommand::Now
-                | SyncCommand::Show { .. }
-                | SyncCommand::Rebuild { .. } => uses(false),
-                SyncCommand::Settle { .. } => Some(SETTLES_IN_ITS_SESSION),
+                | SyncCommand::Now => uses(false),
             },
             Command::Machine(command) => match command {
                 MachineCommand::Add { .. } => uses(false),
@@ -487,8 +479,6 @@ impl Command {
             // instructions due in a session belong to this machine's
             // sessions.
             Command::Show(_) | Command::Session(SessionCommand::Check { .. }) => false,
-            // `sync show` lists the conflicts in this machine's database and
-            // every copy here.
             Command::Sync(_) => false,
             Command::Instructions(args) => {
                 matches!(args.command, Some(InstructionsCommand::List { .. }))
@@ -619,10 +609,7 @@ impl Command {
                 SyncCommand::Connect { .. }
                 | SyncCommand::Status
                 | SyncCommand::Disconnect { .. }
-                | SyncCommand::Now
-                | SyncCommand::Show { .. }
-                | SyncCommand::Settle { .. }
-                | SyncCommand::Rebuild { .. } => takes(false),
+                | SyncCommand::Now => takes(false),
             },
             Command::Machine(command) => match command {
                 MachineCommand::Add { .. } => takes(false),
@@ -884,15 +871,6 @@ pub enum SessionCommand {
         /// Record that the session now runs in this harness.
         #[arg(long)]
         harness: Option<String>,
-        /// Why it resumes here, kept on its events: the session runs on
-        /// this machine from now on. Required to move a session that runs
-        /// on another machine.
-        #[arg(long, hide = !orcnotes_core::sync::SHARING)]
-        reason: Option<String>,
-        /// Whether a replayed resume moves the session, as its operation
-        /// recorded; never given on the command line.
-        #[arg(skip)]
-        moves: bool,
     },
     /// Show a session as `session resume` does, without resuming it: it
     /// records nothing and makes no instruction pending.
@@ -2255,12 +2233,6 @@ pub enum SyncCommand {
         /// person can, at a terminal, by typing each workspace's name.
         #[arg(long)]
         abandon_deletes: bool,
-        /// Connect afresh, under a new identity or to another service, even
-        /// though writes to a linked workspace haven't reached the service
-        /// this machine was on, which drops them. Only a person can, at a
-        /// terminal, by typing each workspace's name.
-        #[arg(long, hide = !orcnotes_core::sync::SHARING)]
-        abandon_unsent: bool,
     },
     /// Show the sync service, this machine, and every other machine's
     /// status.
@@ -2282,43 +2254,6 @@ pub enum SyncCommand {
     /// Send everything this machine queued and fetch the other machines'
     /// work now, without waiting after a failed send.
     Now,
-    /// Show the sync conflicts this machine holds, its copies' included:
-    /// each with the refusal, the session it holds, the operations held with
-    /// it, and the exact commands that settle it.
-    #[command(hide = !orcnotes_core::sync::SHARING)]
-    Show {
-        /// One conflict, such as sc12.
-        id: Option<String>,
-    },
-    /// Settle a sync conflict holding a session of this machine, in that
-    /// session: --redo applies the operations it holds again, in order,
-    /// once what refused them is put right; --drop lets them go. Every
-    /// machine settles it the same way.
-    #[command(hide = !orcnotes_core::sync::SHARING)]
-    Settle {
-        /// The conflict, such as sc12.
-        id: String,
-        /// Apply the held operations again, in order.
-        #[arg(long, conflicts_with = "drop", required_unless_present = "drop")]
-        redo: bool,
-        /// Let the held operations go: they never apply anywhere.
-        #[arg(long)]
-        drop: bool,
-        /// Why, kept with the conflict on every machine.
-        #[arg(long, value_name = "TEXT")]
-        reason: String,
-    },
-    /// Sync a linked workspace again whose sync stopped here, from where it
-    /// stopped: `orcnotes sync status` lists each one, and a write to it is
-    /// refused with SYNC_WORKSPACE_STOPPED until then.
-    #[command(hide = !orcnotes_core::sync::SHARING)]
-    Rebuild {
-        /// The workspace's name.
-        workspace: String,
-        /// Why, kept in this machine's sync records.
-        #[arg(long, value_name = "TEXT")]
-        reason: String,
-    },
 }
 
 /// An on-or-off switch.
@@ -2421,27 +2356,6 @@ pub fn command_name(matches: &clap::ArgMatches) -> String {
         current = sub;
     }
     names.join(" ")
-}
-
-/// The refusal of a command line that is only of use with workspaces shared
-/// between machines, unless they are ([`orcnotes_core::sync::SHARING`]). It's
-/// judged before the line is parsed, so one with an argument missing or left
-/// over gets it too, and it exits 2 as a usage error does.
-pub fn sharing_refused(words: &[String]) -> Option<&'static str> {
-    let given = |flag: &str| {
-        words
-            .iter()
-            .any(|word| word == flag || word.starts_with(&format!("{flag}=")))
-    };
-    let shares = match command_path_of(words).as_str() {
-        "sync show" | "sync settle" | "sync rebuild" => true,
-        "sync connect" => given("--abandon-unsent"),
-        "session resume" => given("--reason"),
-        _ => false,
-    };
-    (shares && !orcnotes_core::sync::SHARING).then_some(
-        "error: workspaces aren't shared between machines in this release, so nothing was done\n",
-    )
 }
 
 /// The subcommand path `words` name, such as `entry status`, read from the

@@ -665,48 +665,6 @@ impl SyncWorker {
                 }
             }
         };
-        // Once this stream has applied everything the service held at its
-        // hello, this machine records what waited for it to catch up on a
-        // service it returned to, as `sync now` does, and sends it (the
-        // owner's decision of 2026-12-17).
-        // A share that keeps failing is logged once for each reason, not on
-        // every keep-alive (round 4 of #268's review, N7).
-        let mut hello_seq: Option<i64> = None;
-        let share_failed: std::cell::RefCell<Option<String>> = std::cell::RefCell::new(None);
-        let share_due = |hello_seq: Option<i64>| {
-            if !orcnotes_core::sync::SHARING {
-                return;
-            }
-            let caught_up =
-                hello_seq.is_some_and(|seq| copies::cursor(dir).is_ok_and(|cursor| cursor >= seq));
-            // What this machine wrote after it left sync goes in a share
-            // before anything arrives (issue #285).
-            let recorded = orcnotes::linked::rejoin(dir).and_then(|rejoined| {
-                Ok(rejoined
-                    + if caught_up {
-                        orcnotes::linked::share_due(dir)?
-                    } else {
-                        0
-                    })
-            });
-            match recorded {
-                Ok(recorded) => {
-                    share_failed.replace(None);
-                    if recorded > 0 {
-                        send_queued();
-                    }
-                }
-                Err(error) => {
-                    if share_failed.borrow().as_deref() != Some(error.message.as_str()) {
-                        crate::applog::line(format!(
-                            "sync: couldn't share what waited for this machine to catch up: {}",
-                            error.message
-                        ));
-                        share_failed.replace(Some(error.message));
-                    }
-                }
-            }
-        };
         // Held while it catches up and while live; another app's lock is
         // left alone.
         let _lock = live_lock(dir);
@@ -722,7 +680,6 @@ impl SyncWorker {
         }
         // What this machine queued goes first, as `sync now` sends it, so it
         // doesn't wait for a long catch-up.
-        share_due(None);
         send_queued();
         // The stop at an operation this build can't read, once logged: the
         // stream brings that operation again.
@@ -811,7 +768,6 @@ impl SyncWorker {
             };
             match item {
                 Ok(Some(Item::KeepAlive)) => {
-                    share_due(hello_seq);
                     send_queued();
                     report();
                 }
@@ -820,7 +776,6 @@ impl SyncWorker {
                         proven = true;
                         if let Ok(hello) = serde_json::from_str::<Hello>(&event.data) {
                             stream_seq = stream_seq.max(Some(hello.service.last_seq));
-                            hello_seq = Some(hello.service.last_seq);
                             // A copy an earlier version stopped starts again,
                             // as after an update, without a Sync now, on a
                             // thread of its own so the stream and sends go on
@@ -828,7 +783,6 @@ impl SyncWorker {
                             self.restart_stopped_copies(dir);
                             self.take_hello(&files, connection, hello, on_change);
                         }
-                        share_due(hello_seq);
                         send_queued();
                         report();
                     }
@@ -866,7 +820,6 @@ impl SyncWorker {
                                 if applied.applied > 0 {
                                     on_change();
                                 }
-                                share_due(hello_seq);
                                 if pace.allows(std::time::Instant::now()) {
                                     report();
                                 }
