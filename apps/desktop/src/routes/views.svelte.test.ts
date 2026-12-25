@@ -398,6 +398,30 @@ describe('Given Settings with the sample data on Linux', () => {
 	});
 });
 
+// On Windows, Settings has the CLI's Path steps (windows-release FR-011), so
+// it gets its own pass too.
+describe('Given Settings with the sample data on Windows', () => {
+	beforeEach(async () => {
+		setFixturePlatform('windows');
+		setPlatform('windows');
+		await open('Settings');
+	});
+
+	afterEach(() => {
+		setFixturePlatform('macos');
+		setPlatform('macos');
+		clearMocks();
+	});
+
+	it('When axe-core checks the window, then it reports no violations', async () => {
+		const results = await axe.run(document.body, {
+			rules: { 'color-contrast': { enabled: false } }
+		});
+
+		expect(targets(results.violations)).toEqual([]);
+	});
+});
+
 // Another machine's views read its copy, and say so (sync-service AC-026).
 describe.each(views.filter((view) => view.machine))('Given $name', (view) => {
 	let reads: { command: string; args: Record<string, unknown> }[];

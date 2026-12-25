@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 const REAL_MACHINE: &[&str] = &[
     "Host::System",
     "cli_on_login_shell",
+    "cli_here",
     "AppState::from_env",
     "store::data_dir",
     "skill::path()",

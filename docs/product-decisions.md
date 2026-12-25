@@ -38,6 +38,8 @@ Changed on 2026-11-30: a third program joins the CLI and the app: the sync servi
 
 Changed on 2026-12-01: Docker also checks the Linux release's `.deb` and `.rpm` in containers on the Linux build machine, so it's no longer for the server only ([decision](#require-docker-to-build-the-deb-and-rpm)).
 
+Changed on 2026-12-25: releases are built with GitHub Actions again, by the project's own scripts; the stack is otherwise unchanged ([decision](#build-each-release-in-github-actions-approved-by-an-owner)).
+
 ## Keep agent skills up to date in every pull request
 
 Accepted on 2026-11-26. `skills-lock.json` lists the agent skills this repository uses, and `task setup` installs the latest version of each. When an update changes `skills-lock.json`, the agent commits it in the pull request it is working on, so skills never fall behind. [manage-agent-skills.md](development/manage-agent-skills.md) says how.
@@ -49,6 +51,8 @@ Accepted on 2026-11-26. Agents deliver every change through Cadre's workflow in 
 ## Review every pull request with a separate agent
 
 Accepted on 2026-11-26. A pull request merges only after a separate agent reviews it, in rounds, until a round finds nothing High or Medium, and the head that merges is the head that was reviewed. [review.md](agents/review.md) says how.
+
+Changed on 2026-12-25: a review only reads. The owner said, relayed by the orchestrator: "Can you make sure that reviews just review and stop running tests?" The owner wants reviews to be short. So a reviewer reads the diff and reasons about it, and runs no tests, builds, or trials: the builder and CI run the tests ([decision](#run-the-affected-checks-before-a-push-and-let-ci-run-task-check)). [review.md](agents/review.md) says how agents carry this out, which they may change.
 
 ## Let the orchestrator approve routine changes
 
@@ -103,6 +107,8 @@ Changed on 2026-11-29: drift, friction, and checkpoints bring built-in defaults 
 
 Changed on 2026-12-01: asked whether the migration to schema 7 may add the baseline's new reopen transitions to existing workspaces, the owner chose "Allow, baseline-only", relayed by the orchestrator. So a `work`, `question`, or `check` workflow that still matches the baseline gains them, and a customised one is left alone; `orcnotes entry reopen` on it gives the command that adds one. This narrows "the CLI still changes no workspace's workflows or instructions" to that one migration. Orc Notes still enforces the transitions agents define: `entry reopen` moves an entry only along one ([decision](#run-retros-on-sessions-continuously-and-build-what-they-find)).
 
+Changed on 2026-12-25: sessions get a default staleness rule, 14 idle days, where the agent sets none; statuses still have none. Decided, not built yet ([decision](#treat-a-session-as-stale-after-14-idle-days-by-default)).
+
 ## Organise work into resumable orchestration sessions
 
 Accepted on 2026-11-28. Every **Entry** belongs to one **Session**, an orchestration session that any agent can resume, so one orchestrator's work is never confused with another's. A session closes only when an agent deliberately closes it, and not while it holds any **Fog items** or unfinished entries, those in a status outside the done group. Before closing, an agent moves each unfinished entry to another session or abandons it by moving it to a done-group status such as "dropped", and turns each fog item into an entry, moves it to another session, or removes it. A fog item moves with the entry it's attached to; moved to another session on its own, it goes to that session's top level or to an entry there that the agent names. Agents judge which sessions are stale; the skill tells an agent to look for them when a new agent conversation starts and to ask the user whether to clean them up. Cleaning up closes a session, which stays readable and can be reopened; deleting one is a separate command.
@@ -121,6 +127,8 @@ Changed on 2026-12-02: the hold now comes after 25 session writes or 60 minutes 
 
 Changed on 2026-12-23: a session no longer moves to another machine. An agent there continues its work in a new session, linked to the old one, with the unfinished entries as new entries under new IDs, so no queued write becomes a sync conflict ([decision](#rebuild-shared-workspaces-from-parts-each-written-by-one-machine)).
 
+Changed on 2026-12-25: a session is stale after 14 idle days unless the agent sets another rule, and the agent asks the owner before it deletes one ([decision](#treat-a-session-as-stale-after-14-idle-days-by-default)). A deleted session goes for good after 14 days ([decision](#remove-deleted-work-for-good-after-14-days)). Decided, not built yet.
+
 ## Version every change to an entry
 
 Accepted on 2026-11-28. An entry's body is Markdown that agents rewrite freely, and every change to an entry is kept as a **Version**, so agents can read any past version, compare two, and ask what changed since a point. A deleted entry is hidden, kept in history, and restorable. The history is stored in SQLite ([ADR 0001](adr/0001-sqlite-for-workspace-data-and-history.md)); agents never handle versions or storage directly.
@@ -128,6 +136,8 @@ Accepted on 2026-11-28. An entry's body is Markdown that agents rewrite freely, 
 Changed on 2026-11-29: every version can carry the reason for its change ([decision](#require-a-reason-for-every-consequential-change)), an entry can carry a versioned human note ([decision](#add-human-notes-to-entries)), and only a finished entry with no live children, unfinished dependents, or open fog can be deleted ([decision](#make-the-cli-as-strict-as-possible-for-agents)).
 
 Changed on 2026-11-30: on a connected machine, each machine rebuilds every version by replaying the operations in the sync service's order, so version numbers follow that order, and a version written before the machine has applied every earlier operation is marked not yet final. `changes --since` and `log --since` select by when this machine received a change ([plan](#build-sync-to-the-approved-plan)).
+
+Changed on 2026-12-25: a deleted entry stays hidden and restorable for 14 days, then goes for good with its versions, on every machine and the sync service. Decided, not built yet ([decision](#remove-deleted-work-for-good-after-14-days)).
 
 ## Borrow wayfinder's map and fog without its workflow
 
@@ -152,6 +162,10 @@ Changed on 2026-11-29: the CLI no longer checks for updates itself. The desktop 
 Changed on 2026-11-30: on Linux, `orcnotes update` and `orcnotes update checks` refuse with `UPDATES_FROM_PACKAGE_MANAGER` and give the commands that update the package, because the Linux app has no updater and checks for nothing; on macOS `orcnotes update` still hands off to the app ([decision](#release-orc-notes-for-arch-linux-through-the-aur)).
 
 Changed on 2026-11-30: a CLI on a connected machine sends each write to the owner's sync service after it commits, time-bounded, and queues it when the service doesn't answer; it also catches up before a command when no app holds the live connection. The CLI still keeps no state between calls and never needs the desktop app running: the queue is in the database ([decision](#sync-from-the-app-and-the-cli)).
+
+Changed on 2026-12-25: on Windows, `orcnotes update` and `orcnotes update checks` refuse with `UPDATES_FROM_INSTALLER` and give the installer's link, because the Windows app has no updater and checks for nothing ([decision](#release-orc-notes-for-windows-alongside-macos-and-linux)).
+
+Changed on 2026-12-25: from the release after 0.8.0, `orcnotes update` and `orcnotes update checks` do on Windows what they do on macOS, and `UPDATES_FROM_INSTALLER` is gone ([decision](#update-orc-notes-from-the-app-on-windows)).
 
 ## Keep the desktop app read-only for work
 
@@ -196,6 +210,10 @@ Changed on 2026-11-30: the bundle also ships for Linux x86_64, for Arch Linux, a
 Changed on 2026-11-30: the Linux build also ships as a `.deb` for Debian and Ubuntu and an `.rpm` for Fedora and RHEL, attached to the same GitHub Release ([decision](#release-deb-and-rpm-packages-as-downloads-from-each-github-release)).
 
 Changed on 2026-12-11: the owner no longer tests Homebrew releases, or any other; agents check each release headless ([decision](#let-agents-run-every-check-headless-never-the-owner)).
+
+Changed on 2026-12-25: from 0.8.0 the bundle also ships for Windows x86_64, as an installer attached to the same GitHub Release. The app doesn't update itself there: the person runs the newest installer, which updates the app and the CLI together ([decision](#release-orc-notes-for-windows-alongside-macos-and-linux)).
+
+Changed on 2026-12-25: from the release after 0.8.0 the app updates itself on Windows too, with the CLI, by downloading and running the newest installer ([decision](#update-orc-notes-from-the-app-on-windows)).
 
 ## License OR Notes under MIT
 
@@ -261,6 +279,8 @@ Changed on 2026-11-29: `ornotes session show <name>` prints the same summary as 
 
 Changed on 2026-11-29: resuming a session also shows each unfinished and waiting entry's next step, each log line's follow-ups, the open checkpoint's pending items, and the pending friction keys, and a log line can create follow-up entries in the same command ([follow-ups](#turn-promises-in-the-log-into-follow-up-entries), [checkpoints](#run-checkpoints-for-the-agent-and-settle-each-item)). The "checkpoint file" this decision rules out is a file kept beside OR Notes, not a **Checkpoint**, which OR Notes runs itself.
 
+Changed on 2026-12-25: the log is no longer append-only for good. Lines are still never edited, but a session still in use drops its old ones after 30 days ([decision](#drop-old-log-lines-and-settled-checkpoints-after-30-days)), and a deleted session's log goes with it after 14 days ([decision](#remove-deleted-work-for-good-after-14-days)). Decided, not built yet.
+
 ## Manage all project tooling with asdf
 
 Accepted on 2026-11-29. Every tool needed to work on OR Notes comes through asdf, pinned in `.tool-versions` at the repository root: the Rust toolchain, Task, and everything `Taskfile.yml` and the scripts need, including Node.js, which runs `npx skills`, and pnpm for the desktop app. A fresh machine with only asdf, Git, and basic system tools must be able to set up, build, and test the project: `scripts/bootstrap.sh` installs the pinned tools, then `task setup` and `task check` run. [setup.md](development/setup.md) lists each pinned tool and says how.
@@ -268,6 +288,10 @@ Accepted on 2026-11-29. Every tool needed to work on OR Notes comes through asdf
 Changed on 2026-11-30: GitHub CLI no longer comes through asdf; each machine installs it outside asdf ([decision](#install-github-cli-outside-asdf)).
 
 Changed on 2026-12-01: Docker, which the Linux release build needs, comes from outside asdf too ([decision](#require-docker-to-build-the-deb-and-rpm)).
+
+Changed on 2026-12-25: asdf doesn't run on Windows, so a machine that builds Orc Notes there installs the versions `.tool-versions` pins by hand, and `scripts/release/build-windows.sh` refuses any other version ([decision](#release-orc-notes-for-windows-alongside-macos-and-linux)).
+
+Changed on 2026-12-25: two jobs of the release workflow don't use asdf: the Windows build, where asdf doesn't run, and the signing job, which installs as little as it can. Both take each tool at the version `.tool-versions` pins ([decision](#build-each-release-in-github-actions-approved-by-an-owner)).
 
 ## Make the CLI as strict as possible for agents
 
@@ -307,6 +331,8 @@ Changed on 2026-12-01: an entry given a revisit time with `--revisit` isn't over
 
 Changed on 2026-12-14: a parked entry isn't overdue, whether a revisit time or a wake trigger parks it. Once its trigger finishes, its rule counts from the latest of its last check, its passed revisit time, and when the trigger finished. A park by `entry next` or `entry status` requires `--reason` ([decision](#park-entries-until-another-entry-finishes-and-give-them-deadlines)).
 
+Changed on 2026-12-25: "Built-in thresholds stay rejected: every rule is the agent's own" has one exception: a session with no idle-after rule of its own is stale after 14 idle days. Decided, not built yet ([decision](#treat-a-session-as-stale-after-14-idle-days-by-default)).
+
 ## Require a reason for every consequential change
 
 Accepted on 2026-11-29. A status or a transition can require a reason, and the baseline requires one for every move to `dropped` and for reopening `done`. A reason is also always required to delete an entry, to remove a link, to move an entry or a fog item to another session, to reopen, delete, or restore a session, to dismiss a fog item, to remove an instruction, and for a workflow change that moves entries. Every reason is kept in history: on the entry's version, the workflow change, the session's events, the fog item's events, or the instruction's history ([issue #26](https://github.com/exaby73/or-notes/issues/26)).
@@ -316,6 +342,8 @@ Changed on 2026-11-29: restoring a deleted entry also requires a reason, kept on
 Changed on 2026-12-03: deleting a workspace takes no `--reason`, because the person's typed name is its confirmation, and nothing of the workspace is kept to hold one ([decision](#let-only-a-person-delete-a-workspace)).
 
 Changed on 2026-12-04: renaming a workspace also requires a reason, kept with the rename in the workspace's history ([decision](#let-agents-rename-a-workspace)).
+
+Changed on 2026-12-25: a reason is kept as long as what it belongs to, so the reasons of a deleted entry or session go with it, 14 days after the delete. Decided, not built yet ([decision](#remove-deleted-work-for-good-after-14-days)).
 
 ## Make every write explicit
 
@@ -357,6 +385,8 @@ Changed on 2026-11-30: on Linux the refresh shortcut is Ctrl+R in place of ⌘R,
 
 Changed on 2026-12-13: the toolbar's time of the last update, and its exact time on hover, show in the person's local time zone, as every time in the app does ([decision](#show-every-time-in-the-persons-local-time-zone)).
 
+Changed on 2026-12-25: on Windows the refresh shortcuts are Ctrl+R and F5, and neither reloads the webview ([decision](#release-orc-notes-for-windows-alongside-macos-and-linux)).
+
 ## Design the desktop app functionally, with strict alignment
 
 Accepted on 2026-11-29. The owner said: "for the desktop app, we really should use the impeccable scale… I do not want fancy design. I want functional design that looks good, and I'm very, very pedantic on good alignment and good UI principles… minimal but not minimal in the extremities… Maybe some nice gradients, or I don't know if I want really neon colors or not. Probably want more prototypes… I don't want you to go through impeccable like 'give the user a design direction'…" So the desktop app is functional, clean, and uncluttered: minimal, but not stark. The owner is pedantic about alignment and UI principles, so the design keeps one spacing scale, shared edges and baselines, columns that line up across rows, and tabular numerals. The `impeccable` skill's design rules and craft floor guide the work, without its direction interview. Prototypes come first: the owner reviews prototype treatments, and the one the owner picks, with the owner's comments, becomes the design brief. The owner decided this for the desktop app track ([issue #17](https://github.com/exaby73/or-notes/issues/17)).
@@ -368,6 +398,8 @@ Accepted on 2026-11-29. Of three prototype treatments, the owner picked treatmen
 Changed on 2026-11-29: the window drops macOS's title bar and puts the traffic lights in the sidebar, as the prototypes show ([decision](#hide-the-desktop-apps-title-bar-and-put-the-traffic-lights-in-the-app)).
 
 Changed on 2026-11-30: the dropped title bar and the traffic lights in the sidebar hold for macOS. On Linux the window keeps the system's decorations ([decision](#release-orc-notes-for-arch-linux-through-the-aur)).
+
+Changed on 2026-12-25: on Windows, as on Linux, the window keeps the system's decorations ([decision](#release-orc-notes-for-windows-alongside-macos-and-linux)).
 
 ## Approve the desktop app's first built look
 
@@ -389,11 +421,15 @@ Changed on 2026-11-30: this holds for macOS. On Linux the window keeps the syste
 
 Changed on 2026-12-01: in a window narrower than 720 px the sidebar becomes a drawer, so while it's closed the traffic lights sit at the toolbar's leading edge, which leaves room for them, as Finder's toolbar does with its sidebar hidden. With the sidebar shown, they stay in its top band ([decision](#make-the-desktop-app-responsive-down-to-phone-width)).
 
+Changed on 2026-12-25: on Windows, as on Linux, the window keeps the system's decorations ([decision](#release-orc-notes-for-windows-alongside-macos-and-linux)).
+
 ## Make the map a canvas that pans and zooms
 
 Accepted on 2026-11-29. The owner asked: "In the map view, I want it to work like a canvas. I want to be able to pan and scroll like Figma, similar to how Glass Page does it. You can look at Glass Page's code if you want, since it's also Svelte, but I want there to be scrolling, panning, zooming in, and all that jazz." The workspace map, a session's map, and an entry's own map pan with two fingers, a drag on empty canvas, Space and a drag, and the arrow keys, and zoom between 10% and 400% with a pinch, Cmd and the wheel, Cmd +, Cmd −, and Cmd 0, and Shift 1 to fit. A zoom control in the corner shows the percentage. A map opens fitted, or centred on the entry a link names, and remembers its pan and zoom on this machine, outside any reference. Glass Page was studied for the approach only; OR Notes has its own implementation ([design](design/desktop-app.md#the-map-canvas), [track](https://github.com/exaby73/or-notes/issues/17)).
 
 Changed on 2026-11-30: on Linux, Ctrl takes Cmd's place: Ctrl and the wheel zoom, as do Ctrl +, Ctrl −, and Ctrl 0 ([decision](#release-orc-notes-for-arch-linux-through-the-aur)).
+
+Changed on 2026-12-25: on Windows, as on Linux, Ctrl takes Cmd's place ([decision](#release-orc-notes-for-windows-alongside-macos-and-linux)).
 
 ## Open an entry over its place, and come back to it
 
@@ -402,6 +438,8 @@ Accepted on 2026-11-29. After trying the app, the owner said: "On the 'Waiting f
 So every Waiting on you item, on its page and on the workspace list, opens its entry by way of the entry's card on the map, centred on it: Back returns to the map with the card highlighted, and Back again to the item, highlighted. Back is ⌘[, the toolbar's back control, or Esc on an entry. Entry detail has Show on map. Opening a card, row, or item grows the new page out of it, and going back shrinks the page into it, in about 220 ms; the place you come back to is highlighted for 1.5 s and announced. With reduced motion, pages switch instantly and the highlight still shows, still. Glass Page was studied for the approach only ([design](design/desktop-app.md#getting-back-to-a-place), [track](https://github.com/exaby73/or-notes/issues/17)).
 
 Changed on 2026-11-30: on Linux, Back is Alt+Left or Ctrl+[ in place of ⌘[, besides the toolbar's back control and Esc on an entry ([decision](#release-orc-notes-for-arch-linux-through-the-aur)).
+
+Changed on 2026-12-25: on Windows, Back is Alt+Left or Ctrl+[, as on Linux ([decision](#release-orc-notes-for-windows-alongside-macos-and-linux)).
 
 ## Show every update setting, built and switched off
 
@@ -414,6 +452,10 @@ Changed on 2026-11-30: the CLI this decision names is now `orcnotes`, and the re
 Changed on 2026-11-30: the updates are switched on, with the updater key the owner made: the app checks at most once a day while update checks are on, Update app installs the newest release and asks the person to restart, the CLI inside the app updates with it, and `orcnotes update` hands the update to the app. Settings gives a reason only while update checks are turned off ([decision](#release-orc-notes-unsigned-through-our-own-homebrew-tap), [ADR 0011](adr/0011-desktop-app-updater.md)).
 
 Changed on 2026-11-30: on Linux, Settings shows no update-check switch, Check now, or Update app, because the Linux app has no updater; its Updates group shows the commands that update the package, with Copy ([decision](#release-orc-notes-for-arch-linux-through-the-aur)).
+
+Changed on 2026-12-25: on Windows, Settings shows no update-check switch, Check now, or Update app either; its Updates group has a button that downloads the newest installer ([decision](#release-orc-notes-for-windows-alongside-macos-and-linux)).
+
+Changed on 2026-12-25: from the release after 0.8.0, Settings on Windows shows macOS's rows: the switch, Check now, and Update app, which downloads the update and installs it when the person restarts ([decision](#update-orc-notes-from-the-app-on-windows)).
 
 ## Hide the map's key, ring the canvas only for the keyboard, and dot its background
 
@@ -428,6 +470,8 @@ Accepted on 2026-11-29. The owner said: "There is no back button. I think that's
 So back and forward lead the toolbar, as in Finder, Notes, and Safari: ⌘[ and ⌘], the trackpad's two-finger swipe, tooltips naming where they go, and a return to exactly where you were, the map's pan and zoom and the list's scroll, shrinking into the item you left and highlighting it. The breadcrumb is a lineage, the workspace, the view, each parent in the "part of" chain, and the current entry or map, and every crumb but the last goes up a level, with the place you came from highlighted. A long trail folds its middle into a "…" menu. An entry's own map names its entry with a map glyph, and a card that opens a map says so before you click. The app menu gains Settings… (⌘,), and About OR Notes opens Settings at About ([design](design/desktop-app.md#getting-back-to-a-place), [track](https://github.com/exaby73/or-notes/issues/17)).
 
 Changed on 2026-11-30: on Linux the shortcuts use Ctrl in place of ⌘, and back and forward are Alt+Left and Alt+Right as well as Ctrl+[ and Ctrl+] ([decision](#release-orc-notes-for-arch-linux-through-the-aur)).
+
+Changed on 2026-12-25: on Windows the shortcuts are Linux's ([decision](#release-orc-notes-for-windows-alongside-macos-and-linux)).
 
 ## Surface what waits on you inside a nested map
 
@@ -478,6 +522,8 @@ Changed on 2026-12-01: a checkpoint also raises `human_step_misplaced`, `blocker
 Changed on 2026-12-14: a checkpoint also raises `deadline_near` from the workspace's deadline warning, 2 days by default, before an entry's deadline, and `deadline_passed` once it has passed, each once per deadline and beside the entry's other items. An entry parked on a wake trigger raises no `next_step_stale` item while the trigger is unfinished, and `blocker_finished` once it finishes. The deadline warning changes only on the user's words, recorded with `--user-said` ([decision](#park-entries-until-another-entry-finishes-and-give-them-deadlines)).
 
 Changed on 2026-12-14: while a checkpoint is open, `log add` goes through when the line declares its promise, with `--follow-up` or `--no-promise`, and meets every other hold as before; an undeclared line stays held. Checkpoints raise no item for a line written with `--no-promise` ([decision](#take-the-recommended-options-for-agent-friction)).
+
+Changed on 2026-12-25: a session still in use drops its settled checkpoints after 30 days. Decided, not built yet ([decision](#drop-old-log-lines-and-settled-checkpoints-after-30-days)).
 
 ## Track friction and bring it to the user
 
@@ -549,6 +595,8 @@ Changed on 2026-11-30: "Only the app reaches the network: the CLI … makes no r
 
 Changed on 2026-11-30: "Ignore GitHub CI" now holds for releases only. A workflow runs `task check` on every pull request, and builds and publishes nothing ([decision](#run-task-check-in-ci-on-every-pull-request)).
 
+Changed on 2026-12-25: "Ignore GitHub CI... Upload the build from CLI releases" no longer holds for releases. A GitHub Actions workflow, started from the terminal on a release's tag, builds every platform's files and attaches them to the tag's draft release. The updater's key is also a secret of a protected `release` environment, which an owner approves once per release. Publishing, and pushing the cask, still happen from the terminal ([decision](#build-each-release-in-github-actions-approved-by-an-owner)).
+
 ## Install GitHub CLI outside asdf
 
 Accepted on 2026-11-30. The owner said: "Remove GitHub CLI from the tool versions. I think that's something that we can keep as a machine dependency, and remove it from ASDF, please. Right now, my global GH CLI does not work because ASDF is picking it up." asdf's `gh` shim, which `scripts/bootstrap.sh` put first on `PATH` through the `github-cli` plugin, shadowed the owner's own `gh` in every folder outside this repository, where it failed with "No version is set for command gh". So GitHub CLI is a machine prerequisite beside asdf and Git: `.tool-versions` no longer pins it, and each machine installs it outside asdf, from [cli.github.com](https://cli.github.com) or with its package manager. `scripts/bootstrap.sh` checks no `gh` version, and refuses when `gh` isn't on `PATH`, or when it still resolves to asdf's shim. This makes an exception to [Manage all project tooling with asdf](#manage-all-project-tooling-with-asdf); [setup.md](development/setup.md) says how.
@@ -576,6 +624,8 @@ Changed on 2026-11-30: Linux isn't Arch only any more. The same Linux build also
 Changed on 2026-12-02: a release is published only once its Linux files are attached; the Mac no longer publishes first and lets the Linux build attach afterwards ([decision](#publish-each-release-only-with-its-linux-files)).
 
 Changed on 2026-12-12: closing the window no longer always hides it to the tray icon. By default it asks whether to keep Orc Notes running in the tray or quit, and a setting in Settings › General can make either the answer. Where no bar shows the icon, closing still quits ([decision](#ask-whether-closing-the-window-keeps-orc-notes-running)).
+
+Changed on 2026-12-25: "Builds stay local" no longer holds. GitHub Actions builds the Linux files, in an Arch Linux container, and the owner's Arch machine is the fallback ([decision](#build-each-release-in-github-actions-approved-by-an-owner)).
 
 ## Sync only between the owner's own machines, opt-in
 
@@ -638,6 +688,8 @@ Changed on 2026-12-12: decision 2's "merging is later" is reversed: the owner ch
 
 Changed on 2026-12-23: the owner approved rebuilding shared workspaces from parts, each written by one machine ([decision](#rebuild-shared-workspaces-from-parts-each-written-by-one-machine)). Decision 2: two workspaces for one repository join as a group instead of merging. Decision 6: a session no longer moves; its work continues in a new session on the other machine. Decision 19: two threshold changes made apart are no conflict to settle; the later one applies and the other is shown. The rule that shared configuration syncs and is checked again on replay no longer holds for workflows, which belong to each machine and are adopted on request.
 
+Changed on 2026-12-25: decision 13, "the service keeps every operation for now", ends: the service may forget the changes a newer full copy from the same machine replaces. Decided, not built yet ([decision](#let-the-service-forget-changes-a-newer-full-copy-replaces)).
+
 ## Run task check in CI on every pull request
 
 Accepted on 2026-11-30. The owner said, relayed by the orchestrator: "Move all the CI runs on labels to the following label: `egr-ubuntu-24.04` … This is a self-hosted runner. It's a Linux machine with 2 vCPUs and 8 GB of RAM each. Currently, 5 runners run in parallel." Asked whether to add a workflow that runs `task check` on every pull request there, the owner chose "Yes, task check on PRs (Recommended)". So `.github/workflows/check.yml` runs `task check` on every pull request and on each push to `main`, on runners labelled `egr-ubuntu-24.04`, with no secrets and read-only access to the repository. Every CI job runs on that label, not on GitHub's hosted runners ([pull request #70](https://github.com/Hexsis-LLC/orc-notes/pull/70)).
@@ -647,6 +699,8 @@ The check runs on Linux only, and doesn't replace running `task check` on a Mac 
 Changed on 2026-11-30: `Hexsis-LLC/orc-notes` is public, and the self-hosted runners take only private repositories, so the first run waited with no runner. Asked how CI should run for this public repository, the owner chose, relayed by the orchestrator: "GitHub-hosted for this repo (Recommended)". So the workflow runs on GitHub's hosted runners (`ubuntu-24.04`), which are free for public repositories, and a pull request from a fork never reaches the owner's machines. "Every CI job runs on that label" now holds for the owner's private repositories; `egr-ubuntu-24.04` stays private-only.
 
 Changed on 2026-12-04: running `task check` on a Mac before each push is no longer required. Before a push, run the checks the change affects; CI's `task check` is the full run, and a pull request merges only when it's green at its head ([decision](#run-the-affected-checks-before-a-push-and-let-ci-run-task-check)).
+
+Changed on 2026-12-25: "Releases still don't use CI" no longer holds. A second workflow, `.github/workflows/release.yml`, builds each release, and unlike this one it has secrets, in one job an owner approves. `check.yml` itself still has none and builds nothing people install ([decision](#build-each-release-in-github-actions-approved-by-an-owner)).
 
 ## Make the desktop app responsive down to phone width
 
@@ -732,13 +786,23 @@ Changed on 2026-12-01: asked who maintains the packages, the owner chose "Hexsis
 
 Changed on 2026-12-02: every release is published with its `.deb` and `.rpm`, so their `latest/download` advice always finds them ([decision](#publish-each-release-only-with-its-linux-files)).
 
+Changed on 2026-12-25: the Linux build the packages come from is made by GitHub Actions in an Arch Linux container, not on the owner's Arch machine ([decision](#build-each-release-in-github-actions-approved-by-an-owner)).
+
 ## Require Docker to build the .deb and .rpm
 
 Accepted on 2026-12-01. Asked whether the Linux release may need Docker to check the `.deb` and `.rpm`, the owner chose "Yes, require Docker", relayed by the orchestrator, so that every release is installed and checked on each distribution before it ships. So every Linux build, a release or a dry run, installs both packages in clean containers of each supported distribution and checks them before it writes anything to publish, and refuses to start without Docker. The Linux build machine needs Docker, usable without `sudo`, installed outside asdf like GitHub CLI. `task check` and CI still don't need Docker. The Cadre track `release-deb-rpm` carries this out ([spec](../.cadre/tracks/release-deb-rpm/spec.md), [ADR 0020](adr/0020-deb-and-rpm-packages.md)). This narrows "Docker joins the stack for the server only" in [Build OR Notes as a Tauri desktop app and a Rust CLI over SQLite](#build-or-notes-as-a-tauri-desktop-app-and-a-rust-cli-over-sqlite) and makes a second exception to [Manage all project tooling with asdf](#manage-all-project-tooling-with-asdf).
 
+Changed on 2026-12-25: the release workflow is a Linux build, so it uses Docker, which GitHub's runners have, and checks both packages as before. "CI still doesn't need Docker" now holds for `task check` only ([decision](#build-each-release-in-github-actions-approved-by-an-owner)).
+
 ## Publish each release only with its Linux files
 
 Accepted on 2026-12-02. Asked whether a release may be published from the Mac before its Linux files are attached, which would leave the `.deb`'s and the `.rpm`'s update advice (`releases/latest/download/…`) failing until they were, the owner chose "Always require Linux", relayed by the orchestrator. So `publish-release.sh --publish` publishes a release only when its draft holds the Mac's files and all four Linux files (the tarball, the `.deb`, the `.rpm`, and `SHA256SUMS-linux-x86_64`), each with the digest its checksum file gives; there is no Mac-only path, and the draft waits for the Linux build. `publish-linux.sh` can still attach to a published release, but only for releases from before this rule. The Cadre track `release-deb-rpm` carries this out ([spec](../.cadre/tracks/release-deb-rpm/spec.md), [ADR 0020](adr/0020-deb-and-rpm-packages.md)). This narrows [Release Orc Notes for Arch Linux through the AUR](#release-orc-notes-for-arch-linux-through-the-aur), whose Linux files could be attached after the Mac had published.
+
+Changed on 2026-12-25: a release is published only with its Windows files too: the draft must also hold `orc-notes_x64-setup.exe` and `SHA256SUMS-windows-x86_64`, and the installer's digest must be the one that file gives, because the Windows update advice names `releases/latest/download/orc-notes_x64-setup.exe` ([decision](#release-orc-notes-for-windows-alongside-macos-and-linux)).
+
+Changed on 2026-12-25: the draft must also hold `orc-notes_x64-setup.exe.sig`, the Windows update's signature, and `latest.json` must name both platforms' updates ([decision](#update-orc-notes-from-the-app-on-windows)).
+
+Changed on 2026-12-25: the release workflow attaches the Mac's, the Linux, and the Windows files together, so the draft no longer waits for the owner's Arch machine. `publish-release.sh --publish` still refuses a draft that lacks any of them, and now checks the draft itself, with no build folder ([decision](#build-each-release-in-github-actions-approved-by-an-owner)).
 
 ## Run retros on sessions continuously and build what they find
 
@@ -833,6 +897,8 @@ So:
 
 `task check` still runs every check locally when someone wants a full run. CI checks Linux only, so code that builds only on macOS is checked before merge by the affected tests run on a Mac. This narrows [Run task check in CI on every pull request](#run-task-check-in-ci-on-every-pull-request), which kept a full `task check` on a Mac before every push.
 
+Changed on 2026-12-25: CI builds and tests nothing on Windows, so an agent on a Windows machine builds and tests a change to the Windows code before it merges ([decision](#release-orc-notes-for-windows-alongside-macos-and-linux)).
+
 ## Let agents rename a workspace
 
 Accepted on 2026-12-04. The owner said, relayed by the orchestrator: "Add rename workspace as a feature for agents". So an agent renames a workspace with `orcnotes workspace rename <new-name> --reason <text> --session <name>`, a session write, unlike `workspace delete`, which only a person runs. Asked whether a person can also rename a workspace in the app, the owner chose "Agents only (Recommended)": the app follows a rename and makes none, and its read-only boundary keeps its two exceptions, connecting and deleting ([decision](#keep-the-desktop-app-read-only-for-work)).
@@ -903,6 +969,8 @@ The orchestrator decided the rest under the owner's standing rules:
 
 The Cadre track `close-to-menu-bar` carries this out ([spec](../.cadre/tracks/close-to-menu-bar/spec.md), [ADR 0007](adr/0007-desktop-app-read-only-boundary.md), [ADR 0014](adr/0014-linux-release.md)). Writing `window.json` is Orc Notes managing itself, like its update switch, not a change to work, so it keeps to [Keep the desktop app read-only for work](#keep-the-desktop-app-read-only-for-work). This changes [Release Orc Notes for Arch Linux through the AUR](#release-orc-notes-for-arch-linux-through-the-aur), where closing the window always hid it to the tray icon.
 
+Changed on 2026-12-25: on Windows closing the window quits, because the app has no tray icon there to bring it back. Settings shows no General group, and the prompt never shows ([decision](#release-orc-notes-for-windows-alongside-macos-and-linux)).
+
 ## Share a workspace per checkout with workspace link
 
 Accepted on 2026-12-12. Asked how the owner's machines should share a workspace both write, the owner decided, relayed by the orchestrator: "**Sharing is per checkout:** a checkout joins another machine's workspace with `orcnotes workspace link` (the original plan). Fix #193 accordingly. Unlinked workspaces stay exactly as today: read-only copies and `WORKSPACE_ON_OTHER_MACHINE`." Asked whether a checkout can leave a shared workspace, the owner answered: "Build unlink now."
@@ -912,6 +980,8 @@ So `orcnotes workspace link <workspace> [--machine <name>] --reason <text>`, in 
 The orchestrator decided the rest under the owner's standing rules: `workspace link` requires `--reason`, since the command has never worked and the CLI stays strict; and `--abandon-unsent`, which drops a linked workspace's unsent writes when a machine connects again under a new identity, is a person's, at a terminal, like `--abandon-deletes`, so an agent is refused with `HUMAN_ONLY`. The Cadre track `sync-service` builds it in phases 6 and 7 ([spec](../.cadre/tracks/sync-service/spec.md), [ADR 0027](adr/0027-shared-workspaces.md)). This changes [Scope workspaces to repositories and keep data out of them](#scope-workspaces-to-repositories-and-keep-data-out-of-them) and [Show every machine's work in the main views, read-only](#show-every-machines-work-in-the-main-views-read-only).
 
 Changed on 2026-12-23: linking no longer moves the other machine's workspace into this machine's database. Each machine keeps its own part, and the parts are joined when read. Unlinking stays, but the machine that leaves keeps only its own work, not a fork of everything the shared workspace held ([decision](#rebuild-shared-workspaces-from-parts-each-written-by-one-machine)). Sharing is still per checkout, and unlinked workspaces still stay as they are.
+
+Changed on 2026-12-25: linking doesn't need both workspaces to have recorded the same Git remote. It reads the checkout's remote as it is now, and links when the remotes match or only one is known. When both are known and differ, it needs the owner's words ([decision](#ship-linking-first-in-a-smaller-form-in-080)).
 
 ## Merge two workspaces for one repository, with the owner's words
 
@@ -1083,11 +1153,15 @@ It changes seven earlier decisions:
 
 0.7.0 ships without shared workspaces, which the owner decided separately ([decision](#ship-070-without-shared-workspaces)). The Cadre track `sync-service` builds the plan ([spec](../.cadre/tracks/sync-service/spec.md), [ADR 0031](adr/0031-shared-workspaces-from-parts.md)).
 
+Changed on 2026-12-25: linking ships first in a smaller form, in 0.8.0, and the rest of the plan follows it ([decision](#ship-linking-first-in-a-smaller-form-in-080)).
+
 ## Ship 0.7.0 without shared workspaces
 
 Accepted on 2026-12-23. The orchestrator asked "Should 0.7.0 ship without shared workspaces?" and recommended yes. The owner answered: "Yeah, go ahead. I think I already answered this as well."
 
 So 0.7.0 ships without them, and they come in a later release, not named yet. [#314](https://github.com/Hexsis-LLC/orc-notes/pull/314) switched the first build off: no command or screen shares a workspace. Its release notes therefore list only the known problems a person can reach without shared workspaces, not the gaps in the first build that the [note of 2026-12-22](#share-every-workspace-when-a-machine-connects) planned to list. This changes [Ship shared workspaces as 0.7.0, upgrading the service and every machine together](#ship-shared-workspaces-as-070-upgrading-the-service-and-every-machine-together). [Rebuild shared workspaces from parts, each written by one machine](#rebuild-shared-workspaces-from-parts-each-written-by-one-machine) says what they become.
+
+Changed on 2026-12-25: the later release is 0.8.0, with a smaller first version of linking ([decision](#ship-linking-first-in-a-smaller-form-in-080)).
 
 ## Name the way back for a machine restored from a backup
 
@@ -1095,6 +1169,104 @@ Accepted on 2026-12-23. The orchestrator asked: "If you restore Orc Notes from a
 
 So 0.7.0 carries [#318](https://github.com/Hexsis-LLC/orc-notes/pull/318), and [#313](https://github.com/Hexsis-LLC/orc-notes/pull/313), the automatic fix, was closed unmerged. The sync service still refuses what the restored machine writes next, and `orcnotes sync now` and the app's Sync now name the steps, which the [operator guide](operations/sync-service.md#when-a-machines-own-database-is-restored) gives in full. [#319](https://github.com/Hexsis-LLC/orc-notes/issues/319) tracks the downside.
 
+## Ship linking first, in a smaller form, in 0.8.0
+
+Accepted on 2026-12-25. The owner said, relayed by the orchestrator:
+
+> "What I want you to do is get out project linking as soon as possible. All the different bugs and shit that you are finding are not relevant for what it needs to do. These are edge cases. You have probably solved the 99th percentile of issues, and don't get held up on the 1% of rare cases where things might break. We can fix that when we need to. Get it out as soon as possible. I want it yesterday."
+
+So the next release, 0.8.0, brings shared workspaces in a first version, together with Windows. The design is unchanged ([decision](#rebuild-shared-workspaces-from-parts-each-written-by-one-machine), [ADR 0031](adr/0031-shared-workspaces-from-parts.md)).
+
+- **In it:** linking and unlinking from any machine, one joined list in the CLI and the app, read-only for other machines' work, and consolidating two linked projects (below).
+- **After it:** deleting the first build's code, workspace instructions across a group, links between parts, clashes over the name and thresholds, adopting workflow changes, takeover, deleting a shared workspace from any member, and the generated test. A rare case found while building becomes an issue. Only one where ordinary use loses or corrupts work, or stops sync on a machine, holds the release.
+
+The same day the owner asked for a way to consolidate duplicates:
+
+> "there are duplicate projects right now in my sync service across my machines, so ensure that there's a way for an agent to consolidate things. I don't want the platform itself to do it. Let's keep that as a future feature, but ideally, what can happen then is the agent can essentially backfill from another project into its own project, make that project the link project, and delete the old one. If it is possible for us to merge two projects, and then the agent can consolidate it, essentially we tell Orc Notes, 'Hey, these two projects are getting merged.' Then the agent consolidates any duplicate tasks, timelines, connections, whatever it is, or relationships between the two projects, fixes all of those things, and it's just synced between machines."
+
+So linking is the step that says two projects are getting merged. An agent then marks one entry as a duplicate of another, or brings another machine's entry over into its own part, always by a write to its own part. Orc Notes never decides what is a duplicate, and [only a person deletes a workspace](#let-only-a-person-delete-a-workspace).
+
+The Cadre track `sync-service` builds it in its phase 7 ([spec](../.cadre/tracks/sync-service/spec.md)).
+
+## Release Orc Notes for Windows alongside macOS and Linux
+
+Accepted on 2026-12-25. The owner said: "Make a windows build. Add a new project in T3 and clone under ~/dev". An agent on the owner's Windows PC built a preview of 0.7.0, and the orchestrator reported what worked and what didn't. The owner then said: "Run the exe. Update the readme for windows and publish as a release alongside linux and mac". Both are relayed by the orchestrator.
+
+So from 0.8.0 each release also carries Orc Notes for Windows 10 and 11 on x86_64. The orchestrator approved the rest in the Cadre track `windows-release` under the owner's standing rules ([spec](../.cadre/tracks/windows-release/spec.md), [ADR 0032](adr/0032-windows-release.md)):
+
+- **One installer.** `orc-notes_x64-setup.exe` puts the app and the CLI in `%LOCALAPPDATA%\Orc Notes`, for the person who runs it, without an administrator. It isn't signed yet, so Windows may say "Windows protected your PC".
+- **PATH is the person's to change.** The installer adds nothing to PATH. The CLI, Settings, the setup prompt, and the docs give the steps in Windows' own dialog.
+- **No updater.** Nothing checks for updates, as on Linux. The person runs the newest installer over the installed copy, which keeps their data. `orcnotes update` and Settings give its link.
+- **Closing the window quits,** because the app has no tray icon there.
+- **Published together.** A release waits for its Windows files as it does for its Linux files.
+
+Left for later: a CI job that runs the tests on Windows, code signing, an updater, a tray icon, and an installer that adds PATH. This widens [Ship one bundle from GitHub Releases, macOS first](#ship-one-bundle-from-github-releases-macos-first) and [Publish each release only with its Linux files](#publish-each-release-only-with-its-linux-files).
+
+Changed on 2026-12-25: "No updater" no longer holds. From the release after 0.8.0 the Windows app checks for updates and installs them, as on macOS ([decision](#update-orc-notes-from-the-app-on-windows)).
+
+## Build each release in GitHub Actions, approved by an owner
+
+Accepted on 2026-12-25. The owner said, relayed by the orchestrator: "I want you to: move all our builds into GitHub CI; make it protected; use GitHub Secrets; approval by me only, or repository owners rather. The workflow is a manual workflow that is started by a manual tag. Essentially, we can start a tag, create a tag, and then use that tag to then create the workflow or start the workflow. The workflow will add the artifacts of each of them to that release tag. […] once you push everything to main, you want to cut a release, create a tag, and you are able to: create the release, run the workflow, add the published artifacts. All of those things should be able to be done by you, and when I say by you, I mean from the terminal, from the GitHub CLI, everything. Do that."
+
+So, from 0.8.0:
+
+- `.github/workflows/release.yml` builds the macOS, Linux, and Windows files on GitHub's runners. It is started by hand, on a `v*` tag, and attaches the files to that tag's draft release. It never publishes.
+- The updater's key and its password are secrets of the protected `release` environment. The one job that uses them waits for an approval by one of the organisation's owners.
+- An agent does the rest from the terminal: the tag, the draft, starting the workflow, publishing, the cask, and the PKGBUILD. Only a person approves, on GitHub; an agent never does, even though agents use the owner's `gh` login.
+- The scripts still run by hand on the owner's machines, as the fallback.
+
+On edge cases the owner said the same day: "don't get held up on the 1% of rare cases where things might break. We can fix that when we need to."
+
+[release.md](operations/release.md) is the runbook, and [ADR 0013](adr/0013-release-pipeline.md) records the design. This replaces "Ignore GitHub CI... Upload the build from CLI releases", of 2026-11-30, in [Release Orc Notes unsigned through our own Homebrew tap](#release-orc-notes-unsigned-through-our-own-homebrew-tap), and "Builds stay local" in [Release Orc Notes for Arch Linux through the AUR](#release-orc-notes-for-arch-linux-through-the-aur). It widens [Run task check in CI on every pull request](#run-task-check-in-ci-on-every-pull-request) beyond `task check`.
+
+## Update Orc Notes from the app on Windows
+
+Accepted on 2026-12-25. The owner opened Settings on Windows, saw no update there, and asked: "On Windows, isn't an update available through the GUI?" The orchestrator relayed it and approved the rest, in the Cadre track `windows-updater`, under the owner's standing rules ([issue #339](https://github.com/Hexsis-LLC/orc-notes/issues/339), [spec](../.cadre/tracks/windows-updater/spec.md), [ADR 0032](adr/0032-windows-release.md#updates)).
+
+So, from the release after 0.8.0:
+
+- **As on macOS.** Settings checks for a release at most once a day while the switch is on, offers it, and installs it. The sidebar offers it too, and `orcnotes update` hands it to the app.
+- **The person restarts.** Update app downloads the release and checks its signature. Restart Orc Notes then runs the installer, which closes the app, updates the app and the CLI together, and opens the app again.
+- **An agent's work goes on.** The installer never ends an `orcnotes` command. One that runs during the update carries on, and if a program holds a file so that it can't be updated, the installer changes nothing and says so.
+- **The same key and approval.** The job that signs the Mac's update signs the Windows installer too. No secret is added, and an owner approves each release once, as before.
+- **One last installer by hand.** 0.8.0 on Windows has no updater, so the person installs the next release from the same download link.
+
+On rare cases the owner said the same day: "don't get held up on the 1% of rare cases where things might break. We can fix that when we need to." The spec lists what is left out.
+
+This replaces "No updater" in [Release Orc Notes for Windows alongside macOS and Linux](#release-orc-notes-for-windows-alongside-macos-and-linux). Linux is unchanged: the package manager updates Orc Notes there.
+
+## Remove deleted work for good after 14 days
+
+Accepted on 2026-12-25. Asked whether deleted work may be removed for good, the owner chose the recommended "After 14 days", relayed by the orchestrator. So an entry or a session that an agent deletes stays hidden and restorable for 14 days. After that it's removed for good, on every machine and on the sync service, with its history and its reasons. Why: a deleted entry's text otherwise stays on every machine and the service, and every machine that joins has to fetch it.
+
+This narrows "A deleted entry is hidden, kept in history, and restorable" in [Version every change to an entry](#version-every-change-to-an-entry) and "Every reason is kept in history" in [Require a reason for every consequential change](#require-a-reason-for-every-consequential-change).
+
+Decided, not built yet: today a deleted entry or session is only hidden.
+
+## Let the service forget changes a newer full copy replaces
+
+Accepted on 2026-12-25. Asked whether the sync service may forget old changes that a newer full copy replaces, the owner chose the recommended "Yes", relayed by the orchestrator. So once a machine has sent a full copy of its work, the service may drop that machine's earlier changes the copy replaces, and a machine that joins fetches the copy instead of every change since the first.
+
+This changes decision 13, "The service keeps every operation for now", in [Build sync to the approved plan](#build-sync-to-the-approved-plan).
+
+Decided, not built yet: today the service keeps every operation except a deleted workspace's.
+
+## Drop old log lines and settled checkpoints after 30 days
+
+Accepted on 2026-12-25. Asked whether old log lines and settled checkpoints should go from a session still in use, the owner chose the recommended "After 30 days", relayed by the orchestrator. As the design the question came from recommended, none goes that is newer than the session's last retro, so a retro still sees every line it hasn't read.
+
+This changes the "append-only" log in [Keep the orchestrator's log in OR Notes](#keep-the-orchestrators-log-in-or-notes), and narrows [Run checkpoints for the agent and settle each item](#run-checkpoints-for-the-agent-and-settle-each-item).
+
+Decided, not built yet: today every log line and checkpoint is kept.
+
+## Treat a session as stale after 14 idle days by default
+
+Accepted on 2026-12-25. Asked when a session is stale if no agent set a rule, the owner chose the recommended "After 14 idle days", relayed by the orchestrator. A rule the agent sets with `--idle-after` still replaces the default. The agent asks the owner before it deletes a stale session.
+
+This changes "Built-in thresholds stay rejected: every rule is the agent's own" in [Enforce the staleness rules agents declare](#enforce-the-staleness-rules-agents-declare), for sessions only: a status still has no check-within rule until an agent sets one.
+
+Decided, not built yet: today a session with no rule is never stale.
+
 ## Open
 
-- **Which release brings shared workspaces?** 0.7.0 ships without them ([decision](#ship-070-without-shared-workspaces)). Missing: the owner's choice of release for [the rebuild](#rebuild-shared-workspaces-from-parts-each-written-by-one-machine).
+No question is open now.

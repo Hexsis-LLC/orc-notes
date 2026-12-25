@@ -6,7 +6,10 @@
 	one change to work the app makes (workspace-delete FR-018); the app's, the CLI's, and the skill's
 	versions with their update actions; and About. Update app downloads, verifies, and installs the newest
 	release, then asks the person to restart (release-homebrew FR-010); the
-	CLI inside the app updates with it. `orcnotes update` opens Settings with
+	CLI inside the app updates with it. On Windows Update app downloads and
+	verifies the release, and the restart installs it (windows-updater FR-002),
+	and closing the window quits, so there is no General group (windows-release
+	FR-009). `orcnotes update` opens Settings with
 	`orcnotes://app/update`, which starts the install (FR-011). While update checks
 	are off, every update action is disabled and says why. While a check runs,
 	by hand from any window or automatically, Check now shows it working and
@@ -45,6 +48,8 @@
 	import { toasts } from '$lib/nav/toasts.svelte';
 	import { setCrumbs } from '$lib/nav/current.svelte';
 	import { currentPlatform } from '$lib/platform';
+
+	const windows = currentPlatform() === 'windows';
 
 	const versions = live(() => api.appVersions());
 	const updates = live(() => api.updateStatus());
@@ -112,6 +117,10 @@
 			: null
 	);
 	let installed = $derived(install.state === 'installed' ? install.version : null);
+	/** The verified update the restart installs, on Windows (windows-updater FR-002). */
+	let ready = $derived(install.state === 'downloaded' ? install.version : null);
+	/** Whether the update waits for the restart. */
+	let waiting = $derived(installed !== null || ready !== null);
 	/** Why this page's last install failed, until another starts. */
 	let failed = $state<string | null>(null);
 	let downloaded = $derived(
@@ -121,16 +130,20 @@
 	let stage = $derived(
 		installed
 			? `Orc Notes ${installed} is installed. Restart to use it.`
-			: installing
-				? downloaded
-					? 'Installing…'
-					: installing.downloaded > 0
-						? 'Downloading the update…'
-						: // Before the first byte: checking, or connecting to the download.
-							'Connecting to GitHub…'
-				: failed
-					? `The update failed: ${failed}`
-					: ''
+			: ready
+				? `Orc Notes ${ready} is downloaded. Restart to install it.`
+				: installing
+					? downloaded
+						? windows
+							? 'Verifying the update…'
+							: 'Installing…'
+						: installing.downloaded > 0
+							? 'Downloading the update…'
+							: // Before the first byte: checking, or connecting to the download.
+								'Connecting to GitHub…'
+					: failed
+						? `The update failed: ${failed}`
+						: ''
 	);
 	onMount(() => {
 		const stops = [
@@ -233,7 +246,9 @@
 			toasts.show(
 				result.installed
 					? `Orc Notes ${result.installed} is installed; restart to use it`
-					: 'Orc Notes is up to date'
+					: result.downloaded
+						? `Orc Notes ${result.downloaded} is downloaded; restart to install it`
+						: 'Orc Notes is up to date'
 			);
 		} catch (reason) {
 			// Only the Update row's live region announces the failure, once.
@@ -265,12 +280,22 @@
 	// gives the commands that update the package, and nothing checks or
 	// installs (release-arch-linux FR-007).
 	const linux = currentPlatform() === 'linux';
+	const showDataFolder = linux
+		? 'Show in Files'
+		: windows
+			? 'Show in Explorer'
+			: 'Reveal in Finder';
 	let packageCommands = $derived(updates.value?.package_update_commands ?? []);
 	let systemUpdates = $derived(
 		versions.value
 			? `Orc Notes ${versions.value.app.version} updates with your system.`
 			: 'Orc Notes updates with your system.'
 	);
+
+	/** The CLI's folder on Windows, which the person adds to Path themselves. */
+	function folderOf(path: string): string {
+		return path.replace(/[\\/][^\\/]*$/, '');
+	}
 
 	async function copyCommands() {
 		try {
@@ -294,7 +319,7 @@
 			<p class="sub">Couldn't read the versions: {versions.error.message}</p>
 		{/if}
 
-		<GeneralSettings />
+		{#if !windows}<GeneralSettings />{/if}
 
 		<div class="updates" {@attach scrollToUpdates}>
 			<SettingsGroup id="updates-title" title="Updates">
@@ -382,14 +407,19 @@
 									></progress>
 									{#if percent !== null}<span>{percent}%</span>{/if}
 								</span>
-							{:else if !installed && !installing && !failed}
+							{:else if !waiting && !installing && !failed}
 								<span>
-									Downloads, verifies, and installs the newest release, with the CLI inside it.
+									{#if windows}
+										Downloads and verifies the newest release. Restarting then installs it, with the
+										<code>orcnotes</code> CLI.
+									{:else}
+										Downloads, verifies, and installs the newest release, with the CLI inside it.
+									{/if}
 								</span>
 							{/if}
 						{/snippet}
 						{#snippet control()}
-							{#if installed}
+							{#if waiting}
 								<ActionButton primary onclick={() => void restart()}>
 									Restart Orc Notes
 								</ActionButton>
@@ -425,12 +455,23 @@
 							<span class={['state', { warn: v.cli.matches === false }]}>
 								{v.cli.matches === false ? `not the app's ${v.app.version}` : 'matches the app'}
 							</span>
+						{:else if windows}
+							<span>Not found on your <code>PATH</code> or beside the app</span>
 						{:else}
 							<span>Not found on your login shell's <code>PATH</code></span>
 						{/if}
 					{/snippet}
 					{#snippet note()}
 						{#if v.cli.path}<span class="path">{v.cli.path}</span>{/if}
+						{#if v.cli.path && v.cli.on_path === false}
+							<span class="message">
+								This folder isn't on your <code>PATH</code>, so agents can't run
+								<code>orcnotes</code>. Open "Edit environment variables for your account" from the
+								Start menu, select Path, click Edit, then New, and enter
+								<span class="path">{folderOf(v.cli.path)}</span>. Then reopen Orc Notes and your
+								agent's terminal.
+							</span>
+						{/if}
 					{/snippet}
 				</SettingsRow>
 				{#each v.skills as skill (skill.harness)}
@@ -534,7 +575,7 @@
 							{#snippet value()}<span class="path">{about.data_dir}</span>{/snippet}
 							{#snippet control()}
 								<ActionButton onclick={() => void reveal()}>
-									{linux ? 'Show in Files' : 'Reveal in Finder'}
+									{showDataFolder}
 								</ActionButton>
 							{/snippet}
 						</SettingsRow>

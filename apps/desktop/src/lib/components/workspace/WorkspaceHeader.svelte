@@ -1,13 +1,17 @@
 <!--
 	A workspace's header: its name and repository path, the tabs (List, Map,
 	Kanban, Activity, Instructions, and a chosen session's Overview, first,
-	and Log, last), and its sessions. Every edge sits on the 24 px gutter, and
+	and Log, last), and its sessions. A shared workspace's also says, under its
+	name, which other machines' parts it holds, how old each is, and any that
+	stopped or hasn't arrived (sync-service FR-064). Every edge sits on the 24 px gutter, and
 	the tabs share the 40 px row.
 -->
 <script lang="ts">
-	import type { Session, Workspace } from '$lib/api';
+	import type { Joined, Session, Workspace } from '$lib/api';
 	import { filterFromParams, filterToSearch } from '$lib/nav/filter';
 	import Icon from '../Icon.svelte';
+	import RelativeTime from '$lib/format/RelativeTime.svelte';
+	import StoppedCopy from '../sync/StoppedCopy.svelte';
 	import SessionsMenu from './SessionsMenu.svelte';
 	import ViewMenu from './ViewMenu.svelte';
 	import { logPath, overviewPath, tabPath, tabs, tabSearch, type WorkspaceTab } from './views';
@@ -18,8 +22,10 @@
 		sessions,
 		current,
 		params,
-		session
-	}: {
+		session,
+		parts = [],
+		not_here_yet = 0
+	}: Joined & {
 		workspace: Workspace;
 		/** Its key, which every link takes, so another machine's stays on that machine. */
 		key: string;
@@ -28,6 +34,9 @@
 		params: URLSearchParams;
 		session: string | null;
 	} = $props();
+
+	/** The other machines' parts of a shared workspace; this machine's needs no mark. */
+	let others = $derived(parts.filter((part) => part.read_only));
 
 	/** Every tab, with where it goes, for the View menu of a narrow header. */
 	let viewItems = $derived([
@@ -52,13 +61,15 @@
 			: [])
 	]);
 
-	/** The current entry view with the session filter set, or cleared. */
-	function filterHref(name: string | null): string {
+	/** The current entry view with the session filter set, in its own workspace, or cleared. */
+	function filterHref(name: string | null, its: string): string {
 		const tab =
 			current === 'overview' || current === 'log' || current === 'instructions' ? 'list' : current;
 		const filter = { ...filterFromParams(params), session: name ?? undefined };
-		if (tab === 'activity') return tabPath(key, tab) + filterToSearch({ session: filter.session });
-		return tabPath(key, tab) + filterToSearch(filter);
+		// Another machine's workspace has no parent chosen here.
+		if (its !== key) filter.parent = undefined;
+		if (tab === 'activity') return tabPath(its, tab) + filterToSearch({ session: filter.session });
+		return tabPath(its, tab) + filterToSearch(filter);
 	}
 </script>
 
@@ -67,6 +78,35 @@
 		<h1>{workspace.name}</h1>
 		{#if workspace.repo_root}<span class="path">{workspace.repo_root}</span>{/if}
 	</div>
+	{#if others.length > 0 || not_here_yet > 0}
+		<ul class="parts" aria-label="Linked machines">
+			{#each others as part (`${part.machine?.id}/${part.workspace}`)}
+				<li>
+					On {part.machine?.name ?? 'another machine'}, read-only,
+					{#if part.as_of}as of <RelativeTime iso={part.as_of} />{:else}not updated yet{/if}
+				</li>
+			{/each}
+			{#if not_here_yet > 0}
+				<li>
+					{not_here_yet === 1
+						? "1 more machine's part hasn't arrived here yet"
+						: `${not_here_yet} more machines' parts haven't arrived here yet`}
+				</li>
+			{/if}
+		</ul>
+		{#each others as part (`${part.machine?.id}/${part.workspace}`)}
+			{#if part.stopped}
+				<div class="stopped">
+					<StoppedCopy
+						name={part.machine?.name ?? 'Another machine'}
+						seq={part.stopped.seq}
+						why={part.stopped.why}
+						cause={part.stopped.cause}
+					/>
+				</div>
+			{/if}
+		{/each}
+	{/if}
 	<!-- A chosen session's two tabs make the row wider, so it folds sooner. -->
 	<div class={['bar', { 'has-session': !!session }]}>
 		<!-- tabPath, overviewPath and logPath resolve each route; the search adds only its filters. -->
@@ -104,10 +144,11 @@
 		<div class="view-menu"><ViewMenu items={viewItems} {current} /></div>
 		<SessionsMenu
 			{sessions}
+			workspace={key}
 			selected={session}
 			{filterHref}
-			overviewHref={(name) => overviewPath(key, name)}
-			logHref={(name) => logPath(key, name)}
+			overviewHref={(name, its) => overviewPath(its, name)}
+			logHref={(name, its) => logPath(its, name)}
 		/>
 	</div>
 </header>
@@ -138,6 +179,22 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
+	}
+	/* A shared workspace's other machines, each on one line, side by side when
+	   they fit (sync-service FR-064). */
+	.parts {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0 var(--space-4);
+		margin: var(--space-1) 0 0;
+		padding: 0;
+		list-style: none;
+		font: var(--type-meta);
+		color: var(--text-3);
+	}
+	.stopped {
+		margin-top: var(--space-1);
+		font: var(--type-meta);
 	}
 	/* A container, so the tabs drop their icons, then become the View menu,
 	   as the header narrows (FR-013). */

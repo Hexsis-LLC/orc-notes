@@ -9,7 +9,7 @@
 	import { setCrumbs } from '$lib/nav/current.svelte';
 	import { placeHref } from '$lib/nav/map-place';
 	import { placeKey } from '$lib/nav/places';
-	import { keyFor, nameOf } from '$lib/nav/machine';
+	import { itemKey, keyFor, nameOf } from '$lib/nav/machine';
 	import type { Attachment } from 'svelte/attachments';
 
 	setCrumbs(() => [{ label: 'Workspaces' }]);
@@ -35,8 +35,11 @@
 		(waiting.value?.workspaces ?? [])
 			.flatMap((group) =>
 				group.entries.map((entry) => ({
-					workspace: keyFor(group),
-					machine: group.read_only ? (group.machine?.name ?? null) : null,
+					// A shared workspace's entries each name their own machine (sync-service FR-064).
+					workspace: itemKey(keyFor(group), entry),
+					machine: (entry.workspace === undefined ? group : entry).read_only
+						? ((entry.workspace === undefined ? group : entry).machine?.name ?? null)
+						: null,
 					entry
 				}))
 			)
@@ -130,7 +133,7 @@
 							</a>
 							<CopyLink
 								compact
-								label={`Copy link to ${entry.id}`}
+								label={`Copy link to ${entry.id}${machine ? ` on ${machine}` : ''}`}
 								target={{ kind: 'entry', workspace, entry: entry.id }}
 							/>
 						</li>

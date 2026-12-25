@@ -3,6 +3,7 @@
 use crate::cli::SessionCommand;
 use crate::commands::instructions::pending_lines;
 use crate::context::Context;
+use crate::joined;
 use crate::output::{CommandResult, Failure, Output, to_value};
 use crate::render::{
     EntryState, describe_changes, entry_with_next_step, fog_line, log_line, section,
@@ -12,12 +13,13 @@ use orcnotes_core::clock;
 use orcnotes_core::context_check::{self, SessionCheck};
 use orcnotes_core::detect::Locator;
 use orcnotes_core::instruction::{self, Moment};
+use orcnotes_core::reference::Target;
 use orcnotes_core::session::{self, CheckAnswer, Session, SessionState};
 use orcnotes_core::session_work::{self, Resumption, SessionView};
 use orcnotes_core::staleness;
 use orcnotes_core::types::Reason;
 use orcnotes_core::{Error, ErrorCode};
-use serde_json::json;
+use serde_json::{Value, json};
 
 pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
     match command {
@@ -91,27 +93,43 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
             Ok(Output::new(to_value(&view), text))
         }
         SessionCommand::List { all } => {
-            let sessions = ctx
-                .read(|tx, workspace| staleness::list_sessions(tx, workspace, *all))
+            let joined = ctx
+                .each_part(|tx, workspace| staleness::list_sessions(tx, workspace, *all))
                 .map_err(|error| no_workspace_yet(error, ctx))?;
-            let text = if sessions.is_empty() {
+            let mut rows: Vec<(String, String, Value)> = Vec::new();
+            for read in &joined.reads {
+                let values = joined::marked(read.part.as_ref(), to_value(&read.value), |item| {
+                    joined::session_in(item, "name")
+                });
+                for (listed, value) in read.value.iter().zip(values) {
+                    let mut named = listed.session.clone();
+                    if let Some(part) = read.other() {
+                        named.name = part.reference(Target::Session(named.name));
+                        named.machine = named.machine.or_else(|| part.machine_ref());
+                    }
+                    let mut line = session_line(&named);
+                    if listed.stale {
+                        line.push_str("  stale");
+                    }
+                    rows.push((listed.session.last_activity_at.clone(), line, value));
+                }
+            }
+            if joined.group.is_some() {
+                rows.sort_by(|a, b| b.0.cmp(&a.0));
+            }
+            let (lines, sessions): (Vec<String>, Vec<Value>) = rows
+                .into_iter()
+                .map(|(_, line, value)| (line, value))
+                .unzip();
+            let mut text = if sessions.is_empty() {
                 "No sessions; start one with `orcnotes session start <name> --harness <harness>`."
                     .to_owned()
             } else {
-                sessions
-                    .iter()
-                    .map(|listed| {
-                        let line = session_line(&listed.session);
-                        if listed.stale {
-                            format!("{line}  stale")
-                        } else {
-                            line
-                        }
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n")
+                lines.join("\n")
             };
-            Ok(Output::new(json!({"sessions": to_value(&sessions)}), text))
+            let mut data = json!({"sessions": sessions});
+            joined.describe(&mut data, &mut text);
+            Ok(Output::new(data, text))
         }
         SessionCommand::Close { name } => close(name, ctx),
         SessionCommand::Reopen { name, reason } => {
@@ -210,6 +228,7 @@ fn simple(session: &Session, text: String) -> Output {
 fn close(name: &str, ctx: &mut Context) -> CommandResult {
     let mut due = Vec::new();
     let mut all_stored = true;
+    let refused = ctx.replayed_close_refused();
     let attempt = ctx.session_command(name, |tx, workspace| {
         let found = session::find(tx, workspace, name)?;
         if found.state == SessionState::Open {
@@ -223,7 +242,7 @@ fn close(name: &str, ctx: &mut Context) -> CommandResult {
                 .iter()
                 .all(|instruction| stored.contains(&instruction.row_id));
         }
-        session_work::close(tx, workspace, name)
+        session_work::close_as(tx, workspace, name, refused)
     });
     let (error, stored) = match attempt {
         Ok(session_work::CloseAttempt::Closed(closed)) => {

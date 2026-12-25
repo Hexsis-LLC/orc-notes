@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
 # Put a Linux release's PKGBUILD and .SRCINFO where they belong, from the
-# owner's Arch machine (docs/operations/release.md, ADR 0014).
+# terminal (docs/operations/release.md, ADR 0014).
 #
-#   scripts/release/update-aur.sh <release out dir>           show them
-#   scripts/release/update-aur.sh <release out dir> --write   copy them into packaging/aur/orc-notes-bin/
-#   scripts/release/update-aur.sh <release out dir> --push    commit and push them to the AUR
+#   scripts/release/update-aur.sh <tag>           show them
+#   scripts/release/update-aur.sh <tag> --write   copy them into packaging/aur/orc-notes-bin/
+#   scripts/release/update-aur.sh <tag> --push    commit and push them to the AUR
 #
-# The files are the ones scripts/release/build-linux.sh rendered into
-# <release out dir>/aur/. Every mode first checks that the tag's release is
+# It needs no build folder: it renders both files from the templates in
+# packaging/aur/ for the digest the published release's
+# SHA256SUMS-linux-x86_64 gives, from a checkout at the tag's version. A Linux
+# build's folder, which holds them as scripts/release/build-linux.sh rendered
+# them into aur/, works in place of the tag. RELEASE_TOOLS names the
+# release-tools command to run in place of `cargo run -p release-tools`.
+# Every mode first checks that the tag's release is
 # published, holds the tarball, and that its SHA256SUMS-linux-x86_64 gives
 # the PKGBUILD's digest, so no PKGBUILD names a tarball people can't
 # download or whose bytes differ. --write copies them into this checkout's
@@ -28,7 +33,15 @@ fail() {
   exit 1
 }
 
-usage="usage: update-aur.sh <release out dir> [--write | --push]"
+release_tools() {
+  if [ -n "${RELEASE_TOOLS:-}" ]; then
+    "$RELEASE_TOOLS" "$@"
+  else
+    cargo run --quiet --locked -p release-tools -- "$@"
+  fi
+}
+
+usage="usage: update-aur.sh <tag or release out dir> [--write | --push]"
 [ $# -ge 1 ] && [ $# -le 2 ] || fail "$usage"
 out=$1
 mode=show
@@ -38,7 +51,29 @@ case "${2:-}" in
   --push) mode=push ;;
   *) fail "unknown option $2; $usage" ;;
 esac
-[ -d "$out" ] || fail "$out isn't a folder; $usage"
+work=$(mktemp -d)
+trap 'rm -rf "${work:?}"' EXIT
+if [[ $out =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  release=$out
+  out="$work/release"
+  mkdir -p "$out/aur"
+  gh auth status >/dev/null 2>&1 \
+    || fail "\`gh\` isn't logged in to GitHub; run \`gh auth login\`, then run this again"
+  # The templates and release-tools are this script's own checkout's.
+  source_root=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
+  (cd "$source_root" && release_tools check-tag "$release" >/dev/null) \
+    || fail "this checkout isn't at $release's version, whose templates it renders; check out a branch at that version, then run this again"
+  gh release download "$release" --repo "$RELEASE_REPOSITORY" --pattern SHA256SUMS-linux-x86_64 --dir "$out" >/dev/null 2>&1 \
+    || fail "can't download the release $release's SHA256SUMS-linux-x86_64; publish it first with \`scripts/release/publish-release.sh $release --publish\`"
+  digest=$(awk -v name="Orc.Notes_${release#v}_linux_x86_64.tar.gz" '$2 == name { print $1 }' "$out/SHA256SUMS-linux-x86_64")
+  [ -n "$digest" ] || fail "the release $release's SHA256SUMS-linux-x86_64 lists no tarball; check the release on GitHub"
+  (
+    cd "$source_root"
+    release_tools pkgbuild --template packaging/aur/PKGBUILD.in --sha256 "$digest" >"$out/aur/PKGBUILD"
+    release_tools srcinfo --template packaging/aur/SRCINFO.in --sha256 "$digest" >"$out/aur/.SRCINFO"
+  )
+fi
+[ -d "$out" ] || fail "$out isn't a folder or a release tag, such as v0.8.0; $usage"
 
 # --- The rendered files: one build's, with no placeholder left. ---
 
@@ -69,17 +104,15 @@ tag="v$version"
 tarball="Orc.Notes_${version}_linux_x86_64.tar.gz"
 sums_name=SHA256SUMS-linux-x86_64
 state=$(gh release view "$tag" --repo "$RELEASE_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null) \
-  || fail "$RELEASE_REPOSITORY has no release $tag; the Mac flow makes it with \`scripts/release/publish-release.sh <release out dir> $tag\`, then \`scripts/release/publish-linux.sh <release out dir> $tag\` attaches the Linux files"
+  || fail "$RELEASE_REPOSITORY has no release $tag; publish it first with \`scripts/release/publish-release.sh $tag --publish\` (docs/operations/release.md#cut-a-release)"
 [ "$state" = false ] \
-  || fail "the release $tag is still a draft, so nobody can download its tarball; publish it first with \`scripts/release/publish-release.sh <release out dir> $tag --publish\` on the Mac"
+  || fail "the release $tag is still a draft, so nobody can download its tarball; publish it first with \`scripts/release/publish-release.sh $tag --publish\`"
 # The tarball itself must be there, not only its digest: after a partly failed
 # upload, a PKGBUILD would name a download that doesn't exist.
 assets=$(gh release view "$tag" --repo "$RELEASE_REPOSITORY" --json assets --jq '.assets[].name') \
   || fail "can't list the release $tag's files with \`gh\`; check \`gh auth status\` can reach $RELEASE_REPOSITORY"
 grep -qxF "$tarball" <<<"$assets" \
   || fail "the release $tag doesn't hold $tarball, so the PKGBUILD's download would fail; attach it with \`scripts/release/publish-linux.sh <release out dir> $tag\`, which uploads only what's missing, then run this again"
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
 gh release download "$tag" --repo "$RELEASE_REPOSITORY" --pattern "$sums_name" --dir "$work" >/dev/null 2>&1 \
   || fail "the release $tag has no $sums_name; attach the Linux files with \`scripts/release/publish-linux.sh <release out dir> $tag\`, then run this again"
 published=$(awk -v name="$tarball" '$2 == name { print $1 }' "$work/$sums_name")

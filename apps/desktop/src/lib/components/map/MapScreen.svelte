@@ -11,8 +11,10 @@
 	import { api, live, type Filter, type MapScope } from '$lib/api';
 	import FilterBar from '$lib/components/entries/FilterBar.svelte';
 	import { getWorkspace } from '$lib/components/workspace/context';
+	import { localId } from '$lib/nav/machine';
 	import { setCrumbs } from '$lib/nav/current.svelte';
 	import { chainTo, entryLineage, workspaceCrumb } from '$lib/nav/lineage';
+	import { nameOf } from '$lib/nav/machine';
 	import { dismissedFog as fogPreference } from '$lib/prefs/preferences.svelte';
 	import Icon from '../Icon.svelte';
 	import Toggle from '../Toggle.svelte';
@@ -42,21 +44,22 @@
 			api.map(workspace, scope),
 			api.entries(workspace, { all: true })
 		]);
-		return { map, entries: new Map(all.entries.map((e) => [e.id, e])) };
+		return { map, entries: new Map(all.entries.map((e) => [localId(workspace, e, e.id), e])) };
 	});
 
 	// The entries matching the filters, or null when nothing narrows them.
 	const matching = live(async () => {
 		if (!narrows(filter)) return null;
 		const { entries } = await api.entries(workspace, { ...filter, all: true, deleted: undefined });
-		return new Set(entries.map((e) => e.id));
+		return new Set(entries.map((e) => localId(workspace, e, e.id)));
 	});
 
 	let layout = $derived(
 		result.value
 			? layoutMap(result.value.map, {
+					workspace,
 					showDismissed: fogPreference.show,
-					groupOf: (id) => result.value?.entries.get(id)?.status_group
+					groupOf: (key) => result.value?.entries.get(key)?.status_group
 				})
 			: null
 	);
@@ -100,13 +103,15 @@
 			? `Entry map: ${scope.entry}`
 			: scope.session
 				? `Session map: ${scope.session}`
-				: `Workspace map: ${workspace}`
+				: `Workspace map: ${nameOf(workspace)}`
 	);
 </script>
 
 <FilterBar
 	{filter}
 	{path}
+	{workspace}
+	pathOf={(workspace) => resolve('/w/[workspace]/map', { workspace })}
 	sessions={context?.value?.sessions ?? []}
 	workflows={context?.value?.workflows ?? []}
 >

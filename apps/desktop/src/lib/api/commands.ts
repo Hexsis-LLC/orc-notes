@@ -4,10 +4,12 @@ import { splitKey } from '$lib/nav/machine';
 import { forgetDeleted, moveViews } from '$lib/prefs/preferences.svelte';
 import type {
 	DeletedName,
+	ActivityCursor,
 	ActivityItem,
 	Comparison,
 	DatabaseStatus,
 	EntryDetail,
+	EntryPlace,
 	EntrySummary,
 	Filter,
 	FogItem,
@@ -42,7 +44,8 @@ import type {
 	Workspace,
 	WorkspaceCard,
 	MachineRef,
-	HeldOn
+	HeldOn,
+	Joined
 } from './types';
 
 /**
@@ -102,9 +105,9 @@ export type CommandName = (typeof commandNames)[number];
 let renameFollower: ((error: ApiError, machine: string | null) => void) | null = null;
 
 /**
- * Sets the one handler every command's `WORKSPACE_RENAMED` goes to
- * (workspace-rename FR-018), or none with null. The app's root layout sets
- * it, so the client stays free of navigation.
+ * Sets the one handler every command's `WORKSPACE_RENAMED` goes to, but a
+ * reference's (workspace-rename FR-018), or none with null. The app's root
+ * layout sets it, so the client stays free of navigation.
  */
 export function setRenameFollower(
 	follower: ((error: ApiError, machine: string | null) => void) | null
@@ -135,12 +138,15 @@ async function call<T>(command: CommandName, args: Record<string, unknown> = {})
 		// The machine the read named: another machine's workspace was renamed
 		// there, so its key and path name that machine (sync-service FR-030).
 		const machine = typeof args.machine === 'string' ? args.machine : null;
-		if (error.code === 'WORKSPACE_RENAMED') renameFollower?.(error, machine);
 		// A reference names its machine in its own text, which the refusal
-		// doesn't carry, so the router follows its delete (open.ts). A delete
-		// preview's row in Settings › Workspaces is going, and the delete
-		// that took it says so itself (review of #184, L2). The follower says
-		// whether it left the route, which marks the refusal.
+		// doesn't carry, so the router follows its rename and its delete
+		// (open.ts).
+		if (error.code === 'WORKSPACE_RENAMED' && command !== 'resolve_reference') {
+			renameFollower?.(error, machine);
+		}
+		// A delete preview's row in Settings › Workspaces is going, and the
+		// delete that took it says so itself (review of #184, L2). The
+		// follower says whether it left the route, which marks the refusal.
 		if (
 			error.code === 'WORKSPACE_DELETED' &&
 			command !== 'resolve_reference' &&
@@ -183,21 +189,23 @@ export const api = {
 	waitingOnYou: () =>
 		call<{
 			total: number;
-			workspaces: {
+			workspaces: (Joined & {
 				workspace: string;
 				entries: WaitingEntry[];
 				machine: MachineRef | null;
 				read_only: boolean;
-			}[];
+			})[];
 		}>('waiting_on_you'),
 	workspace: (workspace: string) =>
-		call<{
-			workspace: Workspace;
-			sessions: Session[];
-			workflows: Workflow[];
-			reference: string;
-			held_on?: HeldOn;
-		}>('workspace', on(workspace)),
+		call<
+			Joined & {
+				workspace: Workspace;
+				sessions: Session[];
+				workflows: Workflow[];
+				reference: string;
+				held_on?: HeldOn;
+			}
+		>('workspace', on(workspace)),
 	entries: (workspace: string, filter: Filter) =>
 		call<{ entries: EntrySummary[]; fog: FogItem[] }>('entries', { ...on(workspace), filter }),
 	map: (workspace: string, scope: MapScope) => call<MapResult>('map', { ...on(workspace), scope }),
@@ -208,6 +216,8 @@ export const api = {
 			blocks: EntrySummary[];
 			fog: FogItem[];
 			deleted_links: string[];
+			/** The entry kept in place of each linked one that was merged, by its ID. */
+			kept?: Record<string, EntryPlace>;
 		}>('entry', { ...on(workspace), entry }),
 	humanNote: (workspace: string, entry: string, version?: number) =>
 		call<{ entry: string; version: number; human_note: string | null }>('human_note', {
@@ -232,8 +242,8 @@ export const api = {
 		call<{ version: Version }>('version', { ...on(workspace), entry, version }),
 	compare: (workspace: string, entry: string, from: number, to: number) =>
 		call<{ diff: Comparison }>('compare', { ...on(workspace), entry, from, to }),
-	activity: (workspace: string, options: { session?: string; before?: number } = {}) =>
-		call<{ items: ActivityItem[]; next_before: number | null }>('activity', {
+	activity: (workspace: string, options: { session?: string; before?: ActivityCursor } = {}) =>
+		call<{ items: ActivityItem[]; next_before: ActivityCursor | null }>('activity', {
 			...on(workspace),
 			...options
 		}),
@@ -286,7 +296,8 @@ export const api = {
 	updateStatus: () => call<UpdateStatus>('update_status'),
 	setUpdateCheck: (enabled: boolean) => call<UpdateStatus>('set_update_check', { enabled }),
 	checkForUpdates: () => call<{ check: UpdateCheck; status: UpdateStatus }>('check_for_updates'),
-	installUpdate: () => call<{ installed: string | null }>('install_update'),
+	installUpdate: () =>
+		call<{ installed: string | null; downloaded: string | null }>('install_update'),
 	restartApp: () => call<null>('restart_app'),
 	revealDataFolder: () => call<null>('reveal_data_folder'),
 	dataMoveRecord: () => call<DataMoveRecord | null>('data_move_record'),

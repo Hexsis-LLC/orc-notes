@@ -47,3 +47,10 @@ describe('Given a changed revisit time, stored in UTC', () => {
 		expect(value).toMatch(/01:30:00.*GMT\+5:30/);
 	});
 });
+
+describe('Given a changed deadline, stored in UTC', () => {
+	it('When it is read as a value, then it reads in the local time zone, not as stored', () => {
+		const value = fieldValue('2026-12-05T20:00:00.000Z', 'deadline_at');
+		expect(value).toMatch(/01:30:00.*GMT\+5:30/);
+	});
+});

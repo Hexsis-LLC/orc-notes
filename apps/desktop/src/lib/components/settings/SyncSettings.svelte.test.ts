@@ -201,6 +201,49 @@ describe('Given a connected machine whose stream is retrying', () => {
 	});
 });
 
+describe('Given a connected machine that is catching up', () => {
+	beforeEach(async () => {
+		mockBackend({ sync_status: () => ({ ...live(), stream: { state: 'catching_up' } }) });
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then its stream says so', () => {
+		expect(screen.getByRole('status').textContent).toContain('Catching up…');
+	});
+});
+
+describe("Given a connected machine that can't save another machine's work", () => {
+	beforeEach(async () => {
+		mockBackend({
+			sync_status: () => ({
+				...live(),
+				stream: { state: 'unsaved', why: 'database or disk is full', retry_in_seconds: 4 }
+			})
+		});
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it("Then it says it couldn't save here and when it tries again", () => {
+		expect(screen.getByRole('status').textContent).toContain(
+			"Couldn't save here; trying again in 4s"
+		);
+	});
+
+	it('Then it says why and what to do', () => {
+		expect(document.body.textContent).toMatch(
+			/database or disk is full\. Free up disk space if the disk is full\. Nothing is lost: the work comes\s+again\./
+		);
+	});
+
+	it("Then it doesn't claim that writes here still commit", () => {
+		expect(document.body.textContent).not.toContain('Writes here still commit');
+	});
+});
+
 // Connected before the CLI created the database, as from Settings › Sync on a
 // fresh install, or while it's at an older schema the CLI has yet to update:
 // the app never creates or updates it (issue #214, ADR 0007).

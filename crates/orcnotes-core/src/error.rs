@@ -88,6 +88,9 @@ pub enum ErrorCode {
     SyncNotConnected,
     SyncOperationRefused,
     WorkspaceNotLinked,
+    /// The workspace is linked to other machines' (sync-service FR-064), so
+    /// it's unlinked before it's renamed or deleted.
+    WorkspaceLinked,
     /// A name several other machines' copies hold, given to `workspace link`
     /// without `--machine` (sync-service FR-039).
     WorkspaceAmbiguous,
@@ -150,6 +153,9 @@ pub enum ErrorCode {
     /// until `session resume --reason --harness` moves it here
     /// (sync-service FR-021).
     SessionOnOtherMachine,
+    /// The entry is in another machine's part of a linked workspace
+    /// (sync-service FR-056): only that machine writes it.
+    EntryOnOtherMachine,
     /// A command only a person completes ran off a terminal, or with
     /// `--json` (workspace-delete FR-002).
     HumanOnly,
@@ -271,6 +277,7 @@ impl ErrorCode {
         ErrorCode::SyncNotConnected,
         ErrorCode::SyncOperationRefused,
         ErrorCode::WorkspaceNotLinked,
+        ErrorCode::WorkspaceLinked,
         ErrorCode::WorkspaceAmbiguous,
         ErrorCode::SyncCopyStopped,
         ErrorCode::SyncConflictPending,
@@ -291,6 +298,7 @@ impl ErrorCode {
         ErrorCode::WorkspaceRenamed,
         ErrorCode::WorkspaceOnOtherMachine,
         ErrorCode::SessionOnOtherMachine,
+        ErrorCode::EntryOnOtherMachine,
         ErrorCode::HumanOnly,
         ErrorCode::DeleteNotConfirmed,
         ErrorCode::WorkspaceDeleted,
@@ -394,6 +402,7 @@ impl ErrorCode {
             ErrorCode::SyncNotConnected => "SYNC_NOT_CONNECTED",
             ErrorCode::SyncOperationRefused => "SYNC_OPERATION_REFUSED",
             ErrorCode::WorkspaceNotLinked => "WORKSPACE_NOT_LINKED",
+            ErrorCode::WorkspaceLinked => "WORKSPACE_LINKED",
             ErrorCode::WorkspaceAmbiguous => "WORKSPACE_AMBIGUOUS",
             ErrorCode::SyncCopyStopped => "SYNC_COPY_STOPPED",
             ErrorCode::SyncConflictPending => "SYNC_CONFLICT_PENDING",
@@ -414,6 +423,7 @@ impl ErrorCode {
             ErrorCode::WorkspaceRenamed => "WORKSPACE_RENAMED",
             ErrorCode::WorkspaceOnOtherMachine => "WORKSPACE_ON_OTHER_MACHINE",
             ErrorCode::SessionOnOtherMachine => "SESSION_ON_OTHER_MACHINE",
+            ErrorCode::EntryOnOtherMachine => "ENTRY_ON_OTHER_MACHINE",
             ErrorCode::HumanOnly => "HUMAN_ONLY",
             ErrorCode::DeleteNotConfirmed => "DELETE_NOT_CONFIRMED",
             ErrorCode::WorkspaceDeleted => "WORKSPACE_DELETED",

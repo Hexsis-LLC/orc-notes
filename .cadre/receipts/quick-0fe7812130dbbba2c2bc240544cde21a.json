@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-0fe7812130dbbba2c2bc240544cde21a",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "c56d8b6c37b7ca19ba50d150ac660b2ee21f16775ee00df96ad4575ea752cf76",
+  "baseCommit": "81f910852e2ab547a6fc24ee3fb46fb186c1b0f5",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/fast-first-sync.json",
+      "sha256": "8d25c1ef72a2af555ac21b74e7d531dddca3182d9408081967f61e8aed0c9e60"
+    }
+  ]
+}

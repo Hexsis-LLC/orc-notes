@@ -1,18 +1,24 @@
 <script lang="ts">
 	import { resolve } from '$lib/nav/route';
 	import { page } from '$app/state';
-	import { api } from '$lib/api';
+	import { api, type ActivityCursor, type ActivityItem } from '$lib/api';
 	import { fieldName } from '$lib/components/entry/diff';
+	import MachineMark from '$lib/components/MachineMark.svelte';
 	import LoadMore from '$lib/components/feed/LoadMore.svelte';
 	import { pagedFeed } from '$lib/components/feed/paged.svelte';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
+	import { itemKey, localId } from '$lib/nav/machine';
 	import { setCurrentTarget } from '$lib/nav/current.svelte';
 
 	let workspace = $derived(page.params.workspace ?? '');
 
+	/** A version, apart from another machine's with the same number (sync-service FR-064). */
+	const idOf = (item: ActivityItem) =>
+		localId(page.params.workspace ?? '', item, `${item.version_id}`);
+
 	// Every version written in the workspace, newest first, 100 at a time
 	// (FR-011). The sessions menu sets `?session=`.
-	const feed = pagedFeed({
+	const feed = pagedFeed<ActivityItem, ActivityCursor>({
 		key: () => `${page.params.workspace}|${page.url.searchParams.get('session') ?? ''}`,
 		subject: () => page.params.workspace ?? '',
 		load: async (before) => {
@@ -22,19 +28,21 @@
 			});
 			return { items: result.items, next: result.next_before };
 		},
-		id: (item) => item.version_id
+		id: idOf
 	});
 
 	setCurrentTarget(() => ({ kind: 'workspace', workspace }));
 
-	function opens(entry: string, version: number) {
+	function opens(item: ActivityItem) {
+		const { entry, version } = item;
+		const its = itemKey(workspace, item);
 		return version > 1
 			? resolve('/w/[workspace]/entry/[entry]/compare/[range]', {
-					workspace,
+					workspace: its,
 					entry,
 					range: `${version - 1}..${version}`
 				})
-			: resolve('/w/[workspace]/entry/[entry]/version/[n]', { workspace, entry, n: '1' });
+			: resolve('/w/[workspace]/entry/[entry]/version/[n]', { workspace: its, entry, n: '1' });
 	}
 </script>
 
@@ -57,13 +65,15 @@
 			</p>
 		{/if}
 		<ol>
-			{#each feed.items as item (item.version_id)}
-				<li class="row">
+			{#each feed.items as item (idOf(item))}
+				<li class={['row', { theirs: itemKey(workspace, item) !== workspace }]}>
 					<span class="id">{item.entry}</span>
 					<!-- opens() returns a resolved path. -->
 					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
-					<a class="title" href={opens(item.entry, item.version)}>
-						<span class="text">{item.title}</span><span class="v">v{item.version}</span>
+					<a class="title" href={opens(item)}>
+						<span class="text">{item.title}</span><span class="v">v{item.version}</span><MachineMark
+							{item}
+						/>
 					</a>
 					<span class="clip changed">{item.changed.map(fieldName).join(', ')}</span>
 					<span class="clip session">{item.session}</span>
@@ -148,6 +158,11 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
+	/* Whose a version is stays whole; the title gives way to it. */
+	.title :global(.machine) {
+		flex: none;
+		max-width: 60%;
+	}
 	.v {
 		flex: none;
 		font: var(--type-id);
@@ -201,6 +216,14 @@
 		}
 		.title {
 			grid-area: title;
+		}
+		/* Another machine's row says whose it is under its title. */
+		.theirs .title {
+			flex-wrap: wrap;
+			row-gap: 2px;
+		}
+		.theirs .title :global(.machine) {
+			max-width: calc(100% - 48px);
 		}
 		.when {
 			grid-area: when;

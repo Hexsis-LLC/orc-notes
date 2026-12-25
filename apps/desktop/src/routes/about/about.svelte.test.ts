@@ -11,7 +11,7 @@ import { testPage } from '$lib/testing/page.svelte';
 import { setPlatform } from '$lib/platform';
 import Page from './+page.svelte';
 
-vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn() }));
+vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn(() => Promise.resolve()) }));
 
 // The page's history state, reactive as SvelteKit's: the menu's About Orc
 // Notes names the About section, and `orcnotes://app/update` the Updates
@@ -38,7 +38,8 @@ type Availability =
 type Install =
 	| { state: 'idle' }
 	| { state: 'installing'; downloaded: number; total: number | null }
-	| { state: 'installed'; version: string };
+	| { state: 'installed'; version: string }
+	| { state: 'downloaded'; version: string };
 
 const updateStatus = (
 	checkForUpdates = true,
@@ -74,7 +75,7 @@ const skill = (installed: boolean, version: string | null): SkillStatus => ({
 });
 
 function backend(
-	cli: { found: boolean; version: string | null; path: string | null },
+	cli: { found: boolean; version: string | null; path: string | null; on_path?: boolean },
 	status: SkillStatus,
 	extra: Parameters<typeof mockBackend>[0] = {}
 ) {
@@ -1002,6 +1003,155 @@ describe('Given Settings on Linux', () => {
 
 	it('Then the data folder shows in Files', () => {
 		expect(screen.getByRole('button', { name: 'Show in Files' })).toBeTruthy();
+	});
+});
+
+// On Windows closing the window quits, and the installer adds nothing to PATH
+// (windows-release FR-009, FR-011).
+describe('Given Settings on Windows with the CLI only beside the app', () => {
+	const folder = 'C:\\Users\\sam\\AppData\\Local\\Orc Notes';
+
+	beforeEach(async () => {
+		setPlatform('windows');
+		backend(
+			{ found: true, version: '0.2.0', path: `${folder}\\orcnotes.exe`, on_path: false },
+			skill(true, '0.2.0')
+		);
+		await show();
+	});
+
+	afterEach(() => {
+		setPlatform('macos');
+		clearMocks();
+	});
+
+	it('Then it has no General group', () => {
+		expect(screen.queryByRole('heading', { name: 'General' })).toBeNull();
+	});
+
+	it("Then the CLI's row names the folder to add to Path", () => {
+		expect(screen.getByText(folder, { exact: true })).toBeTruthy();
+	});
+
+	it("Then the CLI's row says agents can't run it", () => {
+		const row = screen.getByText('orcnotes CLI').parentElement!.textContent!.replace(/\s+/g, ' ');
+		expect(row).toMatch(/isn't on your PATH, so agents can't run orcnotes/);
+	});
+
+	it('Then the data folder shows in Explorer', () => {
+		expect(screen.getByRole('button', { name: 'Show in Explorer' })).toBeTruthy();
+	});
+});
+
+// Windows updates from Settings as macOS does, except that the download waits
+// for the restart, which installs it (windows-updater FR-001, FR-002).
+describe('Given Settings on Windows with Orc Notes 0.3.1 out', () => {
+	let calls: ReturnType<typeof backend>;
+	let install: Install;
+
+	beforeEach(async () => {
+		setPlatform('windows');
+		install = { state: 'idle' };
+		calls = backend(
+			{ found: true, version: '0.2.0', path: 'C:\\tools\\orcnotes.exe', on_path: true },
+			skill(true, '0.2.0'),
+			{
+				update_status: () => ({ ...updateStatus(true, undefined, install), delivery: 'installer' }),
+				install_update: () => {
+					install = { state: 'downloaded', version: '0.3.1' };
+					return { installed: null, downloaded: '0.3.1' };
+				},
+				restart_app: () => {
+					throw { code: 'IO', message: "couldn't start the installer", details: null };
+				}
+			}
+		);
+		await show();
+	});
+
+	afterEach(() => {
+		setPlatform('macos');
+		clearMocks();
+	});
+
+	it("Then the Updates group has macOS's controls", () => {
+		expect([
+			screen.queryByRole('switch', { name: 'Check for updates automatically' }) !== null,
+			screen.queryByRole('button', { name: 'Check now' }) !== null,
+			screen.queryByRole('button', { name: 'Update app' }) !== null
+		]).toEqual([true, true, true]);
+	});
+
+	it('Then the status says 0.3.1 is available', () => {
+		expect(screen.getByText(/0\.3\.1 is available/)).toBeTruthy();
+	});
+
+	describe('When Update app is pressed', () => {
+		beforeEach(async () => {
+			await userEvent.click(screen.getByRole('button', { name: 'Update app' }));
+			await settle();
+			flushSync();
+		});
+
+		it('Then the live region says 0.3.1 is downloaded and a restart installs it', () => {
+			expect(document.getElementById('update-stage')!.textContent).toBe(
+				'Orc Notes 0.3.1 is downloaded. Restart to install it.'
+			);
+		});
+
+		it("Then it offers the restart, and doesn't restart by itself", () => {
+			expect([
+				screen.queryByRole('button', { name: 'Restart Orc Notes' }) !== null,
+				calls.calls.some((c) => c.command === 'restart_app')
+			]).toEqual([true, false]);
+		});
+
+		it("When the installer can't start, then a toast says why and the restart stays", async () => {
+			await userEvent.click(screen.getByRole('button', { name: 'Restart Orc Notes' }));
+			await settle();
+			expect([
+				toasts.items.at(-1)?.text,
+				screen.queryByRole('button', { name: 'Restart Orc Notes' }) !== null
+			]).toEqual(["Couldn't restart Orc Notes: couldn't start the installer", true]);
+		});
+	});
+});
+
+describe('Given Settings on Windows with the CLI on PATH', () => {
+	beforeEach(async () => {
+		setPlatform('windows');
+		backend(
+			{ found: true, version: '0.2.0', path: 'C:\\tools\\orcnotes.exe', on_path: true },
+			skill(true, '0.2.0')
+		);
+		await show();
+	});
+
+	afterEach(() => {
+		setPlatform('macos');
+		clearMocks();
+	});
+
+	it("Then the CLI's row says nothing about adding a folder to Path", () => {
+		expect(screen.queryByText(/Edit environment variables/)).toBeNull();
+	});
+});
+
+describe('Given Settings on Windows with no CLI', () => {
+	beforeEach(async () => {
+		setPlatform('windows');
+		backend({ found: false, version: null, path: null, on_path: false }, skill(true, '0.2.0'));
+		await show();
+	});
+
+	afterEach(() => {
+		setPlatform('macos');
+		clearMocks();
+	});
+
+	it("Then the CLI's row says it's neither on PATH nor beside the app", () => {
+		const row = screen.getByText('orcnotes CLI').parentElement!.textContent!.replace(/\s+/g, ' ');
+		expect(row).toMatch(/Not found on your PATH or beside the app/);
 	});
 });
 

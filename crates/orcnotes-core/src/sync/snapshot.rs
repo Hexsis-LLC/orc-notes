@@ -795,6 +795,18 @@ pub fn apply(conn: &Connection, snapshot: &WorkspaceSnapshot) -> Result<()> {
             }
         }
     }
+    // A pending friction item's occurrence mark moves up with the rows it
+    // marks a place among, and no higher than the last of them: its machine
+    // may have counted rows of workspaces this database doesn't hold.
+    conn.execute(
+        "UPDATE checkpoint_items
+            SET details = json_set(details, '$.occurrence_mark',
+                    MIN(json_extract(details, '$.occurrence_mark') + ?2,
+                        (SELECT IFNULL(MAX(id), 0) FROM friction_occurrences)))
+          WHERE id > ?1 AND kind = 'friction' AND outcome IS NULL AND json_valid(details)
+            AND json_extract(details, '$.occurrence_mark') IS NOT NULL",
+        rusqlite::params![offsets["checkpoint_items"], offsets["friction_occurrences"]],
+    )?;
     // This machine received the workspace; its checkout here links to it.
     conn.execute(
         "UPDATE workspaces SET received_at = ?2 WHERE gid = ?1",
@@ -2579,6 +2591,7 @@ pub fn share_all_abandoning(
             }
         }
         crate::sync::locate::record_unlocated(tx)?;
+        crate::sync::group::record_unsent(tx)?;
         let mut due = Vec::new();
         let all_due = if crate::sync::SHARING {
             crate::sync::switch::all_due(tx)?
@@ -2804,11 +2817,15 @@ fn record_share(
     }
     // One operation per workspace, each with its own ID.
     crate::sync::outbox::record_with_op(tx, Some(gid.to_owned()), operation, op)?;
-    // Its location follows its snapshot, which replaces the copy's
-    // workspace without one (workspace-locations FR-003).
+    // Its location and its links follow its snapshot, which replaces the
+    // copy's workspace without them (workspace-locations FR-003,
+    // sync-service FR-054).
     tx.execute(
-        "DELETE FROM sync_state WHERE key = ?1",
-        [crate::sync::locate::located_key(gid)],
+        "DELETE FROM sync_state WHERE key IN (?1, ?2)",
+        [
+            crate::sync::locate::located_key(gid),
+            crate::sync::group::sent_key(gid),
+        ],
     )?;
     Ok(())
 }

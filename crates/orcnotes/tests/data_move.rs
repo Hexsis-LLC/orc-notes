@@ -3,6 +3,11 @@
 //! AC-004, AC-006). Every run here has `HOME` inside its temporary root and
 //! no `ORCNOTES_DATA_DIR`, so the CLI resolves the data folder as an installed
 //! one does, but under that root.
+//!
+//! Unix only: these runs leave `ORCNOTES_DATA_DIR` unset, and on Windows the
+//! app-data folder ignores `HOME`, so they would reach the real one.
+
+#![cfg(unix)]
 
 mod support;
 

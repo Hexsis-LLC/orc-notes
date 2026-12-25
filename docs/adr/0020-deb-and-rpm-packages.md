@@ -4,6 +4,10 @@ status: accepted
 
 # Release Orc Notes as a .deb and an .rpm built from the Linux build
 
+> Amended on 2026-12-25: GitHub Actions makes the Linux build, in an Arch Linux container, and checks both packages in the same containers as before; "the Arch machine" below is now that container, or the owner's machine as the fallback ([decision](../product-decisions.md#build-each-release-in-github-actions-approved-by-an-owner), [ADR 0013](0013-release-pipeline.md)).
+
+> Amended on 2026-12-25: the Windows installer's name carries no version either, for the same reason, and a release is published only with it and its checksum file too ([decision](../product-decisions.md#release-orc-notes-for-windows-alongside-macos-and-linux), [ADR 0032](0032-windows-release.md)).
+
 On 2026-11-30 the owner decided that Orc Notes ships for Debian and Ubuntu as a `.deb` and for Fedora and RHEL as an `.rpm`, each holding the app and the CLI, as files attached to each GitHub Release with their checksums, with no package repository or signing key yet ([decision](../product-decisions.md#release-deb-and-rpm-packages-as-downloads-from-each-github-release)). On 2026-12-01 the owner decided that every Linux build checks both packages in containers, so the build needs Docker ([decision](../product-decisions.md#require-docker-to-build-the-deb-and-rpm)). Installed copies and published releases depend on the choices below, so they are hard to reverse. The Cadre track `release-deb-rpm` builds them.
 
 ## How the packages are built

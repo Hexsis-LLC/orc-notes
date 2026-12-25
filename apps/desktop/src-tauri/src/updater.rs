@@ -1,6 +1,6 @@
 //! The app's updater (ADR 0011, release-homebrew FR-010): Tauri's updater
-//! plugin, with the endpoint and public key the core names, on macOS. The
-//! plugin's requests run in Rust; the webview reaches no remote origin. It's
+//! plugin, with the endpoint and public key the core names, on macOS and
+//! Windows. The plugin's requests run in Rust; the webview reaches no remote origin. It's
 //! the only part of Orc Notes that reaches the network, and only through
 //! [`orcnotes_core::updates::check`], while update checks are on, or when
 //! the person asks Settings to install an update.
@@ -9,18 +9,35 @@
 //! isn't built in: nothing here reaches the network, and the check and the
 //! install refuse with `UPDATES_FROM_PACKAGE_MANAGER` (release-arch-linux
 //! FR-006, ADR 0014).
+//!
+//! On macOS an update installs while the app runs, and the restart only starts
+//! the new version. On Windows the plugin's install starts the newest
+//! installer and ends the app at once, so the app keeps the verified download
+//! and installs it when the person presses Restart (windows-updater FR-002,
+//! ADR 0032).
 
 use crate::error::CommandError;
 use orcnotes_core::updates;
 use serde::Serialize;
 
-#[cfg(target_os = "macos")]
+#[cfg(windows)]
+pub use with_plugin::install_downloaded;
+#[cfg(any(target_os = "macos", windows))]
 pub use with_plugin::{
     AppReleaseSource, Loaded, TIMEOUTS, Timeouts, client, configured, diagnose, explain, install,
     plugin,
 };
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 pub use without_plugin::{NoReleaseSource, install};
+
+/// Refuses an update action where the app has no updater, with how
+/// `delivery` brings each release instead.
+pub fn refuse_without_updater(delivery: updates::Delivery) -> Result<(), CommandError> {
+    match delivery {
+        updates::Delivery::AppUpdater | updates::Delivery::Installer => Ok(()),
+        updates::Delivery::PackageManager => Err(from_package_manager()),
+    }
+}
 
 /// The refusal of every update action where the system package manager
 /// updates Orc Notes: its reason, and the commands that update the package
@@ -54,6 +71,8 @@ pub enum Install {
     },
     /// Installed; the person restarts to use it.
     Installed { version: String },
+    /// Downloaded and verified; restarting installs it, on Windows.
+    Downloaded { version: String },
 }
 
 /// The app's install state, shared by every command and window.
@@ -73,8 +92,8 @@ impl Installs {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// Starts an install, refusing while one is running or one is installed
-    /// and waits for a restart.
+    /// Starts an install, refusing while one is running or one waits for a
+    /// restart.
     pub fn begin(&self) -> Result<(), CommandError> {
         let mut install = self.lock();
         match &*install {
@@ -85,6 +104,12 @@ impl Installs {
             Install::Installed { version } => Err(CommandError::new(
                 "UPDATE_INSTALLED",
                 format!("Orc Notes {version} is already installed; restart Orc Notes to use it"),
+            )),
+            Install::Downloaded { version } => Err(CommandError::new(
+                "UPDATE_DOWNLOADED",
+                format!(
+                    "Orc Notes {version} is already downloaded; restart Orc Notes to install it"
+                ),
             )),
             Install::Idle => {
                 *install = Install::Installing {
@@ -104,12 +129,10 @@ impl Installs {
         }
     }
 
-    /// Ends the install: installed `version`, or nothing newer to install.
-    pub fn finish(&self, version: Option<String>) {
-        *self.lock() = match version {
-            Some(version) => Install::Installed { version },
-            None => Install::Idle,
-        };
+    /// Ends the install where it stands: installed, downloaded, or idle when
+    /// there was nothing newer to install.
+    pub fn finish(&self, install: Install) {
+        *self.lock() = install;
     }
 
     /// Ends an install that failed, so the person can try again.
@@ -215,9 +238,9 @@ pub struct Progress {
     pub total: Option<u64>,
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 mod with_plugin {
-    use super::{PROGRESS_EVENT, Progress};
+    use super::{Install, PROGRESS_EVENT, Progress};
     use crate::error::CommandError;
     use crate::state::AppState;
     use orcnotes_core::updates::{self, Release, ReleaseSource};
@@ -229,7 +252,12 @@ mod with_plugin {
     /// Managed once the app registers the updater plugin, so a build without
     /// it, such as a test's mock app, refuses an update instead of failing to
     /// find the plugin.
-    pub struct Loaded;
+    #[derive(Default)]
+    pub struct Loaded {
+        /// The verified update a restart installs.
+        #[cfg(windows)]
+        downloaded: std::sync::Mutex<Option<(tauri_plugin_updater::Update, Vec<u8>)>>,
+    }
 
     const NOT_LOADED: &str = "the updater isn't loaded in this build of Orc Notes";
 
@@ -415,11 +443,12 @@ mod with_plugin {
     }
 
     /// Checks for, downloads, verifies, and installs the newest release, and
-    /// returns its version, or `None` when this version is the newest. The
-    /// plugin refuses an update whose signature doesn't verify with the public
-    /// key. It never restarts the app: Settings asks the person to. The log
-    /// records how it ended, installed or failed.
-    pub async fn install<R: Runtime>(app: &AppHandle<R>) -> Result<Option<String>, CommandError> {
+    /// returns where the install then stands: idle when this version is the
+    /// newest. On Windows it stops once the download is verified, and
+    /// [`install_downloaded`] does the rest. The plugin refuses an update
+    /// whose signature doesn't verify with the public key. It never restarts
+    /// the app: Settings asks the person to. The log records how it ended.
+    pub async fn install<R: Runtime>(app: &AppHandle<R>) -> Result<Install, CommandError> {
         let installed = download_and_install(app).await;
         if let Err(error) = &installed {
             crate::applog::line(format!("the update failed: {}", error.message));
@@ -427,9 +456,7 @@ mod with_plugin {
         installed
     }
 
-    async fn download_and_install<R: Runtime>(
-        app: &AppHandle<R>,
-    ) -> Result<Option<String>, CommandError> {
+    async fn download_and_install<R: Runtime>(app: &AppHandle<R>) -> Result<Install, CommandError> {
         // The log keeps the details; the person gets what to do.
         let failed = |step: &'static str| {
             move |error: tauri_plugin_updater::Error| {
@@ -458,30 +485,75 @@ mod with_plugin {
             time::OffsetDateTime::now_utc(),
         )?;
         let Some(update) = found else {
-            return Ok(None);
+            return Ok(Install::Idle);
         };
         let version = update.version.clone();
         crate::applog::line(format!("downloading Orc Notes {version}"));
         let progress = app.clone();
         let mut downloaded = 0;
-        update
-            .download_and_install(
-                move |chunk, total| {
-                    downloaded += chunk;
-                    progress
-                        .state::<AppState>()
-                        .install()
-                        .progress(downloaded, total);
-                    let _ = progress.emit(PROGRESS_EVENT, Progress { downloaded, total });
-                },
-                || {},
+        let report = move |chunk, total| {
+            downloaded += chunk;
+            progress
+                .state::<AppState>()
+                .install()
+                .progress(downloaded, total);
+            let _ = progress.emit(PROGRESS_EVENT, Progress { downloaded, total });
+        };
+        #[cfg(windows)]
+        {
+            let bytes = update
+                .download(report, || {})
+                .await
+                .map_err(failed("download"))?;
+            *app.state::<Loaded>()
+                .downloaded
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((update, bytes));
+            crate::applog::line(format!(
+                "downloaded Orc Notes {version}; a restart installs it"
+            ));
+            Ok(Install::Downloaded { version })
+        }
+        #[cfg(not(windows))]
+        {
+            update
+                .download_and_install(report, || {})
+                .await
+                .map_err(failed("download or install"))?;
+            crate::applog::line(format!(
+                "installed Orc Notes {version}; waiting for a restart"
+            ));
+            Ok(Install::Installed { version })
+        }
+    }
+
+    /// Starts the installer of the downloaded update, which updates the app
+    /// and the CLI and opens the app again, and ends this process. It returns
+    /// only when it couldn't, and the download then stays for another try, or
+    /// when nothing is downloaded.
+    #[cfg(windows)]
+    pub fn install_downloaded<R: Runtime>(app: &AppHandle<R>) -> Result<(), CommandError> {
+        let Some(loaded) = app.try_state::<Loaded>() else {
+            return Ok(());
+        };
+        let downloaded = loaded
+            .downloaded
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let Some((update, bytes)) = downloaded.as_ref() else {
+            return Ok(());
+        };
+        crate::applog::line(format!("installing Orc Notes {}", update.version));
+        update.install(bytes).map_err(|error| {
+            crate::applog::line(format!("the installer didn't start: {}", diagnose(&error)));
+            CommandError::new(
+                "IO",
+                format!(
+                    "couldn't start the installer: {}",
+                    explain(&error, "press Restart Orc Notes")
+                ),
             )
-            .await
-            .map_err(failed("download or install"))?;
-        crate::applog::line(format!(
-            "installed Orc Notes {version}; waiting for a restart"
-        ));
-        Ok(Some(version))
+        })
     }
 
     /// The updater plugin, built with the public key the app embeds.
@@ -492,30 +564,32 @@ mod with_plugin {
     }
 }
 
-/// Where the system package manager updates Orc Notes: no plugin, no
-/// release source that reaches the network, and an install that refuses.
-#[cfg(not(target_os = "macos"))]
+/// Where the system package manager updates Orc Notes: no plugin, no release
+/// source that reaches the network, and an install that refuses.
+#[cfg(not(any(target_os = "macos", windows)))]
 mod without_plugin {
+    use super::Install;
     use crate::error::CommandError;
-    use orcnotes_core::updates::{Release, ReleaseSource};
+    use orcnotes_core::ErrorCode;
+    use orcnotes_core::updates::{DELIVERY, Release, ReleaseSource};
     use tauri::{AppHandle, Runtime};
 
     /// A release source that never reaches the network. The core refuses a
-    /// check before it asks one where the package manager delivers updates,
-    /// so this is never asked.
+    /// check before it asks one where the app has no updater, so this is
+    /// never asked.
     pub struct NoReleaseSource;
 
     impl ReleaseSource for NoReleaseSource {
         fn latest(&self) -> orcnotes_core::Result<Release> {
             Err(orcnotes_core::Error::new(
-                orcnotes_core::ErrorCode::UpdatesFromPackageManager,
-                orcnotes_core::updates::PACKAGE_MANAGER_REASON,
+                ErrorCode::UpdatesFromPackageManager,
+                DELIVERY.no_updater_reason().unwrap_or_default(),
             ))
         }
     }
 
-    /// Refuses: the system package manager installs each release.
-    pub async fn install<R: Runtime>(_app: &AppHandle<R>) -> Result<Option<String>, CommandError> {
-        Err(super::from_package_manager())
+    /// Refuses: the app installs no release here.
+    pub async fn install<R: Runtime>(_app: &AppHandle<R>) -> Result<Install, CommandError> {
+        super::refuse_without_updater(DELIVERY).map(|()| Install::Idle)
     }
 }

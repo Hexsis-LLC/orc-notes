@@ -220,6 +220,14 @@ _Avoid_: Share, slice, shard, fork
 The **Parts** that make up one shared **Workspace**, which people and agents read as one list. A **Machine** joins it with `orcnotes workspace link` and leaves it with `orcnotes workspace unlink`, keeping its own part. It is not a **Status group**.
 _Avoid_: Linked workspace, merged workspace, team, cluster
 
+**Merge**:
+A mark an agent puts on an **Entry** of a **Group**, saying that it's the same work as another one, the kept entry. Lists then show only the kept entry, until the merged one changes, the mark is undone, or a **Part** unlinks. Both entries stay in their own parts.
+_Avoid_: Deduplicate, combine
+
+**Adopt**:
+To carry on another **Machine**'s **Entries** as new ones in a **Session** here, each original marked as merged into its new entry. A **Takeover** does it for a whole session.
+_Avoid_: Import, copy, move
+
 **Takeover**:
 Going on with another **Machine**'s **Session** in a new session on this machine. Each unfinished **Entry** becomes a new entry here that continues the old one, and the old session and its entries stay as they are in their own **Part**.
 _Avoid_: Move, handover, resume (which picks up a session on its own machine)

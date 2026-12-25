@@ -20,6 +20,7 @@ use crate::operations;
 use orcnotes_core::sync::SHARING;
 use orcnotes_core::sync::operation::{Envelope, Operation};
 use orcnotes_core::{Result, Store};
+use orcnotes_sync_client::pages::Pages;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -468,26 +469,52 @@ pub(crate) fn advance(tx: &rusqlite::Connection, key: &str, seq: i64) -> Result<
     Ok(())
 }
 
-/// Applies `ops`, in order: each other machine's into the copy of the
-/// machine that holds its workspace, or, for a workspace held here, into
-/// this machine's own database ([`crate::linked::Own`]), where this
-/// machine's own operations, relayed back, are confirmed. That commits as
-/// it goes, at most [`crate::linked::PER_TRANSACTION`] operations a
-/// transaction, or as many as it rewound, the operations applied into
-/// copies meanwhile counted too; and before an operation applied into a
-/// copy whose `apply.lock` another applier holds, so this database's write
-/// lock is never held while it waits for one; that names instructions,
-/// which it reads from this database as committed; or that creates or
-/// shares a workspace, or is a share's part, which may build a whole
-/// workspace in the copy. This machine's cursor
-/// moves at the end.
+/// Applies `ops`, a page of them, in order: each other machine's into the
+/// copy of the machine that holds its workspace, or, for a workspace held
+/// here, into this machine's own database ([`crate::linked::Own`]), where
+/// this machine's own operations, relayed back, are confirmed.
+///
+/// The copies are saved in one go: each stays open, its `apply.lock` and one
+/// transaction held, until the page ends, or until they've been held for
+/// [`MOST_HELD`] ([`OpenCopies`]). This machine's cursor moves last, once
+/// every copy is saved, so a process that ends anywhere before leaves a page
+/// that comes again, and each copy passes by what it saved. When applying an
+/// operation fails here, as on a full disk, what came before it is saved and
+/// the cursor stays, so the next catch-up goes on from it.
+///
+/// This machine's own database commits as it goes, at most
+/// [`crate::linked::PER_TRANSACTION`] operations a transaction, or as many
+/// as it rewound, the operations applied into copies meanwhile counted too;
+/// and before an operation applied into a copy whose `apply.lock` another
+/// applier holds, so this database's write lock is never held while it waits
+/// for one; that names instructions, which it reads from this database as
+/// committed; or that creates or shares a workspace, or is a share's part,
+/// which may build a whole workspace in the copy.
 pub fn apply(data: &Path, this_machine: &str, ops: &[Relayed]) -> Result<Applied> {
-    let mut applied = Applied::default();
     let mut own = crate::linked::Own::new(data);
+    let mut open = OpenCopies::new(data);
+    let ran = apply_page(data, this_machine, ops, &mut own, &mut open);
+    let (mut applied, done) = open.saved(ran)?;
+    end_here_in_a_test("saved");
+    applied.replays = own.replays();
+    own.finish(ops[..done].iter().max_by_key(|op| op.seq))?;
+    applied.cursor = cursor(data)?;
+    Ok(applied)
+}
+
+/// [`apply`]'s operations, their copies left in `open` to be saved: what it
+/// did, and how many of `ops` this machine's cursor passes.
+fn apply_page(
+    data: &Path,
+    this_machine: &str,
+    ops: &[Relayed],
+    own: &mut crate::linked::Own<'_>,
+    open: &mut OpenCopies,
+) -> Result<(Applied, usize)> {
+    let mut applied = Applied::default();
     if SHARING {
         own.rejoin()?;
     }
-    let mut done = ops.len();
     // This machine's own, under the identity it connects as or an earlier
     // one the admin removed (issue #235).
     let mine = own_identities(data, this_machine)?;
@@ -510,9 +537,10 @@ pub fn apply(data: &Path, this_machine: &str, ops: &[Relayed]) -> Result<Applied
         }
         // A delete writes this machine's own database through a connection
         // of its own, so what the catch-up applied there so far commits
-        // first.
+        // first, and so does every copy, none held while it waits.
         if matches!(op.envelope.operation, Operation::WorkspaceDelete(_)) {
             own.commit_so_far()?;
+            open.save()?;
         }
         let outcome = match route(data, &op.envelope) {
             Route::Own => own.arrive(op)?,
@@ -526,23 +554,16 @@ pub fn apply(data: &Path, this_machine: &str, ops: &[Relayed]) -> Result<Applied
             // (round 1 of PR #215's review, L2).
             Route::Copy(copy) => {
                 own.alongside()?;
-                let dir = copy_dir(data, &copy);
-                std::fs::create_dir_all(&dir)?;
-                let free = if instruction_gids(&op.envelope)?.is_empty()
-                    && applies_into(&op.envelope.operation) != AppliesInto::KnownHolder
+                if !instruction_gids(&op.envelope)?.is_empty()
+                    || applies_into(&op.envelope.operation) == AppliesInto::KnownHolder
                 {
-                    try_lock_copy(&dir)?
-                } else {
-                    None
-                };
-                if free.is_none() {
                     own.commit_so_far()?;
                 }
-                apply_one(data, &copy, op, &mut own, free)?
+                apply_one(data, &copy, op, own, open)?
             }
             Route::Unsettled(copies) => {
                 own.commit_so_far()?;
-                settle(data, &copies, op, &mut own)?
+                settle(data, &copies, op, own, open)?
             }
         };
         match outcome {
@@ -554,16 +575,42 @@ pub fn apply(data: &Path, this_machine: &str, ops: &[Relayed]) -> Result<Applied
             // Nothing from it on applies, and the cursor stays before it.
             Outcome::UpdateRequired(stop) => {
                 applied.update_required = Some(stop);
-                done = index;
-                break;
+                return Ok((applied, index));
+            }
+        }
+        end_here_in_a_test(&format!("applied:{}", op.seq));
+        open.save_when_due()?;
+    }
+    Ok((applied, ops.len()))
+}
+
+/// Ends the process at `point`, with nothing closed or cleaned up, as a kill
+/// does, when `ORCNOTES_TEST_END_AT` names it: how the tests end one in the
+/// middle of a page. At the point `ORCNOTES_TEST_WAIT_AT` names it creates
+/// the file `ORCNOTES_TEST_WAIT_FILE` names instead, and goes on once the
+/// test deletes it. Only a debug build, as the tests run, reads them.
+fn end_here_in_a_test(point: &str) {
+    #[cfg(debug_assertions)]
+    {
+        let named = |name| std::env::var(name).is_ok_and(|at| at == point);
+        if named("ORCNOTES_TEST_END_AT") {
+            std::process::exit(ENDED_IN_A_TEST);
+        }
+        if named("ORCNOTES_TEST_WAIT_AT")
+            && let Some(file) = std::env::var_os("ORCNOTES_TEST_WAIT_FILE").map(PathBuf::from)
+        {
+            let _ = std::fs::write(&file, "");
+            while file.exists() {
+                std::thread::sleep(std::time::Duration::from_millis(5));
             }
         }
     }
-    applied.replays = own.replays();
-    own.finish(ops[..done].iter().max_by_key(|op| op.seq))?;
-    applied.cursor = cursor(data)?;
-    Ok(applied)
+    let _ = point;
 }
+
+/// The exit code of a process [`end_here_in_a_test`] ended.
+#[doc(hidden)]
+pub const ENDED_IN_A_TEST: i32 = 86;
 
 /// Moves this machine's cursor to `last`, unless it's already past it,
 /// naming its operation.
@@ -594,51 +641,207 @@ pub(crate) enum Outcome {
     UpdateRequired(UpdateRequired),
 }
 
+/// The longest the copies a page is applied into stay held, their
+/// `apply.lock`s and transactions, before they're saved and let go: what
+/// another process's command that catches up too waits at most, beyond the
+/// operation being applied. Measured on 2026-12-25 (docs/adr/0016-sync-transport.md).
+const MOST_HELD: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// How long the copies are let go for once they've been held for
+/// [`MOST_HELD`], so a process waiting for one gets it: a lock taken again at
+/// once would go to this applier each time.
+const LET_GO: std::time::Duration = std::time::Duration::from_millis(5);
+
+/// The copies a page is being applied into, each with its `apply.lock` and a
+/// transaction of its own, so applying an operation costs no opening,
+/// closing, or waiting for the disk.
+///
+/// An applier waits for an `apply.lock` only while it holds none and no
+/// transaction ([`OpenCopies::save`] first), so two never wait for each
+/// other. Within a copy the `apply.lock` comes first, then its database's
+/// write lock.
+///
+/// The copies commit one after another, so a process that ends in between
+/// leaves some ahead of others. That changes nothing when the page comes
+/// again, as long as no operation still to be applied again reads another
+/// copy: the one thing that does is an instruction brought in from the copy
+/// of the machine that owns it ([`import_instructions`]), so the other copies
+/// are committed as they stand before it, and every copy after it. With
+/// workspaces shared ([`SHARING`]), where routing reads every copy too, each
+/// operation commits by itself.
+struct OpenCopies {
+    data: PathBuf,
+    open: std::collections::BTreeMap<String, OpenCopy>,
+    /// When the first of them was opened.
+    since: Option<std::time::Instant>,
+    /// Whether an operation read another copy since they were last saved.
+    read_another: bool,
+}
+
+/// One copy of [`OpenCopies`]. The database closes before the lock goes.
+struct OpenCopy {
+    dir: PathBuf,
+    /// Opened at its first operation; out of here only while a replay,
+    /// which takes a store and gives it back, has it.
+    store: Option<Store>,
+    /// The operation sent in parts whose parts held here are known to be
+    /// none from before a rewrite, so a rewritten part doesn't read them all
+    /// again.
+    rewritten: Option<String>,
+    /// Its `apply.lock`; none when the caller holds it, as a rebuild does.
+    _lock: Option<std::fs::File>,
+}
+
+impl OpenCopies {
+    fn new(data: &Path) -> OpenCopies {
+        OpenCopies {
+            data: data.to_owned(),
+            open: Default::default(),
+            since: None,
+            read_another: false,
+        }
+    }
+
+    /// Whether the copy of `machine` is open here.
+    fn holds(&self, machine: &str) -> bool {
+        self.open.contains_key(machine)
+    }
+
+    /// Opens the copy of `machine`, whose `apply.lock` is `lock`, or the
+    /// caller's to hold.
+    fn add(&mut self, machine: &str, lock: Option<std::fs::File>) {
+        self.since.get_or_insert_with(std::time::Instant::now);
+        self.open.insert(
+            machine.to_owned(),
+            OpenCopy {
+                dir: copy_dir(&self.data, machine),
+                store: None,
+                rewritten: None,
+                _lock: lock,
+            },
+        );
+    }
+
+    /// Applies `op` into the copy of `machine`, open here or its lock held by
+    /// the caller; `pulling` while the copy pulls its machine's operations
+    /// again, which it otherwise waits for.
+    fn apply(&mut self, machine: &str, op: &Relayed, pulling: bool) -> Result<Outcome> {
+        if !self.holds(machine) {
+            self.add(machine, None);
+        }
+        let mut copy = self.open.remove(machine).expect("added above");
+        let outcome = copy.apply(op, pulling, self);
+        self.open.insert(machine.to_owned(), copy);
+        outcome
+    }
+
+    /// Commits every copy's transaction, keeping it open and locked. When
+    /// one fails, the others still commit, and the first failure is given.
+    fn commit(&mut self) -> Result<()> {
+        let mut committed = Ok(());
+        for copy in self.open.values_mut() {
+            let one = copy.commit();
+            if committed.is_ok() {
+                committed = one;
+            }
+            #[cfg(debug_assertions)]
+            {
+                use std::sync::atomic::{AtomicUsize, Ordering};
+                static COMMITS: AtomicUsize = AtomicUsize::new(1);
+                let commit = COMMITS.fetch_add(1, Ordering::Relaxed);
+                end_here_in_a_test(&format!("committed:{commit}"));
+            }
+        }
+        committed
+    }
+
+    /// Commits every copy and lets go of it.
+    fn save(&mut self) -> Result<()> {
+        let committed = self.commit();
+        self.open.clear();
+        self.since = None;
+        self.read_another = false;
+        committed
+    }
+
+    /// Saves the copies after an operation when they're due: after each one
+    /// that read another copy, after every one with workspaces shared, and
+    /// once they've been held for [`MOST_HELD`].
+    fn save_when_due(&mut self) -> Result<()> {
+        self.save_when_read()?;
+        if self.since.is_some_and(|since| since.elapsed() >= MOST_HELD) {
+            self.save()?;
+            std::thread::sleep(LET_GO);
+        }
+        Ok(())
+    }
+
+    /// [`OpenCopies::save_when_due`] for copies whose `apply.lock`s the
+    /// caller holds throughout, so saving them early lets no one in.
+    fn save_when_read(&mut self) -> Result<()> {
+        if SHARING || self.read_another {
+            return self.save();
+        }
+        Ok(())
+    }
+
+    /// Saves the copies whatever `ran`, applying operations into them, came
+    /// to, and gives that: an operation that fails keeps what came before it.
+    fn saved<T>(&mut self, ran: Result<T>) -> Result<T> {
+        let saved = self.save();
+        let ran = ran?;
+        saved?;
+        Ok(ran)
+    }
+}
+
 /// Applies `op` into the copy of `machine`, or where it turns out to apply
-/// once that copy's `apply.lock` is this applier's: `held`, when it's
-/// already taken, or waited for, which only a caller holding no
-/// transaction of `own` does.
+/// once that copy's `apply.lock` is this applier's. While another applier
+/// holds it, this one saves and lets go of everything it holds before it
+/// waits.
 fn apply_one(
     data: &Path,
     machine: &str,
     op: &Relayed,
     own: &mut crate::linked::Own<'_>,
-    held: Option<std::fs::File>,
+    open: &mut OpenCopies,
 ) -> Result<Outcome> {
-    let dir = copy_dir(data, machine);
-    let lock = match held {
-        Some(lock) => lock,
-        None => lock_copy(&dir)?,
-    };
-    // Where it applies is settled once the copy is this applier's: linked
-    // here while this waited, it applies here now; and a copy that was
-    // being rebuilt, or couldn't be read, may turn out not to hold the
-    // workspace after all (review of PR #209, L2).
-    match route(data, &op.envelope) {
-        Route::Own => {
-            drop(lock);
-            own.arrive(op)
-        }
-        Route::Copy(settled) if settled != machine => {
-            drop(lock);
-            let dir = copy_dir(data, &settled);
-            std::fs::create_dir_all(&dir)?;
-            let _lock = match try_lock_copy(&dir)? {
-                Some(lock) => lock,
-                None => {
-                    own.commit_so_far()?;
-                    lock_copy(&dir)?
-                }
-            };
-            apply_locked(&dir, op)
-        }
-        Route::Copy(_) => apply_locked(&dir, op),
-        Route::Unsettled(copies) => {
-            drop(lock);
-            own.commit_so_far()?;
-            settle(data, &copies, op, own)
+    let mut machine = machine.to_owned();
+    let mut settled = false;
+    while !open.holds(&machine) {
+        let dir = copy_dir(data, &machine);
+        std::fs::create_dir_all(&dir)?;
+        let lock = match try_lock_copy(&dir)? {
+            Some(lock) => lock,
+            None => {
+                own.commit_so_far()?;
+                open.save()?;
+                lock_copy(&dir)?
+            }
+        };
+        // Where it applies is settled once the copy is this applier's:
+        // linked here while this waited, it applies here now; and a copy that
+        // was being rebuilt, or couldn't be read, may turn out not to hold the
+        // workspace after all (review of PR #209, L2).
+        match route(data, &op.envelope) {
+            Route::Own if !settled => {
+                drop(lock);
+                return own.arrive(op);
+            }
+            Route::Copy(elsewhere) if !settled && elsewhere != machine => {
+                drop(lock);
+                machine = elsewhere;
+                settled = true;
+            }
+            Route::Unsettled(copies) if !settled => {
+                drop(lock);
+                own.commit_so_far()?;
+                return settle(data, &copies, op, own, open);
+            }
+            _ => open.add(&machine, Some(lock)),
         }
     }
+    open.apply(&machine, op, false)
 }
 
 /// Applies `op`, which none of `copies` could say it holds, once each is
@@ -657,7 +860,10 @@ fn settle(
     copies: &[String],
     op: &Relayed,
     own: &mut crate::linked::Own<'_>,
+    open: &mut OpenCopies,
 ) -> Result<Outcome> {
+    // Nothing is held while this waits, its own copies' locks included.
+    open.save()?;
     for copy in copies {
         let dir = copy_dir(data, copy);
         if try_lock_copy(&dir)?.is_none() {
@@ -667,7 +873,7 @@ fn settle(
     }
     match route(data, &op.envelope) {
         Route::Own => own.arrive(op),
-        Route::Copy(copy) => apply_one(data, &copy, op, own, None),
+        Route::Copy(copy) => apply_one(data, &copy, op, own, open),
         Route::Unsettled(copies)
             if copies
                 .iter()
@@ -1036,57 +1242,148 @@ pub fn rebuilding(data: &Path) -> Vec<String> {
     machines
 }
 
-/// Applies `op` into the copy in `dir`, whose `apply.lock` the caller holds.
-fn apply_locked(dir: &Path, op: &Relayed) -> Result<Outcome> {
-    apply_locked_with(dir, op, false)
+/// Applies `op` by itself into the copy in `dir`, whose `apply.lock` the
+/// caller holds.
+fn apply_locked(data: &Path, machine: &str, op: &Relayed) -> Result<Outcome> {
+    let mut open = OpenCopies::new(data);
+    let ran = open.apply(machine, op, false);
+    open.saved(ran)
 }
 
-/// [`apply_locked`]; `pulling` while the copy pulls its machine's operations
-/// again, which it otherwise waits for.
-fn apply_locked_with(dir: &Path, op: &Relayed, pulling: bool) -> Result<Outcome> {
-    let mut store = Store::open(dir)?;
-    // Whose copy this is, for a replay that asks which machine owns a
-    // workspace the copy holds (round 1 of #245's review, L1).
-    if let Some(machine) = dir.file_name().and_then(|name| name.to_str())
-        && read_text(store.connection(), orcnotes_core::sync::links::COPY_MACHINE)?.is_none()
-    {
-        store.write_unscoped(|tx| {
-            tx.execute(
-                "INSERT INTO sync_state (key, value) VALUES (?1, ?2)",
-                rusqlite::params![orcnotes_core::sync::links::COPY_MACHINE, machine],
-            )?;
-            Ok(())
-        })?;
+/// Why a copy's transaction can't go on: SQLite rolled all of it back, as it
+/// does when the disk is full.
+const ROLLED_BACK: &str = "saving another machine's work failed, and all of it since the copy was last saved was taken back";
+
+impl OpenCopy {
+    /// The copy's database, opened if it isn't yet.
+    fn store(&mut self) -> Result<&mut Store> {
+        if self.store.is_none() {
+            let mut store = Store::open(&self.dir)?;
+            // Whose copy this is, for a replay that asks which machine owns a
+            // workspace the copy holds (round 1 of #245's review, L1).
+            if let Some(machine) = self.dir.file_name().and_then(|name| name.to_str())
+                && read_text(store.connection(), orcnotes_core::sync::links::COPY_MACHINE)?
+                    .is_none()
+            {
+                store.write_unscoped(|tx| {
+                    tx.execute(
+                        "INSERT INTO sync_state (key, value) VALUES (?1, ?2)",
+                        rusqlite::params![orcnotes_core::sync::links::COPY_MACHINE, machine],
+                    )?;
+                    Ok(())
+                })?;
+            }
+            self.store = Some(store);
+        }
+        Ok(self.store.as_mut().expect("opened above"))
     }
-    if read_key(store.connection(), COPY_CURSOR)?.is_some_and(|seq| op.seq <= seq) {
-        return Ok(Outcome::Skipped);
+
+    /// Commits the copy's transaction, if one is open.
+    fn commit(&mut self) -> Result<()> {
+        match self.store.as_mut() {
+            Some(store) => store.end_catch_up(true),
+            None => Ok(()),
+        }
     }
-    if read_text(store.connection(), STOPPED)?.is_some()
-        || (!pulling && read_key(store.connection(), REPULL)?.is_some())
-    {
-        return Ok(Outcome::Skipped);
+
+    /// Runs `f`, which takes the store by value and gives it back.
+    fn with_store<T>(&mut self, f: impl FnOnce(Store) -> (Store, T)) -> Result<T> {
+        self.store()?;
+        let (store, value) = f(self.store.take().expect("opened above"));
+        self.store = Some(store);
+        Ok(value)
     }
-    let envelope = &op.envelope;
-    // An operation a later share held, logged as its conflict settled, is
-    // passed by, as in this machine's own database (round 10 of #268's
-    // review, R10-H1).
-    if orcnotes_core::sync::undo::state_of(store.connection(), &envelope.op)?.is_some() {
-        store.write_unscoped(|tx| advance(tx, COPY_CURSOR, op.seq))?;
-        return Ok(Outcome::Skipped);
+
+    /// Applies `op` into the copy, whose `apply.lock` is held, in the copy's
+    /// transaction: all of it or, when that fails, none of it. `pulling`
+    /// while the copy pulls its machine's operations again; `others`, the
+    /// other copies open beside it.
+    fn apply(&mut self, op: &Relayed, pulling: bool, others: &mut OpenCopies) -> Result<Outcome> {
+        let store = self.store()?;
+        if !store.catching_up() {
+            store.begin_catch_up()?;
+        }
+        if self.passes_by(op, pulling)? {
+            return Ok(Outcome::Skipped);
+        }
+        match &op.envelope.operation {
+            // Another machine's delete of its own workspace (workspace-delete
+            // FR-011), applied in place of replay. It clears the log of what
+            // it removed, which no open transaction allows.
+            Operation::WorkspaceDelete(_) => {
+                self.commit()?;
+                return self.apply_delete(op);
+            }
+            Operation::OperationPart(body) => {
+                if let Some(outcome) = self.drop_older_parts(op, body)? {
+                    return Ok(outcome);
+                }
+            }
+            _ => {}
+        }
+        let atomic = self.store()?.begin_atomic()?;
+        let applied = self.apply_whole(op, others);
+        let store = self.store()?;
+        if store.connection().is_autocommit() {
+            // Nothing to keep or take back: the copy starts again from what
+            // it last saved.
+            self.store = None;
+            return Err(match applied {
+                Err(error) => error,
+                Ok(_) => orcnotes_core::Error::new(orcnotes_core::ErrorCode::Storage, ROLLED_BACK),
+            });
+        }
+        let ended = store.end_atomic(atomic, applied.is_ok());
+        let outcome = applied?;
+        ended?;
+        Ok(outcome)
     }
-    // An operation of a workspace linked here applies into this machine's
-    // own database, never a copy (sync-service FR-040): a rebuild or a pull
-    // again passes it by.
-    let data = dir.ancestors().nth(3).unwrap_or(dir);
-    if matches!(route(data, envelope), Route::Own) {
-        store.write_unscoped(|tx| advance(tx, COPY_CURSOR, op.seq))?;
-        return Ok(Outcome::Skipped);
+
+    /// Whether the copy takes nothing from `op`: one it applied already, one
+    /// that comes while it's stopped or waits to pull its machine's
+    /// operations again, or one that isn't its to apply, which its cursor
+    /// passes.
+    fn passes_by(&mut self, op: &Relayed, pulling: bool) -> Result<bool> {
+        let data = self.data();
+        let store = self.store()?;
+        if read_key(store.connection(), COPY_CURSOR)?.is_some_and(|seq| op.seq <= seq) {
+            return Ok(true);
+        }
+        if read_text(store.connection(), STOPPED)?.is_some()
+            || (!pulling && read_key(store.connection(), REPULL)?.is_some())
+        {
+            return Ok(true);
+        }
+        let envelope = &op.envelope;
+        // An operation a later share held, logged as its conflict settled, is
+        // passed by, as in this machine's own database (round 10 of #268's
+        // review, R10-H1).
+        if orcnotes_core::sync::undo::state_of(store.connection(), &envelope.op)?.is_some() {
+            store.write_unscoped(|tx| advance(tx, COPY_CURSOR, op.seq))?;
+            return Ok(true);
+        }
+        // An operation of a workspace linked here applies into this machine's
+        // own database, never a copy (sync-service FR-040): a rebuild or a pull
+        // again passes it by.
+        if matches!(route(&data, envelope), Route::Own) {
+            store.write_unscoped(|tx| advance(tx, COPY_CURSOR, op.seq))?;
+            return Ok(true);
+        }
+        Ok(false)
     }
-    // Another machine's delete of its own workspace (workspace-delete
-    // FR-011), applied in place of replay.
-    if let Operation::WorkspaceDelete(_) = &envelope.operation {
-        let data = dir.ancestors().nth(3).unwrap_or(dir);
-        return match orcnotes_core::sync::apply_workspace_delete(&mut store, data, envelope) {
+
+    /// This machine's data folder, which the copy is in.
+    fn data(&self) -> PathBuf {
+        self.dir.ancestors().nth(3).unwrap_or(&self.dir).to_owned()
+    }
+
+    /// Applies the delete `op` of a workspace of the copy's machine, outside
+    /// any transaction of the copy.
+    fn apply_delete(&mut self, op: &Relayed) -> Result<Outcome> {
+        let data = self.data();
+        let store = self.store()?;
+        let envelope = &op.envelope;
+        match orcnotes_core::sync::apply_workspace_delete(store, &data, envelope) {
             // This machine's own database failed: the copy waits and pulls
             // the delete again at the next sync, which retries it, up to
             // `DELETE_TRIES` tries; then it stops, saying why, and is
@@ -1128,7 +1425,7 @@ fn apply_locked_with(dir: &Path, op: &Relayed, pulling: bool) -> Result<Outcome>
                     };
                     let mut stopped = Stopped::new(&envelope.machine, op.seq, why);
                     stopped.version = version.to_owned();
-                    write_stopped(dir, &stopped)?;
+                    record_stop(store, &stopped)?;
                     return Ok(Outcome::Stopped(stopped));
                 }
                 let retrying = Retrying {
@@ -1171,217 +1468,275 @@ fn apply_locked_with(dir: &Path, op: &Relayed, pulling: bool) -> Result<Outcome>
                 })
             }
             Err(error) => stop_copy(store, envelope, op.seq, error.message),
-        };
+        }
     }
-    // A part of an operation sent in parts is kept until the last arrives,
-    // which applies the whole (review B H1 of PR #101).
-    let whole = match &envelope.operation {
-        Operation::OperationPart(body) => {
-            let part = &body.args;
-            // A part rewritten by its machine's delete of a workspace
-            // (workspace-delete FR-010) meeting parts of the same operation
-            // from before the rewrite: they'd join old slices to new ones,
-            // so they're dropped and the copy pulls its machine's operations
-            // again from the first of them (FR-011).
-            let held = held_parts(store.connection(), &part.of)?;
-            if body.v > orcnotes_core::sync::operation::BODY_VERSION
-                && held
-                    .iter()
-                    .any(|held| held.v <= orcnotes_core::sync::operation::BODY_VERSION)
-            {
-                let Some(first) = held.iter().map(|held| held.seq).min().flatten() else {
-                    // Parts from an earlier Orc Notes kept no sequence
-                    // numbers to pull from, so the copy is rebuilt from the
-                    // start at the next Sync now, as a copy an earlier
-                    // version stopped is.
-                    let mut stopped = Stopped::new(
-                        &envelope.machine,
-                        op.seq,
-                        format!(
-                            "the operation {} was rewritten while this copy held parts of it from an earlier Orc Notes, which kept no sequence numbers; the copy is rebuilt",
-                            part.of
-                        ),
-                    );
-                    stopped.version = REBUILD.to_owned();
-                    write_stopped(dir, &stopped)?;
-                    return Ok(Outcome::Stopped(stopped));
-                };
-                // The old parts' text goes from the copy's files too
-                // (review of #184).
-                orcnotes_core::sync::receive::drop_securely(&mut store, |tx| {
-                    tx.execute(
-                        "DELETE FROM sync_state WHERE key LIKE ?1",
-                        [format!("part:{}:%", part.of)],
-                    )?;
+
+    /// Drops the parts held here of the operation the part `op`, `body`, is
+    /// of, when `op` was rewritten by its machine's delete of a workspace
+    /// (workspace-delete FR-010) and they come from before that: they'd join
+    /// old slices to new ones, so the copy pulls its machine's operations
+    /// again from the first of them (FR-011). `None` when there are none, so
+    /// `op` applies. The parts are read only for a rewritten one, and once
+    /// for each operation while the copy stays open, or a large share, sent
+    /// in many parts, would be read again at each.
+    fn drop_older_parts(
+        &mut self,
+        op: &Relayed,
+        body: &orcnotes_core::sync::operation::Body<orcnotes_core::sync::operation::OperationPart>,
+    ) -> Result<Option<Outcome>> {
+        let part = &body.args;
+        if body.v <= orcnotes_core::sync::operation::BODY_VERSION {
+            self.rewritten = None;
+            return Ok(None);
+        }
+        if self.rewritten.as_deref() == Some(part.of.as_str()) {
+            return Ok(None);
+        }
+        let held = held_parts(self.store()?.connection(), &part.of)?;
+        if held
+            .iter()
+            .all(|held| held.v > orcnotes_core::sync::operation::BODY_VERSION)
+        {
+            self.rewritten = Some(part.of.clone());
+            return Ok(None);
+        }
+        let Some(first) = held.iter().map(|held| held.seq).min().flatten() else {
+            // Parts from an earlier Orc Notes kept no sequence numbers to
+            // pull from, so the copy is rebuilt from the start at the next
+            // Sync now, as a copy an earlier version stopped is.
+            let mut stopped = Stopped::new(
+                &op.envelope.machine,
+                op.seq,
+                format!(
+                    "the operation {} was rewritten while this copy held parts of it from an earlier Orc Notes, which kept no sequence numbers; the copy is rebuilt",
+                    part.of
+                ),
+            );
+            stopped.version = REBUILD.to_owned();
+            record_stop(self.store()?, &stopped)?;
+            return Ok(Some(Outcome::Stopped(stopped)));
+        };
+        // The old parts' text goes from the copy's files too (review of
+        // #184), which clears its log: no open transaction allows that.
+        self.commit()?;
+        orcnotes_core::sync::receive::drop_securely(self.store()?, |tx| {
+            tx.execute(
+                "DELETE FROM sync_state WHERE key LIKE ?1",
+                [format!("part:{}:%", part.of)],
+            )?;
+            tx.execute(
+                "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                rusqlite::params![REPULL, (first - 1).to_string()],
+            )?;
+            Ok(())
+        })?;
+        Ok(Some(Outcome::Skipped))
+    }
+
+    /// Keeps the part `op` of an operation until the last arrives, which
+    /// applies the whole (review B H1 of PR #101): the whole its parts make,
+    /// when it's the last, or else what became of it.
+    fn join(
+        &mut self,
+        op: &Relayed,
+        body: &orcnotes_core::sync::operation::Body<orcnotes_core::sync::operation::OperationPart>,
+    ) -> Result<std::result::Result<Envelope, Outcome>> {
+        let part = &body.args;
+        let store = self.store()?;
+        if part.part < part.parts {
+            let key = format!("part:{}:{}", part.of, part.part);
+            let value = serde_json::json!({"seq": op.seq, "v": body.v, "text": part.text});
+            orcnotes_core::sync::scope::with_cursor(COPY_CURSOR, op.seq, || {
+                store.write_unscoped(|tx| {
                     tx.execute(
                         "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
                          ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                        rusqlite::params![REPULL, (first - 1).to_string()],
+                        rusqlite::params![key, value.to_string()],
                     )?;
                     Ok(())
-                })?;
-                return Ok(Outcome::Skipped);
-            }
-            if part.part < part.parts {
-                let key = format!("part:{}:{}", part.of, part.part);
-                let value = serde_json::json!({"seq": op.seq, "v": body.v, "text": part.text});
-                orcnotes_core::sync::scope::with_cursor(COPY_CURSOR, op.seq, || {
-                    store.write_unscoped(|tx| {
-                        tx.execute(
-                            "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
-                             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                            rusqlite::params![key, value.to_string()],
-                        )?;
-                        Ok(())
-                    })
-                })?;
-                return Ok(Outcome::Skipped);
-            }
-            let mut text = String::new();
-            for number in 1..part.parts {
-                let held = held
-                    .iter()
-                    .find(|held| held.number == number)
-                    .map(|held| held.text.clone());
-                match held {
-                    Some(piece) => text.push_str(&piece),
-                    None => {
-                        return stop_copy(
-                            store,
-                            envelope,
-                            op.seq,
-                            format!("part {number} of the operation {} never arrived", part.of),
-                        );
-                    }
-                }
-            }
-            text.push_str(&part.text);
-            match read_joined(op, &text) {
-                // A whole is the sending machine's own operation; one that
-                // names another machine is refused (review round 2).
-                Ok(whole) if whole.machine != envelope.machine => {
+                })
+            })?;
+            return Ok(Err(Outcome::Skipped));
+        }
+        let held = held_parts(store.connection(), &part.of)?;
+        let mut text = String::new();
+        for number in 1..part.parts {
+            match held.iter().find(|held| held.number == number) {
+                Some(held) => text.push_str(&held.text),
+                None => {
                     return stop_copy(
                         store,
-                        envelope,
+                        &op.envelope,
                         op.seq,
-                        format!(
-                            "the operation {} sent in parts names the machine {}, not the one that sent its parts",
-                            part.of, whole.machine
-                        ),
-                    );
+                        format!("part {number} of the operation {} never arrived", part.of),
+                    )
+                    .map(Err);
                 }
+            }
+        }
+        text.push_str(&part.text);
+        match read_joined(op, &text) {
+            // A whole is the sending machine's own operation; one that names
+            // another machine is refused (review round 2).
+            Ok(whole) if whole.machine != op.envelope.machine => stop_copy(
+                store,
+                &op.envelope,
+                op.seq,
+                format!(
+                    "the operation {} sent in parts names the machine {}, not the one that sent its parts",
+                    part.of, whole.machine
+                ),
+            )
+            .map(Err),
+            Ok(whole) => Ok(Ok(whole)),
+            Err(Unjoined::UpdateRequired(stop)) => Ok(Err(Outcome::UpdateRequired(*stop))),
+            Err(Unjoined::Malformed(why)) => {
+                stop_copy(store, &op.envelope, op.seq, why).map(Err)
+            }
+        }
+    }
+
+    /// Applies `op`, or the whole the last part of one joins into, by
+    /// replaying it.
+    fn apply_whole(&mut self, op: &Relayed, others: &mut OpenCopies) -> Result<Outcome> {
+        let data = self.data();
+        let dir = self.dir.clone();
+        let dir = dir.as_path();
+        let envelope = &op.envelope;
+        let whole = match &envelope.operation {
+            Operation::OperationPart(body) => match self.join(op, body)? {
                 Ok(whole) => Some(whole),
-                Err(Unjoined::UpdateRequired(stop)) => return Ok(Outcome::UpdateRequired(*stop)),
-                Err(Unjoined::Malformed(why)) => return stop_copy(store, envelope, op.seq, why),
-            }
-        }
-        _ => None,
-    };
-    let applying = whole.as_ref().unwrap_or(envelope);
-    // The share of a new switch of service, whole or joined from parts, in
-    // a copy holding the workspace by the switch the share was made from,
-    // where the route takes it while its writer's copy doesn't hold the
-    // workspace, or can't say, being rebuilt: this copy gives the workspace
-    // up, and the share builds it in its writer's copy (issue #266; round 1
-    // of #268's review, L1; the extra round, F3, F4).
-    if let Some(gid) = applying.workspace.as_deref()
-        && from_earlier_switch(dir, applying)?
-    {
-        give_up(&mut store, gid)?;
-        let writers = copy_dir(data, &applying.machine);
-        std::fs::create_dir_all(&writers)?;
-        let lock = lock_copy(&writers)?;
-        let outcome = apply_locked(
-            &writers,
-            &Relayed {
-                seq: op.seq,
-                received_at: op.received_at.clone(),
-                envelope: applying.clone(),
+                Err(outcome) => return Ok(outcome),
             },
-        )?;
-        drop(lock);
-        applied_in_copy(store, dir, envelope, applying, op)?;
-        return Ok(outcome);
-    }
-    // On another service, the first snapshot of a workspace the service
-    // numbered decides where every machine holds it: a later one, by a
-    // machine the service lists beside the one whose copy holds it, applies
-    // as nothing, logged (sync-service FR-041, AC-036).
-    if let Some(ignored) = later_snapshot(dir, applying)? {
-        // What a later share of the switch holds beyond the copy's is a
-        // sync conflict, as on every machine (round 4 of #268's review,
-        // N2).
-        store.write_unscoped(|tx| {
-            orcnotes_core::sync::later::raise_if_beyond(tx, applying, op.seq, &op.received_at)
+            _ => None,
+        };
+        let applying = whole.as_ref().unwrap_or(envelope);
+        // The share of a new switch of service, whole or joined from parts, in
+        // a copy holding the workspace by the switch the share was made from,
+        // where the route takes it while its writer's copy doesn't hold the
+        // workspace, or can't say, being rebuilt: this copy gives the workspace
+        // up, and the share builds it in its writer's copy (issue #266; round 1
+        // of #268's review, L1; the extra round, F3, F4).
+        if let Some(gid) = applying.workspace.as_deref()
+            && from_earlier_switch(dir, applying)?
+        {
+            give_up(self.store()?, gid)?;
+            let lock = lock_copy(&copy_dir(&data, &applying.machine))?;
+            let outcome = apply_locked(
+                &data,
+                &applying.machine,
+                &Relayed {
+                    seq: op.seq,
+                    received_at: op.received_at.clone(),
+                    envelope: applying.clone(),
+                },
+            )?;
+            drop(lock);
+            applied_in_copy(self.store()?, dir, envelope, applying, op)?;
+            return Ok(outcome);
+        }
+        // On another service, the first snapshot of a workspace the service
+        // numbered decides where every machine holds it: a later one, by a
+        // machine the service lists beside the one whose copy holds it, applies
+        // as nothing, logged (sync-service FR-041, AC-036).
+        if let Some(ignored) = later_snapshot(dir, applying)? {
+            // What a later share of the switch holds beyond the copy's is a
+            // sync conflict, as on every machine (round 4 of #268's review,
+            // N2).
+            self.store()?.write_unscoped(|tx| {
+                orcnotes_core::sync::later::raise_if_beyond(tx, applying, op.seq, &op.received_at)
+            })?;
+            applied_in_copy(self.store()?, dir, envelope, applying, op)?;
+            return Ok(Outcome::Ignored(ignored));
+        }
+        // A session on that machine may act under an instruction another
+        // machine owns, kept there: the copy holds it too, with its owner, so
+        // the holds, acknowledgements, and carried-out instructions naming it
+        // replay (review round 1 of #142, H2).
+        let sessionless = without_missing_session(self.store()?, applying)?;
+        let applying = sessionless.as_ref().unwrap_or(applying);
+        import_instructions(self.store()?, dir, applying, others)?;
+        // A workspace other machines link records a conflict rather than stop,
+        // as every machine that links it does (sync-service FR-020).
+        let kind = applying.operation.kind();
+        if crate::conflicts::applies_with_conflicts(&kind) && linked_in(self.store()?, applying)? {
+            let applied = self.with_store(|store| {
+                orcnotes_core::sync::scope::with_cursor(COPY_CURSOR, op.seq, || {
+                    crate::conflicts::apply(store, applying, Some(op.seq), &op.received_at)
+                })
+            })?;
+            if let Err(error) = applied {
+                return stop_copy(self.store()?, envelope, op.seq, error.message);
+            }
+            return applied_in_copy(self.store()?, dir, envelope, applying, op);
+        }
+        let result = orcnotes_core::sync::scope::with_cursor(COPY_CURSOR, op.seq, || {
+            match &applying.operation {
+                // A machine's own instructions and policies, mirrored as rows, so
+                // its later changes to them replay in its copy.
+                // A share from an older schema is brought to this one first, and
+                // one from a newer schema stops the copy (workspace-rename FR-016).
+                Operation::MachineSnapshot(body) => {
+                    let mut share = body.args.clone();
+                    let store = self.store()?;
+                    Ok(
+                        orcnotes_core::sync::snapshot::migrate_machine(&mut share, applying.schema)
+                            .and_then(|()| {
+                                store.write_unscoped(|tx| {
+                                    orcnotes_core::sync::snapshot::mirror_machine(tx, &share)
+                                })
+                            }),
+                    )
+                }
+                // Replay replaces a workspace the copy received with a newer
+                // snapshot of it in one transaction (issue #84, review B M1).
+                // A copy keeps the holds each operation recorded as facts
+                // (issue #114).
+                _ => self.with_store(|store| {
+                    operations::replay_into_copy(store, applying, &op.received_at)
+                }),
+            }
         })?;
-        applied_in_copy(store, dir, envelope, applying, op)?;
-        return Ok(Outcome::Ignored(ignored));
-    }
-    // A session on that machine may act under an instruction another
-    // machine owns, kept there: the copy holds it too, with its owner, so
-    // the holds, acknowledgements, and carried-out instructions naming it
-    // replay (review round 1 of #142, H2).
-    let sessionless = without_missing_session(&store, applying)?;
-    let applying = sessionless.as_ref().unwrap_or(applying);
-    import_instructions(&mut store, dir, applying)?;
-    // A workspace other machines link records a conflict rather than stop,
-    // as every machine that links it does (sync-service FR-020).
-    let kind = applying.operation.kind();
-    if crate::conflicts::applies_with_conflicts(&kind) && linked_in(&store, applying)? {
-        let (back, applied) = orcnotes_core::sync::scope::with_cursor(COPY_CURSOR, op.seq, || {
-            crate::conflicts::apply(store, applying, Some(op.seq), &op.received_at)
-        });
-        store = back;
-        if let Err(error) = applied {
-            return stop_copy(store, envelope, op.seq, error.message);
-        }
-        return applied_in_copy(store, dir, envelope, applying, op);
-    }
-    let (mut store, result) = orcnotes_core::sync::scope::with_cursor(COPY_CURSOR, op.seq, || {
-        match &applying.operation {
-            // A machine's own instructions and policies, mirrored as rows, so
-            // its later changes to them replay in its copy.
-            // A share from an older schema is brought to this one first, and
-            // one from a newer schema stops the copy (workspace-rename FR-016).
-            Operation::MachineSnapshot(body) => {
-                let mut share = body.args.clone();
-                let result =
-                    orcnotes_core::sync::snapshot::migrate_machine(&mut share, applying.schema)
-                        .and_then(|()| {
-                            store.write_unscoped(|tx| {
-                                orcnotes_core::sync::snapshot::mirror_machine(tx, &share)
-                            })
-                        });
-                (store, result)
+        // An operation already so, or one clearing a hold that's gone, applies
+        // as nothing (sync-service FR-020).
+        let result = match operations::verdict(&applying.operation.kind(), result) {
+            operations::Verdict::Conflict(error) => Err(error),
+            _ => Ok(()),
+        };
+        match result {
+            Ok(()) => {
+                // The share the copy took, numbered by the service this machine
+                // is on now (round 15 of #268's review, M2).
+                if SHARING
+                    && matches!(applying.operation, Operation::WorkspaceSnapshot(_))
+                    && let Some(mark) = connection_mark(&data)?
+                {
+                    self.store()?.write_unscoped(|tx| {
+                        orcnotes_core::sync::switch::record_numbered_as(tx, &applying.op, &mark)
+                    })?;
+                }
+                let outcome = applied_in_copy(self.store()?, dir, envelope, applying, op)?;
+                // A share puts its foreign keys off until its transaction
+                // commits, so it's saved at once: one that names nothing stops
+                // this copy, not every catch-up from here on.
+                if matches!(
+                    applying.operation,
+                    Operation::MachineSnapshot(_) | Operation::WorkspaceSnapshot(_)
+                ) && let Err(error) = self.store()?.commit_unit()
+                {
+                    let unnamed =
+                        error.sqlite_error_code() == Some(rusqlite::ErrorCode::ConstraintViolation);
+                    let error = orcnotes_core::Error::from(error);
+                    if !unnamed {
+                        return Err(error);
+                    }
+                    return stop_copy(self.store()?, envelope, op.seq, error.message);
+                }
+                Ok(outcome)
             }
-            // Replay replaces a workspace the copy received with a newer
-            // snapshot of it in one transaction (issue #84, review B M1).
-            // A copy keeps the holds each operation recorded as facts
-            // (issue #114).
-            _ => operations::replay_into_copy(store, applying, &op.received_at),
+            Err(error) => stop_copy(self.store()?, envelope, op.seq, error.message),
         }
-    });
-    // An operation already so, or one clearing a hold that's gone, applies
-    // as nothing (sync-service FR-020).
-    let result = match operations::verdict(&applying.operation.kind(), result) {
-        operations::Verdict::Conflict(error) => Err(error),
-        _ => Ok(()),
-    };
-    match result {
-        Ok(()) => {
-            // The share the copy took, numbered by the service this machine
-            // is on now (round 15 of #268's review, M2).
-            if SHARING
-                && matches!(applying.operation, Operation::WorkspaceSnapshot(_))
-                && let Some(mark) = connection_mark(dir.ancestors().nth(3).unwrap_or(dir))?
-            {
-                store.write_unscoped(|tx| {
-                    orcnotes_core::sync::switch::record_numbered_as(tx, &applying.op, &mark)
-                })?;
-            }
-            applied_in_copy(store, dir, envelope, applying, op)
-        }
-        Err(error) => stop_copy(store, envelope, op.seq, error.message),
     }
 }
 
@@ -1555,7 +1910,7 @@ fn later_snapshot(dir: &Path, applying: &Envelope) -> Result<Option<String>> {
 /// in the copy in `dir`, as written or as nothing: moves the copy's cursor,
 /// keeps the time it's as of and its machine's name, and lets the parts go.
 fn applied_in_copy(
-    mut store: Store,
+    store: &mut Store,
     dir: &Path,
     envelope: &Envelope,
     applying: &Envelope,
@@ -1669,9 +2024,13 @@ pub(crate) struct HeldPart {
 /// The parts the copy holds of the operation `of`.
 pub(crate) fn held_parts(conn: &rusqlite::Connection, of: &str) -> Result<Vec<HeldPart>> {
     let prefix = format!("part:{of}:");
-    let mut stmt = conn.prepare("SELECT key, value FROM sync_state WHERE key LIKE ?1")?;
+    // By the key's index, which `LIKE` can't use: `;` comes after `:`.
+    let mut stmt =
+        conn.prepare("SELECT key, value FROM sync_state WHERE key >= ?1 AND key < ?2")?;
     let rows: Vec<(String, String)> = stmt
-        .query_map([format!("{prefix}%")], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .query_map([&prefix, &format!("part:{of};")], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?
         .collect::<rusqlite::Result<_>>()?;
     Ok(rows
         .into_iter()
@@ -1698,7 +2057,7 @@ pub(crate) fn held_parts(conn: &rusqlite::Connection, of: &str) -> Result<Vec<He
 /// Pulls again the operations of each copy waiting to (workspace-delete
 /// FR-011): with its `apply.lock` held, its cursor goes back to just before
 /// the first part it dropped, and every operation of its machine the
-/// service holds after that is applied in order, as `rebuild_copy` applies
+/// service holds after that is applied in order, as `rebuild_copies` applies
 /// them from the first. Operations it had already applied come before
 /// that point, so none applies twice. Returns what it pulled.
 ///
@@ -1770,65 +2129,26 @@ pub fn repull(
             set(&mut store, REPULL_STARTED, after).map_err(local)?;
             after
         };
-        'pulling: loop {
-            let answer = client.catch_up(token, from)?;
-            let count = answer.ops.len();
-            for raw in answer.ops {
-                let seq = raw["seq"].as_i64().unwrap_or(from);
-                // The pull waits there, its markers kept, until the machine
-                // goes on past the stop.
-                if stop.as_ref().is_some_and(|stop| seq >= stop.seq) {
-                    continue 'copies;
-                }
-                from = seq;
-                let theirs = raw["envelope"]["machine"].as_str() == Some(machine.as_str());
-                // Read as a catch-up reads it, so a newer body version
-                // stops the copy too.
-                let op = match readable(&raw["envelope"]) {
-                    Ok(envelope) => Relayed {
-                        seq: from,
-                        received_at: raw["received_at"].as_str().unwrap_or_default().to_owned(),
-                        envelope,
-                    },
-                    // Another machine's that this copy holds stops it too
-                    // (review of PR #209, L3).
-                    Err(_)
-                        if !theirs
-                            && route_raw(data, &raw["envelope"], None)
-                                != Route::Copy(machine.clone()) =>
-                    {
-                        continue;
-                    }
-                    Err(why) => {
-                        write_stopped(&dir, &Stopped::new(&machine, from, why)).map_err(local)?;
-                        break 'pulling;
-                    }
-                };
-                // The copy's own machine's operations, and any other linked
-                // machine's of a workspace it holds (FR-040).
-                if !routes_to(data, &machine, &op.envelope) {
-                    continue;
-                }
-                match apply_locked_with(&dir, &op, true).map_err(local)? {
-                    Outcome::Stopped(stopped) => {
-                        pulled.stopped.push(stopped);
-                        break 'pulling;
-                    }
-                    // The pull ends here and keeps its markers, so the next
-                    // sync resumes it from this operation: the marker it
-                    // set may equal the one it started from.
-                    Outcome::Retry(retrying) => {
-                        pulled.retrying.push(retrying);
-                        continue 'copies;
-                    }
-                    // So does a whole this build can't read, which the
-                    // catch-up stops this machine at.
-                    Outcome::UpdateRequired(_) => continue 'copies,
-                    Outcome::Ignored(why) => pulled.ignored.push(why),
-                    Outcome::Applied | Outcome::Skipped => {}
-                }
+        let mut pages = Pages::default();
+        loop {
+            let Some(answer) = pages.next(client, token, from)? else {
+                continue;
+            };
+            let mut open = OpenCopies::new(data);
+            let ran = pull_page(
+                &mut open,
+                &machine,
+                &answer.ops,
+                &mut from,
+                stop.as_ref(),
+                &mut pulled,
+            );
+            match open.saved(ran).map_err(local)? {
+                Pulling::On => {}
+                Pulling::Ended => break,
+                Pulling::Waits => continue 'copies,
             }
-            if count < orcnotes_sync_client::send::CATCH_UP_PAGE {
+            if answer.last {
                 break;
             }
         }
@@ -1847,6 +2167,87 @@ pub fn repull(
         pulled.machines.push(machine);
     }
     Ok(pulled)
+}
+
+/// How a page of a pull leaves it.
+enum Pulling {
+    /// The next page goes on.
+    On,
+    /// The copy stopped, so the pull is over.
+    Ended,
+    /// The pull waits where it is, its markers kept, for the next sync.
+    Waits,
+}
+
+/// Applies the page `raws` of a pull again of the copy of `machine`, open in
+/// `open`, moving `from` along with it.
+fn pull_page(
+    open: &mut OpenCopies,
+    machine: &str,
+    raws: &[serde_json::Value],
+    from: &mut i64,
+    stop: Option<&UpdateRequired>,
+    pulled: &mut Pulled,
+) -> Result<Pulling> {
+    let data = open.data.clone();
+    for raw in raws {
+        let seq = raw["seq"].as_i64().unwrap_or(*from);
+        // The pull waits there, its markers kept, until the machine goes on
+        // past the stop.
+        if stop.is_some_and(|stop| seq >= stop.seq) {
+            return Ok(Pulling::Waits);
+        }
+        *from = seq;
+        let theirs = raw["envelope"]["machine"].as_str() == Some(machine);
+        // Read as a catch-up reads it, so a newer body version stops the
+        // copy too.
+        let op = match readable(&raw["envelope"]) {
+            Ok(envelope) => Relayed {
+                seq,
+                received_at: raw["received_at"].as_str().unwrap_or_default().to_owned(),
+                envelope,
+            },
+            // Another machine's that this copy holds stops it too (review of
+            // PR #209, L3).
+            Err(_)
+                if !theirs
+                    && route_raw(&data, &raw["envelope"], None)
+                        != Route::Copy(machine.to_owned()) =>
+            {
+                continue;
+            }
+            Err(why) => {
+                open.save()?;
+                write_stopped(&copy_dir(&data, machine), &Stopped::new(machine, seq, why))?;
+                return Ok(Pulling::Ended);
+            }
+        };
+        // The copy's own machine's operations, and any other linked
+        // machine's of a workspace it holds (FR-040).
+        if !routes_to(&data, machine, &op.envelope) {
+            continue;
+        }
+        match open.apply(machine, &op, true)? {
+            Outcome::Stopped(stopped) => {
+                pulled.stopped.push(stopped);
+                return Ok(Pulling::Ended);
+            }
+            // The pull ends here and keeps its markers, so the next sync
+            // resumes it from this operation: the marker it set may equal the
+            // one it started from.
+            Outcome::Retry(retrying) => {
+                pulled.retrying.push(retrying);
+                return Ok(Pulling::Waits);
+            }
+            // So does a whole this build can't read, which the catch-up stops
+            // this machine at.
+            Outcome::UpdateRequired(_) => return Ok(Pulling::Waits),
+            Outcome::Ignored(why) => pulled.ignored.push(why),
+            Outcome::Applied | Outcome::Skipped => {}
+        }
+        open.save_when_read()?;
+    }
+    Ok(Pulling::On)
 }
 
 /// What pulling the copies' operations again did.
@@ -1894,10 +2295,24 @@ fn read_retrying(dir: &Path) -> Option<Retrying> {
     serde_json::from_str(&text).ok()
 }
 
-/// Stops the copy in `store` at `seq`, for `why`.
-fn stop_copy(mut store: Store, envelope: &Envelope, seq: i64, why: String) -> Result<Outcome> {
+/// Stops the copy in `store` at `seq`, for `why`. A copy whose transaction
+/// SQLite rolled back isn't stopped, since what came before went too: that
+/// fails, with `why`, and the operations come again.
+fn stop_copy(store: &mut Store, envelope: &Envelope, seq: i64, why: String) -> Result<Outcome> {
+    if store.catching_up() && store.connection().is_autocommit() {
+        return Err(orcnotes_core::Error::new(
+            orcnotes_core::ErrorCode::Storage,
+            format!("{ROLLED_BACK}: {why}"),
+        ));
+    }
     let stopped = Stopped::new(&envelope.machine, seq, why);
-    let text = serde_json::to_string(&stopped)?;
+    record_stop(store, &stopped)?;
+    Ok(Outcome::Stopped(stopped))
+}
+
+/// Records `stopped` in the copy `store`.
+fn record_stop(store: &mut Store, stopped: &Stopped) -> Result<()> {
+    let text = serde_json::to_string(stopped)?;
     store.write_unscoped(|tx| {
         tx.execute(
             "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
@@ -1905,8 +2320,7 @@ fn stop_copy(mut store: Store, envelope: &Envelope, seq: i64, why: String) -> Re
             rusqlite::params![STOPPED, text],
         )?;
         Ok(())
-    })?;
-    Ok(Outcome::Stopped(stopped))
+    })
 }
 
 fn read_text(conn: &rusqlite::Connection, key: &str) -> Result<Option<String>> {
@@ -1980,13 +2394,22 @@ fn former_owners(data: &Path) -> Result<()> {
 /// rebuilds the copies from the service's first operation: what a machine
 /// does when the service no longer holds what its cursor names.
 pub fn reset(data: &Path) -> Result<()> {
+    reset_with(data, false)
+}
+
+/// [`reset`], as where the copies' databases are in use and can't be
+/// deleted, so a test on any platform runs it.
+#[doc(hidden)]
+pub fn reset_in_place(data: &Path) -> Result<()> {
+    reset_with(data, true)
+}
+
+fn reset_with(data: &Path, in_place: bool) -> Result<()> {
     if SHARING {
         former_owners(data)?;
     }
-    match std::fs::remove_dir_all(copies_dir(data)) {
-        Ok(()) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error.into()),
+    if forget_copies(data, in_place)? {
+        remove_folder(&copies_dir(data))?;
     }
     let mut store = Store::open(data)?;
     store.write(|tx| {
@@ -1998,29 +2421,198 @@ pub fn reset(data: &Path) -> Result<()> {
     })
 }
 
+/// Whether a delete worked, or there was nothing to delete; `false` when the
+/// file is in use, which only Windows refuses to delete.
+fn deleted(delete: std::io::Result<()>) -> Result<bool> {
+    /// Windows' `ERROR_SHARING_VIOLATION`.
+    const IN_USE: i32 = 32;
+    match delete {
+        Ok(()) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(true),
+        Err(error) if cfg!(windows) && error.raw_os_error() == Some(IN_USE) => Ok(false),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// Deletes the folder `dir` and everything in it, if it's there.
+fn remove_folder(dir: &Path) -> Result<()> {
+    match std::fs::remove_dir_all(dir) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
+        _ => Ok(()),
+    }
+}
+
+/// Deletes each copy's folder, its database first; whether they all went.
+/// Where the database is in use, or when `in_place`, it's emptied, then the
+/// rest of its folder goes, the backups its migrations made and a rebuilding
+/// marker included, but `apply.lock`: another process may hold it, and a new
+/// one would let both write the copy (review of PR #343).
+fn forget_copies(data: &Path, in_place: bool) -> Result<bool> {
+    let Ok(copies) = std::fs::read_dir(copies_dir(data)) else {
+        return Ok(true);
+    };
+    let mut all = true;
+    for copy in copies.flatten().filter(|copy| copy.path().is_dir()) {
+        let dir = copy.path();
+        if clear_database(&dir, in_place)? {
+            remove_folder(&dir)?;
+            continue;
+        }
+        all = false;
+        for file in std::fs::read_dir(&dir)? {
+            let file = file?;
+            let name = file.file_name();
+            let name = name.to_string_lossy();
+            if name != "apply.lock" && !database_files().any(|database| *name == database) {
+                std::fs::remove_file(file.path())?;
+            }
+        }
+    }
+    Ok(all)
+}
+
+/// The names of a copy's database and its log's two files, the database
+/// first.
+fn database_files() -> impl Iterator<Item = String> {
+    ["", "-wal", "-shm"]
+        .into_iter()
+        .map(|suffix| format!("{}{suffix}", orcnotes_core::store::DATABASE_FILE))
+}
+
+/// Deletes the database of the copy in `dir`, or empties it when it's in use
+/// and can't be deleted, or when `in_place`; whether it's gone.
+fn clear_database(dir: &Path, in_place: bool) -> Result<bool> {
+    let mut gone = !in_place;
+    for file in database_files() {
+        // The database goes first, so one in use keeps its log.
+        gone = gone && deleted(std::fs::remove_file(dir.join(file)))?;
+    }
+    if !gone {
+        empty_in_place(dir)?;
+    }
+    Ok(gone)
+}
+
+/// [`receive::empty_in_place`](orcnotes_core::sync::receive::empty_in_place),
+/// whose failure says what a person can do: with the app quit, the database
+/// is deleted.
+fn empty_in_place(dir: &Path) -> Result<()> {
+    orcnotes_core::sync::receive::empty_in_place(dir).map_err(|error| {
+        orcnotes_core::Error::new(
+            orcnotes_core::ErrorCode::DatabaseBusy,
+            format!(
+                "the copy of another machine's work in {} is in use, so it can't be rebuilt ({}); quit Orc Notes and run `orcnotes sync now`",
+                dir.display(),
+                error.message
+            ),
+        )
+    })
+}
+
 /// The copies that stopped under another Orc Notes version than this one,
-/// which may read or apply what stopped them: each is cleared and rebuilt
-/// from the service's first operation with its own cursor, holding its
-/// `apply.lock` throughout, so the app's worker waits rather than applying a
-/// later operation into an empty copy. This machine's cursor stays where it
-/// is, so nothing the app moved past is missed (review round 2 of PR #101).
-/// A copy this version stopped stays stopped, unless replay re-judging an
-/// operation's recorded holds stopped it, which copies no longer do (issue
-/// #114). Sync now and the app's worker, when its stream opens, call it.
-/// Returns the machines it restarted.
+/// which may read or apply what stopped them: they're cleared and rebuilt
+/// from the service's first operation, each with its own cursor, holding
+/// each one's `apply.lock` throughout, so the app's worker waits rather than
+/// applying a later operation into an empty copy. They're rebuilt together,
+/// in the service's order: one copy's operations may name a global
+/// instruction another's made, so a copy rebuilt while that one is still
+/// stopped before it would stop again, under this version. This machine's
+/// cursor stays where it is, so nothing the app moved past is missed
+/// (review round 2 of PR #101). A copy this version stopped stays stopped,
+/// unless replay re-judging an operation's recorded holds stopped it, which
+/// copies no longer do (issue #114). Sync now and the app's worker, when its
+/// stream opens, call it. Returns the machines it restarted.
 pub fn restart_stopped(
     files: &orcnotes_core::sync::settings::Files,
     timeouts: orcnotes_sync_client::Timeouts,
 ) -> Result<Vec<String>> {
+    restart_stopped_with(files, timeouts, false)
+}
+
+/// [`restart_stopped`], as where the copies' databases are in use and can't
+/// be deleted, so a test on any platform runs it.
+#[doc(hidden)]
+pub fn restart_stopped_in_place(
+    files: &orcnotes_core::sync::settings::Files,
+    timeouts: orcnotes_sync_client::Timeouts,
+) -> Result<Vec<String>> {
+    restart_stopped_with(files, timeouts, true)
+}
+
+fn restart_stopped_with(
+    files: &orcnotes_core::sync::settings::Files,
+    timeouts: orcnotes_sync_client::Timeouts,
+    in_place: bool,
+) -> Result<Vec<String>> {
     let data = files.dir();
     let mut restarted = Vec::new();
-    // A rebuild a process left part-way, ended before its guard removed the
-    // marker: no one holds the copy's lock, so it's rebuilt again from the
-    // stop the marker kept (review round 3 of #132, M1). One whose lock is
-    // held is still being rebuilt, and is left alone.
+    // Every lock is taken without waiting, and a busy one waited for only
+    // once the others are let go, so two processes restarting the copies
+    // never wait for each other.
+    let rebuilds = 'gather: loop {
+        let mut rebuilds = left_part_way(data)?;
+        for copy in stopped(data)? {
+            // A copy stopped because replay re-judged an operation's recorded
+            // holds can apply now that copies keep them as facts, whatever
+            // version stopped it (issue #114).
+            let holds_differed = copy.why.starts_with(crate::operations::HOLDS_DIFFER);
+            if (copy.version == orcnotes_core::VERSION && !holds_differed)
+                || !is_machine_id(&copy.machine)
+                || rebuilds
+                    .iter()
+                    .any(|rebuild| rebuild.machine == copy.machine)
+            {
+                continue;
+            }
+            let dir = copy_dir(data, &copy.machine);
+            let Some(lock) = try_lock_copy(&dir)? else {
+                drop(rebuilds);
+                drop(lock_copy(&dir)?);
+                continue 'gather;
+            };
+            // Another Sync now or the app may have rebuilt it meanwhile
+            // (review of PR #129).
+            if read_stop(&dir).as_ref() != Some(&copy) {
+                continue;
+            }
+            if copy.version == OWN_DATABASE {
+                try_delete_again(&dir, &copy)?;
+                restarted.push(copy.machine);
+                continue;
+            }
+            rebuilds.push(Rebuild {
+                machine: copy.machine.clone(),
+                dir,
+                stop: copy,
+                _lock: lock,
+            });
+        }
+        break rebuilds;
+    };
+    rebuild_locked(files, timeouts, &rebuilds, in_place)?;
+    restarted.extend(rebuilds.into_iter().map(|rebuild| rebuild.machine));
+    Ok(restarted)
+}
+
+/// A copy to rebuild, its `apply.lock` held, with the stop it goes back to
+/// if the rebuild fails.
+struct Rebuild {
+    machine: String,
+    dir: PathBuf,
+    stop: Stopped,
+    _lock: std::fs::File,
+}
+
+/// The rebuilds left part-way, whose marker stayed because the process ended
+/// first, or because the copy's stop couldn't be written when the rebuild
+/// failed: no one holds the copy's lock, so it's rebuilt again from the stop
+/// the marker kept (review round 3 of #132, M1). One whose lock is held is
+/// still being rebuilt, and is left alone.
+fn left_part_way(data: &Path) -> Result<Vec<Rebuild>> {
+    let mut left = Vec::new();
     for machine in rebuilding(data) {
         let dir = copy_dir(data, &machine);
-        let Some(_lock) = try_lock_copy(&dir)? else {
+        let Some(lock) = try_lock_copy(&dir)? else {
             continue;
         };
         let Ok(marker) = std::fs::read_to_string(dir.join(REBUILDING)) else {
@@ -2034,35 +2626,14 @@ pub fn restart_stopped(
             version: String::new(),
             ..Stopped::new(&machine, 0, "a rebuild of this copy was interrupted")
         });
-        rebuild_locked(files, timeouts, &machine, &dir, &stop)?;
-        restarted.push(machine);
+        left.push(Rebuild {
+            machine,
+            dir,
+            stop,
+            _lock: lock,
+        });
     }
-    for copy in stopped(data)? {
-        // A copy stopped because replay re-judged an operation's recorded
-        // holds can apply now that copies keep them as facts, whatever
-        // version stopped it (issue #114).
-        let holds_differed = copy.why.starts_with(crate::operations::HOLDS_DIFFER);
-        if (copy.version == orcnotes_core::VERSION && !holds_differed)
-            || !is_machine_id(&copy.machine)
-        {
-            continue;
-        }
-        let dir = copy_dir(data, &copy.machine);
-        let _lock = lock_copy(&dir)?;
-        // Another Sync now or the app may have rebuilt it while this one
-        // waited for the lock (review of PR #129).
-        if read_stop(&dir).as_ref() != Some(&copy) {
-            continue;
-        }
-        if copy.version == OWN_DATABASE {
-            try_delete_again(&dir, &copy)?;
-            restarted.push(copy.machine);
-            continue;
-        }
-        rebuild_locked(files, timeouts, &copy.machine, &dir, &copy)?;
-        restarted.push(copy.machine);
-    }
-    Ok(restarted)
+    Ok(left)
 }
 
 /// Sets the copy in `dir`, stopped under [`OWN_DATABASE`] at its delete,
@@ -2093,33 +2664,72 @@ fn try_delete_again(dir: &Path, copy: &Stopped) -> Result<()> {
     })
 }
 
-/// Clears the copy in `dir` and rebuilds it from the service's first
-/// operation of `machine`, the caller holding its `apply.lock`. The
-/// rebuilding marker holds `stop` throughout, so a process that ends
-/// part-way leaves a marker the next [`restart_stopped`] resumes from; the
-/// marker goes once the copy is whole or stopped again.
+/// Clears the copies in `rebuilds` and rebuilds them together from the
+/// service's first operation. Each one's rebuilding marker holds its stop
+/// throughout, so a process that ends part-way leaves markers the next
+/// [`restart_stopped`] resumes from. A marker goes once its copy is whole or
+/// stopped again; one whose stop can't be written, as on a full disk, keeps
+/// it, so that copy is resumed too rather than left part-built with nothing
+/// to say so (review of PR #337).
 fn rebuild_locked(
     files: &orcnotes_core::sync::settings::Files,
     timeouts: orcnotes_sync_client::Timeouts,
-    machine: &str,
-    dir: &Path,
-    stop: &Stopped,
+    rebuilds: &[Rebuild],
+    in_place: bool,
 ) -> Result<()> {
-    // Readers leave the copy out while it's rebuilt (sync-service FR-026).
-    // The marker is written whole or not at all: a process that ends while
-    // writing it leaves no half-written one (review of #132, L-a).
-    let partial = dir.join(format!("{REBUILDING}.partial"));
-    std::fs::write(&partial, serde_json::to_string(stop)?)?;
-    std::fs::rename(&partial, dir.join(REBUILDING))?;
-    let _rebuilt = Rebuilt(dir.join(REBUILDING));
-    for suffix in ["", "-wal", "-shm"] {
-        let path = dir.join(format!("{}{suffix}", orcnotes_core::store::DATABASE_FILE));
-        match std::fs::remove_file(&path) {
-            Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error.into()),
+    if rebuilds.is_empty() {
+        return Ok(());
+    }
+    // Read before anything is cleared, so without them the stopped copies
+    // stay readable as they are (review of PR #343).
+    let service = connected(files)?;
+    mark_rebuilding(rebuilds)?;
+    let rebuilt = rebuilds
+        .iter()
+        .try_for_each(|rebuild| clear_copy(rebuild, in_place))
+        .and_then(|()| rebuild_copies(files, &service, timeouts, rebuilds));
+    for Rebuild { dir, stop, .. } in rebuilds {
+        // Stopped again as they were, so the next Sync now tries again
+        // rather than applying later operations into a part-built copy.
+        if rebuilt.is_ok() || write_stopped(dir, stop).is_ok() {
+            let _ = std::fs::remove_file(dir.join(REBUILDING));
         }
     }
+    rebuilt
+}
+
+/// Writes each copy's rebuilding marker, holding its stop. When one can't be
+/// written, those this call added go again, their copies untouched, and one
+/// an interrupted rebuild left stays, the only sign that its copy isn't
+/// whole.
+fn mark_rebuilding(rebuilds: &[Rebuild]) -> Result<()> {
+    let mut added = Vec::new();
+    let marked = rebuilds.iter().try_for_each(|Rebuild { dir, stop, .. }| {
+        // Readers leave the copy out while it's rebuilt (sync-service
+        // FR-026). The marker is written whole or not at all: a process that
+        // ends while writing it leaves no half-written one (review of #132,
+        // L-a).
+        let marker = dir.join(REBUILDING);
+        let left = marker.exists();
+        let partial = dir.join(format!("{REBUILDING}.partial"));
+        std::fs::write(&partial, serde_json::to_string(stop)?)?;
+        std::fs::rename(&partial, &marker)?;
+        if !left {
+            added.push(marker);
+        }
+        Ok(())
+    });
+    if marked.is_err() {
+        for marker in added {
+            let _ = std::fs::remove_file(marker);
+        }
+    }
+    marked
+}
+
+/// Clears the copy's database, for its rebuild ([`clear_database`]).
+fn clear_copy(Rebuild { dir, stop, .. }: &Rebuild, in_place: bool) -> Result<()> {
+    clear_database(dir, in_place)?;
     if stop.version == REBUILD {
         // Kept in the fresh copy, so a delete that runs out of tries at the
         // same `seq` after the rebuild stops for good (workspace-delete
@@ -2133,92 +2743,121 @@ fn rebuild_locked(
             Ok(())
         })?;
     }
-    if let Err(error) = rebuild_copy(files, timeouts, machine, dir) {
-        // Stopped again as it was, so the next Sync now tries again rather
-        // than applying later operations into a part-built copy.
-        write_stopped(dir, stop)?;
-        return Err(error);
-    }
     Ok(())
 }
 
-/// Removes a copy's rebuilding marker when the rebuild ends, however it
-/// ends.
-struct Rebuilt(PathBuf);
-
-impl Drop for Rebuilt {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-    }
-}
-
-/// Applies every operation of `machine` the service holds into its copy in
-/// `dir`, from the first, leaving this machine's cursor where it is. The
-/// caller holds the copy's `apply.lock`.
-fn rebuild_copy(
+/// Applies every operation the service holds of the machines of `rebuilds`
+/// into their copies, from the first, in the service's order, leaving this
+/// machine's cursor where it is. A copy that stops takes no more, while the
+/// others go on.
+fn rebuild_copies(
     files: &orcnotes_core::sync::settings::Files,
+    Connected { url, token, .. }: &Connected,
     timeouts: orcnotes_sync_client::Timeouts,
-    machine: &str,
-    dir: &Path,
+    rebuilds: &[Rebuild],
 ) -> Result<()> {
-    use orcnotes_core::{Error, ErrorCode};
-    use orcnotes_sync_client::{Client, ServiceUrl};
-    let (Some(connection), Some(token)) = (files.connection()?, files.token()?) else {
-        return Ok(());
-    };
-    let url = ServiceUrl::parse(&connection.service.url)
-        .map_err(|why| Error::new(ErrorCode::Storage, why))?;
-    let client = Client::new(&url, timeouts);
+    let client = orcnotes_sync_client::Client::new(url, timeouts);
     // Nothing at or after an operation this machine stopped at applies, in
     // a copy either: the rebuild ends there, and the catch-up goes on from
     // it once Orc Notes is updated (review round 1 of PR #240, L2).
     let stop = update_required(files.dir())?;
+    let mut going: Vec<&Rebuild> = rebuilds.iter().collect();
     let mut after = 0;
+    let mut pages = Pages::default();
     loop {
-        let answer = client
-            .catch_up(&token, after)
+        let answer = pages
+            .next(&client, token, after)
             .map_err(|failure| crate::sync_now::refusal(files, url.as_str(), failure, None))?;
-        let count = answer.ops.len();
-        for raw in answer.ops {
-            after = raw["seq"].as_i64().unwrap_or(after);
-            if stop.as_ref().is_some_and(|stop| after >= stop.seq) {
-                return Ok(());
-            }
-            let theirs = raw["envelope"]["machine"].as_str() == Some(machine);
-            // Read as a catch-up reads it, so a newer body version stops
-            // the copy too; another machine's that this copy holds stops it
-            // as the copy's own machine's does.
-            let op = match readable(&raw["envelope"]) {
-                Ok(envelope) => Relayed {
-                    seq: after,
-                    received_at: raw["received_at"].as_str().unwrap_or_default().to_owned(),
-                    envelope,
-                },
-                Err(_)
-                    if !theirs
-                        && route_raw(files.dir(), &raw["envelope"], Some(machine))
-                            != Route::Copy(machine.to_owned()) =>
-                {
-                    continue;
-                }
-                Err(why) => {
-                    write_stopped(dir, &Stopped::new(machine, after, why))?;
-                    return Ok(());
-                }
-            };
-            // The copy's own machine's operations, and any other linked
-            // machine's of a workspace it holds (FR-040).
-            if !routes_to_rebuilt(files.dir(), machine, &op.envelope) {
-                continue;
-            }
-            if let Outcome::Stopped(_) | Outcome::Retry(_) | Outcome::UpdateRequired(_) =
-                apply_locked(dir, &op)?
-            {
-                return Ok(());
+        let Some(answer) = answer else {
+            continue;
+        };
+        let mut open = OpenCopies::new(files.dir());
+        let ran = rebuild_page(
+            &mut open,
+            &mut going,
+            &mut after,
+            &answer.ops,
+            stop.as_ref(),
+        );
+        if !open.saved(ran)? {
+            return Ok(());
+        }
+        if answer.last {
+            return Ok(());
+        }
+    }
+}
+
+/// Applies the page `raws` into the copies in `going` that are being
+/// rebuilt, moving `after` along with it. Returns whether the rebuild takes
+/// the pages after it.
+fn rebuild_page(
+    open: &mut OpenCopies,
+    going: &mut Vec<&Rebuild>,
+    after: &mut i64,
+    raws: &[serde_json::Value],
+    stop: Option<&UpdateRequired>,
+) -> Result<bool> {
+    for raw in raws {
+        *after = raw["seq"].as_i64().unwrap_or(*after);
+        let seq = *after;
+        if stop.is_some_and(|stop| seq >= stop.seq) || going.is_empty() {
+            return Ok(false);
+        }
+        // Read as a catch-up reads it, so a newer body version stops the
+        // copy too; another machine's that this copy holds stops it as the
+        // copy's own machine's does.
+        let op = readable(&raw["envelope"]).map(|envelope| Relayed {
+            seq,
+            received_at: raw["received_at"].as_str().unwrap_or_default().to_owned(),
+            envelope,
+        });
+        let mut still = Vec::new();
+        for rebuild in going.drain(..) {
+            if rebuild_with(open, rebuild, seq, raw, &op)? {
+                still.push(rebuild);
             }
         }
-        if count < orcnotes_sync_client::send::CATCH_UP_PAGE {
-            return Ok(());
+        *going = still;
+        end_here_in_a_test(&format!("rebuilt:{seq}"));
+        open.save_when_read()?;
+    }
+    Ok(true)
+}
+
+/// Applies the operation `op`, relayed at `seq` as `raw`, into the copy
+/// `rebuild` rebuilds, when it's one the copy holds: the copy's own
+/// machine's, or any other linked machine's of a workspace it holds
+/// (FR-040). Returns whether the copy takes the operations after it.
+fn rebuild_with(
+    open: &mut OpenCopies,
+    rebuild: &Rebuild,
+    seq: i64,
+    raw: &serde_json::Value,
+    op: &std::result::Result<Relayed, String>,
+) -> Result<bool> {
+    let Rebuild { machine, dir, .. } = rebuild;
+    let data = &open.data.clone();
+    match op {
+        Ok(op) => {
+            if !routes_to_rebuilt(data, machine, &op.envelope) {
+                return Ok(true);
+            }
+            Ok(!matches!(
+                open.apply(machine, op, false)?,
+                Outcome::Stopped(_) | Outcome::Retry(_) | Outcome::UpdateRequired(_)
+            ))
+        }
+        Err(why) => {
+            let theirs = raw["envelope"]["machine"].as_str() == Some(machine);
+            if !theirs
+                && route_raw(data, &raw["envelope"], Some(machine)) != Route::Copy(machine.clone())
+            {
+                return Ok(true);
+            }
+            open.save()?;
+            write_stopped(dir, &Stopped::new(machine, seq, why.as_str()))?;
+            Ok(false)
         }
     }
 }
@@ -2243,20 +2882,18 @@ pub struct CaughtUp {
     pub update_required: Option<UpdateRequired>,
 }
 
-/// Fetches every operation the service holds after this machine's cursor,
-/// 500 at a time, applies each other machine's into its copy, and reports
-/// the cursor (sync-service FR-016, FR-018): what the app's worker does from
-/// the stream, for a machine to catch up on request. At an operation this
-/// build can't read, the machine stops ([`UpdateRequired`]): what came
-/// before it is applied, and nothing after it is fetched. When the
-/// service no longer holds the operation at this machine's cursor, as after
-/// a restore from an earlier backup, the copies are rebuilt from the start.
-pub fn catch_up(
-    files: &orcnotes_core::sync::settings::Files,
-    timeouts: orcnotes_sync_client::Timeouts,
-) -> Result<CaughtUp> {
+/// The service this machine is connected to: its own ID there, the service's
+/// address, and its token.
+struct Connected {
+    machine: String,
+    url: orcnotes_sync_client::ServiceUrl,
+    token: String,
+}
+
+/// This machine's connection, refused with `SYNC_NOT_CONNECTED` without one
+/// or without its token.
+fn connected(files: &orcnotes_core::sync::settings::Files) -> Result<Connected> {
     use orcnotes_core::{Error, ErrorCode};
-    use orcnotes_sync_client::ServiceUrl;
     let connection = files.connection()?.ok_or_else(|| {
         Error::new(
             ErrorCode::SyncNotConnected,
@@ -2269,14 +2906,38 @@ pub fn catch_up(
             "this machine has no token for its sync service",
         )
     })?;
-    let url = ServiceUrl::parse(&connection.service.url)
-        .map_err(|why| Error::new(ErrorCode::Storage, why))?;
+    Ok(Connected {
+        machine: connection.machine.id,
+        url: orcnotes_sync_client::ServiceUrl::parse(&connection.service.url)
+            .map_err(|why| Error::new(ErrorCode::Storage, why))?,
+        token,
+    })
+}
+
+/// Fetches every operation the service holds after this machine's cursor,
+/// 500 at a time, applies each other machine's into its copy, and reports
+/// the cursor (sync-service FR-016, FR-018): what the app's worker does from
+/// the stream, for a machine to catch up on request. At an operation this
+/// build can't read, the machine stops ([`UpdateRequired`]): what came
+/// before it is applied, and nothing after it is fetched. When the
+/// service no longer holds the operation at this machine's cursor, as after
+/// a restore from an earlier backup, the copies are rebuilt from the start.
+pub fn catch_up(
+    files: &orcnotes_core::sync::settings::Files,
+    timeouts: orcnotes_sync_client::Timeouts,
+) -> Result<CaughtUp> {
+    let Connected {
+        machine,
+        url,
+        token,
+    } = connected(files)?;
     catch_up_within(
         files.dir(),
-        &connection.machine.id,
+        &machine,
         &url,
         &token,
         Limits::Fixed(timeouts),
+        None,
     )
     .map_err(|failed| match failed {
         Failed::Local(error) => error,
@@ -2327,8 +2988,50 @@ impl From<orcnotes_core::Error> for Failed {
     }
 }
 
-/// The catch-up [`catch_up`] and [`before_command`] share, each request
-/// within `limits`. When a budget runs out before a request, it ends there,
+/// What the app does after each page of its catch-up ([`catch_up_paged`]),
+/// and after what the copies pulled again, if that did anything: given what
+/// it did and this machine's cursor after it, whether the catch-up goes on.
+pub type AfterPage<'a> = &'a mut dyn FnMut(&Page, i64) -> bool;
+
+/// Why [`catch_up_paged`] ended before it was done.
+#[derive(Debug)]
+pub enum PagedFailure {
+    /// Something here failed, such as saving a page: this machine's cursor
+    /// stays before what wasn't saved.
+    Local(orcnotes_core::Error),
+    /// A request to the service failed.
+    Network(orcnotes_sync_client::Failure),
+}
+
+/// [`catch_up`] for the app, before its stream goes live: the same pages,
+/// applied the same way, `after_page` called once each is saved, which
+/// reports the cursor. Every page is reported by then, so this makes no
+/// report of its own. The catch-up ends early, keeping what it saved, when
+/// `after_page` says so.
+pub fn catch_up_paged(
+    data: &Path,
+    this_machine: &str,
+    url: &orcnotes_sync_client::ServiceUrl,
+    token: &str,
+    timeouts: orcnotes_sync_client::Timeouts,
+    after_page: AfterPage<'_>,
+) -> std::result::Result<CaughtUp, PagedFailure> {
+    catch_up_within(
+        data,
+        this_machine,
+        url,
+        token,
+        Limits::Fixed(timeouts),
+        Some(after_page),
+    )
+    .map_err(|failed| match failed {
+        Failed::Local(error) => PagedFailure::Local(error),
+        Failed::Network { failure, .. } => PagedFailure::Network(failure),
+    })
+}
+
+/// The catch-up [`catch_up`], [`catch_up_paged`], and [`before_command`]
+/// share, each request within `limits`. When a budget runs out before a request, it ends there,
 /// keeping what it applied: each page commits as it goes (FR-019), so the
 /// next catch-up goes on from this machine's cursor.
 fn catch_up_within(
@@ -2337,6 +3040,7 @@ fn catch_up_within(
     url: &orcnotes_sync_client::ServiceUrl,
     token: &str,
     limits: Limits<'_>,
+    mut after_page: Option<AfterPage<'_>>,
 ) -> std::result::Result<CaughtUp, Failed> {
     let failed = |answered: bool| move |failure| Failed::Network { failure, answered };
     // Only what's past the cursor counts as received: a rebuild fetches
@@ -2356,19 +3060,30 @@ fn catch_up_within(
     caught.rebuilt = ensure_cursor_current(data, &client, token).map_err(failed(false))?;
     answered |= seen != 0;
     let mut tried = Vec::new();
+    let mut pages = Pages::default();
     loop {
         let Some(client) = limits.client(url) else {
             caught.cursor = cursor(data)?;
             return Ok(caught);
         };
         let after = cursor(data)?;
-        let answer = client.catch_up(token, after).map_err(failed(answered))?;
+        let answer = pages
+            .next(&client, token, after)
+            .map_err(failed(answered))?;
         answered = true;
-        let count = answer.ops.len();
+        let Some(answer) = answer else {
+            continue;
+        };
         let page = apply_relayed(data, this_machine, &answer.ops, seen)?;
         caught.received += page.received;
         caught.applied += page.applied;
         caught.replays += page.replays;
+        if let Some(after_page) = &mut after_page {
+            caught.cursor = cursor(data)?;
+            if !after_page(&page, caught.cursor) {
+                return Ok(caught);
+            }
+        }
         caught.stopped.extend(page.stopped);
         caught.ignored.extend(page.ignored);
         tried.extend(page.retrying.into_iter().map(|retrying| retrying.machine));
@@ -2376,7 +3091,7 @@ fn catch_up_within(
             caught.update_required = page.update_required;
             break;
         }
-        if count < orcnotes_sync_client::send::CATCH_UP_PAGE {
+        if answer.last {
             break;
         }
     }
@@ -2388,11 +3103,24 @@ fn catch_up_within(
         && let Some(client) = limits.client(url)
     {
         let pulled = repull(data, &client, token, &tried).map_err(failed(true))?;
+        let pulled = Page {
+            stopped: pulled.stopped,
+            ignored: pulled.ignored,
+            retrying: pulled.retrying,
+            ..Page::default()
+        };
+        if pulled != Page::default()
+            && let Some(after_page) = &mut after_page
+        {
+            after_page(&pulled, cursor(data)?);
+        }
         caught.stopped.extend(pulled.stopped);
         caught.ignored.extend(pulled.ignored);
     }
     caught.cursor = cursor(data)?;
-    if let Some(client) = limits.client(url) {
+    if after_page.is_none()
+        && let Some(client) = limits.client(url)
+    {
         client
             .report_cursor(token, caught.cursor)
             .map_err(failed(true))?;
@@ -2490,6 +3218,7 @@ fn catch_up_before(
         &url,
         &token,
         Limits::Budget(budget),
+        None,
     ) {
         Ok(caught) => caught
             .update_required
@@ -2699,19 +3428,9 @@ pub fn ensure_cursor_current(
     Ok(true)
 }
 
-/// Records `stopped` in the copy in `dir`.
+/// Records `stopped` in the copy in `dir`, which isn't open here.
 fn write_stopped(dir: &Path, stopped: &Stopped) -> Result<()> {
-    std::fs::create_dir_all(dir)?;
-    let mut store = Store::open(dir)?;
-    let text = serde_json::to_string(stopped)?;
-    store.write_unscoped(|tx| {
-        tx.execute(
-            "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            rusqlite::params![STOPPED, text],
-        )?;
-        Ok(())
-    })
+    record_stop(&mut Store::open(dir)?, stopped)
 }
 
 /// The global IDs of the instructions `envelope` names: those its write
@@ -2801,7 +3520,16 @@ fn held_instruction(
 /// own database, which holds its own and every one it keeps, or else from
 /// the copy of the machine that owns it, and written with its owner, so the
 /// copy never takes it for its machine's own (review round 1 of #142, H2).
-fn import_instructions(store: &mut Store, dir: &Path, envelope: &Envelope) -> Result<()> {
+///
+/// The other copies open beside it, `others`, are committed first, so it
+/// reads them as this operation found them, and are saved with this one once
+/// it's applied ([`OpenCopies`]).
+fn import_instructions(
+    store: &mut Store,
+    dir: &Path,
+    envelope: &Envelope,
+    others: &mut OpenCopies,
+) -> Result<()> {
     let gids = instruction_gids(envelope)?;
     if gids.is_empty() {
         return Ok(());
@@ -2823,6 +3551,8 @@ fn import_instructions(store: &mut Store, dir: &Path, envelope: &Envelope) -> Re
     if missing.is_empty() {
         return Ok(());
     }
+    others.commit()?;
+    others.read_another = true;
     let Some(data) = dir.parent().and_then(Path::parent).and_then(Path::parent) else {
         return Ok(());
     };
@@ -2910,6 +3640,43 @@ mod tests {
             let routed = route_of(data.path(), WRITER, Some(GID), AppliesInto::Holder, None);
 
             assert_eq!(routed, Route::Copy(OWNER.to_owned()));
+        }
+    }
+
+    /// The copy of `machine` in `data`, open and locked as a page holds it.
+    fn held_copy(data: &Path) -> (OpenCopies, PathBuf) {
+        let dir = copy_dir(data, WRITER);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut open = OpenCopies::new(data);
+        open.add(WRITER, try_lock_copy(&dir).unwrap());
+        (open, dir)
+    }
+
+    mod given_a_page_holding_a_copy {
+        use super::*;
+
+        #[test]
+        fn when_it_has_held_it_for_the_limit_then_another_applier_can_take_it() {
+            let data = tempfile::tempdir().unwrap();
+            let (mut open, dir) = held_copy(data.path());
+            open.since = std::time::Instant::now().checked_sub(MOST_HELD);
+
+            open.save_when_due().unwrap();
+
+            assert!(try_lock_copy(&dir).unwrap().is_some());
+        }
+
+        #[test]
+        fn when_it_has_only_begun_then_it_goes_on_holding_it() {
+            let data = tempfile::tempdir().unwrap();
+            let (mut open, dir) = held_copy(data.path());
+            open.since = Some(std::time::Instant::now() + MOST_HELD);
+
+            open.save_when_due().unwrap();
+
+            // A shared workspace's routing reads every copy, so there each
+            // operation is saved by itself.
+            assert_eq!(try_lock_copy(&dir).unwrap().is_some(), SHARING);
         }
     }
 

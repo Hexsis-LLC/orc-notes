@@ -11,6 +11,7 @@ use orcnotes_core::updates::{self, Release, ReleaseSource};
 use orcnotes_core::workspace::{self, InitSource};
 use orcnotes_desktop::commands;
 use orcnotes_desktop::state::AppState;
+use orcnotes_desktop::updater::Install;
 use serde_json::json;
 use std::cell::Cell;
 
@@ -29,9 +30,9 @@ impl ReleaseSource for Counting {
     }
 }
 
-// The app's own updater checks only on macOS; on Linux the system package
-// manager updates the app (release-arch-linux FR-006).
-#[cfg(target_os = "macos")]
+// The app's own updater checks on macOS and Windows; on Linux the system
+// package manager updates the app (release-arch-linux FR-006).
+#[cfg(any(target_os = "macos", windows))]
 mod given_this_build {
     use super::*;
 
@@ -97,9 +98,9 @@ mod given_this_build {
     }
 }
 
-// The app's own updater checks only on macOS; on Linux the system package
-// manager updates the app (release-arch-linux FR-006).
-#[cfg(target_os = "macos")]
+// The app's own updater checks on macOS and Windows; on Linux the system
+// package manager updates the app (release-arch-linux FR-006).
+#[cfg(any(target_os = "macos", windows))]
 mod given_update_checks_off {
     use super::*;
 
@@ -153,8 +154,8 @@ mod given_update_checks_off {
 }
 
 // The update-check switch exists only where the app checks for updates, on
-// macOS; Linux refuses it (release-arch-linux FR-006).
-#[cfg(target_os = "macos")]
+// macOS and Windows; Linux refuses it (release-arch-linux FR-006).
+#[cfg(any(target_os = "macos", windows))]
 mod given_update_checks_on {
     use super::*;
 
@@ -183,7 +184,7 @@ mod given_update_checks_on {
 // One check asks at a time, so Check now pressed while the automatic check
 // asks waits for that one; and every window hears each check start and end,
 // so the sidebar and Settings follow it.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 mod given_a_check_already_asking {
     use super::*;
 
@@ -234,7 +235,7 @@ mod given_a_check_already_asking {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 mod given_windows_listening_for_checks {
     use super::*;
     use orcnotes_desktop::updater::CheckEvent;
@@ -506,7 +507,9 @@ mod given_an_install_that_finished {
     fn setup() -> support::Seeded {
         let seeded = support::seeded();
         seeded.state.install().begin().unwrap();
-        seeded.state.install().finish(Some("0.3.1".to_owned()));
+        seeded.state.install().finish(Install::Installed {
+            version: "0.3.1".to_owned(),
+        });
         seeded
     }
 
@@ -525,6 +528,39 @@ mod given_an_install_that_finished {
         assert_eq!(
             seeded.state.install().begin().unwrap_err().code,
             "UPDATE_INSTALLED"
+        );
+    }
+}
+
+// On Windows the download waits, verified, for the restart that installs it
+// (windows-updater FR-002).
+mod given_an_update_downloaded_for_the_restart_to_install {
+    use super::*;
+
+    fn setup() -> support::Seeded {
+        let seeded = support::seeded();
+        seeded.state.install().begin().unwrap();
+        seeded.state.install().finish(Install::Downloaded {
+            version: "0.3.1".to_owned(),
+        });
+        seeded
+    }
+
+    #[test]
+    fn when_the_update_status_is_read_then_it_says_the_update_is_downloaded() {
+        let seeded = setup();
+        assert_eq!(
+            commands::update_status(&seeded.state).unwrap()["install"],
+            json!({"state": "downloaded", "version": "0.3.1"})
+        );
+    }
+
+    #[test]
+    fn when_another_install_is_asked_for_then_it_is_refused_until_a_restart() {
+        let seeded = setup();
+        assert_eq!(
+            seeded.state.install().begin().unwrap_err().code,
+            "UPDATE_DOWNLOADED"
         );
     }
 }
@@ -637,6 +673,33 @@ mod given_linux {
                 json!(updates::update_commands())
             );
         }
+    }
+}
+
+// Every update action the app refuses goes through this one guard, readable
+// on any platform.
+mod given_an_update_action {
+    use orcnotes_core::updates::Delivery;
+    use orcnotes_desktop::updater::refuse_without_updater;
+
+    #[test]
+    fn when_the_package_manager_delivers_updates_then_it_is_refused_with_its_code() {
+        assert_eq!(
+            refuse_without_updater(Delivery::PackageManager)
+                .unwrap_err()
+                .code,
+            "UPDATES_FROM_PACKAGE_MANAGER"
+        );
+    }
+
+    #[test]
+    fn when_the_apps_updater_delivers_updates_then_it_goes_ahead() {
+        assert!(refuse_without_updater(Delivery::AppUpdater).is_ok());
+    }
+
+    #[test]
+    fn when_the_windows_installer_delivers_updates_then_it_goes_ahead() {
+        assert!(refuse_without_updater(Delivery::Installer).is_ok());
     }
 }
 

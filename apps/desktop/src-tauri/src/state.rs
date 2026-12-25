@@ -47,7 +47,7 @@ impl Host {
     /// The CLI and its version.
     pub fn cli(&self) -> CliVersion {
         match self {
-            Host::System => versions::cli_on_login_shell(),
+            Host::System => versions::cli_here(),
             Host::Fixed { cli, .. } => cli.clone(),
         }
     }
@@ -146,10 +146,12 @@ pub fn may_move(release_mark: bool, debug: bool, exe: Option<&Path>) -> bool {
 /// Where the window's WebKit data (local storage, caches) goes: on Linux, the
 /// data folder's `webview` folder, so the data folder holds only Orc Notes'
 /// own files beside the database. Tauri would otherwise put WebKit's files
-/// in the data folder itself, which is its app-data folder there. macOS's
-/// WKWebView keeps its own data store and takes no folder (ADR 0014).
+/// in the data folder itself, which is its app-data folder there. Windows
+/// does the same, so `ORCNOTES_DATA_DIR` moves WebView2's files too: Tauri
+/// would otherwise make a folder in the local app-data folder for them.
+/// macOS's WKWebView keeps its own data store and takes no folder (ADR 0014).
 pub fn webview_data_dir(data: &Path) -> Option<PathBuf> {
-    cfg!(target_os = "linux").then(|| data.join("webview"))
+    cfg!(any(target_os = "linux", windows)).then(|| data.join("webview"))
 }
 
 /// Where the Linux package installs the app (release-arch-linux FR-004).

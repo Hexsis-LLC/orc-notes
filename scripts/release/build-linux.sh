@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Build the Linux release bundle on the owner's Arch machine: the desktop app
+# Build the Linux release bundle on Arch Linux, in the release workflow's
+# container (build-linux-in-container.sh) or on an Arch machine: the desktop app
 # and the orcnotes CLI, checked, as the tarball the AUR package orc-notes-bin
 # installs, the .deb and the .rpm made from the same files, their
 # SHA256SUMS-linux-x86_64, the PKGBUILD and .SRCINFO rendered for the tarball,

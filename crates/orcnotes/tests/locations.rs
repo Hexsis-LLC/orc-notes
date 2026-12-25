@@ -33,7 +33,9 @@ mod given_a_folder_outside_any_repository {
             let env = act();
             assert_eq!(
                 location_in(&env.data, "q"),
-                Some(folder(&env.outside().canonicalize().unwrap()))
+                Some(folder(
+                    &orcnotes_core::detect::canonical(&env.outside()).unwrap()
+                ))
             );
         }
 
@@ -49,7 +51,7 @@ mod given_a_folder_outside_any_repository {
 fn given_a_repository_when_its_workspace_is_made_then_its_location_is_the_repository() {
     let env = Env::new();
     env.ok(&["init"]);
-    let root = env.repo.canonicalize().unwrap();
+    let root = orcnotes_core::detect::canonical(&env.repo).unwrap();
     assert_eq!(
         location_in(&env.data, "repo"),
         Some(Location {
@@ -176,7 +178,10 @@ mod given_a_connected_machine {
         fn then_the_location_it_sends_is_the_folder() {
             let (_service, env, recorded) = act();
             let sent = located(&recorded).pop().unwrap();
-            assert_eq!(sent, folder(&env.outside().canonicalize().unwrap()));
+            assert_eq!(
+                sent,
+                folder(&orcnotes_core::detect::canonical(&env.outside()).unwrap())
+            );
         }
     }
 
@@ -302,7 +307,9 @@ mod given_machine_as_operations_on_machine_b {
         let (a, b, uid) = act();
         assert_eq!(
             location_in(&copies::copy_dir(&b.data, &uid), "q"),
-            Some(folder(&a.outside().canonicalize().unwrap()))
+            Some(folder(
+                &orcnotes_core::detect::canonical(&a.outside()).unwrap()
+            ))
         );
     }
 
@@ -312,9 +319,7 @@ mod given_machine_as_operations_on_machine_b {
         assert_eq!(
             location_in(&b.data, "repo"),
             Some(Location {
-                path: b
-                    .repo
-                    .canonicalize()
+                path: orcnotes_core::detect::canonical(&b.repo)
                     .unwrap()
                     .to_string_lossy()
                     .into_owned(),
@@ -423,7 +428,9 @@ mod given_two_machines_on_one_service {
         let (_service, mac, _, omarchy, omarchy_id) = act();
         assert_eq!(
             location_in(&copies::copy_dir(&mac.data, &omarchy_id), "notes"),
-            Some(folder(&omarchy.outside().canonicalize().unwrap()))
+            Some(folder(
+                &orcnotes_core::detect::canonical(&omarchy.outside()).unwrap()
+            ))
         );
     }
 
@@ -463,7 +470,7 @@ mod given_a_repository_workspace_and_a_folder_workspace {
     #[test]
     fn when_they_are_listed_then_the_folder_workspaces_json_gives_its_folder() {
         let env = setup();
-        let folder = env.outside().canonicalize().unwrap();
+        let folder = orcnotes_core::detect::canonical(&env.outside()).unwrap();
         assert_eq!(
             listed(&env, "q")["location"],
             serde_json::json!({"path": folder.display().to_string(), "kind": "folder"})
@@ -473,7 +480,7 @@ mod given_a_repository_workspace_and_a_folder_workspace {
     #[test]
     fn when_they_are_listed_then_the_repository_workspaces_json_gives_its_root() {
         let env = setup();
-        let root = env.repo.canonicalize().unwrap();
+        let root = orcnotes_core::detect::canonical(&env.repo).unwrap();
         assert_eq!(
             listed(&env, "repo")["location"],
             serde_json::json!({"path": root.display().to_string(), "kind": "repository"})
@@ -483,7 +490,7 @@ mod given_a_repository_workspace_and_a_folder_workspace {
     #[test]
     fn when_they_are_listed_then_the_folder_workspaces_line_names_its_folder() {
         let env = setup();
-        let folder = env.outside().canonicalize().unwrap();
+        let folder = orcnotes_core::detect::canonical(&env.outside()).unwrap();
         let text = env.ok(&["workspace", "list"]).stdout;
         let line = text.lines().find(|line| line.starts_with("q ")).unwrap();
         assert!(line.contains(&folder.display().to_string()), "{line}");
@@ -492,7 +499,7 @@ mod given_a_repository_workspace_and_a_folder_workspace {
     #[test]
     fn when_they_are_listed_then_the_repository_workspaces_line_names_its_root() {
         let env = setup();
-        let root = env.repo.canonicalize().unwrap();
+        let root = orcnotes_core::detect::canonical(&env.repo).unwrap();
         let text = env.ok(&["workspace", "list"]).stdout;
         let line = text.lines().find(|line| line.starts_with("repo ")).unwrap();
         assert!(line.contains(&root.display().to_string()), "{line}");
@@ -503,7 +510,7 @@ mod given_a_repository_workspace_and_a_folder_workspace {
 fn given_a_folder_workspace_when_its_reference_is_shown_then_its_line_names_its_folder() {
     let env = Env::new();
     run_ok(&env, &env.outside(), &["init", "--workspace", "q"]);
-    let folder = env.outside().canonicalize().unwrap();
+    let folder = orcnotes_core::detect::canonical(&env.outside()).unwrap();
 
     let text = env.ok(&["show", "orcnotes://q"]).stdout;
 
@@ -600,7 +607,7 @@ fn start_in(env: &Env, dir: &Path, name: &str) {
 fn another_folder(env: &Env, name: &str) -> PathBuf {
     let dir = env.root.path().join(name);
     std::fs::create_dir_all(&dir).unwrap();
-    dir.canonicalize().unwrap()
+    orcnotes_core::detect::canonical(&dir).unwrap()
 }
 
 fn folder(path: &Path) -> Location {

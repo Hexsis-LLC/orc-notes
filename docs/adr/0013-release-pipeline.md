@@ -4,6 +4,15 @@ status: accepted
 
 # Release pipeline: one universal build, ad-hoc signing, a static updater manifest, and the tap
 
+> Amended on 2026-12-25: releases are built in GitHub Actions again ([decision](../product-decisions.md#build-each-release-in-github-actions-approved-by-an-owner), [operations/release.md](../operations/release.md)). This replaces the note of 2026-11-30 that begins "there is no CI", and, below:
+>
+> - **Publishing, "Three jobs":** `.github/workflows/release.yml` runs only when someone starts it, on a `v*` tag of the workspace's version, or on any ref as a dry run. After a short job that checks the tag, macOS, Linux, and Windows build side by side with no secret and a read-only token. `sign and attach` then signs the Mac's update and attaches every platform's files to the tag's draft, which `gh release create` made. It never publishes: `publish-release.sh --publish` does, from the terminal, once it has checked the draft's own files, and `update-tap.sh` renders the cask from the published digest.
+> - **Publishing, "A protected environment", and Considered Options, "One approval per release":** two secrets, the updater's key and its password, live in the `release` environment, and one job names it, so an owner approves each release once. That job signs and can write to releases, but builds nothing, so the reason for two approvals, write permission beside the build's dependencies, doesn't arise. Publishing needs no second approval, since it is a separate step from the terminal.
+> - **Signing apart from the build.** `sign-macos.sh` signs what `build-macos.sh` made, and also writes `latest.json` and `SHA256SUMS`, which now lists `latest.json` too. In the workflow the two run in different jobs, so the app's build never shares a machine with the key. The signing job takes Tauri's CLI from two npm packages checked against the lockfile, and runs `release-tools`, which another job built, only in a container with no network, no write access, and none of the job's environment: a program in the same job could otherwise read the key from the runner's memory.
+> - **The build, "Tools from asdf":** the macOS and Linux builds install them so. The Windows build and the signing job take the versions `.tool-versions` pins without asdf.
+> - **No cache in a release.** A cache another run saved could change what people install, so no job restores one, at the cost of a few minutes.
+> - **Rejected: letting the workflow start on a pushed tag.** The owner wants a manual workflow, and the draft must exist first.
+
 > Amended on 2026-11-30: each release also carries the Linux build, made on the owner's Arch machine and attached to the Mac build's release as `Orc.Notes_<version>_linux_x86_64.tar.gz` and `SHA256SUMS-linux-x86_64`. The Mac's `SHA256SUMS` and `latest.json`'s four `darwin` keys don't change, and `publish-release.sh --publish` accepts exactly the two Linux files ([decision](../product-decisions.md#release-orc-notes-for-arch-linux-through-the-aur), [ADR 0014](0014-linux-release.md)).
 
 > Amended on 2026-11-30: a GitHub Actions workflow now runs `task check` on every pull request. It builds and publishes nothing, so releases still don't use CI, and the note below still holds for them ([decision](../product-decisions.md#run-task-check-in-ci-on-every-pull-request)).
@@ -18,6 +27,10 @@ status: accepted
 > - **Considered Options, "tauri-action" and "One approval per release":** moot without CI.
 >
 > The build's universal app, its ad-hoc signing and checks, the updater's manifest and keys, and the tap are unchanged.
+
+> Amended on 2026-12-25: the release also carries the Windows installer and `SHA256SUMS-windows-x86_64`, and `--publish` refuses a draft without them. `latest.json` still lists only macOS ([decision](../product-decisions.md#release-orc-notes-for-windows-alongside-macos-and-linux), [ADR 0032](0032-windows-release.md)).
+
+> Amended on 2026-12-25: `latest.json` gains `windows-x86_64`, with the installer and its signature. Its four `darwin` entries don't change. `sign-macos.sh` is now `sign-updates.sh`, which signs both updates in the same job, and also writes `orc-notes_x64-setup.exe.sig` and its digest in `SHA256SUMS-windows-x86_64`. By hand, the Windows build must be there before anything is signed ([decision](../product-decisions.md#update-orc-notes-from-the-app-on-windows), [ADR 0032](0032-windows-release.md#updates)).
 
 Orc Notes ships as one bundle at one version (the desktop app, the `orcnotes` CLI inside it, and the skill), installed only through the Homebrew cask `orc-notes` in `Hexsis-LLC/homebrew-tap`, and updated by the app's Tauri updater from GitHub Releases. Releases are unsigned for now ([decision](../product-decisions.md#release-orc-notes-unsigned-through-our-own-homebrew-tap)). This ADR records how the release is built and published, which is hard to change once installed apps depend on it: the updater's manifest address, its platform keys, and its signing key are fixed in every copy people have. [operations/release.md](../operations/release.md) is the runbook.
 

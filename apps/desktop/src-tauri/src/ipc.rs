@@ -4,8 +4,9 @@
 
 use crate::commands::{self, FilterArgs, ScopeArgs, SetupArgs, TargetArgs};
 use crate::error::{CommandError, CommandResult};
+use crate::joined::Before;
 use crate::state::AppState;
-use crate::updater;
+use crate::updater::{self, Install};
 use serde_json::json;
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
@@ -204,7 +205,7 @@ pub async fn activity(
     machine: Option<String>,
     workspace: String,
     session: Option<String>,
-    before: Option<i64>,
+    before: Option<Before>,
 ) -> CommandResult {
     commands::owned(
         &state,
@@ -214,7 +215,7 @@ pub async fn activity(
             machine.as_deref(),
             &workspace,
             session.as_deref(),
-            before,
+            before.as_ref(),
         ),
     )
 }
@@ -347,9 +348,9 @@ pub async fn set_update_check<R: Runtime>(app: AppHandle<R>, enabled: bool) -> C
 #[tauri::command(rename_all = "snake_case")]
 pub async fn check_for_updates<R: Runtime>(app: AppHandle<R>) -> CommandResult {
     tauri::async_runtime::spawn_blocking(move || {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         let source = updater::AppReleaseSource::new(app.clone());
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", windows)))]
         let source = updater::NoReleaseSource;
         // Every window, not only the one that asked, shows the check running,
         // then reloads what it found.
@@ -364,13 +365,12 @@ pub async fn check_for_updates<R: Runtime>(app: AppHandle<R>) -> CommandResult {
 
 /// Downloads, verifies, and installs the newest release while update checks
 /// are on (release-homebrew FR-010, FR-011), reporting progress as
-/// `update-progress`, and returns `{installed}`: its version, or null when
-/// this version is the newest. It never restarts the app.
+/// `update-progress`, and returns `{installed, downloaded}`: its version in
+/// `installed`, or on Windows, where a restart installs it, in `downloaded`;
+/// both null when this version is the newest. It never restarts the app.
 #[tauri::command(rename_all = "snake_case")]
 pub async fn install_update<R: Runtime>(app: AppHandle<R>) -> CommandResult {
-    if orcnotes_core::updates::DELIVERY == orcnotes_core::updates::Delivery::PackageManager {
-        return Err(updater::from_package_manager());
-    }
+    updater::refuse_without_updater(orcnotes_core::updates::DELIVERY)?;
     let status = commands::update_status(&app.state::<AppState>())?;
     if let Some(reason) = status["reason"].as_str() {
         return Err(CommandError::new("UPDATES_OFF", reason));
@@ -379,28 +379,42 @@ pub async fn install_update<R: Runtime>(app: AppHandle<R>) -> CommandResult {
     // Every open Settings, not only the one that asked, drops a failure it
     // shows from an earlier install.
     let _ = app.emit(updater::STARTED_EVENT, ());
-    let installed = updater::install(&app).await;
+    let install = updater::install(&app).await;
     let installs = app.state::<AppState>();
-    let finished = match &installed {
-        Ok(version) => {
-            installs.install().finish(version.clone());
-            json!({ "installed": version, "error": null })
+    let error = match &install {
+        Ok(install) => {
+            installs.install().finish(install.clone());
+            None
         }
         Err(error) => {
             installs.install().fail();
-            json!({ "installed": null, "error": error.message })
+            Some(error.message.clone())
         }
     };
+    let (installed, downloaded) = match &install {
+        Ok(Install::Installed { version }) => (Some(version), None),
+        Ok(Install::Downloaded { version }) => (None, Some(version)),
+        _ => (None, None),
+    };
     // Every open Settings, not only the one that asked, reloads the status.
-    let _ = app.emit(updater::FINISHED_EVENT, finished);
-    Ok(json!({ "installed": installed? }))
+    let _ = app.emit(
+        updater::FINISHED_EVENT,
+        json!({ "installed": installed, "downloaded": downloaded, "error": error }),
+    );
+    let answer = json!({ "installed": installed, "downloaded": downloaded });
+    install.map(|_| answer)
 }
 
-/// Restarts the app, when the person asks after an update installed.
+/// Restarts the app, when the person asks after an update installed. On
+/// Windows it installs the downloaded update instead: the installer closes
+/// the app, updates it, and opens it again. It refuses only when the
+/// installer can't start, and the app then keeps running.
 #[tauri::command(rename_all = "snake_case")]
-pub fn restart_app<R: Runtime>(app: AppHandle<R>) {
+pub fn restart_app<R: Runtime>(app: AppHandle<R>) -> CommandResult {
+    #[cfg(windows)]
+    updater::install_downloaded(&app)?;
     crate::applog::line("restarting after an update");
-    app.restart();
+    app.restart()
 }
 
 #[tauri::command(rename_all = "snake_case")]

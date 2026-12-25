@@ -13,14 +13,18 @@ export async function load() {
 		fixtures.installFixtures();
 		const params = new URL(location.href).searchParams;
 		if (params.get('theme') === 'light') document.documentElement.dataset.theme = 'light';
-		// The layout tests open each view as Linux reports it, and each
-		// database screen, from the URL.
-		if (params.get('platform') === 'linux') fixtures.setFixturePlatform('linux');
+		// The layout tests open each view as Linux or Windows reports it, and
+		// each database screen, from the URL.
+		const platform = params.get('platform');
+		if (platform === 'linux' || platform === 'windows') fixtures.setFixturePlatform(platform);
 		const database = params.get('database');
 		if (database === 'missing' || database === 'older' || database === 'newer')
 			fixtures.setFixtureDatabase(database);
 		// A copy of another machine stopped, for the layout tests of issue #114.
 		if (params.get('sync') === 'stopped') fixtures.setFixtureSyncStopped(true);
+		// A workspace linked on two or three machines (sync-service FR-064).
+		const linked = params.get('linked');
+		if (linked === '2' || linked === '3') fixtures.setFixtureLinked(linked === '2' ? 2 : 3);
 		// A delete waiting unsent, and a delete refused, for the workspace-delete screenshots.
 		if (params.get('sync') === 'unsent') fixtures.setFixtureDeletesUnsent(true);
 		if (params.get('delete') === 'refused') fixtures.setFixtureDeleteRefused(true);

@@ -40,7 +40,10 @@ mod given_a_repository_without_a_workspace {
         fn then_the_message_names_the_repository() {
             let (env, run) = act();
             let message = message(&run);
-            let root = env.repo.canonicalize().unwrap().display().to_string();
+            let root = orcnotes_core::detect::canonical(&env.repo)
+                .unwrap()
+                .display()
+                .to_string();
             assert!(message.contains(&root), "{message}");
         }
 

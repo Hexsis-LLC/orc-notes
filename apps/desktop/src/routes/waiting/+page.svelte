@@ -9,6 +9,7 @@
 	import { resolve } from '$lib/nav/route';
 	import { api, ApiError, live } from '$lib/api';
 	import CopyLink from '$lib/components/CopyLink.svelte';
+	import MachineMark from '$lib/components/MachineMark.svelte';
 	import EntryNotes from '$lib/components/entry/EntryNotes.svelte';
 	import Icon from '$lib/components/Icon.svelte';
 	import StatusGlyph from '$lib/components/StatusGlyph.svelte';
@@ -18,7 +19,7 @@
 	import { setCrumbs } from '$lib/nav/current.svelte';
 	import { placeHref } from '$lib/nav/map-place';
 	import { placeKey } from '$lib/nav/places';
-	import { keyFor, nameOf } from '$lib/nav/machine';
+	import { itemKey, keyFor, localId, nameOf, onMachine } from '$lib/nav/machine';
 
 	// Each entry's body and human note, and each session's harness. One entry
 	// that can't be read, such as one deleted since the list was read, says so
@@ -28,30 +29,39 @@
 		const groups = await Promise.all(
 			listed.workspaces.map(async (group) => {
 				const ws = keyFor(group);
-				const machine = group.read_only ? (group.machine?.name ?? null) : null;
+				// A shared workspace's entries each name their own machine (sync-service FR-064).
+				const machine = group.read_only && !group.parts ? (group.machine?.name ?? null) : null;
 				const [detail, items] = await Promise.all([
 					api.workspace(ws).catch(() => null),
 					Promise.all(
 						group.entries.map(async (summary) => {
+							const its = itemKey(ws, summary);
 							try {
 								const [entry, note] = await Promise.all([
-									api.entry(ws, summary.id),
-									summary.has_human_note ? api.humanNote(ws, summary.id) : null
+									api.entry(its, summary.id),
+									summary.has_human_note ? api.humanNote(its, summary.id) : null
 								]);
 								return {
+									its,
 									summary,
 									body: entry.entry.body,
 									note: note?.human_note ?? null,
 									unread: null
 								};
 							} catch (reason) {
-								return { summary, body: '', note: null, unread: ApiError.from(reason).message };
+								return {
+									its,
+									summary,
+									body: '',
+									note: null,
+									unread: ApiError.from(reason).message
+								};
 							}
 						})
 					)
 				]);
 				const harnesses = Object.fromEntries(
-					(detail?.sessions ?? []).map((s) => [s.name, s.harness])
+					(detail?.sessions ?? []).map((s) => [localId(ws, s, s.name), s.harness])
 				);
 				items.sort((a, b) => b.summary.updated_at.localeCompare(a.summary.updated_at));
 				return { workspace: ws, machine, items, harnesses };
@@ -86,22 +96,22 @@
 					<span class="n">{group.items.length}</span>
 				</h2>
 				<ol>
-					{#each group.items as { summary, body, note, unread } (summary.id)}
+					{#each group.items as { its, summary, body, note, unread } (placeKey(its, summary.id))}
 						<li
-							data-place={placeKey(group.workspace, summary.id)}
+							data-place={placeKey(its, summary.id)}
 							data-place-label={`${summary.id}, ${summary.title}`}
 						>
-							<article aria-labelledby={`entry-${group.workspace}-${summary.id}`}>
+							<article aria-labelledby={`entry-${its}-${summary.id}`}>
 								<header class="item">
 									<StatusGlyph state="you" />
 									<span class="id">{summary.id}</span>
-									<h3 id={`entry-${group.workspace}-${summary.id}`}>
+									<h3 id={`entry-${its}-${summary.id}`}>
 										<a
 											href={resolve('/w/[workspace]/entry/[entry]', {
-												workspace: group.workspace,
+												workspace: its,
 												entry: summary.id
 											})}
-											data-via={placeHref(group.workspace, summary.id, summary.parent)}
+											data-via={placeHref(its, summary.id, summary.parent)}
 										>
 											{summary.title}
 										</a>
@@ -109,6 +119,10 @@
 									<!-- How long it has waited, and its deadline when it has one
 									     (wake-triggers-deadlines FR-027). -->
 									<span class="meta">
+										<MachineMark
+											item={summary}
+										/>{#if summary.workspace && summary.read_only}&nbsp;·{/if}
+										{#if summary.merged_into?.changed_since}Changed since merged ·{/if}
 										{summary.status} · {summary.session} ·
 										{#if summary.waiting_since}
 											<WaitedFor since={summary.waiting_since} />
@@ -125,8 +139,8 @@
 									</span>
 									<CopyLink
 										compact
-										label={`Copy link to ${summary.id}`}
-										target={{ kind: 'entry', workspace: group.workspace, entry: summary.id }}
+										label={`Copy link to ${summary.id}${onMachine(summary)}`}
+										target={{ kind: 'entry', workspace: its, entry: summary.id }}
 									/>
 								</header>
 								{#if unread}
@@ -135,10 +149,14 @@
 									<EntryNotes
 										{note}
 										{body}
-										workspace={group.workspace}
+										workspace={its}
 										entry={summary.id}
+										machine={summary.read_only
+											? (summary.machine?.name ?? 'another machine')
+											: group.machine}
 										session={summary.session}
-										harness={group.harnesses[summary.session] ?? null}
+										harness={group.harnesses[localId(group.workspace, summary, summary.session)] ??
+											null}
 										level={4}
 									/>
 								{/if}

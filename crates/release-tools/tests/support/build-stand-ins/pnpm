@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A stand-in for pnpm in build-macos.sh's tests, run from apps/desktop.
+# A stand-in for pnpm in build-macos.sh's and sign-updates.sh's tests, run from apps/desktop.
 # `tauri build` makes a stand-in app bundle and records what it saw in
 # $STAND_IN_DIR/tauri-build; `tauri signer sign` writes a signature and
 # records what it saw in $STAND_IN_DIR/tauri-sign.
@@ -27,7 +27,7 @@ PLIST
     chmod +x "$app/Contents/MacOS/"*
     ;;
   "tauri signer sign")
-    seen "$@" >"$dir/tauri-sign"
+    seen "$@" >>"$dir/tauri-sign"
     for file; do :; done
     echo signature >"$file.sig"
     ;;

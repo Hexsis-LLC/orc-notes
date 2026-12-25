@@ -8,7 +8,9 @@
 	machine" while the list holds other machines' too. The card names every
 	open session with its harness, and each machine's row opens that
 	machine's workspace (sync-service FR-030). The whole card opens the
-	workspace. Its columns line up with every other card's.
+	workspace. A shared workspace has one card for all its machines, which says
+	how many it's linked on, and names the machine of each other machine's
+	session (sync-service FR-064). Its columns line up with every other card's.
 -->
 <script lang="ts">
 	import { resolve } from '$lib/nav/route';
@@ -20,7 +22,7 @@
 	import Icon from './Icon.svelte';
 	import SessionLink from './SessionLink.svelte';
 	import StatusGlyph from './StatusGlyph.svelte';
-	import { keyFor, workspaceKey } from '$lib/nav/machine';
+	import { itemKey, keyFor, localId, workspaceKey } from '$lib/nav/machine';
 
 	let {
 		workspace,
@@ -47,6 +49,8 @@
 	/** Its key: another machine's names the machine, so it opens that copy. */
 	let key = $derived(keyFor(workspace));
 	let sessions = $derived(workspace.sessions ?? []);
+	let linked = $derived(workspace.parts !== undefined);
+	let missing = $derived(workspace.not_here_yet ?? 0);
 
 	/** The key that opens a row's workspace: this machine's, or the machine's copy's. */
 	function placeKey(place: MachinePlace): string {
@@ -63,7 +67,11 @@
 		<h2>
 			<a href={resolve('/w/[workspace]', { workspace: key })}>{workspace.name}</a>
 		</h2>
-		{#if workspace.read_only && workspace.machine}
+		{#if linked}
+			{#if workspace.read_only}
+				<span class="owner"><span class="badge">Read-only</span></span>
+			{/if}
+		{:else if workspace.read_only && workspace.machine}
 			<span class="owner">
 				<span class="badge">Read-only</span>
 				{workspace.machine.name}'s workspace
@@ -80,19 +88,24 @@
 			<span class="path none" title={NO_LOCATION_WHY}>{NO_LOCATION}</span>
 		{/if}
 		{#if sessions.length > 0}
-			<span class="sessions">
+			<span class={['sessions', { linked }]}>
 				<span class="visually-hidden">Open sessions:</span>
-				{#each sessions as open, index (`${open.machine?.id}/${open.name}`)}
+				{#each sessions as open, index (localId(key, open, open.name))}
 					{#if index > 0},{/if}
 					<span class="session">
-						<SessionLink workspace={key} session={open.name} />
-						<span class="harness">{harnessName(open.harness)}</span>
+						<SessionLink workspace={itemKey(key, open)} session={open.name} />
+						<span class="harness">
+							{harnessName(
+								open.harness
+							)}{#if open.workspace !== undefined && open.read_only && open.machine}&nbsp;·
+								{open.machine.name}{/if}
+						</span>
 					</span>
 				{/each}
 			</span>
 		{/if}
 		{#if connected && workspace.machines.length === 1}
-			<span class="on">On {machineName(workspace.machines[0])} only</span>
+			<span class="on">On {machineName(workspace.machines[0])}{linked ? '' : ' only'}</span>
 		{:else if connected}
 			<button
 				type="button"
@@ -102,12 +115,18 @@
 				onclick={() => (open = !open)}
 			>
 				<span class="count">
-					On {machines.length}
+					{linked ? 'Linked on' : 'On'}
+					{machines.length}
 					{machines.length === 1 ? 'machine' : 'machines'}
 				</span>
 				<span class="names">{names}</span>
 				<span class="chev"><Icon name="chevronDown" /></span>
 			</button>
+		{/if}
+		{#if missing > 0}
+			<span class="on">
+				Linked with {missing} more {missing === 1 ? 'machine' : 'machines'}, not here yet
+			</span>
 		{/if}
 	</div>
 	<dl class="metrics">
@@ -259,6 +278,10 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
+	}
+	/* A shared workspace's sessions wrap, so each one's machine shows. */
+	.sessions.linked {
+		white-space: normal;
 	}
 	.badge {
 		margin-right: var(--space-1);

@@ -1,10 +1,10 @@
 //! scripts/release/build-macos.sh, run in a temporary Git repository with
 //! stand-ins for `cargo`, `rustup`, `pnpm`, `lipo`, and `codesign`, so no
 //! test builds anything: only a real release carries the release mark that
-//! lets the app move data from before the rename, the signing key reaches
-//! only the signing step, not
-//! the app's build, and a release refuses a changed tree or a missing public
-//! key before it builds (release-homebrew FR-005, FR-009).
+//! lets the app move data from before the rename, the updater's key is never
+//! in the build's reach, and a release refuses a changed tree or a missing
+//! or different public key before it builds (release-homebrew FR-005,
+//! FR-009).
 
 mod support;
 
@@ -15,7 +15,7 @@ use support::{Run, Sandbox, git, run, script};
 const STAND_INS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/build-stand-ins");
 
 /// A repository holding the build script and the few files it reads,
-/// committed, and the owner's key files in the sandbox's home.
+/// committed.
 fn repository() -> (Sandbox, PathBuf) {
     let sandbox = Sandbox::new();
     let repo = sandbox.path().join("repo");
@@ -44,11 +44,6 @@ fn repository() -> (Sandbox, PathBuf) {
     git(&repo, &["init", "-q", "-b", "main"]);
     git(&repo, &["add", "."]);
     git(&repo, &["commit", "-q", "-m", "A release"]);
-    sandbox.answer("home/.orcnotes-release/updater.key", "THE-PRIVATE-KEY");
-    sandbox.answer(
-        "home/.orcnotes-release/updater.key.password",
-        "THE-PASSWORD",
-    );
     (sandbox, repo)
 }
 
@@ -137,35 +132,62 @@ mod given_a_release_from_a_clean_tree {
         assert!(seen(&sandbox, "tauri-build").contains("ORCNOTES_RELEASE_BUILD=1"));
     }
 
-    // The app's build runs its front end's tools; only the signing step
-    // needs the key.
     #[test]
-    fn then_the_apps_build_never_sees_the_signing_key_or_password() {
+    fn then_it_signs_no_update() {
         let (sandbox, _) = act();
-        let build = seen(&sandbox, "tauri-build");
-        assert!(
-            build.contains("TAURI_SIGNING_PRIVATE_KEY=unset")
-                && build.contains("TAURI_SIGNING_PRIVATE_KEY_PASSWORD=unset"),
-            "{build}"
-        );
+        assert!(seen(&sandbox, "tauri-sign").is_empty());
     }
 
     #[test]
-    fn then_the_signing_step_gets_the_password_from_its_file() {
+    fn then_it_writes_the_archive_and_the_cask() {
         let (sandbox, _) = act();
+        let out = sandbox.path().join("repo/target/release-bundle");
         assert!(
-            seen(&sandbox, "tauri-sign")
-                .contains("TAURI_SIGNING_PRIVATE_KEY_PASSWORD=THE-PASSWORD"),
+            out.join("Orc.Notes_0.3.0_universal.app.tar.gz").is_file()
+                && out.join("orc-notes.rb").is_file()
+        );
+    }
+}
+
+// The app's build runs its dependencies' code, so it refuses to start with
+// the updater's key in its environment, whichever variable holds it.
+#[test]
+fn given_the_updaters_key_in_the_shell_when_building_then_it_refuses_before_building_showing_no_key()
+ {
+    for name in [
+        "TAURI_SIGNING_PRIVATE_KEY",
+        "TAURI_SIGNING_PRIVATE_KEY_PASSWORD",
+        "ORCNOTES_UPDATER_KEY",
+        "ORCNOTES_UPDATER_KEY_PASSWORD",
+    ] {
+        let (sandbox, repo) = repository();
+        let result = build(&sandbox, &repo, &[(name, "A-SECRET")]);
+        assert!(
+            !result.success && result.stderr.contains(&format!("`unset {name}`")),
             "{}",
-            seen(&sandbox, "tauri-sign")
+            result.stderr
         );
+        assert!(!result.stderr.contains("A-SECRET") && !result.stdout.contains("A-SECRET"));
+        assert!(seen(&sandbox, "tauri-build").is_empty());
     }
+}
 
-    #[test]
-    fn then_the_signature_is_bound_to_the_version() {
-        let (sandbox, _) = act();
-        assert!(seen(&sandbox, "tauri-sign").contains("--app-version 0.3.0"));
-    }
+#[test]
+fn given_another_public_key_when_building_a_release_then_it_refuses_naming_the_committed_one() {
+    let (sandbox, repo) = repository();
+    sandbox.answer("other.pub", "another public key");
+    let other = sandbox.path().join("other.pub");
+    let result = build(
+        &sandbox,
+        &repo,
+        &[("RELEASE_PUBLIC_KEY_FILE", other.to_str().unwrap())],
+    );
+    assert!(
+        !result.success && result.stderr.contains("packaging/updater/update-key.pub"),
+        "{}",
+        result.stderr
+    );
+    assert!(seen(&sandbox, "tauri-build").is_empty());
 }
 
 #[test]

@@ -110,6 +110,11 @@ pub enum Operation {
     /// (FR-040). Its envelope's `workspace` names the workspace.
     #[serde(rename = "workspace.link")]
     WorkspaceLink(Body<WorkspaceLink>),
+    /// Which other workspaces the sending machine's part is linked to now
+    /// (sync-service FR-054, ADR 0031): the whole of it, which replaces
+    /// what it said before.
+    #[serde(rename = "workspace.group")]
+    WorkspaceGroup(Body<WorkspaceGroup>),
     /// One part of an operation too large to send whole, such as a big
     /// workspace's snapshot: the sending machine splits it at send time
     /// ([`crate::sync::outbox::split_oversized`]), and a receiver applies
@@ -190,6 +195,10 @@ pub enum Operation {
     MoveEntries(Body<MoveEntries>),
     #[serde(rename = "entry.add")]
     EntryAdd(Body<EntryAdd>),
+    /// Other machines' entries carried on in a session here, all in one
+    /// (sync-service FR-065).
+    #[serde(rename = "entry.adopt")]
+    EntryAdopt(Body<EntryAdopt>),
     #[serde(rename = "entry.edit")]
     EntryEdit(Body<EntryEdit>),
     #[serde(rename = "entry.status")]
@@ -364,8 +373,10 @@ pub struct Effects {
 
 impl Effects {
     /// The holds as two machines compare them: by global ID alone, without
-    /// the names their rows had where each judged them, and without the
-    /// checkpoints' own global IDs, which replay gives after.
+    /// the names their rows had where each judged them, without the
+    /// checkpoints' own global IDs, which replay gives after, and without
+    /// the friction items' occurrence marks, row IDs each machine numbers
+    /// itself.
     pub fn judged(&self) -> Effects {
         let bare = |r: &Ref| Ref {
             gid: r.gid.clone(),
@@ -392,6 +403,10 @@ impl Effects {
                         .iter()
                         .map(|item| CheckpointItemEffect {
                             gid: String::new(),
+                            details: crate::checkpoint::with_occurrence_mark(
+                                item.details.as_deref(),
+                                None,
+                            ),
                             ..item.clone()
                         })
                         .collect(),
@@ -771,6 +786,15 @@ impl Operation {
                 expect: &body.expect,
                 effects: &body.effects,
             }),
+            Operation::WorkspaceGroup(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
             Operation::OperationErased(body) => f(&Common {
                 v: body.v,
                 session: &body.session,
@@ -1042,6 +1066,15 @@ impl Operation {
                 effects: &body.effects,
             }),
             Operation::EntryAdd(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::EntryAdopt(body) => f(&Common {
                 v: body.v,
                 session: &body.session,
                 carry_out: &body.carry_out,
@@ -1364,6 +1397,12 @@ impl Operation {
                 body.expect = expect;
                 body.effects = effects;
             }
+            Operation::WorkspaceGroup(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
             Operation::OperationErased(body) => {
                 body.new = new;
                 body.writer = writer;
@@ -1545,6 +1584,12 @@ impl Operation {
                 body.effects = effects;
             }
             Operation::EntryAdd(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::EntryAdopt(body) => {
                 body.new = new;
                 body.writer = writer;
                 body.expect = expect;
@@ -1780,6 +1825,17 @@ pub struct WorkspaceLink {
     pub reason: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub former: Vec<String>,
+}
+
+/// What a machine says of its own part: the workspaces it's linked to, with
+/// why ([`crate::sync::group`]), and the part's Git remote, which a link
+/// records when the workspace had none.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceGroup {
+    pub workspace: Ref,
+    pub membership: crate::sync::group::Membership,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote: Option<String>,
 }
 
 /// One part of an operation split for sending: the whole operation's ID,
@@ -2207,6 +2263,33 @@ pub struct EntryAdd {
     /// version 2 (wake-triggers-deadlines FR-032).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deadline: Option<String>,
+}
+
+/// Entries that carry on other machines', as [`crate::adopt`] adds them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EntryAdopt {
+    pub entries: Vec<AdoptedEntry>,
+    pub reason: String,
+}
+
+/// One entry of an [`EntryAdopt`]: its original, whose reference `was`
+/// gives, and the content it was made with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AdoptedEntry {
+    pub original: Ref,
+    pub title: String,
+    pub body: String,
+    pub workflow: Ref,
+    pub status: Ref,
+    pub human_note: Option<String>,
+    /// None for one that was finished.
+    pub next_step: Option<NextStep>,
+    pub deadline_at: Option<String>,
+    pub checklist: Vec<crate::checklist::ChecklistItem>,
+    /// Its links to others of the same operation, by their places in it.
+    pub part_of: Option<usize>,
+    pub blocked_by: Vec<usize>,
+    pub related_to: Vec<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

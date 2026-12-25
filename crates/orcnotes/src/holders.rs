@@ -291,7 +291,7 @@ impl Holdings {
     /// Whether the sync service lists the machine with global ID `id`, as
     /// this machine last heard; every machine counts when it has heard no
     /// list.
-    fn listed(&self, id: &str) -> bool {
+    pub(crate) fn listed(&self, id: &str) -> bool {
         self.known.is_empty()
             || self.this.as_ref().is_some_and(|this| this.id == id)
             || self.known.iter().any(|machine| machine.id == id)
@@ -549,7 +549,7 @@ impl Holdings {
             // resolves here on every machine that links it (FR-040), by the
             // name that machine has now, after a fresh connect under a new
             // identity too (FR-041).
-            if let Some((_, linked)) = self.linked_here(name)?
+            if let Some((_, linked)) = held_now(self.linked_here(name))?
                 && (linked.owning_machine.id == machine
                     || linked.owning_machine.name.to_lowercase() == machine.to_lowercase())
             {
@@ -563,7 +563,7 @@ impl Holdings {
                 Err(error) => return self.formerly(name, machine)?.ok_or(error),
             };
             if let Holder::Copy(copy) = &holder
-                && let Some((_, linked)) = self.linked_here(name)?
+                && let Some((_, linked)) = held_now(self.linked_here(name))?
                 && linked.owning_machine.id == copy.machine.id
             {
                 return Ok(Located {
@@ -647,7 +647,7 @@ impl Holdings {
             Ok(owners.iter().any(|owner| owner.to_lowercase() == wanted))
         };
         let here = match read_only::open(&self.data)? {
-            Opened::Ready(mut store) => store.read(gid_of)?,
+            Opened::Ready(mut store) => held_now(store.read(gid_of))?,
             Opened::Unavailable(_) => None,
         };
         if owned(here)? {
@@ -915,6 +915,17 @@ fn find_named(tx: &rusqlite::Connection, name: &str) -> Result<Option<Workspace>
         Ok(found) => Ok(Some(found)),
         Err(error) if error.code == ErrorCode::WorkspaceNotFound => Ok(None),
         Err(error) => Err(error),
+    }
+}
+
+/// What a lookup in this machine's own database found, for a reference that
+/// names another machine: a name this machine renamed away isn't held here,
+/// so that reference never follows this machine's rename. Every other error
+/// goes out.
+fn held_now<T>(found: Result<Option<T>>) -> Result<Option<T>> {
+    match found {
+        Err(error) if error.code == ErrorCode::WorkspaceRenamed => Ok(None),
+        found => found,
     }
 }
 

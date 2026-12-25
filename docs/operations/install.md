@@ -1,8 +1,8 @@
 # Install Orc Notes
 
-How people install, first open, update, and remove Orc Notes, on macOS, Arch Linux, Debian and Ubuntu, and Fedora and RHEL. On macOS Orc Notes installs through Homebrew ([decision](../product-decisions.md#release-orc-notes-unsigned-through-our-own-homebrew-tap)). On Arch Linux it installs as the package `orc-notes-bin`, from the PKGBUILD in this repository until the package is on the AUR ([decision](../product-decisions.md#release-orc-notes-for-arch-linux-through-the-aur)). On Debian, Ubuntu, Fedora, and RHEL it installs as the package `orc-notes`, a `.deb` or an `.rpm` downloaded from the release ([decision](../product-decisions.md#release-deb-and-rpm-packages-as-downloads-from-each-github-release)). Read this before you change the cask, the PKGBUILD, the `.deb` or the `.rpm`, the release, or anything a person sees while installing.
+How people install, first open, update, and remove Orc Notes, on macOS, Arch Linux, Debian and Ubuntu, Fedora and RHEL, and Windows. On macOS Orc Notes installs through Homebrew ([decision](../product-decisions.md#release-orc-notes-unsigned-through-our-own-homebrew-tap)). On Arch Linux it installs as the package `orc-notes-bin`, from the PKGBUILD in this repository until the package is on the AUR ([decision](../product-decisions.md#release-orc-notes-for-arch-linux-through-the-aur)). On Debian, Ubuntu, Fedora, and RHEL it installs as the package `orc-notes`, a `.deb` or an `.rpm` downloaded from the release ([decision](../product-decisions.md#release-deb-and-rpm-packages-as-downloads-from-each-github-release)). On Windows it installs with an installer downloaded from the release ([decision](../product-decisions.md#release-orc-notes-for-windows-alongside-macos-and-linux)). Read this before you change the cask, the PKGBUILD, the `.deb` or the `.rpm`, the Windows installer, the release, or anything a person sees while installing.
 
-The first release, [0.3.0](https://github.com/Hexsis-LLC/orc-notes/releases/tag/v0.3.0), was published for macOS on 2026-11-30. The Arch Linux package ships from 0.3.1, in the same release as the Mac build. The `.deb` and the `.rpm` ship from [0.4.0](https://github.com/Hexsis-LLC/orc-notes/releases/tag/v0.4.0), published on 2026-12-02.
+The first release, [0.3.0](https://github.com/Hexsis-LLC/orc-notes/releases/tag/v0.3.0), was published for macOS on 2026-11-30. The Arch Linux package ships from 0.3.1, in the same release as the Mac build. The `.deb` and the `.rpm` ship from [0.4.0](https://github.com/Hexsis-LLC/orc-notes/releases/tag/v0.4.0), published on 2026-12-02. The Windows installer ships from 0.8.0.
 
 ## macOS
 
@@ -204,6 +204,44 @@ This removes the app, the CLI, the desktop entry, and the icons, and keeps your 
 ## On every Linux system
 
 The window, the tray icon, and the fix for a blank window are the same on every Linux system: [Arch Linux](#arch-linux)'s sections on them hold for Debian, Ubuntu, Fedora, and RHEL too. Copies of the skill that the CLI installed into your coding agents' skill folders stay when you remove the package; remove them with `orcnotes skills remove` first.
+
+## Windows
+
+You need Windows 10 or 11 on x86_64.
+
+### Install
+
+1. Download the newest release's [orc-notes_x64-setup.exe](https://github.com/Hexsis-LLC/orc-notes/releases/latest/download/orc-notes_x64-setup.exe) and run it. It isn't signed yet, so your browser may ask whether to keep it, and Windows may say "Windows protected your PC": click **More info**, then **Run anyway**. The release's `SHA256SUMS-windows-x86_64` gives its SHA-256, which `Get-FileHash orc-notes_x64-setup.exe` in PowerShell prints.
+2. Add the CLI's folder to your `PATH`, which the installer doesn't do. Open **Edit environment variables for your account** from the Start menu, select **Path** in the upper list, click **Edit**, click **New**, enter `%LOCALAPPDATA%\Orc Notes`, and click **OK** in both windows.
+3. Open a new terminal and run `orcnotes --version`. A terminal or an agent that was open before keeps the old `PATH`, so start your agent again from a new one.
+
+The installer asks for no administrator. It installs, for you alone:
+
+- the app and the CLI (`orcnotes.exe`), in `%LOCALAPPDATA%\Orc Notes`;
+- **Orc Notes** in the Start menu and on the desktop;
+- the app as what opens `orcnotes://` links.
+
+The app keeps its data in `%APPDATA%\com.hexsis.orcnotes`. Until the folder is on your `PATH`, `orcnotes` refuses with `NOT_INSTALLED_CLI` and gives these steps, and Settings' Versions group gives them too.
+
+### The window
+
+Closing the window quits Orc Notes, because there's no tray icon to bring it back. Shortcuts use Ctrl, as on Linux, and F5 refreshes too.
+
+### Updates
+
+0.8.0 has no updater. To move on from it, download the [newest installer](https://github.com/Hexsis-LLC/orc-notes/releases/latest/download/orc-notes_x64-setup.exe) and run it over the installed copy, once: it updates the app and the CLI together and keeps your data. Close your agents' terminals first: the installer runs 0.8.0's uninstaller, which can't remove an `orcnotes.exe` that's running.
+
+Every later version updates itself:
+
+- The app checks for a newer release at most once a day. Settings has the switch that turns update checks off.
+- In Settings, **Update app** downloads the release and checks its signature. **Restart Orc Notes** then installs it, with the CLI, and opens the app again.
+- `orcnotes update` hands the update to the app.
+
+You don't need to stop your agents for that: a command that's running carries on. If another program holds `orcnotes.exe` or the app open for 30 seconds, the installer changes nothing and says so. Close the programs that use Orc Notes, open it again, and try again.
+
+### Remove
+
+Remove **Orc Notes** in Windows' **Settings > Apps > Installed apps**. Leave **Delete the application data** unticked: ticking it deletes `%APPDATA%\com.hexsis.orcnotes`, which holds every workspace, for good. Then take `%LOCALAPPDATA%\Orc Notes` out of your `PATH`. Copies of the skill that the CLI installed stay; run `orcnotes skills remove` before you uninstall to remove them.
 
 ## Install the skill
 

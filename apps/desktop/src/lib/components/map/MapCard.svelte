@@ -6,8 +6,10 @@
 -->
 <script lang="ts">
 	import { resolve } from '$lib/nav/route';
+	import { itemKey, onMachine } from '$lib/nav/machine';
 	import { placeKey } from '$lib/nav/places';
 	import CopyLink from '../CopyLink.svelte';
+	import MachineMark from '../MachineMark.svelte';
 	import RollupMarks from '../entries/RollupMarks.svelte';
 	import Icon from '../Icon.svelte';
 	import StatusGlyph from '../StatusGlyph.svelte';
@@ -15,7 +17,7 @@
 
 	let {
 		card,
-		workspace,
+		workspace: open,
 		lit = false,
 		faded = false,
 		dimmed = false,
@@ -23,13 +25,20 @@
 		ondeactivate
 	}: {
 		card: MapCard;
+		/** The open workspace's key. */
 		workspace: string;
 		lit?: boolean;
 		faded?: boolean;
 		dimmed?: boolean;
-		onactivate: (id: string) => void;
-		ondeactivate: (id: string) => void;
+		onactivate: (key: string) => void;
+		ondeactivate: (key: string) => void;
 	} = $props();
+
+	/** The card's ID, with its machine's name when it's another machine's. */
+	let named = $derived(card.id + onMachine(card.whose));
+
+	/** The card's own workspace's key: another machine's, in a shared workspace. */
+	let workspace = $derived(itemKey(open, card.whose));
 
 	let detail = $derived(resolve('/w/[workspace]/entry/[entry]', { workspace, entry: card.id }));
 	// The card opens its own map when it has one, or else its detail.
@@ -39,6 +48,7 @@
 			card.id,
 			card.title,
 			stateLabels[card.state],
+			workspace !== open && card.whose.machine ? `on ${card.whose.machine.name}, read-only` : '',
 			card.children ? `${card.children} ${card.children === 1 ? 'child' : 'children'}` : '',
 			card.fog ? `${card.fog} fog` : '',
 			card.outside.length ? `blocked by ${card.outside.join(', ')} outside this map` : ''
@@ -49,7 +59,7 @@
 
 	function onfocusout(event: FocusEvent) {
 		const self = event.currentTarget as HTMLElement;
-		if (!self.contains(event.relatedTarget as Node | null)) ondeactivate(card.id);
+		if (!self.contains(event.relatedTarget as Node | null)) ondeactivate(card.key);
 	}
 </script>
 
@@ -61,14 +71,14 @@
 	style:top="{card.y}px"
 	style:width="{card.width}px"
 	style:height="{card.height}px"
-	data-entry={card.id}
+	data-entry={card.key}
 	data-place={placeKey(workspace, card.id)}
 	data-place-label={`${card.id}, ${card.title}`}
 	role="group"
-	aria-label={card.id}
-	onpointerenter={() => onactivate(card.id)}
-	onpointerleave={() => ondeactivate(card.id)}
-	onfocusin={() => onactivate(card.id)}
+	aria-label={named}
+	onpointerenter={() => onactivate(card.key)}
+	onpointerleave={() => ondeactivate(card.key)}
+	onfocusin={() => onactivate(card.key)}
 	{onfocusout}
 >
 	<div class="top">
@@ -80,6 +90,7 @@
 				{card.title}
 			</a>
 		{/if}
+		<MachineMark item={card.whose} />
 		<span class="counts">
 			{#if card.outside.length}
 				<span class="outside" title="Blocked by entries outside this map">
@@ -88,7 +99,7 @@
 			{/if}
 			{#if card.rollup}
 				<!-- What waits on you inside, at any depth, beside the card's own status (FR-040). -->
-				<RollupMarks rollup={card.rollup} {workspace} entry={card.id} progress={false} />
+				<RollupMarks rollup={card.rollup} {workspace} entry={named} progress={false} />
 			{/if}
 			{#if card.drills}
 				<!-- It opens its own map: the map glyph, done of total inside, fog inside,
@@ -115,11 +126,20 @@
 		</span>
 		<span class="actions">
 			{#if card.drills}
-				<a class="action" href={detail} aria-label={`Open ${card.id}'s detail`} title="Open detail">
+				<a
+					class="action"
+					href={detail}
+					aria-label={`Open the detail of ${named}`}
+					title="Open detail"
+				>
 					<Icon name="arrowRight" />
 				</a>
 			{/if}
-			<CopyLink target={{ kind: 'entry', workspace, entry: card.id }} compact />
+			<CopyLink
+				label={`Copy link to ${named}`}
+				target={{ kind: 'entry', workspace, entry: card.id }}
+				compact
+			/>
 		</span>
 	</div>
 	{#if card.state !== 'done'}
@@ -203,6 +223,16 @@
 	.title:focus-visible::after {
 		outline: 2px solid var(--accent);
 		outline-offset: 1px;
+	}
+	/* The title keeps its room on a done card's one line. */
+	.compact :global(.machine) {
+		flex: 0 1 auto;
+		max-width: 45%;
+	}
+	.state,
+	.counts,
+	.actions {
+		flex: none;
 	}
 	.counts,
 	.actions {

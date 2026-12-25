@@ -1,0 +1,3 @@
+# Every checkout gets the same bytes, so the skill's hash, the fixtures, and
+# the scripts agree on Windows, where Git would otherwise write CRLF.
+* text=auto eol=lf

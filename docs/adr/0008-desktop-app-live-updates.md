@@ -4,6 +4,8 @@ status: accepted
 
 # Detect changes by polling `PRAGMA data_version`, with a manual refresh as a fallback
 
+> Amended on 2026-12-25: while the app catches up it applies the other machines' operations a page at a time, so it emits `sync-changed` once a page ([ADR 0016](0016-sync-transport.md)).
+
 > Amended on 2026-12-04: the watcher also polls every other machine's read-only copy in `sync/machines/` the same way, one read-only connection per copy, and emits the same change when one commits, so a view of another machine's work follows as the sync worker applies its operations (`sync-service` FR-030).
 
 > Amended on 2026-11-30: the app is now Orc Notes; nothing here changed but the names ([decision](../product-decisions.md#rename-or-notes-to-orc-notes), [ADR 0012](0012-rename-to-orc-notes.md)).

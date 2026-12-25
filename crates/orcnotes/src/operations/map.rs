@@ -14,6 +14,8 @@ use crate::cli::{
     PolicyArgs, PolicyCommand, RequiredNextStep, RetroArgs, RetroCommand, SessionCommand,
     StatusCommand, SyncCommand, TransitionCommand, UnlinkArgs, WorkflowCommand, WorkspaceCommand,
 };
+use orcnotes_core::adopt::Adopting;
+use orcnotes_core::next_step::NextStep;
 use orcnotes_core::sync::operation::{self as op, Body, Operation, Ref, StatusRef};
 use orcnotes_core::sync::scope;
 use orcnotes_core::{Error, ErrorCode, Result};
@@ -311,10 +313,15 @@ impl Naming<'_> {
 }
 
 /// Whether `command` is a write whose operation is recorded: every write
-/// but `workspace link`, which links only this machine's checkout.
+/// but `workspace link` and `workspace unlink`, whose write records what this
+/// machine's part is linked to itself.
 pub fn records(command: &Command) -> bool {
     command.kind() == crate::cli::Kind::Write
-        && !matches!(command, Command::Workspace(WorkspaceCommand::Link { .. }))
+        && !matches!(
+            command,
+            Command::Workspace(WorkspaceCommand::Link { .. } | WorkspaceCommand::Unlink { .. })
+                | Command::Entry(EntryCommand::Merge { .. } | EntryCommand::Unmerge { .. })
+        )
 }
 
 /// Whether the write acts in a workspace, so its envelope names one: every
@@ -946,6 +953,40 @@ fn entry_operation(n: &Naming<'_>, command: &EntryCommand) -> Result<Operation> 
             related_to: n.entries(related_to)?,
             deadline: deadline.clone(),
         })?),
+        EntryCommand::Adopt {
+            adopting, reason, ..
+        } => {
+            let adopted = |one: &Adopting| -> Result<op::AdoptedEntry> {
+                Ok(op::AdoptedEntry {
+                    original: one.original.clone(),
+                    title: one.title.clone(),
+                    body: one.body.clone(),
+                    workflow: n.workflow(&one.workflow)?,
+                    status: n.status(&one.workflow, &one.status)?,
+                    human_note: one.human_note.clone(),
+                    next_step: one
+                        .next_step
+                        .as_ref()
+                        .map(|next| n.next_step(next.text(), next.by().as_str(), next.machine()))
+                        .transpose()?,
+                    deadline_at: one.deadline_at.clone(),
+                    checklist: one.checklist.clone(),
+                    part_of: one.part_of,
+                    blocked_by: one.blocked_by.clone(),
+                    related_to: one.related_to.clone(),
+                })
+            };
+            Operation::EntryAdopt(n.body(op::EntryAdopt {
+                entries: adopting.iter().map(adopted).collect::<Result<_>>()?,
+                reason: reason.clone(),
+            })?)
+        }
+        EntryCommand::Merge { .. } | EntryCommand::Unmerge { .. } => {
+            return Err(Error::new(
+                ErrorCode::Usage,
+                "a merge is sent with the workspace's links",
+            ));
+        }
         EntryCommand::Edit {
             entry,
             title,
@@ -1521,6 +1562,7 @@ pub fn command_of(
         | Operation::MachineSnapshot(_)
         | Operation::WorkspaceLocate(_)
         | Operation::WorkspaceLink(_)
+        | Operation::WorkspaceGroup(_)
         | Operation::OperationPart(_)
         // An erased operation applies as nothing; a delete is applied by
         // `orcnotes_core::sync::apply_workspace_delete`, not as a command
@@ -1750,6 +1792,43 @@ pub fn command_of(
                 blocked_by: n.entries(&a.blocked_by)?,
                 related_to: n.entries(&a.related_to)?,
                 deadline: a.deadline.clone(),
+            })
+        }
+        Operation::EntryAdopt(b) => {
+            let adopting = |one: &op::AdoptedEntry| -> Result<Adopting> {
+                Ok(Adopting {
+                    original: one.original.clone(),
+                    title: one.title.clone(),
+                    body: one.body.clone(),
+                    workflow: n.workflow(&one.workflow)?,
+                    status: n.status_in(&one.workflow, &one.status)?,
+                    human_note: one.human_note.clone(),
+                    next_step: match &one.next_step {
+                        Some(next) => {
+                            let runs_on =
+                                next.runs_on.as_ref().map(|r| n.machine(r)).transpose()?;
+                            Some(NextStep::new(&next.text, &next.by)?.runs_on(runs_on.as_deref()))
+                        }
+                        None => None,
+                    },
+                    deadline_at: one.deadline_at.clone(),
+                    checklist: one.checklist.clone(),
+                    part_of: one.part_of,
+                    blocked_by: one.blocked_by.clone(),
+                    related_to: one.related_to.clone(),
+                })
+            };
+            entry(EntryCommand::Adopt {
+                entries: Vec::new(),
+                reason: b.args.reason.clone(),
+                workflow: None,
+                status: None,
+                adopting: b
+                    .args
+                    .entries
+                    .iter()
+                    .map(adopting)
+                    .collect::<Result<_>>()?,
             })
         }
         Operation::EntryDeadline(b) => {

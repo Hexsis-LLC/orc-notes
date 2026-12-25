@@ -41,12 +41,13 @@ pub const LOCAL_TABLES: [&str; 8] = [
 /// The kinds of operation that change a workspace through no command, so
 /// they're never rewound: a workspace's creation, snapshot, location, link,
 /// and delete, a part of an operation sent in parts, and an erased one.
-const NEVER_REWOUND: [&str; 9] = [
+const NEVER_REWOUND: [&str; 10] = [
     "workspace.create",
     "workspace.snapshot",
     "machine.snapshot",
     "workspace.locate",
     "workspace.link",
+    "workspace.group",
     "workspace.delete",
     "operation.part",
     "operation.erased",

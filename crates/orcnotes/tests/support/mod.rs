@@ -3,6 +3,7 @@
 //! and repository.
 #![allow(dead_code)]
 
+pub mod linked;
 pub mod sync_service;
 #[cfg(unix)]
 pub mod terminal;
@@ -476,11 +477,15 @@ pub fn binary_name() -> String {
 }
 
 /// Makes `link` a symbolic link to the file `target`.
+/// Windows lets only an administrator, or anyone in Developer Mode, make one,
+/// so a hard link stands in there.
 pub fn link_file(target: &Path, link: &Path) {
     #[cfg(unix)]
     std::os::unix::fs::symlink(target, link).unwrap();
     #[cfg(windows)]
-    std::os::windows::fs::symlink_file(target, link).unwrap();
+    std::os::windows::fs::symlink_file(target, link)
+        .or_else(|_| std::fs::hard_link(target, link))
+        .unwrap();
 }
 
 /// The texts of an envelope's due instructions.

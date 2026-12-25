@@ -484,3 +484,71 @@ fn given_a_copy_holding_a_former_name_when_it_is_located_then_the_copy_is_found(
 
     assert_eq!(copy_name(&located.holder).as_deref(), Some("mac"));
 }
+
+/// The PC renamed its own `repo` to `mine`. A reference naming the Mac is
+/// answered by the Mac's work, never by that rename (review of #332).
+mod given_this_machine_renamed_its_own_repo {
+    use super::*;
+
+    fn rename(env: &Env, to: &str) {
+        env.write(&["workspace", "rename", to, "--reason", "Clearer name."]);
+    }
+
+    /// The PC, holding a copy of what `service` has of the Mac.
+    fn renamed_pc(service: &SyncService) -> Env {
+        let pc = connected(service, "pc");
+        rename(&pc, "mine");
+        sync_now(&pc);
+        pc
+    }
+
+    #[test]
+    fn when_a_reference_to_the_macs_repo_is_shown_then_the_macs_copy_is_read() {
+        let service = SyncService::start();
+        let _mac = connected(&service, "mac");
+        let pc = renamed_pc(&service);
+
+        let shown = pc.json(&["show", "orcnotes://mac@repo/entry/e1"]);
+
+        assert_eq!(shown["held_on"]["machine"]["name"], "mac", "{shown}");
+    }
+
+    #[test]
+    fn when_the_mac_renamed_its_repo_too_then_showing_it_is_refused_with_the_macs_new_name() {
+        let service = SyncService::start();
+        let mac = connected(&service, "mac");
+        rename(&mac, "theirs");
+        sync_now(&mac);
+        let pc = renamed_pc(&service);
+
+        let refused = pc.json(&["show", "orcnotes://mac@repo/entry/e1"]);
+
+        assert_eq!(
+            (
+                refused["error"]["code"].as_str(),
+                refused["error"]["details"]["now"].as_str()
+            ),
+            (Some("WORKSPACE_RENAMED"), Some("theirs")),
+            "{refused}"
+        );
+    }
+
+    #[test]
+    fn when_the_mac_has_no_repo_then_showing_it_is_refused_as_the_mac_not_having_it() {
+        let service = SyncService::start();
+        let mac = connected_without_repo(&service, "mac");
+        sync_now(&mac);
+        let pc = renamed_pc(&service);
+
+        let refused = pc.json(&["show", "orcnotes://mac@repo/entry/e1"]);
+
+        assert_eq!(
+            (
+                refused["error"]["code"].as_str(),
+                refused["error"]["details"]["machine"].as_str()
+            ),
+            (Some("WORKSPACE_NOT_FOUND"), Some("mac")),
+            "{refused}"
+        );
+    }
+}

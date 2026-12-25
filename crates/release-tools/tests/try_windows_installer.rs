@@ -1,0 +1,197 @@
+//! scripts/release/try-windows-installer.sh, run with stand-ins for the
+//! installer, the CLI it installs, its uninstaller, and Windows' `reg`, and
+//! with temporary folders for `%LOCALAPPDATA%` and `%APPDATA%`:
+//! - it runs nowhere but on a GitHub Actions runner;
+//! - each thing the installer, an update over it, or the uninstaller can get
+//!   wrong fails it.
+
+mod support;
+
+use std::path::{Path, PathBuf};
+use support::{Run, Sandbox, git, run, script};
+
+const STAND_INS: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/support/windows-install-stand-ins"
+);
+const UNAME: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/support/windows-build-stand-ins/uname"
+);
+
+mod given_a_github_actions_runner {
+    use super::*;
+
+    #[test]
+    fn when_the_installer_works_then_the_check_passes() {
+        let result = check(&Sandbox::new(), &[]);
+        assert!(result.success, "{}{}", result.stdout, result.stderr);
+    }
+
+    #[test]
+    fn when_the_installer_works_then_it_is_run_silently_twice_and_then_uninstalled() {
+        let sandbox = Sandbox::new();
+        check(&sandbox, &[]);
+        let calls = sandbox.calls();
+        let programs: Vec<&str> = calls
+            .lines()
+            .filter(|call| !call.starts_with("reg "))
+            .collect();
+        assert_eq!(
+            programs,
+            ["setup.exe /S", "setup.exe /S", "uninstall.exe /S"]
+        );
+    }
+
+    #[test]
+    fn when_an_install_leaves_a_program_out_then_it_fails_naming_it() {
+        let result = check(&Sandbox::new(), &[("STAND_IN_FAULT", "no-app")]);
+        assert_failed(&result, "left no orcnotes-desktop.exe");
+    }
+
+    #[test]
+    fn when_the_cli_is_another_version_then_it_fails_giving_both() {
+        let result = check(&Sandbox::new(), &[("STAND_IN_VERSION", "0.0.1")]);
+        assert_failed(
+            &result,
+            "reports \"orcnotes 0.0.1\", not \"orcnotes 9.8.7\"",
+        );
+    }
+
+    #[test]
+    fn when_no_program_opens_the_links_then_it_fails() {
+        let result = check(&Sandbox::new(), &[("STAND_IN_FAULT", "no-scheme")]);
+        assert_failed(&result, "no orcnotes:// link scheme");
+    }
+
+    #[test]
+    fn when_the_second_install_loses_the_entry_then_it_fails() {
+        let result = check(
+            &Sandbox::new(),
+            &[("STAND_IN_FAULT", "second-install-deletes-data")],
+        );
+        assert_failed(&result, "after the second install the entry");
+    }
+
+    // Agents run the CLI at any moment (windows-updater FR-004).
+    #[test]
+    fn when_the_second_install_ends_a_running_cli_then_it_fails_saying_so() {
+        let result = check(
+            &Sandbox::new(),
+            &[("STAND_IN_FAULT", "second-install-ends-the-cli")],
+        );
+        assert_failed(&result, "ended the orcnotes.exe that was running");
+    }
+
+    #[test]
+    fn when_the_second_install_moves_no_cli_aside_then_it_fails_as_it_checked_nothing() {
+        let result = check(
+            &Sandbox::new(),
+            &[("STAND_IN_FAULT", "second-install-moves-nothing")],
+        );
+        assert_failed(&result, "moved no orcnotes.exe aside");
+    }
+
+    #[test]
+    fn when_the_uninstall_leaves_the_moved_cli_then_it_fails_naming_it() {
+        let result = check(
+            &Sandbox::new(),
+            &[("STAND_IN_FAULT", "uninstall-leaves-the-moved-cli")],
+        );
+        assert_failed(&result, "orcnotes.exe.old1");
+    }
+
+    #[test]
+    fn when_the_uninstall_leaves_the_programs_then_it_fails_naming_them() {
+        let result = check(
+            &Sandbox::new(),
+            &[("STAND_IN_FAULT", "uninstall-leaves-files")],
+        );
+        assert_failed(&result, "orcnotes.exe orcnotes-desktop.exe uninstall.exe");
+    }
+
+    #[test]
+    fn when_the_uninstall_deletes_the_data_then_it_fails() {
+        let result = check(
+            &Sandbox::new(),
+            &[("STAND_IN_FAULT", "uninstall-deletes-data")],
+        );
+        assert_failed(&result, "the uninstall deleted the data");
+    }
+}
+
+mod given_any_other_machine {
+    use super::*;
+
+    fn act() -> (Sandbox, Run) {
+        let sandbox = Sandbox::new();
+        let result = check(&sandbox, &[("GITHUB_ACTIONS", "")]);
+        (sandbox, result)
+    }
+
+    #[test]
+    fn then_it_refuses_and_names_the_dry_run_to_start_instead() {
+        let (_sandbox, result) = act();
+        assert_failed(&result, "-f dry_run=true");
+    }
+
+    #[test]
+    fn then_it_runs_no_installer() {
+        let (sandbox, _result) = act();
+        assert_eq!(sandbox.calls(), "");
+    }
+}
+
+/// Runs the check in a temporary repository at version 9.8.7 that holds a
+/// built installer.
+fn check(sandbox: &Sandbox, env: &[(&str, &str)]) -> Run {
+    let repo = repository(sandbox);
+    let bin = sandbox.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::copy(UNAME, bin.join("uname")).unwrap();
+    sandbox.answer("stand-ins", STAND_INS);
+    let mut command = sandbox.command(&script("try-windows-installer.sh"), &[]);
+    command
+        .current_dir(&repo)
+        .env(
+            "PATH",
+            format!(
+                "{}:{STAND_INS}:{}",
+                bin.display(),
+                std::env::var("PATH").unwrap()
+            ),
+        )
+        .env("LOCALAPPDATA", sandbox.path().join("local"))
+        .env("APPDATA", sandbox.path().join("roaming"))
+        .env("GITHUB_ACTIONS", "true")
+        .env("STAND_IN_VERSION", "9.8.7")
+        .env("TRY_START_SECONDS", "1")
+        .env("TRY_UNINSTALL_SECONDS", "1");
+    for (name, value) in env {
+        command.env(name, value);
+    }
+    run(command)
+}
+
+fn repository(sandbox: &Sandbox) -> PathBuf {
+    let repo = sandbox.path().join("repo");
+    let build = repo.join("target/release-bundle-windows");
+    std::fs::create_dir_all(&build).unwrap();
+    git(&repo, &["init", "--quiet"]);
+    std::fs::write(
+        repo.join("Cargo.toml"),
+        "[workspace.package]\nversion = \"9.8.7\"\n",
+    )
+    .unwrap();
+    std::fs::copy(
+        Path::new(STAND_INS).join("setup.exe"),
+        build.join("orc-notes_x64-setup.exe"),
+    )
+    .unwrap();
+    repo
+}
+
+fn assert_failed(result: &Run, why: &str) {
+    assert!(!result.success, "{}", result.stdout);
+    assert!(result.stderr.contains(why), "{}", result.stderr);
+}

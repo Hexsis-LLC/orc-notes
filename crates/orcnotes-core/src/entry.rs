@@ -23,6 +23,14 @@ use serde_json::{Value, json};
 
 /// Parses an entry ID such as `e12` into its number.
 pub fn parse_id(text: &str) -> Result<i64> {
+    // The CLI says whose entry a reference names (sync-service FR-056).
+    if text.starts_with(crate::reference::PREFIX) {
+        return Err(Error::new(
+            ErrorCode::EntryNotFound,
+            format!("'{text}' is a reference, not one of this workspace's entry IDs, which look like e12; read what it names with `orcnotes show {text}`"),
+        )
+        .with_details(json!({"entry": text})));
+    }
     text.strip_prefix('e')
         .and_then(|number| number.parse::<i64>().ok())
         .filter(|number| *number >= 1 && !text[1..].starts_with('+'))
@@ -180,6 +188,7 @@ pub fn find_row(conn: &Connection, workspace: &Workspace, id: &str) -> Result<i6
             ErrorCode::EntryNotFound,
             format!("no entry is {id} in this workspace"),
         )
+        .with_details(json!({"entry": id}))
     })
 }
 

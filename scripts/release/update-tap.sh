@@ -1,9 +1,15 @@
 #!/usr/bin/env bash
-# Put a rendered cask into the Homebrew tap, from the owner's Mac with the
-# owner's own `gh` login (docs/operations/release.md).
+# Put a release's cask into the Homebrew tap, from the terminal with your own
+# `gh` login (docs/operations/release.md).
 #
-#   scripts/release/update-tap.sh <cask file>           show what would change
-#   scripts/release/update-tap.sh <cask file> --push    commit and push it
+#   scripts/release/update-tap.sh <tag>           show what would change
+#   scripts/release/update-tap.sh <tag> --push    commit and push it
+#
+# It needs no build folder: it renders packaging/homebrew/orc-notes.rb.in for
+# the digest the published release's SHA256SUMS gives, from a checkout at the
+# tag's version. A rendered cask's file, such as build-macos.sh's
+# orc-notes.rb, works in place of the tag. RELEASE_TOOLS names the
+# release-tools command to run in place of `cargo run -p release-tools`.
 #
 # Git reaches GitHub over HTTPS with `gh auth git-credential` as its only
 # credential helper, so no token appears in a URL, the clone's
@@ -22,7 +28,15 @@ fail() {
   exit 1
 }
 
-[ $# -ge 1 ] && [ $# -le 2 ] || fail "usage: update-tap.sh <cask file> [--push]"
+release_tools() {
+  if [ -n "${RELEASE_TOOLS:-}" ]; then
+    "$RELEASE_TOOLS" "$@"
+  else
+    cargo run --quiet --locked -p release-tools -- "$@"
+  fi
+}
+
+[ $# -ge 1 ] && [ $# -le 2 ] || fail "usage: update-tap.sh <tag or cask file> [--push]"
 cask_file=$1
 push=false
 case "${2:-}" in
@@ -30,6 +44,23 @@ case "${2:-}" in
   --push) push=true ;;
   *) fail "unknown option $2; the only option is --push" ;;
 esac
+work=$(mktemp -d)
+trap 'rm -rf "${work:?}"' EXIT
+if [[ $cask_file =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  release=$cask_file
+  root=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
+  cd "$root"
+  gh auth status >/dev/null 2>&1 \
+    || fail "\`gh\` isn't logged in to GitHub; run \`gh auth login\`, then run this again"
+  release_tools check-tag "$release" >/dev/null \
+    || fail "this checkout isn't at $release's version, whose cask template it renders; check out $release, then run this again"
+  gh release download "$release" --repo "$RELEASE_REPOSITORY" --pattern SHA256SUMS --dir "$work" >/dev/null 2>&1 \
+    || fail "can't download the release $release's SHA256SUMS; publish it first with \`scripts/release/publish-release.sh $release --publish\`"
+  digest=$(awk -v name="Orc.Notes_${release#v}_universal.app.tar.gz" '$2 == name { print $1 }' "$work/SHA256SUMS")
+  [ -n "$digest" ] || fail "the release $release's SHA256SUMS lists no archive; check the release on GitHub"
+  cask_file="$work/orc-notes.rb"
+  release_tools cask --template packaging/homebrew/orc-notes.rb.in --sha256 "$digest" >"$cask_file"
+fi
 [ -f "$cask_file" ] || fail "$cask_file doesn't exist; build the release with \`scripts/release/build-macos.sh\`, which writes orc-notes.rb"
 
 token=$(sed -n 's/^cask "\(.*\)" do$/\1/p' "$cask_file")
@@ -50,16 +81,15 @@ sha256=$(sed -n 's/^  sha256 "\(.*\)"$/\1/p' "$cask_file")
 [ -n "$sha256" ] || fail "$cask_file has no \`sha256 \"…\"\` line; render it with \`release-tools cask\`"
 tag="v$version"
 state=$(gh release view "$tag" --repo "$RELEASE_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null) \
-  || fail "$RELEASE_REPOSITORY has no release $tag; publish it first with \`scripts/release/publish-release.sh <release out dir> $tag\` and then with --publish"
+  || fail "$RELEASE_REPOSITORY has no release $tag; publish it first with \`scripts/release/publish-release.sh $tag --publish\` (docs/operations/release.md#cut-a-release)"
 [ "$state" = false ] \
-  || fail "the release $tag is still a draft; publish it first with \`scripts/release/publish-release.sh <release out dir> $tag --publish\`"
-sums=$(mktemp -d)
+  || fail "the release $tag is still a draft; publish it first with \`scripts/release/publish-release.sh $tag --publish\`"
+sums=$(mktemp -d "$work/sums.XXXXXX")
 gh release download "$tag" --repo "$RELEASE_REPOSITORY" --pattern SHA256SUMS --dir "$sums" >/dev/null 2>&1 \
-  || { rm -rf "$sums"; fail "can't download the release $tag's SHA256SUMS; check it on GitHub"; }
+  || fail "can't download the release $tag's SHA256SUMS; check it on GitHub"
 # Only the archive's own line counts.
 archive="Orc.Notes_${version}_universal.app.tar.gz"
 published=$(awk -v name="$archive" '$2 == name { print $1 }' "$sums/SHA256SUMS")
-rm -rf "$sums"
 [ -n "$published" ] \
   || fail "the release $tag's SHA256SUMS lists no $archive; check the release on GitHub"
 [ "$published" = "$sha256" ] \
@@ -73,8 +103,6 @@ tap_git() {
   git -c credential.helper= -c 'credential.helper=!gh auth git-credential' "$@"
 }
 
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
 tap_git clone --quiet --depth 1 "$TAP_REMOTE" "$work/tap" \
   || fail "can't clone $TAP_REPOSITORY; check that \`gh auth status\` shows a login that can read it"
 mkdir -p "$work/tap/Casks"

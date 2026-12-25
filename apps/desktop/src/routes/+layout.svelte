@@ -97,7 +97,15 @@
 		return all.map((w) => ({
 			name: keyFor(w),
 			label: w.name,
-			machine: w.read_only ? (w.machine?.name ?? null) : othersListed ? 'This machine' : null,
+			// A shared workspace is on several machines, and open at any one's part (sync-service FR-064).
+			parts: w.parts?.map((part) => keyFor(part)),
+			machine: w.parts
+				? null
+				: w.read_only
+					? (w.machine?.name ?? null)
+					: othersListed
+						? 'This machine'
+						: null,
 			count: w.waiting_on_human
 		}));
 	});
@@ -160,11 +168,11 @@
 			event.preventDefault();
 			void copyReference(currentView.target).catch(() => {});
 		} else if (shortcut === 'settings') {
-			// Where there's no app menu, as on Linux, Ctrl+, opens Settings.
+			// Where there's no app menu, as on Linux and Windows, Ctrl+, opens Settings.
 			event.preventDefault();
 			void goto(resolve('/about'));
 		} else if (shortcut === 'close') {
-			// Where there's no app menu, as on Linux, Ctrl+W closes the window,
+			// Where there's no app menu, as on Linux and Windows, Ctrl+W closes the window,
 			// which follows the close behaviour: ask, keep running, or quit
 			// (close-to-menu-bar FR-003, FR-008).
 			event.preventDefault();
@@ -172,7 +180,7 @@
 				.close()
 				.catch(() => {});
 		} else if (shortcut === 'quit') {
-			// Where there's no app menu, as on Linux, Ctrl+Q quits.
+			// Where there's no app menu, as on Linux and Windows, Ctrl+Q quits.
 			event.preventDefault();
 			void api.quitApp().catch(() => {});
 		}

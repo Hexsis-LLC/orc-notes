@@ -540,13 +540,16 @@ const REMOVE: &[&str] = &[
     // SQLite may give a later workspace this one's id.
     "DELETE FROM refusals WHERE workspace_id = ?1",
     // Where it lives here, where this machine last said it lives, and where
-    // its sending machine said it lives, by its global ID (revision 16), and
+    // its sending machine said it lives, by its global ID (revision 16),
+    // which workspaces it's linked to (sync-service FR-054), and
     // what this machine kept of it as it left sync, which holds its text
     // (issue #285).
     "DELETE FROM sync_state WHERE key IN (
         SELECT prefix || gid FROM workspaces,
                (SELECT 'folder:' AS prefix UNION ALL SELECT 'located:' UNION ALL SELECT 'location:'
-                UNION ALL SELECT 'linked_cursor:' UNION ALL SELECT 'left:')
+                UNION ALL SELECT 'linked_cursor:' UNION ALL SELECT 'left:'
+                UNION ALL SELECT 'group:' UNION ALL SELECT 'grouped:'
+                UNION ALL SELECT 'merged-told:')
          WHERE id = ?1 AND gid IS NOT NULL)",
     // Where on each service its link here took it up (round 14 of #268's
     // review, H-A).
@@ -646,8 +649,23 @@ fn locked<T>(dir: &Path, f: impl FnOnce() -> Result<T>) -> Result<T> {
 }
 
 #[cfg(not(unix))]
-fn locked<T>(_dir: &Path, f: impl FnOnce() -> Result<T>) -> Result<T> {
-    f()
+fn locked<T>(dir: &Path, f: impl FnOnce() -> Result<T>) -> Result<T> {
+    let path = dir.join(RECORD_LOCK);
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&path)?;
+    file.lock().map_err(|error| {
+        Error::new(
+            ErrorCode::Io,
+            format!("couldn't lock {}: {error}", path.display()),
+        )
+    })?;
+    let done = f();
+    // Closing the file would release it too, but Windows doesn't say when.
+    let _ = file.unlock();
+    done
 }
 
 fn write(dir: &Path, entries: &[Recorded]) -> Result<()> {

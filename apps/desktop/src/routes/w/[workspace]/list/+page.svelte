@@ -8,9 +8,12 @@
 	import { glyphFor, groupLabels, groupOrder } from '$lib/components/entries/state';
 	import StatusGlyph from '$lib/components/StatusGlyph.svelte';
 	import { getWorkspace } from '$lib/components/workspace/context';
+	import { itemKey } from '$lib/nav/machine';
+	import { placeKey } from '$lib/nav/places';
 	import { setCrumbs, setCurrentTarget } from '$lib/nav/current.svelte';
 	import { chainTo, childrenLineage, type Link } from '$lib/nav/lineage';
 	import { filterFromParams, filterToSearch } from '$lib/nav/filter';
+	import { nameOf } from '$lib/nav/machine';
 
 	const workspace = getWorkspace();
 	let name = $derived(page.params.workspace ?? '');
@@ -29,16 +32,24 @@
 					? (await api.entries(ws, { all: true })).entries.length > 0
 					: false;
 			const needing = listed.entries.filter((e) => e.needs_human && !e.deleted);
-			const notes = await Promise.all(
-				needing.filter((e) => e.has_human_note).map((e) => api.humanNote(ws, e.id))
+			// By place, as a shared workspace's machines repeat short IDs (sync-service FR-064).
+			const leads: Record<string, string> = Object.fromEntries(
+				await Promise.all(
+					needing.map(async (e) => {
+						const its = itemKey(ws, e);
+						const note = e.has_human_note ? (await api.humanNote(its, e.id)).human_note : null;
+						return [placeKey(its, e.id), leadOf(note) ?? 'No human note yet.'] as const;
+					})
+				)
 			);
-			const leads: Record<string, string> = {};
-			for (const e of needing) leads[e.id] = 'No human note yet.';
-			for (const n of notes) leads[n.entry] = leadOf(n.human_note) ?? 'No human note yet.';
 			// Filtered to a parent's children, the lineage runs up from that parent.
 			const parent = page.url.searchParams.get('parent');
 			const links: Record<string, Link> = parent
-				? Object.fromEntries((await api.entries(ws, { all: true })).entries.map((e) => [e.id, e]))
+				? Object.fromEntries(
+						(await api.entries(ws, { all: true })).entries
+							.filter((e) => itemKey(ws, e) === ws)
+							.map((e) => [e.id, e])
+					)
 				: {};
 			return { entries: listed.entries, leads, links, anyDone };
 		},
@@ -55,7 +66,7 @@
 		const chain = chainTo(parent, (id) => links[id]);
 		return chain.length > 0
 			? childrenLineage(name, chain, 'list')
-			: [{ label: name }, { label: 'List' }, { id: parent, label: '' }];
+			: [{ label: nameOf(name) }, { label: 'List' }, { id: parent, label: '' }];
 	});
 
 	let entries = $derived(result.value?.entries ?? []);
@@ -75,6 +86,8 @@
 <FilterBar
 	{filter}
 	path={resolve('/w/[workspace]/list', { workspace: name })}
+	workspace={name}
+	pathOf={(workspace) => resolve('/w/[workspace]/list', { workspace })}
 	sessions={workspace.value?.sessions ?? []}
 	workflows={workspace.value?.workflows ?? []}
 />

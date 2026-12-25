@@ -71,7 +71,7 @@ describe('Given AC-009 session map', () => {
 		});
 
 		it('Then e4 offers its detail too', () => {
-			expect(screen.getByRole('link', { name: "Open e4's detail" }).getAttribute('href')).toBe(
+			expect(screen.getByRole('link', { name: 'Open the detail of e4' }).getAttribute('href')).toBe(
 				'/w/ws/entry/e4'
 			);
 		});

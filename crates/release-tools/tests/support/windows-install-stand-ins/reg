@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# A stand-in for Windows' reg: answers a query for orcnotes:// with what the
+# stand-in installer registered.
+echo "reg $*" >>"$STAND_IN_DIR/calls"
+[ -f "$STAND_IN_DIR/scheme" ] || exit 1
+printf '\r\n%s\r\n    (Default)    REG_SZ    %s\r\n' 'HKEY_CURRENT_USER\Software\Classes\orcnotes\shell\open\command' "$(cat "$STAND_IN_DIR/scheme")"

@@ -111,6 +111,30 @@ mod given_the_repository_skill {
         );
     }
 
+    // On Windows the installer runs only at the restart, so an agent that
+    // ran the CLI again before it would meet the old version, unexplained.
+    #[test]
+    fn then_its_updates_section_says_the_windows_cli_stays_old_until_the_restart() {
+        let section = skill_section("## Updates");
+        assert!(
+            section.contains("On Windows, that restart is what installs it")
+                && section.contains("Restart Orc Notes"),
+            "{section}"
+        );
+    }
+
+    #[test]
+    fn then_its_sync_update_required_row_waits_for_the_restart_on_windows() {
+        let row = SKILL
+            .lines()
+            .find(|line| line.starts_with("| `SYNC_UPDATE_REQUIRED`"))
+            .expect("the skill has the row");
+        assert!(
+            row.contains("on Windows only after the user has pressed **Restart Orc Notes**"),
+            "{row}"
+        );
+    }
+
     // While anything waits on the human, every update ends with its own
     // "Waiting on you" section, built from `orcnotes waiting`
     // (wake-triggers-deadlines FR-026).
@@ -415,18 +439,15 @@ fn top_level_commands() -> Vec<String> {
     commands
 }
 
-/// The codes only a workspace shared between machines gives, which are
+/// The codes only the first build of shared workspaces gives, which is
 /// switched off (`orcnotes_core::sync::SHARING`), so the skill leaves them
 /// out.
-const SHARING_CODES: [&str; 10] = [
-    "WORKSPACE_NOT_LINKED",
-    "WORKSPACE_AMBIGUOUS",
+const SHARING_CODES: [&str; 7] = [
     "SYNC_COPY_STOPPED",
     "SYNC_CONFLICT_PENDING",
     "SYNC_CONFLICT_NOT_FOUND",
     "SYNC_WORKSPACE_STOPPED",
     "WORKSPACE_SHARED_FIRST",
-    "SESSION_ON_OTHER_MACHINE",
     "SYNC_LINKED_UNSENT",
     "MACHINE_UPDATE_REQUIRED",
 ];

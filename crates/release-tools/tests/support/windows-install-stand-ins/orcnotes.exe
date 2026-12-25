@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# A stand-in for the installed CLI, whose database is a list of titles.
+db=$APPDATA/com.hexsis.orcnotes/orcnotes.db
+# As the real one, it takes --workspace only outside a repository.
+case " $* " in
+  *" --workspace "*) ! git rev-parse --git-dir >/dev/null 2>&1 || exit 1 ;;
+esac
+case "$1 ${2:-}" in
+  "--version ") printf 'orcnotes %s\r\n' "$STAND_IN_VERSION" ;;
+  "init "*) mkdir -p "$(dirname "$db")" && : >"$db" ;;
+  "entry add") echo "$3" >>"$db" ;;
+  "entry edit")
+    echo $$ >"$STAND_IN_DIR/running"
+    cat >>"$db"
+    ;;
+  "entry list" | "entry show") cat "$db" ;;
+esac

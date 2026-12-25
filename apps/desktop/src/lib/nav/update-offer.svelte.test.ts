@@ -90,6 +90,33 @@ describe('Given 0.5.2 installed and waiting for a restart', () => {
 	});
 });
 
+// Windows checks and updates as macOS does (windows-updater FR-001, FR-002).
+describe('Given Windows and the last check found 0.5.2', () => {
+	it('When nothing is downloaded, then the sidebar offers 0.5.2', async () => {
+		mockBackend({
+			update_status: () => ({
+				...status({ state: 'newer', version: '0.5.2' }),
+				delivery: 'installer'
+			})
+		});
+		await start();
+
+		expect(offer.version).toBe('0.5.2');
+	});
+
+	it('When 0.5.2 is downloaded and waits for the restart, then the sidebar offers no update', async () => {
+		mockBackend({
+			update_status: () => ({
+				...status({ state: 'newer', version: '0.5.2' }, { state: 'downloaded', version: '0.5.2' }),
+				delivery: 'installer'
+			})
+		});
+		await start();
+
+		expect(offer.version).toBeNull();
+	});
+});
+
 describe('Given this version the newest when the sidebar first read it', () => {
 	let backend: Backend;
 

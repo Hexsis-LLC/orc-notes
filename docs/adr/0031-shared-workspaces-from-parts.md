@@ -4,6 +4,8 @@ status: accepted
 
 # Share a workspace as a group of parts, each written by one machine
 
+> Amended on 2026-12-25: a smaller first version ships in 0.8.0 ([decision](../product-decisions.md#ship-linking-first-in-a-smaller-form-in-080)), before the first build's code is deleted. "What a group is" below records how the machines agree on one.
+
 > Amended on 2026-12-23: "Evidence, and its limits" below says a machine restored from an old backup needs its own fix. The owner chose one that names the way back instead of recovering by itself ([decision](../product-decisions.md#name-the-way-back-for-a-machine-restored-from-a-backup)): the sync service still refuses the machine's next write, and `orcnotes sync now` and the app then say to remove the machine there, add it again, and connect it.
 
 The first build of shared workspaces ([ADR 0027](0027-shared-workspaces.md), [ADR 0028](0028-two-way-replay.md)) put a linked workspace in every linking machine's own database and had each of them write it. It reached `main`, never a release, with 19 open bugs. Nearly all had one of four causes:
@@ -39,13 +41,41 @@ How workspace instructions, the idle-after rule, and workspace friction policies
 
 The costs, which the owner accepted: new entry IDs on a takeover, workflows that can drift apart, and an entry that can be finished while its blocker has just been reopened on another machine.
 
+## What a group is
+
+A group has no ID, so machines never have to agree on one. Each part keeps its own **membership**: the workspaces it linked to, by global ID, and the links from other parts that it ended by unlinking. A group is every part connected by a link that stands, worked out whenever it's read (`orcnotes_core::sync::group`, `orcnotes::group`).
+
+- Only a part's own machine writes its membership, so rule 1 holds, and the result is the same in whatever order the parts arrive (rule 3).
+- A machine that links names every member it knows, so the others stay together when one leaves.
+- Each link has its part's count of changes, never a clock's time. Unlinking ends each link it has seen up to that count, and a later link stands again.
+- `workspace link` refuses to give one machine two parts of a group, as a second clone of the repository would. A Git worktree uses its main checkout's workspace, so it needs none.
+- A workspace this machine recorded as deleted is no member. What it ended by unlinking went with it, so a link another part made to it would otherwise stand again.
+- A membership is one value in `sync_state`, so linking needs no schema step. A new schema version would make a 0.7.0 machine refuse every snapshot from an updated one, whether or not it's linked.
+
+The alternative was an ID that the first link makes and the others take. It was rejected because two machines that link at the same time make two IDs, which then need a rule that merges them.
+
+In a joined list, an entry or session is its machine and its short ID. It's written as its machine-qualified reference, such as `orcnotes://mac@repo/entry/e1` ([ADR 0003](0003-references-and-ids.md)), which opens it on every machine, so no new syntax is needed.
+
+## How a link travels, and how joined reads work
+
+A machine sends its membership whole, with its workspace's Git remote, as the operation `workspace.group`. It records one whenever what it holds differs from what it last recorded, so no path that writes has to remember to, and a later one replaces an earlier one. A machine older than 0.8.0 stops its catch-up at the first one, as at any operation it can't read, and goes on from there once it's updated; what it writes still goes out. The service stores and relays it like any other, once it has the new release itself.
+
+A joined read runs the ordinary read in this machine's own database and then in each other member's read-only copy, and puts the results together: there's no joined database to keep up to date. Each result keeps its part, so it's shown with its machine, its reference, and how old the part is. A part that can't be read is left out with a notice, so one bad copy never hides the rest. No speed was set for it: a read costs one more read-only open per machine.
+
+## How duplicates are merged
+
+Two linked projects can hold the same work twice. An agent, never Orc Notes, says which entries are the same (sync-service FR-065).
+
+- **A merge is a mark** in the membership of the part whose machine made it: the duplicate and the kept entry by global ID, the version the duplicate had, why, and when. The membership already travels whole as `workspace.group`, so a merge and its undoing need no new kind of operation, and rule 1 holds. A mark that's undone stays, with why.
+- **What a list shows is worked out from every part's marks** whenever it's read (`orcnotes::merged`), and comes out the same in whatever order they arrive. A mark counts while both entries are in linked parts and neither is deleted. When several parts mark one duplicate, the mark that saw its latest version counts, then the earliest written. A duplicate that has changed since and isn't finished shows again. Chains lead to the last entry; entries merged into each other in a circle all show. So no order of merges, and no machine being offline, can hide work.
+- **Adopting is one operation**, `entry.adopt`, for every entry the command names. Built from the operations that exist, one adopted entry would be several: an add, its checklist, its links, its deadline. A machine that received only some of them would show half an entry, and adopting a whole project would count as hundreds of writes against the checkpoint cadence. As one operation it's applied whole or not at all. The marks on the originals go with the membership.
+
+Finding duplicates by their titles was rejected: the owner doesn't want the platform to decide ([decision](../product-decisions.md#ship-linking-first-in-a-smaller-form-in-080)). Moving the original was rejected because it would give a row a second writer.
+
 ## Left open for the builders
 
-Each is settled in the pull request that builds it, and recorded here:
+It is settled in the pull request that builds it, and recorded here:
 
-- how the machines agree on a group's ID, such as when two of them link at the same time;
-- how joined reads work, and how fast they must be;
-- how a reference or a short ID shows its machine in a joined list;
 - how the service takes a delete from any member while it still answers a 0.6.0 machine and runs no rule ([ADR 0017](0017-sync-service-stores-and-relays.md)).
 
 ## Considered Options
