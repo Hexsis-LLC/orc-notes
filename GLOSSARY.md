@@ -245,7 +245,7 @@ Sending everything a **Machine** queued and fetching the other machines' **Opera
 _Avoid_: Force sync, refresh (for sync)
 
 **Erased operation**:
-An **Operation** kept as its IDs and sequence numbers, with its content erased, when its **Workspace** is deleted, so every **Machine**'s and the **Sync service**'s sequence still has no gap. Every machine applies one as nothing. An operation that changed the machine's global rows is kept scrubbed instead: it keeps that change, and of the acting **Session** only its ID and name.
+An **Operation** kept as its IDs and sequence numbers, with its content erased, when its **Workspace** is deleted, so every **Machine**'s and the **Sync service**'s sequence still has no gap, or when a newer full copy replaces it while its place is still needed, as where another machine's reading stopped. Every machine applies one as nothing. An operation that changed the machine's global rows is kept scrubbed instead: it keeps that change, and of the acting **Session** only its ID and name.
 _Avoid_: Placeholder, stub, redacted operation
 
 **Tombstone**:
