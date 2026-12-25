@@ -117,13 +117,13 @@ fn given_a_dry_runs_build_when_attaching_then_it_refuses_uploading_nothing() {
 }
 
 #[test]
-fn given_an_unsigned_build_when_attaching_then_it_refuses_naming_sign_macos() {
+fn given_an_unsigned_build_when_attaching_then_it_refuses_naming_sign_updates() {
     let sandbox = built(false);
     std::fs::remove_file(sandbox.path().join(format!("out/{ARCHIVE}.sig"))).unwrap();
     let result = attach(&sandbox);
     assert!(
         !result.success
-            && result.stderr.contains("scripts/release/sign-macos.sh")
+            && result.stderr.contains("scripts/release/sign-updates.sh")
             && !sandbox.calls().contains("gh release upload"),
         "{}",
         result.stderr

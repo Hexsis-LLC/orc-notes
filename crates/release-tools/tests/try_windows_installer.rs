@@ -73,6 +73,34 @@ mod given_a_github_actions_runner {
         assert_failed(&result, "after the second install the entry");
     }
 
+    // Agents run the CLI at any moment (windows-updater FR-004).
+    #[test]
+    fn when_the_second_install_ends_a_running_cli_then_it_fails_saying_so() {
+        let result = check(
+            &Sandbox::new(),
+            &[("STAND_IN_FAULT", "second-install-ends-the-cli")],
+        );
+        assert_failed(&result, "ended the orcnotes.exe that was running");
+    }
+
+    #[test]
+    fn when_the_second_install_moves_no_cli_aside_then_it_fails_as_it_checked_nothing() {
+        let result = check(
+            &Sandbox::new(),
+            &[("STAND_IN_FAULT", "second-install-moves-nothing")],
+        );
+        assert_failed(&result, "moved no orcnotes.exe aside");
+    }
+
+    #[test]
+    fn when_the_uninstall_leaves_the_moved_cli_then_it_fails_naming_it() {
+        let result = check(
+            &Sandbox::new(),
+            &[("STAND_IN_FAULT", "uninstall-leaves-the-moved-cli")],
+        );
+        assert_failed(&result, "orcnotes.exe.old1");
+    }
+
     #[test]
     fn when_the_uninstall_leaves_the_programs_then_it_fails_naming_them() {
         let result = check(
@@ -137,6 +165,7 @@ fn check(sandbox: &Sandbox, env: &[(&str, &str)]) -> Run {
         .env("APPDATA", sandbox.path().join("roaming"))
         .env("GITHUB_ACTIONS", "true")
         .env("STAND_IN_VERSION", "9.8.7")
+        .env("TRY_START_SECONDS", "1")
         .env("TRY_UNINSTALL_SECONDS", "1");
     for (name, value) in env {
         command.env(name, value);

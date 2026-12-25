@@ -6,6 +6,8 @@
 #
 #   scripts/release/dry-run.sh
 #
+# It builds nothing for Windows, so its latest.json has no Windows entry.
+#
 # It needs no key, token, or login, publishes nothing, never opens the app,
 # and never reads the owner's updater key. The throwaway key lives in a
 # temporary folder that is deleted on the way out. The release's files stay
@@ -44,7 +46,7 @@ env -u TAURI_SIGNING_PRIVATE_KEY -u TAURI_SIGNING_PRIVATE_KEY_PASSWORD \
   RELEASE_PUBLIC_KEY_FILE="$key.pub" \
   ORCNOTES_UPDATER_KEY_FILE="$key" \
   ORCNOTES_UPDATER_KEY_PASSWORD_FILE="$key.password" \
-  scripts/release/sign-macos.sh "$out"
+  scripts/release/sign-updates.sh "$out"
 
 scripts/release/try-cask.sh "$out"
 echo "Dry run passed: nothing was published, and the release's files but the archive are in $out."

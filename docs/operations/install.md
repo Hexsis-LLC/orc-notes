@@ -229,7 +229,15 @@ Closing the window quits Orc Notes, because there's no tray icon to bring it bac
 
 ### Updates
 
-The app doesn't update itself and never checks for updates. Download the newest installer and run it over the installed copy: it updates the app and the CLI together and keeps your data. Settings' **Download installer** opens the same download, and `orcnotes update` refuses with `UPDATES_FROM_INSTALLER` and gives its link.
+0.8.0 has no updater. To move on from it, download the [newest installer](https://github.com/Hexsis-LLC/orc-notes/releases/latest/download/orc-notes_x64-setup.exe) and run it over the installed copy, once: it updates the app and the CLI together and keeps your data. Close your agents' terminals first: the installer runs 0.8.0's uninstaller, which can't remove an `orcnotes.exe` that's running.
+
+Every later version updates itself:
+
+- The app checks for a newer release at most once a day. Settings has the switch that turns update checks off.
+- In Settings, **Update app** downloads the release and checks its signature. **Restart Orc Notes** then installs it, with the CLI, and opens the app again.
+- `orcnotes update` hands the update to the app.
+
+You don't need to stop your agents for that: a command that's running carries on. If another program holds `orcnotes.exe` or the app open for 30 seconds, the installer changes nothing and says so. Close the programs that use Orc Notes, open it again, and try again.
 
 ### Remove
 

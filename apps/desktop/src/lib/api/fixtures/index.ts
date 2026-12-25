@@ -317,14 +317,6 @@ const linuxUpdates = {
 	reason: "Orc Notes updates with your system's package manager, so the app checks for nothing."
 };
 
-const windowsUpdates = {
-	enabled: false,
-	delivery: 'installer' as const,
-	installer_url:
-		'https://github.com/Hexsis-LLC/orc-notes/releases/latest/download/orc-notes_x64-setup.exe',
-	reason: "Orc Notes doesn't check for updates on Windows: running the newest installer updates it."
-};
-
 /** The CLI on PATH, or on Windows beside the app, as its installer leaves it. */
 const fixtureCli = () => ({
 	found: true,
@@ -339,7 +331,6 @@ const updateStatus = () => ({
 	enabled: true,
 	delivery: 'app_updater' as UpdateDelivery,
 	package_update_commands: [] as string[],
-	installer_url: null as string | null,
 	reason: updateSettings.check_for_updates
 		? null
 		: 'Update checks are off. Turn on Check for updates automatically, or run `orcnotes update checks on`.',
@@ -354,7 +345,7 @@ const updateStatus = () => ({
 	install: { state: 'idle' as const },
 	checking: false,
 	...(fixturePlatform === 'linux' ? linuxUpdates : {}),
-	...(fixturePlatform === 'windows' ? windowsUpdates : {})
+	...(fixturePlatform === 'windows' ? { delivery: 'installer' as const } : {})
 });
 
 class Refusal {

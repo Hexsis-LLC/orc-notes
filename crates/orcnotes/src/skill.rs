@@ -162,7 +162,7 @@ pub fn ensure_installed_cli() -> Result<()> {
     }
     if updates::DELIVERY == Delivery::Installer {
         let running = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("this orcnotes"));
-        let installed = is_beside_installed_app(&running);
+        let installed = app_beside(&running).is_some();
         return Err(not_installed_on_windows(
             &running,
             installed,
@@ -190,13 +190,13 @@ pub fn ensure_installed_cli() -> Result<()> {
 /// uninstaller, which a build folder has no copy of.
 const INSTALLED_BESIDE: [&str; 2] = ["orcnotes-desktop.exe", "uninstall.exe"];
 
-/// Whether `exe` is the CLI the Windows installer put beside the app.
-fn is_beside_installed_app(exe: &Path) -> bool {
-    exe.parent().is_some_and(|folder| {
-        INSTALLED_BESIDE
-            .iter()
-            .all(|name| folder.join(name).is_file())
-    })
+/// The app the Windows installer put beside the CLI at `exe`, when it did.
+pub(crate) fn app_beside(exe: &Path) -> Option<PathBuf> {
+    let folder = exe.parent()?;
+    INSTALLED_BESIDE
+        .iter()
+        .all(|name| folder.join(name).is_file())
+        .then(|| folder.join(INSTALLED_BESIDE[0]))
 }
 
 /// `NOT_INSTALLED_CLI` on Windows, for the CLI at `running` while PATH finds
@@ -642,14 +642,14 @@ mod not_installed_on_windows {
 }
 
 #[cfg(test)]
-mod is_beside_installed_app {
+mod app_beside {
     /// Whether the CLI counts as installed in a folder that holds `files`.
     fn act(files: &[&str]) -> bool {
         let folder = tempfile::tempdir().unwrap();
         for name in files {
             std::fs::write(folder.path().join(name), "").unwrap();
         }
-        super::is_beside_installed_app(&folder.path().join("orcnotes.exe"))
+        super::app_beside(&folder.path().join("orcnotes.exe")).is_some()
     }
 
     #[test]

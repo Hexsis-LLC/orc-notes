@@ -111,6 +111,30 @@ mod given_the_repository_skill {
         );
     }
 
+    // On Windows the installer runs only at the restart, so an agent that
+    // ran the CLI again before it would meet the old version, unexplained.
+    #[test]
+    fn then_its_updates_section_says_the_windows_cli_stays_old_until_the_restart() {
+        let section = skill_section("## Updates");
+        assert!(
+            section.contains("On Windows, that restart is what installs it")
+                && section.contains("Restart Orc Notes"),
+            "{section}"
+        );
+    }
+
+    #[test]
+    fn then_its_sync_update_required_row_waits_for_the_restart_on_windows() {
+        let row = SKILL
+            .lines()
+            .find(|line| line.starts_with("| `SYNC_UPDATE_REQUIRED`"))
+            .expect("the skill has the row");
+        assert!(
+            row.contains("on Windows only after the user has pressed **Restart Orc Notes**"),
+            "{row}"
+        );
+    }
+
     // While anything waits on the human, every update ends with its own
     // "Waiting on you" section, built from `orcnotes waiting`
     // (wake-triggers-deadlines FR-026).

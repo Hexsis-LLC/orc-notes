@@ -1,5 +1,6 @@
-//! scripts/release/sign-macos.sh signs the Mac build's update and writes the
-//! files that depend on the signature (release-homebrew FR-009, NFR-007). The
+//! scripts/release/sign-updates.sh signs the Mac's and the Windows build's
+//! updates together and writes the files that depend on the signatures
+//! (release-homebrew FR-009, NFR-007; windows-updater FR-005). The
 //! updater's private key and password come from the workflow's secrets or the
 //! owner's files, never from a key left in the shell; only the signer gets
 //! them, and nothing prints them. Stand-ins for `cargo` and `pnpm` sign and
@@ -7,6 +8,7 @@
 
 mod support;
 
+use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use support::{Run, Sandbox, git, run, script};
 
@@ -14,8 +16,10 @@ const STAND_INS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/buil
 const KEY: &str = "THE-PRIVATE-KEY";
 const PASSWORD: &str = "THE-PASSWORD";
 const ASSET: &str = "Orc.Notes_0.3.0_universal.app.tar.gz";
+const INSTALLER: &str = "orc-notes_x64-setup.exe";
+const WINDOWS_SUMS: &str = "SHA256SUMS-windows-x86_64";
 
-/// A checkout holding a build of 0.3.0, and the owner's key files in the
+/// A checkout holding both builds of 0.3.0, and the owner's key files in the
 /// sandbox's home.
 fn built(dry_run: bool) -> Sandbox {
     let sandbox = Sandbox::new();
@@ -23,12 +27,19 @@ fn built(dry_run: bool) -> Sandbox {
     git(&repo(&sandbox), &["init", "-q", "-b", "main"]);
     sandbox.answer("repo/packaging/updater/update-key.pub", "THE-PUBLIC-KEY");
     sandbox.answer(&format!("repo/target/out/{ASSET}"), "archive");
+    sandbox.answer(&format!("repo/target/windows/{INSTALLER}"), "installer");
     sandbox.answer(
-        "repo/target/out/build-info",
-        &format!(
-            "platform=macos-universal\nversion=0.3.0\ncommit=1\nclean=true\ndry_run={dry_run}\n"
-        ),
+        &format!("repo/target/windows/{WINDOWS_SUMS}"),
+        &format!("0000  {INSTALLER}\n"),
     );
+    for (folder, platform) in [("out", "macos-universal"), ("windows", "windows-x86_64")] {
+        sandbox.answer(
+            &format!("repo/target/{folder}/build-info"),
+            &format!(
+                "platform={platform}\nversion=0.3.0\ncommit=1\nclean=true\ndry_run={dry_run}\n"
+            ),
+        );
+    }
     sandbox.answer("home/.orcnotes-release/updater.key", KEY);
     sandbox.answer("home/.orcnotes-release/updater.key.password", PASSWORD);
     sandbox
@@ -42,8 +53,17 @@ fn out(sandbox: &Sandbox) -> PathBuf {
     repo(sandbox).join("target/out")
 }
 
+fn windows(sandbox: &Sandbox) -> PathBuf {
+    repo(sandbox).join("target/windows")
+}
+
+/// Signs both builds.
 fn sign(sandbox: &Sandbox, env: &[(&str, &str)]) -> Run {
-    let mut command = sandbox.command(&script("sign-macos.sh"), &["target/out"]);
+    sign_builds(sandbox, &["target/out", "target/windows"], env)
+}
+
+fn sign_builds(sandbox: &Sandbox, builds: &[&str], env: &[(&str, &str)]) -> Run {
+    let mut command = sandbox.command(&script("sign-updates.sh"), builds);
     command.current_dir(repo(sandbox)).env(
         "PATH",
         format!("{STAND_INS}:{}", std::env::var("PATH").unwrap()),
@@ -63,6 +83,13 @@ fn signer(sandbox: &Sandbox) -> String {
 fn shows_no_secret(result: &Run) -> bool {
     let all = format!("{}{}", result.stdout, result.stderr);
     !all.contains(KEY) && !all.contains(PASSWORD)
+}
+
+fn sha256(bytes: &str) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 /// Every file under `folder` holding the key or its password.
@@ -114,6 +141,34 @@ mod given_a_release_build_and_the_owners_key_files {
         }
 
         #[test]
+        fn then_the_windows_checksum_file_lists_the_installer_and_its_signature() {
+            let (sandbox, _) = act();
+            let sums = std::fs::read_to_string(windows(&sandbox).join(WINDOWS_SUMS)).unwrap();
+            assert_eq!(
+                sums,
+                format!(
+                    "{}  {INSTALLER}\n{}  {INSTALLER}.sig\n",
+                    sha256("installer"),
+                    sha256("signature\n")
+                )
+            );
+        }
+
+        #[test]
+        fn then_the_manifest_gets_each_platforms_file_and_signature() {
+            let (sandbox, _) = act();
+            let manifest = std::fs::read_to_string(out(&sandbox).join("latest.json")).unwrap();
+            let downloads = "https://github.com/Hexsis-LLC/orc-notes/releases/download/v0.3.0";
+            for argument in [
+                format!("--url {downloads}/{ASSET} --signature-file "),
+                format!("/{ASSET}.sig --windows-url {downloads}/{INSTALLER} "),
+                format!("/{INSTALLER}.sig --notes-file "),
+            ] {
+                assert!(manifest.contains(&argument), "{argument}\n{manifest}");
+            }
+        }
+
+        #[test]
         fn then_the_signer_gets_the_key_and_password_only_in_its_environment() {
             let (sandbox, _) = act();
             let seen = signer(&sandbox);
@@ -122,17 +177,24 @@ mod given_a_release_build_and_the_owners_key_files {
                     && seen.contains(&format!("TAURI_SIGNING_PRIVATE_KEY_PASSWORD={PASSWORD}\n")),
                 "{seen}"
             );
-            let arguments = seen.split("args: ").nth(1).unwrap();
+            let arguments: Vec<&str> = seen
+                .lines()
+                .filter(|line| line.starts_with("args: "))
+                .collect();
+            assert_eq!(arguments.len(), 2, "one for each update: {seen}");
             assert!(
-                !arguments.contains(KEY) && !arguments.contains(PASSWORD),
-                "{arguments}"
+                arguments
+                    .iter()
+                    .all(|line| !line.contains(KEY) && !line.contains(PASSWORD)),
+                "{arguments:?}"
             );
         }
 
         #[test]
-        fn then_the_signature_is_bound_to_the_version() {
+        fn then_each_signature_is_bound_to_the_version() {
             let (sandbox, _) = act();
-            assert!(signer(&sandbox).contains("--app-version 0.3.0"));
+            let bound = signer(&sandbox).matches("--app-version 0.3.0").count();
+            assert_eq!(bound, 2);
         }
 
         #[test]
@@ -143,17 +205,69 @@ mod given_a_release_build_and_the_owners_key_files {
     }
 
     #[test]
-    fn when_the_signature_doesnt_verify_then_it_refuses_leaving_nothing_to_publish() {
+    fn when_either_signature_doesnt_verify_then_it_refuses_leaving_nothing_to_publish() {
+        for update in [ASSET, INSTALLER] {
+            let sandbox = built(false);
+            sandbox.answer("bad-signature", update);
+            let result = sign(&sandbox, &[]);
+            assert!(
+                !result.success
+                    && result.stderr.contains(&format!("{update} isn't signed"))
+                    && result.stderr.contains("packaging/updater/update-key.pub"),
+                "{}",
+                result.stderr
+            );
+            assert!(!out(&sandbox).join(format!("{ASSET}.sig")).exists());
+            assert!(!windows(&sandbox).join(format!("{INSTALLER}.sig")).exists());
+            assert!(!out(&sandbox).join("latest.json").exists());
+        }
+    }
+
+    #[test]
+    fn when_the_windows_build_isnt_named_then_it_refuses_before_signing_saying_how_to_get_it() {
         let sandbox = built(false);
-        sandbox.answer("bad-signature", "");
-        let result = sign(&sandbox, &[]);
+        let result = sign_builds(&sandbox, &["target/out"], &[]);
         assert!(
-            !result.success && result.stderr.contains("packaging/updater/update-key.pub"),
+            !result.success
+                && result.stderr.contains("the Windows build isn't named")
+                && result.stderr.contains("`scripts/release/build-windows.sh`"),
             "{}",
             result.stderr
         );
-        assert!(!out(&sandbox).join(format!("{ASSET}.sig")).exists());
-        assert!(!out(&sandbox).join("latest.json").exists());
+        assert!(signer(&sandbox).is_empty());
+    }
+
+    #[test]
+    fn when_the_windows_build_isnt_there_then_it_refuses_before_signing_saying_how_to_get_it() {
+        let sandbox = built(false);
+        let result = sign_builds(&sandbox, &["target/out", "target/nowhere"], &[]);
+        assert!(
+            !result.success
+                && result.stderr.contains("target/nowhere isn't a folder")
+                && result.stderr.contains("`scripts/release/build-windows.sh`"),
+            "{}",
+            result.stderr
+        );
+        assert!(signer(&sandbox).is_empty());
+    }
+
+    #[test]
+    fn when_the_two_builds_are_of_different_commits_then_it_refuses_before_signing() {
+        let sandbox = built(false);
+        sandbox.answer(
+            "repo/target/windows/build-info",
+            "platform=windows-x86_64\nversion=0.3.0\ncommit=2\nclean=true\ndry_run=false\n",
+        );
+        let result = sign(&sandbox, &[]);
+        assert!(
+            !result.success
+                && result
+                    .stderr
+                    .contains("aren't builds of one release: commit"),
+            "{}",
+            result.stderr
+        );
+        assert!(signer(&sandbox).is_empty());
     }
 
     #[test]
@@ -283,12 +397,34 @@ mod given_the_key_in_the_workflows_secrets {
     }
 }
 
-#[test]
-fn given_a_dry_runs_build_when_signing_with_a_throwaway_key_then_it_signs() {
-    let sandbox = built(true);
-    sandbox.answer("repo/throwaway.pub", "a throwaway key");
-    let result = sign(&sandbox, &[("RELEASE_PUBLIC_KEY_FILE", "throwaway.pub")]);
-    assert!(result.success, "{}", result.stderr);
+mod given_a_dry_runs_builds_and_a_throwaway_key {
+    use super::*;
+
+    fn act(builds: &[&str]) -> (Sandbox, Run) {
+        let sandbox = built(true);
+        sandbox.answer("repo/throwaway.pub", "a throwaway key");
+        let result = sign_builds(
+            &sandbox,
+            builds,
+            &[("RELEASE_PUBLIC_KEY_FILE", "throwaway.pub")],
+        );
+        (sandbox, result)
+    }
+
+    #[test]
+    fn when_signing_both_then_it_signs() {
+        let (_, result) = act(&["target/out", "target/windows"]);
+        assert!(result.success, "{}", result.stderr);
+    }
+
+    // The Mac's local dry run has no Windows build.
+    #[test]
+    fn when_signing_only_the_macs_then_the_manifest_has_no_windows_entry() {
+        let (sandbox, result) = act(&["target/out"]);
+        assert!(result.success, "{}", result.stderr);
+        let manifest = std::fs::read_to_string(out(&sandbox).join("latest.json")).unwrap();
+        assert!(!manifest.contains("--windows"), "{manifest}");
+    }
 }
 
 // Every installed app accepts what the updater's key signs.

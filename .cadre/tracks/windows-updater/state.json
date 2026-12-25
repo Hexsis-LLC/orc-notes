@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 2,
+  "trackId": "windows-updater",
+  "title": "Update Orc Notes from the app on Windows",
+  "type": "feature",
+  "status": "ready_for_review",
+  "checkpoint": "ready_for_review",
+  "revision": 1,
+  "dependencies": [],
+  "commits": {
+    "spec": "op:track-3e6dc8d568d49315a11aeeccc6cfd18e",
+    "plan": "op:track-3e6dc8d568d49315a11aeeccc6cfd18e",
+    "design": null,
+    "dependencyContext": "op:track-3e6dc8d568d49315a11aeeccc6cfd18e"
+  },
+  "artifactProgress": [],
+  "operation": null,
+  "lastExecution": {
+    "executionId": "2026-12-25T06-34-29-977Z",
+    "journal": "executions/execution-2026-12-25T06-34-29-977Z.json",
+    "decisionAuthority": {
+      "policyVersion": 1,
+      "policy": "ask",
+      "originExecutionId": "2026-12-25T06-34-29-977Z",
+      "authorizedAt": "2026-12-25T06:34:29.977Z",
+      "authorization": "Explicit implementation invocation",
+      "baseline": "2209fbfeb76ba2775788582dc11db53db4032a984ac80d242aa7a4f666b8b607"
+    },
+    "approvalMode": "track",
+    "approvalPolicyVersion": 2,
+    "planRevision": 1,
+    "graphDigest": "aa192aa6e63751fdae5781a9dde47f66b8e7c87b0951bdaf7074eb794c4f29eb",
+    "headCommit": "fdcd75bf2d5bbe843f2bec9f236a98480a198efc",
+    "completedAt": "2026-12-25T08:25:24.822Z"
+  },
+  "reviewCycles": [],
+  "history": [
+    {
+      "action": "track",
+      "commit": "op:track-3e6dc8d568d49315a11aeeccc6cfd18e"
+    },
+    {
+      "action": "implement",
+      "commit": "op:implement-69c9538ec9d7fdfa4233cb9421fc73a9"
+    }
+  ],
+  "design": {
+    "required": false,
+    "rationale": "The orchestrator asked for the design in the spec. The change follows the macOS updater and the Windows installer already on main, and the spec's Approach section covers the interfaces, the failure handling, and the rejected choices.",
+    "revision": 0
+  }
+}

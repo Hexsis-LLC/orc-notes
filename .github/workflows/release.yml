@@ -9,8 +9,8 @@
 # - macOS, Linux, and Windows build side by side, and hand over their files
 #   as workflow artifacts;
 # - sign and attach waits until an owner of the organisation approves it on
-#   GitHub, then signs the Mac's update and attaches every platform's files to
-#   the draft. It never publishes: scripts/release/publish-release.sh does,
+#   GitHub, then signs the Mac's and the Windows update and attaches every
+#   platform's files to the draft. It never publishes: scripts/release/publish-release.sh does,
 #   from the terminal.
 #
 # What holds the updater's key: only `sign and attach`, in the protected
@@ -261,14 +261,14 @@ jobs:
         name: Make release-tools executable
         run: chmod +x target/tools/release-tools
 
-      - name: Sign the Mac's update
+      - name: Sign the Mac's and the Windows update
         env:
           ORCNOTES_UPDATER_KEY: ${{ secrets.ORCNOTES_UPDATER_KEY }}
           ORCNOTES_UPDATER_KEY_PASSWORD: ${{ secrets.ORCNOTES_UPDATER_KEY_PASSWORD }}
-        run: scripts/release/sign-macos.sh target/release-bundle
+        run: scripts/release/sign-updates.sh target/release-bundle target/release-bundle-windows
 
-      # The Mac's files go last: signing again changes them, and a rerun
-      # leaves the others as they are.
+      # The Linux files go first: signing again changes the others, and a
+      # rerun leaves these as they are.
       - name: Attach every platform's files to the draft
         env:
           GH_TOKEN: ${{ github.token }}
@@ -302,12 +302,12 @@ jobs:
 
       # As `sign and attach` signs, with a key made here that signs nothing
       # else.
-      - name: Sign the Mac's update with a throwaway key
+      - name: Sign the Mac's and the Windows update with a throwaway key
         run: |
           "$RELEASE_TAURI" signer generate --ci --password throwaway --write-keys target/throwaway.key >/dev/null
           ORCNOTES_UPDATER_KEY=$(cat target/throwaway.key) ORCNOTES_UPDATER_KEY_PASSWORD=throwaway \
             RELEASE_PUBLIC_KEY_FILE=target/throwaway.key.pub \
-            scripts/release/sign-macos.sh target/release-bundle
+            scripts/release/sign-updates.sh target/release-bundle target/release-bundle-windows
 
       # The checks `sign and attach` makes before it uploads, but for those
       # that need the tag and its draft.

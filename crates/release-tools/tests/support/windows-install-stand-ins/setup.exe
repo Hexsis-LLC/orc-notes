@@ -8,6 +8,14 @@ if [ -d "$folder" ] && [ "${STAND_IN_FAULT:-}" = second-install-deletes-data ]; 
   : >"$APPDATA/com.hexsis.orcnotes/orcnotes.db"
 fi
 mkdir -p "$folder"
+# As the installer's hook does with a program that runs.
+if [ -f "$folder/orcnotes.exe" ]; then
+  case "${STAND_IN_FAULT:-}" in
+    second-install-ends-the-cli) kill "$(cat "$STAND_IN_DIR/running")" ;;
+    second-install-moves-nothing) rm "$folder/orcnotes.exe" ;;
+  esac
+  [ ! -f "$folder/orcnotes.exe" ] || mv "$folder/orcnotes.exe" "$folder/orcnotes.exe.old1"
+fi
 cp "$stand_ins/orcnotes.exe" "$stand_ins/uninstall.exe" "$folder/"
 [ "${STAND_IN_FAULT:-}" = no-app ] || : >"$folder/orcnotes-desktop.exe"
 [ "${STAND_IN_FAULT:-}" = no-scheme ] \

@@ -30,6 +30,8 @@ status: accepted
 
 > Amended on 2026-12-25: the release also carries the Windows installer and `SHA256SUMS-windows-x86_64`, and `--publish` refuses a draft without them. `latest.json` still lists only macOS ([decision](../product-decisions.md#release-orc-notes-for-windows-alongside-macos-and-linux), [ADR 0032](0032-windows-release.md)).
 
+> Amended on 2026-12-25: `latest.json` gains `windows-x86_64`, with the installer and its signature. Its four `darwin` entries don't change. `sign-macos.sh` is now `sign-updates.sh`, which signs both updates in the same job, and also writes `orc-notes_x64-setup.exe.sig` and its digest in `SHA256SUMS-windows-x86_64`. By hand, the Windows build must be there before anything is signed ([decision](../product-decisions.md#update-orc-notes-from-the-app-on-windows), [ADR 0032](0032-windows-release.md#updates)).
+
 Orc Notes ships as one bundle at one version (the desktop app, the `orcnotes` CLI inside it, and the skill), installed only through the Homebrew cask `orc-notes` in `Hexsis-LLC/homebrew-tap`, and updated by the app's Tauri updater from GitHub Releases. Releases are unsigned for now ([decision](../product-decisions.md#release-orc-notes-unsigned-through-our-own-homebrew-tap)). This ADR records how the release is built and published, which is hard to change once installed apps depend on it: the updater's manifest address, its platform keys, and its signing key are fixed in every copy people have. [operations/release.md](../operations/release.md) is the runbook.
 
 ## The build

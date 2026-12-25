@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "operationId": "track-3e6dc8d568d49315a11aeeccc6cfd18e",
+  "kind": "track",
+  "status": "completed",
+  "approvalDigest": "0564784eec534be41f22a5271a5f436e09806ce666119327a09e20254db549d3",
+  "baseCommit": "81f910852e2ab547a6fc24ee3fb46fb186c1b0f5",
+  "artifacts": [
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "ebe87b33e65a413fdc1d7a06f4f10ca545affff1747ed314c12fa964b4867bfa"
+    },
+    {
+      "path": ".cadre/tracks/windows-updater/dependency-context.json",
+      "sha256": "c5675a990e595a5ba7165fad3376a47037a7b9753f5aa82943278197e9f803d1"
+    },
+    {
+      "path": ".cadre/tracks/windows-updater/learning.md",
+      "sha256": "dc444252d374969339a1ada9aa76163ad823b80a24bb4ad488d8ccabbbe7699b"
+    },
+    {
+      "path": ".cadre/tracks/windows-updater/plan.md",
+      "sha256": "0893198c400e2e5c0f93b914f733c719e372b85d6fb9124da0bbbd2ab39c9238"
+    },
+    {
+      "path": ".cadre/tracks/windows-updater/spec.md",
+      "sha256": "2b46a9cdf263403926a134ac03026aeb7d05ffe0f8442d58234b3989697a48ab"
+    },
+    {
+      "path": ".cadre/tracks/windows-updater/state.json",
+      "sha256": "9fb1d4df2decae52f6302140da9c34d00698ef53de4219d336c44b2d53a3ca40"
+    }
+  ]
+}

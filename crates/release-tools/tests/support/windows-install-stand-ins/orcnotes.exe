@@ -9,5 +9,9 @@ case "$1 ${2:-}" in
   "--version ") printf 'orcnotes %s\r\n' "$STAND_IN_VERSION" ;;
   "init "*) mkdir -p "$(dirname "$db")" && : >"$db" ;;
   "entry add") echo "$3" >>"$db" ;;
-  "entry list") cat "$db" ;;
+  "entry edit")
+    echo $$ >"$STAND_IN_DIR/running"
+    cat >>"$db"
+    ;;
+  "entry list" | "entry show") cat "$db" ;;
 esac

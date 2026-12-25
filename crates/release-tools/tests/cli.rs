@@ -63,8 +63,10 @@ mod given_a_signature_file_and_release_notes {
         fn act() -> serde_json::Value {
             let dir = tempfile::tempdir().unwrap();
             let signature = dir.path().join("archive.sig");
+            let windows_signature = dir.path().join("setup.exe.sig");
             let notes = dir.path().join("notes.md");
             std::fs::write(&signature, "c2lnbmF0dXJl\n").unwrap();
+            std::fs::write(&windows_signature, "d2luZG93cw==\n").unwrap();
             std::fs::write(&notes, "The first release.\n\n").unwrap();
             let output = tool()
                 .args([
@@ -76,6 +78,12 @@ mod given_a_signature_file_and_release_notes {
                 ])
                 .arg("--signature-file")
                 .arg(&signature)
+                .args([
+                    "--windows-url",
+                    "https://example.com/orc-notes_x64-setup.exe",
+                ])
+                .arg("--windows-signature-file")
+                .arg(&windows_signature)
                 .arg("--notes-file")
                 .arg(&notes)
                 .output()
@@ -99,6 +107,14 @@ mod given_a_signature_file_and_release_notes {
             assert_eq!(
                 act()["platforms"]["darwin-x86_64"]["signature"],
                 "c2lnbmF0dXJl"
+            );
+        }
+
+        #[test]
+        fn then_windows_gets_its_own_signature_from_its_file() {
+            assert_eq!(
+                act()["platforms"]["windows-x86_64"]["signature"],
+                "d2luZG93cw=="
             );
         }
     }

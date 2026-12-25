@@ -1,0 +1,27 @@
+{
+  "notes": "Orc Notes 0.8.0. See https://github.com/Hexsis-LLC/orc-notes/releases/tag/v0.8.0",
+  "platforms": {
+    "darwin-aarch64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUTzRoWlZYMmhrOVY0dkY0aldBUDlISCtSYkFGcGpoWS9VUkpmN3c3eHBzY3ZMWnZwOS9ZakdNdGJNaHBGZFF1TTBrMVdscmF2Umw5Z3RSVWx5S0srQkJVUHdPNnF6cEFjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTc4NTYyCWZpbGU6T3JjLk5vdGVzXzAuOC4wX3VuaXZlcnNhbC5hcHAudGFyLmd6CXZlcnNpb246MC44LjAKTE9yQ0VqUEo1bG9LbzVmV1RGRVFndytWbldYU1lLQVFwdTJ4NmxnVUdIOG85K29kR2NsUjZJSlFOcWtmSlVEVmtkUjJYdkVzTXZMN2Z4N2JpZ0N2Q3c9PQo=",
+      "url": "https://github.com/Hexsis-LLC/orc-notes/releases/download/v0.8.0/Orc.Notes_0.8.0_universal.app.tar.gz"
+    },
+    "darwin-aarch64-app": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUTzRoWlZYMmhrOVY0dkY0aldBUDlISCtSYkFGcGpoWS9VUkpmN3c3eHBzY3ZMWnZwOS9ZakdNdGJNaHBGZFF1TTBrMVdscmF2Umw5Z3RSVWx5S0srQkJVUHdPNnF6cEFjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTc4NTYyCWZpbGU6T3JjLk5vdGVzXzAuOC4wX3VuaXZlcnNhbC5hcHAudGFyLmd6CXZlcnNpb246MC44LjAKTE9yQ0VqUEo1bG9LbzVmV1RGRVFndytWbldYU1lLQVFwdTJ4NmxnVUdIOG85K29kR2NsUjZJSlFOcWtmSlVEVmtkUjJYdkVzTXZMN2Z4N2JpZ0N2Q3c9PQo=",
+      "url": "https://github.com/Hexsis-LLC/orc-notes/releases/download/v0.8.0/Orc.Notes_0.8.0_universal.app.tar.gz"
+    },
+    "darwin-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUTzRoWlZYMmhrOVY0dkY0aldBUDlISCtSYkFGcGpoWS9VUkpmN3c3eHBzY3ZMWnZwOS9ZakdNdGJNaHBGZFF1TTBrMVdscmF2Umw5Z3RSVWx5S0srQkJVUHdPNnF6cEFjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTc4NTYyCWZpbGU6T3JjLk5vdGVzXzAuOC4wX3VuaXZlcnNhbC5hcHAudGFyLmd6CXZlcnNpb246MC44LjAKTE9yQ0VqUEo1bG9LbzVmV1RGRVFndytWbldYU1lLQVFwdTJ4NmxnVUdIOG85K29kR2NsUjZJSlFOcWtmSlVEVmtkUjJYdkVzTXZMN2Z4N2JpZ0N2Q3c9PQo=",
+      "url": "https://github.com/Hexsis-LLC/orc-notes/releases/download/v0.8.0/Orc.Notes_0.8.0_universal.app.tar.gz"
+    },
+    "darwin-x86_64-app": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUTzRoWlZYMmhrOVY0dkY0aldBUDlISCtSYkFGcGpoWS9VUkpmN3c3eHBzY3ZMWnZwOS9ZakdNdGJNaHBGZFF1TTBrMVdscmF2Umw5Z3RSVWx5S0srQkJVUHdPNnF6cEFjPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTc4NTYyCWZpbGU6T3JjLk5vdGVzXzAuOC4wX3VuaXZlcnNhbC5hcHAudGFyLmd6CXZlcnNpb246MC44LjAKTE9yQ0VqUEo1bG9LbzVmV1RGRVFndytWbldYU1lLQVFwdTJ4NmxnVUdIOG85K29kR2NsUjZJSlFOcWtmSlVEVmtkUjJYdkVzTXZMN2Z4N2JpZ0N2Q3c9PQo=",
+      "url": "https://github.com/Hexsis-LLC/orc-notes/releases/download/v0.8.0/Orc.Notes_0.8.0_universal.app.tar.gz"
+    },
+    "windows-x86_64": {
+      "signature": "d2luZG93cyBzaWduYXR1cmU=",
+      "url": "https://github.com/Hexsis-LLC/orc-notes/releases/download/v0.8.0/orc-notes_x64-setup.exe"
+    }
+  },
+  "pub_date": "2026-12-25T06:02:43Z",
+  "version": "0.8.0"
+}
