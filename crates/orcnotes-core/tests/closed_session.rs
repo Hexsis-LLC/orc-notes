@@ -189,6 +189,7 @@ mod given_a_deleted_session_holding_a_done_entry {
                     &workspace,
                     "s1",
                     &support::reason_of("tidying up"),
+                    Some(&support::words("Yes, delete it.")),
                 )
             });
             let change = StatusChange {

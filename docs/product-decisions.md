@@ -107,7 +107,7 @@ Changed on 2026-11-29: drift, friction, and checkpoints bring built-in defaults 
 
 Changed on 2026-12-01: asked whether the migration to schema 7 may add the baseline's new reopen transitions to existing workspaces, the owner chose "Allow, baseline-only", relayed by the orchestrator. So a `work`, `question`, or `check` workflow that still matches the baseline gains them, and a customised one is left alone; `orcnotes entry reopen` on it gives the command that adds one. This narrows "the CLI still changes no workspace's workflows or instructions" to that one migration. Orc Notes still enforces the transitions agents define: `entry reopen` moves an entry only along one ([decision](#run-retros-on-sessions-continuously-and-build-what-they-find)).
 
-Changed on 2026-12-25: sessions get a default staleness rule, 14 idle days, where the agent sets none; statuses still have none. Decided, not built yet ([decision](#treat-a-session-as-stale-after-14-idle-days-by-default)).
+Changed on 2026-12-25: sessions get a default staleness rule, 14 idle days, where the agent sets none; statuses still have none ([decision](#treat-a-session-as-stale-after-14-idle-days-by-default)).
 
 ## Organise work into resumable orchestration sessions
 
@@ -127,7 +127,7 @@ Changed on 2026-12-02: the hold now comes after 25 session writes or 60 minutes 
 
 Changed on 2026-12-23: a session no longer moves to another machine. An agent there continues its work in a new session, linked to the old one, with the unfinished entries as new entries under new IDs, so no queued write becomes a sync conflict ([decision](#rebuild-shared-workspaces-from-parts-each-written-by-one-machine)).
 
-Changed on 2026-12-25: a session is stale after 14 idle days unless the agent sets another rule, and the agent asks the owner before it deletes one ([decision](#treat-a-session-as-stale-after-14-idle-days-by-default)). A deleted session goes for good after 14 days ([decision](#remove-deleted-work-for-good-after-14-days)). Decided, not built yet.
+Changed on 2026-12-25: a session is stale after 14 idle days unless the agent sets another rule, and the agent asks the owner before it deletes one ([decision](#treat-a-session-as-stale-after-14-idle-days-by-default)). A deleted session goes for good after 14 days, which is decided, not built yet ([decision](#remove-deleted-work-for-good-after-14-days)).
 
 ## Version every change to an entry
 
@@ -331,7 +331,7 @@ Changed on 2026-12-01: an entry given a revisit time with `--revisit` isn't over
 
 Changed on 2026-12-14: a parked entry isn't overdue, whether a revisit time or a wake trigger parks it. Once its trigger finishes, its rule counts from the latest of its last check, its passed revisit time, and when the trigger finished. A park by `entry next` or `entry status` requires `--reason` ([decision](#park-entries-until-another-entry-finishes-and-give-them-deadlines)).
 
-Changed on 2026-12-25: "Built-in thresholds stay rejected: every rule is the agent's own" has one exception: a session with no idle-after rule of its own is stale after 14 idle days. Decided, not built yet ([decision](#treat-a-session-as-stale-after-14-idle-days-by-default)).
+Changed on 2026-12-25: "Built-in thresholds stay rejected: every rule is the agent's own" has one exception: a session with no idle-after rule of its own is stale after 14 idle days ([decision](#treat-a-session-as-stale-after-14-idle-days-by-default)).
 
 ## Require a reason for every consequential change
 
@@ -1257,7 +1257,7 @@ Accepted on 2026-12-25. Asked whether the sync service may forget old changes th
 
 This changes decision 13, "The service keeps every operation for now", in [Build sync to the approved plan](#build-sync-to-the-approved-plan).
 
-Decided, not built yet: today the service keeps every operation except a deleted workspace's.
+Built in part on 2026-12-25: the service drops replaced changes when a machine asks ([ADR 0017](adr/0017-sync-service-stores-and-relays.md)). No machine asks yet, so today it still keeps every operation except a deleted workspace's.
 
 ## Drop old log lines and settled checkpoints after 30 days
 
@@ -1272,8 +1272,6 @@ Decided, not built yet: today every log line and checkpoint is kept.
 Accepted on 2026-12-25. Asked when a session is stale if no agent set a rule, the owner chose the recommended "After 14 idle days", relayed by the orchestrator. A rule the agent sets with `--idle-after` still replaces the default. The agent asks the owner before it deletes a stale session.
 
 This changes "Built-in thresholds stay rejected: every rule is the agent's own" in [Enforce the staleness rules agents declare](#enforce-the-staleness-rules-agents-declare), for sessions only: a status still has no check-within rule until an agent sets one.
-
-Decided, not built yet: today a session with no rule is never stale.
 
 ## Open
 

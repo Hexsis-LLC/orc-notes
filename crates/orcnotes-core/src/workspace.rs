@@ -22,8 +22,9 @@ pub struct Workspace {
     pub repo_root: Option<String>,
     pub created_at: String,
     pub last_activity_at: Option<String>,
-    /// Its idle-after staleness rule: an open session idle longer than this
-    /// is stale (spec FR-041). Shown as a duration such as `3d`, or null.
+    /// Its idle-after staleness rule: a session idle longer than this is
+    /// stale (spec FR-041). Shown as a duration such as `3d`, or null, when
+    /// the default applies ([`crate::staleness::IdleAfter`]).
     pub idle_after: Option<StalenessRule>,
 }
 
@@ -90,8 +91,9 @@ fn idle_after_unchanged(workspace: &Workspace, rule: Option<StalenessRule>) -> S
             workspace.name
         ),
         None => format!(
-            "the workspace '{}' has no idle-after rule to clear; nothing changed",
-            workspace.name
+            "the workspace '{}' has no idle-after rule to clear, so the default, {}, already applies; nothing changed",
+            workspace.name,
+            StalenessRule::DEFAULT_IDLE_AFTER
         ),
     }
 }
@@ -857,8 +859,13 @@ pub fn find_by_name(conn: &Connection, name: &str) -> Result<Workspace> {
 /// from it names a source the other machines' copies of this one don't
 /// hold, and deleting it couldn't find the copy, since only this machine's
 /// outbox says what it copied (workspace-delete FR-010, review of #184).
-/// A name no workspace here has is left for `init` to refuse.
+/// A name no workspace here has is left for `init` to refuse. In a copy each
+/// workspace is another machine's, so only the writer judges this (#372).
 pub fn refuse_received_source(conn: &Connection, name: &str) -> Result<()> {
+    crate::sync::scope::judged_by_its_writer(|| refuse_received(conn, name))
+}
+
+fn refuse_received(conn: &Connection, name: &str) -> Result<()> {
     let received: Option<i64> = conn
         .query_row(
             "SELECT id FROM workspaces WHERE name = ?1 AND received_at IS NOT NULL",

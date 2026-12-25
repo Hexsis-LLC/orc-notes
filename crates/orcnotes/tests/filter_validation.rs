@@ -222,7 +222,15 @@ mod given_a_deleted_session {
         env.ack_pending("s2");
         env.ack_close("s2");
         env.ok(&["session", "close", "s2"]);
-        env.ok(&["session", "delete", "s2", "--reason", "tidying up"]);
+        env.ok(&[
+            "session",
+            "delete",
+            "s2",
+            "--user-said",
+            "Yes, delete it.",
+            "--reason",
+            "tidying up",
+        ]);
         env
     }
 

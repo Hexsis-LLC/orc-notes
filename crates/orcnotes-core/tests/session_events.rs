@@ -140,7 +140,13 @@ mod given_an_open_session_in_claude_code {
         fn act() -> (TestWorkspace, orcnotes_core::Error) {
             let (mut test, workspace) = setup();
             let error = test.write_err(|tx| {
-                session::delete(tx, &workspace, "s1", &reason_of("finished with it"))
+                session::delete(
+                    tx,
+                    &workspace,
+                    "s1",
+                    &reason_of("finished with it"),
+                    Some(&support::words("Yes, delete it.")),
+                )
             });
             (test, error)
         }
@@ -211,12 +217,54 @@ mod given_a_closed_session {
         );
     }
 
+    mod when_deleted_without_the_users_words {
+        use super::*;
+
+        fn act() -> (TestWorkspace, Workspace, orcnotes_core::Error) {
+            let (mut test, workspace) = setup_closed();
+            let error = test.write_err(|tx| {
+                session::delete(tx, &workspace, "s1", &reason_of("finished"), None)
+            });
+            (test, workspace, error)
+        }
+
+        #[test]
+        fn then_it_is_refused_as_invalid_input() {
+            assert_eq!(act().2.code, ErrorCode::InvalidInput);
+        }
+
+        #[test]
+        fn then_the_refusal_says_to_ask_the_user_first() {
+            let error = act().2;
+            assert!(
+                error.message.contains("ask them first"),
+                "{}",
+                error.message
+            );
+        }
+
+        #[test]
+        fn then_the_session_isnt_deleted() {
+            let (mut test, workspace, _) = act();
+            let found = test.read(|tx| session::find(tx, &workspace, "s1"));
+            assert_eq!(found.state, session::SessionState::Closed);
+        }
+    }
+
     mod when_deleted_and_restored {
         use super::*;
 
         fn act() -> (TestWorkspace, Vec<SessionEvent>) {
             let (mut test, workspace) = setup_closed();
-            test.write(|tx| session::delete(tx, &workspace, "s1", &reason_of("finished")));
+            test.write(|tx| {
+                session::delete(
+                    tx,
+                    &workspace,
+                    "s1",
+                    &reason_of("finished"),
+                    Some(&support::words("Yes, delete it.")),
+                )
+            });
             test.write(|tx| {
                 session::restore(tx, &workspace, "s1", None, &reason_of("needed again"))
             });
@@ -225,13 +273,16 @@ mod given_a_closed_session {
         }
 
         #[test]
-        fn then_the_deleted_event_keeps_its_reason() {
+        fn then_the_deleted_event_keeps_its_reason_and_the_users_words() {
             let (_, recorded) = act();
             let deleted = recorded
                 .iter()
                 .find(|event| event.kind == EventKind::Deleted)
                 .unwrap();
-            assert_eq!(deleted.reason.as_deref(), Some("finished"));
+            assert_eq!(
+                deleted.reason.as_deref(),
+                Some("finished (the user said: \"Yes, delete it.\")")
+            );
         }
 
         #[test]

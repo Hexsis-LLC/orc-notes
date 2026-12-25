@@ -367,6 +367,11 @@ pub fn reason(text: &str) -> orcnotes_core::types::Reason {
     orcnotes_core::types::Reason::new(text, "reason").unwrap()
 }
 
+/// The user's words, as `session delete` takes them.
+pub fn words(text: &str) -> orcnotes_core::types::UserSaid {
+    orcnotes_core::types::UserSaid::new(text).unwrap()
+}
+
 /// Marks entry number `number` deleted directly in the tables, without a
 /// version, as data written before deletion was guarded may hold it.
 pub fn mark_deleted(test: &mut TestWorkspace, number: i64) {

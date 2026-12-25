@@ -123,7 +123,7 @@ An agent's record that it has read and acted on something the CLI held its write
 _Avoid_: Confirmation, receipt
 
 **Staleness rule**:
-A rule an agent declares for when its work goes stale: a check-within rule on a **Status**, after which an **Entry** in it is overdue, or an idle-after rule on a **Workspace**, after which an open **Session** is stale. The CLI enforces it; Orc Notes has no default staleness rule.
+A rule an agent declares for when its work goes stale: a check-within rule on a **Status**, after which an **Entry** in it is overdue, or an idle-after rule on a **Workspace**, after which a **Session**, open or closed, is stale. The CLI enforces it. A session is stale after 14 idle days where the agent sets no rule; a status has no default.
 _Avoid_: Timeout, deadline, threshold
 
 ### Catching what slips
@@ -249,7 +249,7 @@ Sending everything a **Machine** queued and fetching the other machines' **Opera
 _Avoid_: Force sync, refresh (for sync)
 
 **Erased operation**:
-An **Operation** kept as its IDs and sequence numbers, with its content erased, when its **Workspace** is deleted, so every **Machine**'s and the **Sync service**'s sequence still has no gap. Every machine applies one as nothing. An operation that changed the machine's global rows is kept scrubbed instead: it keeps that change, and of the acting **Session** only its ID and name.
+An **Operation** kept as its IDs and sequence numbers, with its content erased, when its **Workspace** is deleted, so every **Machine**'s and the **Sync service**'s sequence still has no gap, or when a newer full copy replaces it while its place is still needed, as where another machine's reading stopped. Every machine applies one as nothing. An operation that changed the machine's global rows is kept scrubbed instead: it keeps that change, and of the acting **Session** only its ID and name.
 _Avoid_: Placeholder, stub, redacted operation
 
 **Tombstone**:
