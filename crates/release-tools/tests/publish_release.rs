@@ -5,6 +5,11 @@
 //! (release-homebrew FR-007; release-arch-linux FR-014, AC-011;
 //! release-deb-rpm FR-009, AC-009; windows-release FR-014; windows-updater
 //! FR-007, AC-004). There is no build folder: a stand-in `gh` and a stand-in release-tools answer, and nothing reaches GitHub.
+//!
+//! Not on Windows, where Git Bash finds the stand-in `gh` only through how it
+//! happens to read a `PATH` joined with `:`. Were it missed, the real one
+//! would publish a real draft.
+#![cfg(not(windows))]
 
 mod support;
 

@@ -23,8 +23,10 @@
 #     stays.
 #
 # It installs for the user who runs it, replaces their PATH, and writes to
-# their real data folder, so it refuses to run anywhere but on a GitHub
-# Actions runner, which is thrown away afterwards. It reads no secret and nothing from the network.
+# their real data folder, so it refuses to run anywhere but on one of GitHub's
+# own Actions runners, which is thrown away afterwards. It asks Windows which
+# account runs it, since a variable such as GITHUB_ACTIONS can be set on any
+# machine. It reads no secret and nothing from the network.
 set -euo pipefail
 
 fail() {
@@ -32,12 +34,20 @@ fail() {
   exit 1
 }
 
-[ "${GITHUB_ACTIONS:-}" = true ] \
-  || fail "this installs Orc Notes, replaces PATH, and writes to the real data folder, so it runs only on a GitHub Actions runner; start the release workflow's dry run instead: \`gh workflow run release.yml --repo Hexsis-LLC/orc-notes --ref <branch> -f dry_run=true\`"
+only_there="this installs Orc Notes, replaces PATH, and writes to the real data folder, so it runs only on one of GitHub's own Actions runners; start the release workflow's dry run instead: \`gh workflow run release.yml --repo Hexsis-LLC/orc-notes --ref <branch> -f dry_run=true\`"
+[ "${GITHUB_ACTIONS:-}" = true ] || fail "$only_there"
 case "$(uname -s)" in
   MINGW* | MSYS*) ;;
   *) fail "the installer runs only on Windows, not $(uname -s)" ;;
 esac
+# The account of every Windows runner GitHub hosts. .NET asks Windows for it,
+# not a variable, and it comes from the same pwsh that would replace PATH: a
+# test that reaches the real one on a person's PC stops here, and one that
+# reaches a stand-in changes nothing.
+account=$(pwsh -NoProfile -Command '[Environment]::UserName' | tr -d '\r') \
+  || fail "can't ask Windows which account this is; $only_there"
+[ "$account" = runneradmin ] \
+  || fail "the account here is \"$account\", not a GitHub runner's \"runneradmin\"; $only_there"
 
 cd "$(git rev-parse --show-toplevel)"
 build=${1:-target/release-bundle-windows}
