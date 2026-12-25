@@ -20,6 +20,7 @@ pub mod state;
 pub mod sync;
 pub mod tray;
 pub mod updater;
+pub mod user_path;
 pub mod versions;
 pub mod watcher;
 pub mod webkit;

@@ -1,5 +1,5 @@
-//! On Windows the installer adds nothing to Path, so the installed CLI run by
-//! its full path refuses with `NOT_INSTALLED_CLI` until its folder is there
+//! On Windows the installed CLI, run by its full path from a program whose
+//! Path lacks its folder, refuses with `NOT_INSTALLED_CLI`
 //! (windows-release FR-006). `src/skill.rs` pins the messages on every
 //! platform.
 #![cfg(windows)]

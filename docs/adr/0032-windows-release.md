@@ -8,15 +8,32 @@ status: accepted
 
 > Amended on 2026-12-25: from the release after 0.8.0 the app updates itself on Windows. The section [Updates](#updates) is rewritten; it said that nothing checks for updates and that `orcnotes update` refuses with `UPDATES_FROM_INSTALLER`. This replaces "Tauri's updater on Windows. Not now" under Considered Options and "an updater" under Left for later ([decision](../product-decisions.md#update-orc-notes-from-the-app-on-windows), [spec](../../.cadre/tracks/windows-updater/spec.md)).
 
+> Amended on 2026-12-25: from the release after 0.8.0 the installer puts its folder on the person's PATH, and the uninstaller takes it out. The section [PATH](#path) is new, and it replaces "Nothing on PATH" under The installer, "The installer adding its folder to PATH. Not now" under Considered Options, and "an installer that adds PATH" under Left for later ([issue #348](https://github.com/Hexsis-LLC/orc-notes/issues/348), [decision](../product-decisions.md#release-orc-notes-for-windows-alongside-macos-and-linux)).
+
 On 2026-12-25 the owner decided that Orc Notes ships for Windows in the same release as macOS and Linux ([decision](../product-decisions.md#release-orc-notes-for-windows-alongside-macos-and-linux)). Installed copies and published advice depend on the installer's name, where it puts things, and how an installed copy learns of a new release, so these choices are hard to change later.
 
 ## The installer
 
 - **NSIS, from Tauri's bundler, per user.** `orc-notes_x64-setup.exe` installs the app (`orcnotes-desktop.exe`) and the CLI (`orcnotes.exe`) into `%LOCALAPPDATA%\Orc Notes`, adds shortcuts to the Start menu and the desktop, and registers the two link schemes the app opens. It needs no administrator.
 - **A name without a version.** `https://github.com/Hexsis-LLC/orc-notes/releases/latest/download/orc-notes_x64-setup.exe` always gives the newest, which is how the advice can name it, as with the `.deb` and the `.rpm` ([ADR 0020](0020-deb-and-rpm-packages.md#the-releases-files)).
-- **Nothing on PATH.** `orcnotes` refuses with `NOT_INSTALLED_CLI` until the person adds the folder, and `details.add_to_path` names it. The running CLI knows it's the installed one by the app and the uninstaller beside it, which a build folder doesn't have together.
+- **Its folder on the person's PATH** ([PATH](#path)). Where it's missing, or a program was open before the install, `orcnotes` run by its full path refuses with `NOT_INSTALLED_CLI`, and `details.add_to_path` names the folder. The running CLI knows it's the installed one by the app and the uninstaller beside it, which a build folder doesn't have together.
 - **No runtime to install.** The app and the CLI carry the C runtime inside them (`crt-static`). The app uses WebView2, which Windows 10 and 11 have.
 - **Unsigned.** Windows may show "Windows protected your PC" for a new file.
+
+## PATH
+
+The installer adds its folder to the end of the person's own PATH (`HKCU\Environment`), and the uninstaller takes it out. Neither touches the machine's PATH or needs an administrator. A mistake here could cut a person's PATH short, so:
+
+- **The app edits it, in Rust, never NSIS.** A string in the NSIS that Tauri uses holds 1,024 characters at most (`makensis -HDRINFO`), which many people's PATH exceeds, and a longer one can't be read whole. So `nsis/hooks.nsh` runs the installed app with `--add-to-path` or `--remove-from-path`, which opens no window, and reads only its exit code. The app was chosen over `orcnotes.exe` because a Windows program without a console shows none, because Settings already needs the code that reads PATH, and because agents then find no such command in the CLI. The app refuses unless the uninstaller is beside it, so a build never edits PATH, and it takes a flag only when it's the sole argument, so an `orcnotes://` link can't pass one.
+- **One entry changes.** The edit is a pure function over the value's text (`src-tauri/src/user_path.rs`). Every other entry, the order, unexpanded parts such as `%USERPROFILE%\bin`, and the value's type (`REG_EXPAND_SZ` or `REG_SZ`) stay as they are. A person with no PATH of their own gets a `REG_EXPAND_SZ`.
+- **The folder counts however it's written:** expanded or with `%LOCALAPPDATA%`, in any letter case, with or without a trailing backslash or a pair of quotes. So an install adds no second one, and an uninstall also removes one the person added. In a `REG_SZ` value, which Windows doesn't expand, an entry with `%LOCALAPPDATA%` finds nothing, so an install still adds the folder. A `;` inside a pair of quotes is part of an entry.
+- **A PATH that can't be edited stays as it was,** and the install still succeeds. The CLI, Settings, and the docs keep the steps in Windows' own dialog for that.
+- **Running programs are told,** with `WM_SETTINGCHANGE` for `Environment`, only when PATH changed. A program that was already open keeps its PATH and hands it on, so a new terminal in an open editor doesn't find the CLI until the editor is closed and opened again.
+- **Settings reads PATH as Windows holds it now,** the machine's and then the person's, so it's right as soon as PATH changes.
+
+The app's own updates leave PATH alone: a person who took the folder out doesn't get it back, and one whose install couldn't add it finds the steps in Settings. Installing a newer version by hand runs it first unless the person chooses otherwise, which moves the entry to the end.
+
+Rejected: editing PATH in NSIS, with its own string functions or a plugin such as EnVar, since the first can't hold a long value and the second is one more binary to fetch and trust; and `setx`, which cuts a value at 1,024 characters.
 
 ## Updates
 
@@ -34,7 +51,7 @@ Rejected: waiting until no `orcnotes.exe` runs, since one started between the wa
 
 - **Closing quits.** The app has no tray icon there, so nothing could bring a hidden window back.
 - **Shortcuts are Linux's,** with F5 for refresh too, which WebView2 would otherwise take to reload the page.
-- **Settings finds the CLI without a shell:** on the app's own PATH, then beside the app. `app_versions` says which with `cli.on_path`.
+- **Settings finds the CLI without a shell:** on [PATH as Windows holds it now](#path), then beside the app. `app_versions` says which with `cli.on_path`.
 - **WebView2's profile is in the data folder,** `%APPDATA%\com.hexsis.orcnotes\webview`, so a test's data folder holds everything the app writes.
 - **A copy in use is emptied, not deleted.** Windows won't delete a database the open app holds, so a read-only copy that has to be rebuilt, or forgotten once the service is restored from a backup, is emptied in place through SQLite's backup API and rebuilt into. What it held leaves the file and its log too, as deleting them does elsewhere.
 

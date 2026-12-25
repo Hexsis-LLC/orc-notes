@@ -170,7 +170,19 @@ mod given_the_installer_s_delivery_on_windows {
     }
 
     #[test]
-    fn then_it_says_how_to_add_the_folder_to_path() {
+    fn then_it_says_the_installer_adds_the_folder_to_path() {
+        assert!(windows().contains("`%LOCALAPPDATA%\\Orc Notes`, and adds that folder to Path"));
+    }
+
+    #[test]
+    fn then_it_says_to_reopen_the_editor_before_it_calls_the_folder_missing() {
+        assert!(windows().contains(
+            "once it's installed, to close the program the terminal runs in, such as the editor, open it again, and start the agent again from a new terminal, and give it this prompt again. If the command still isn't found then, the folder is missing"
+        ));
+    }
+
+    #[test]
+    fn then_it_says_how_to_add_the_folder_where_it_is_missing() {
         assert!(windows().contains(&updates::add_to_path_advice("%LOCALAPPDATA%\\Orc Notes")));
     }
 
