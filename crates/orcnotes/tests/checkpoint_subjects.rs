@@ -77,7 +77,7 @@ mod given_a_pending_item_about_the_unfinished_entry_e1 {
             let message = act();
             assert!(
                 message.contains(
-                    "an `entry` command on the entry a pending item is about, `entry delete` included"
+                    "an `entry` command on the entry a pending item is about, `entry delete` of it alone included"
                 ),
                 "{message}"
             );
@@ -134,6 +134,19 @@ mod given_a_pending_item_about_the_finished_entry_e1 {
               WHERE number = 1",
         );
         env
+    }
+
+    #[test]
+    fn when_s1_deletes_e1_and_another_entry_then_it_is_refused_as_checkpoint_pending() {
+        let env = setup();
+        let other = support::finished_entries(&env, "s1", 1).remove(0);
+
+        let run = attempt(
+            &env,
+            &["entry", "delete", "e1", &other, "--reason", "Obsolete"],
+        );
+
+        assert_eq!(code(&run), "CHECKPOINT_PENDING");
     }
 
     mod when_s1_deletes_e1 {

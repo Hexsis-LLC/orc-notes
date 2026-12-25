@@ -214,6 +214,7 @@ impl Command {
                 | EntryCommand::Next { .. }
                 | EntryCommand::Touch { .. }
                 | EntryCommand::Delete { .. }
+                | EntryCommand::KeepFinished { .. }
                 | EntryCommand::Restore { .. }
                 | EntryCommand::Reopen { .. }
                 | EntryCommand::Link(_)
@@ -357,6 +358,7 @@ impl Command {
                 | EntryCommand::Next { .. }
                 | EntryCommand::Touch { .. }
                 | EntryCommand::Delete { .. }
+                | EntryCommand::KeepFinished { .. }
                 | EntryCommand::Restore { .. }
                 | EntryCommand::Reopen { .. }
                 | EntryCommand::Link(_)
@@ -562,6 +564,7 @@ impl Command {
                 | EntryCommand::Move { .. }
                 | EntryCommand::Touch { .. }
                 | EntryCommand::Delete { .. }
+                | EntryCommand::KeepFinished { .. }
                 | EntryCommand::Restore { .. }
                 | EntryCommand::Reopen { .. }
                 | EntryCommand::Link(_)
@@ -1315,7 +1318,8 @@ pub struct ListArgs {
     pub deleted: bool,
 }
 
-/// What `entry list` takes: the shared list filters, and `--overdue`.
+/// What `entry list` takes: the shared list filters, `--overdue`, and
+/// `--finished-for`.
 #[derive(Debug, Clone, Args)]
 pub struct EntryListArgs {
     #[command(flatten)]
@@ -1324,6 +1328,9 @@ pub struct EntryListArgs {
     /// its check-within rule, most overdue first.
     #[arg(long, conflicts_with = "deleted")]
     pub overdue: bool,
+    /// Only entries that finished at least this long ago, such as `7d`.
+    #[arg(long, value_name = "DURATION", conflicts_with_all = ["overdue", "deleted"])]
+    pub finished_for: Option<String>,
 }
 
 #[derive(Debug, Clone, Subcommand)]
@@ -1559,10 +1566,19 @@ pub enum EntryCommand {
         from: i64,
         to: Option<i64>,
     },
-    /// Delete a finished entry, keeping its history.
+    /// Delete one or more finished entries, all or none, keeping their
+    /// history.
     Delete {
-        entry: String,
-        /// Why it is deleted, kept in its history.
+        #[arg(value_name = "ENTRY", required = true)]
+        entries: Vec<String>,
+        /// Why they are deleted, kept in each one's history.
+        #[arg(long)]
+        reason: String,
+    },
+    /// Keep the session's old finished entries when Orc Notes holds its
+    /// writes over them, with why: the reason goes to the session's log.
+    KeepFinished {
+        /// Why they are kept.
         #[arg(long)]
         reason: String,
     },

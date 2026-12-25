@@ -2327,7 +2327,16 @@ const MAP: &[Group] = &[
         kind: Kind::MachineLocal,
         rows: "key NOT LIKE 'shared:%' AND key NOT LIKE 'folder:%'
            AND key NOT LIKE 'located:%' AND key NOT LIKE 'location:%'
-           AND key NOT LIKE 'linked_cursor:%'",
+           AND key NOT LIKE 'linked_cursor:%' AND key NOT LIKE 'finished_hold:%'
+           AND key NOT LIKE 'finished_kept:%' AND key NOT LIKE 'context_left_out:%'",
+    },
+    Group {
+        table: "sync_state",
+        kind: Kind::Owned,
+        rows: "key IN (SELECT kept.key || ':' || s.gid FROM sessions s,
+                (SELECT 'finished_hold' AS key UNION ALL SELECT 'finished_kept'
+                 UNION ALL SELECT 'context_left_out') kept
+                WHERE s.workspace_id = ?1)",
     },
     Group {
         table: "machines",
@@ -2569,6 +2578,14 @@ fn seed_workspace(tx: &Connection, name: &str) -> orcnotes_core::Result<i64> {
         "INSERT INTO sessions (workspace_id, name, harness, created_at, last_activity_at, closed_at, gid, machine_id) VALUES (?1, 's2', 'codex', ?2, ?2, ?2, ?3, 1)",
         &[&w, &AT, &g("s2")],
     )?;
+    // What this machine keeps of its session's holds (prune-old-work FR-008,
+    // FR-009).
+    for key in ["finished_hold", "finished_kept", "context_left_out"] {
+        id(
+            "INSERT INTO sync_state (key, value) VALUES (?1, '1:1')",
+            &[&format!("{key}:{}", g("s1"))],
+        )?;
+    }
     let wf = id(
         "INSERT INTO workflows (workspace_id, name, created_at, gid) VALUES (?1, 'work', ?2, ?3)",
         &[&w, &AT, &g("wf")],

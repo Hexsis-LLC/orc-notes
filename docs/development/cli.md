@@ -31,6 +31,12 @@ A notice, such as the one after a refresh, prints on standard output as a `notic
 
 Without `ORCNOTES_DATA_DIR`, the database lives in the app-data folder ([ADR 0002](../adr/0002-storage-location-and-schema-shape.md)). `task install` installs the binary for real use into `~/.local/bin`, which must come before any other `orcnotes` on your PATH ([setup.md](setup.md#install-the-cli)), so it is the installed CLI whether you run it as `orcnotes` or by that path.
 
+## Clear old finished entries
+
+`entry delete` with several entries runs in one transaction and records one `entry.delete` operation for each, a child before its parent, so a machine on an earlier release applies them. `Context::delete_entries` does it, starting each operation with `scope::next_operation`.
+
+`FINISHED_ENTRIES_PENDING` holds a session's writes over its old finished entries. Its rule and its limits (200 entries, 7 days, 100 more) are in `orcnotes-core`'s `finished` module; only the owner changes them. `checkpoint::open` raises it, `session_work::session_write` judges it after every other hold, and the `sync_state` keys `finished_hold:` and `finished_kept:` keep it on this machine ([ADR 0006](../adr/0006-acknowledgement-model.md)).
+
 ## Delete a workspace
 
 Only a person deletes a workspace ([decision](../product-decisions.md#let-only-a-person-delete-a-workspace), [ADR 0023](../adr/0023-let-only-a-person-delete-a-workspace.md)): with `orcnotes workspace delete <name>`, from any folder, or in the desktop app under Settings › Workspaces.

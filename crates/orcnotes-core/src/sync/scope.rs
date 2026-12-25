@@ -223,6 +223,26 @@ pub fn op() -> Option<String> {
     CURRENT.with(|current| current.borrow().as_ref().and_then(|scope| scope.op.clone()))
 }
 
+/// Starts the next operation of a write that records several, each with its
+/// own ID and rows, in one transaction, as `entry delete` with several
+/// entries does (prune-old-work FR-008): what follows is recorded under a
+/// new operation ID. The caller has recorded the one before. A replay, which
+/// runs one operation, is left as it is.
+///
+/// It doesn't support the `sharing` feature, which is off in every release:
+/// [`super::undo::keep_own`] would log the undo of every operation of the
+/// transaction as the last one's.
+pub fn next_operation() {
+    CURRENT.with(|current| {
+        if let Some(scope) = current.borrow_mut().as_mut()
+            && let Source::Fresh(recorded) = &mut scope.source
+        {
+            *recorded = Recorded::default();
+            scope.op = scope.op.as_ref().map(|_| new_gid());
+        }
+    });
+}
+
 /// What the write in progress has recorded so far, when it's this
 /// machine's own write: what its operation carries.
 pub fn recorded_so_far() -> Option<Recorded> {

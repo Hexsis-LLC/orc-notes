@@ -136,6 +136,10 @@ _Avoid_: Stale, overdue
 A check Orc Notes runs for a **Session**, listing what may have slipped since the last one as items the **Orchestrator** settles one by one. It is neither the **Session log** nor a file kept beside it. A **Retro** looks further back, over the time since the last one.
 _Avoid_: Review, sweep, audit
 
+**Finished-entries hold**:
+What stops a **Session**'s writes when a **Checkpoint** opens while the session holds 200 or more **Entries** that finished more than 7 days ago, until the **Orchestrator** deletes some or keeps them with a reason.
+_Avoid_: Cleanup, limit, quota
+
 **Friction**:
 Something that slowed down or tripped up the **Orchestrator**, such as a command it had to retry or a shell-quoting error, recorded under a key that names its cause so repeats count together.
 _Avoid_: Pain point, incident, annoyance

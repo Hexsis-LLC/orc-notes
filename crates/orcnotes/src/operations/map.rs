@@ -374,6 +374,12 @@ pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Ope
     if !records(command) {
         return Ok(None);
     }
+    // Several deletes are each their own operation, which
+    // `Context::delete_entries` records (prune-old-work FR-008).
+    if matches!(command, Command::Entry(EntryCommand::Delete { entries, .. }) if entries.len() != 1)
+    {
+        return Ok(None);
+    }
     let n = naming;
     let operation = match command {
         Command::Init(InitArgs { empty, from, name }) => {
@@ -1092,10 +1098,27 @@ fn entry_operation(n: &Naming<'_>, command: &EntryCommand) -> Result<Operation> 
             wake_on: wake_on.as_ref().map(|id| n.entry(id)).transpose()?,
             wake_since: n.wake_since(wake_on)?,
         })?),
-        EntryCommand::Delete { entry, reason } => {
+        EntryCommand::Delete { entries, reason } => {
             Operation::EntryDelete(n.body(op::EntryReason {
-                entry: n.entry(entry)?,
+                entry: n.entry(&entries[0])?,
                 reason: reason.clone(),
+            })?)
+        }
+        // The line it logs; what was kept is this machine's own.
+        EntryCommand::KeepFinished { reason } => {
+            let session = n.session(n.session.unwrap_or_default())?;
+            let row = n.conn.query_row(
+                "SELECT id FROM sessions WHERE gid = ?1",
+                [&session.gid],
+                |row| row.get(0),
+            )?;
+            let session = orcnotes_core::session::get(n.conn, row)?;
+            Operation::LogAdd(n.body(op::LogAdd {
+                text: orcnotes_core::finished::kept_text(n.conn, &session, reason)?,
+                entries: Vec::new(),
+                follow_ups: Default::default(),
+                next: None,
+                no_promise: true,
             })?)
         }
         EntryCommand::Restore {
@@ -1908,7 +1931,7 @@ pub fn command_of(
             wake_on: b.args.wake_on.as_ref().map(|id| n.entry(id)).transpose()?,
         }),
         Operation::EntryDelete(b) => entry(EntryCommand::Delete {
-            entry: n.entry(&b.args.entry)?,
+            entries: vec![n.entry(&b.args.entry)?],
             reason: b.args.reason.clone(),
         }),
         Operation::EntryRestore(b) => {
