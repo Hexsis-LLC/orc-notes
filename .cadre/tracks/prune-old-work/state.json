@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 2,
+  "trackId": "prune-old-work",
+  "title": "Remove old work for good",
+  "type": "feature",
+  "status": "planned",
+  "checkpoint": "ready",
+  "revision": 1,
+  "dependencies": [],
+  "commits": {
+    "spec": "op:track-d572a92eb8a074e67a4c779427c06ba9",
+    "plan": "op:track-d572a92eb8a074e67a4c779427c06ba9",
+    "design": "op:track-d572a92eb8a074e67a4c779427c06ba9",
+    "dependencyContext": "op:track-d572a92eb8a074e67a4c779427c06ba9"
+  },
+  "artifactProgress": [],
+  "operation": null,
+  "lastExecution": null,
+  "reviewCycles": [],
+  "history": [
+    {
+      "action": "track",
+      "commit": "op:track-d572a92eb8a074e67a4c779427c06ba9"
+    }
+  ],
+  "design": {
+    "required": true,
+    "rationale": "The track deletes persisted data for good, adds a request to the sync service that deploys on merge, and changes what machines on different versions send each other.",
+    "revision": 1
+  }
+}
