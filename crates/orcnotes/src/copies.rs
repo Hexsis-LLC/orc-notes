@@ -1999,28 +1999,90 @@ pub fn reset(data: &Path) -> Result<()> {
 }
 
 /// The copies that stopped under another Orc Notes version than this one,
-/// which may read or apply what stopped them: each is cleared and rebuilt
-/// from the service's first operation with its own cursor, holding its
-/// `apply.lock` throughout, so the app's worker waits rather than applying a
-/// later operation into an empty copy. This machine's cursor stays where it
-/// is, so nothing the app moved past is missed (review round 2 of PR #101).
-/// A copy this version stopped stays stopped, unless replay re-judging an
-/// operation's recorded holds stopped it, which copies no longer do (issue
-/// #114). Sync now and the app's worker, when its stream opens, call it.
-/// Returns the machines it restarted.
+/// which may read or apply what stopped them: they're cleared and rebuilt
+/// from the service's first operation, each with its own cursor, holding
+/// each one's `apply.lock` throughout, so the app's worker waits rather than
+/// applying a later operation into an empty copy. They're rebuilt together,
+/// in the service's order: one copy's operations may name a global
+/// instruction another's made, so a copy rebuilt while that one is still
+/// stopped before it would stop again, under this version. This machine's
+/// cursor stays where it is, so nothing the app moved past is missed
+/// (review round 2 of PR #101). A copy this version stopped stays stopped,
+/// unless replay re-judging an operation's recorded holds stopped it, which
+/// copies no longer do (issue #114). Sync now and the app's worker, when its
+/// stream opens, call it. Returns the machines it restarted.
 pub fn restart_stopped(
     files: &orcnotes_core::sync::settings::Files,
     timeouts: orcnotes_sync_client::Timeouts,
 ) -> Result<Vec<String>> {
     let data = files.dir();
     let mut restarted = Vec::new();
-    // A rebuild a process left part-way, ended before its guard removed the
-    // marker: no one holds the copy's lock, so it's rebuilt again from the
-    // stop the marker kept (review round 3 of #132, M1). One whose lock is
-    // held is still being rebuilt, and is left alone.
+    // Every lock is taken without waiting, and a busy one waited for only
+    // once the others are let go, so two processes restarting the copies
+    // never wait for each other.
+    let rebuilds = 'gather: loop {
+        let mut rebuilds = left_part_way(data)?;
+        for copy in stopped(data)? {
+            // A copy stopped because replay re-judged an operation's recorded
+            // holds can apply now that copies keep them as facts, whatever
+            // version stopped it (issue #114).
+            let holds_differed = copy.why.starts_with(crate::operations::HOLDS_DIFFER);
+            if (copy.version == orcnotes_core::VERSION && !holds_differed)
+                || !is_machine_id(&copy.machine)
+                || rebuilds
+                    .iter()
+                    .any(|rebuild| rebuild.machine == copy.machine)
+            {
+                continue;
+            }
+            let dir = copy_dir(data, &copy.machine);
+            let Some(lock) = try_lock_copy(&dir)? else {
+                drop(rebuilds);
+                drop(lock_copy(&dir)?);
+                continue 'gather;
+            };
+            // Another Sync now or the app may have rebuilt it meanwhile
+            // (review of PR #129).
+            if read_stop(&dir).as_ref() != Some(&copy) {
+                continue;
+            }
+            if copy.version == OWN_DATABASE {
+                try_delete_again(&dir, &copy)?;
+                restarted.push(copy.machine);
+                continue;
+            }
+            rebuilds.push(Rebuild {
+                machine: copy.machine.clone(),
+                dir,
+                stop: copy,
+                _lock: lock,
+            });
+        }
+        break rebuilds;
+    };
+    rebuild_locked(files, timeouts, &rebuilds)?;
+    restarted.extend(rebuilds.into_iter().map(|rebuild| rebuild.machine));
+    Ok(restarted)
+}
+
+/// A copy to rebuild, its `apply.lock` held, with the stop it goes back to
+/// if the rebuild fails.
+struct Rebuild {
+    machine: String,
+    dir: PathBuf,
+    stop: Stopped,
+    _lock: std::fs::File,
+}
+
+/// The rebuilds a process left part-way, ended before its guard removed the
+/// marker: no one holds the copy's lock, so it's rebuilt again from the stop
+/// the marker kept (review round 3 of #132, M1). One whose lock is held is
+/// still being rebuilt, and is left alone.
+fn left_part_way(data: &Path) -> Result<Vec<Rebuild>> {
+    let mut left = Vec::new();
     for machine in rebuilding(data) {
         let dir = copy_dir(data, &machine);
-        let Some(_lock) = try_lock_copy(&dir)? else {
+        let Some(lock) = try_lock_copy(&dir)? else {
             continue;
         };
         let Ok(marker) = std::fs::read_to_string(dir.join(REBUILDING)) else {
@@ -2034,35 +2096,14 @@ pub fn restart_stopped(
             version: String::new(),
             ..Stopped::new(&machine, 0, "a rebuild of this copy was interrupted")
         });
-        rebuild_locked(files, timeouts, &machine, &dir, &stop)?;
-        restarted.push(machine);
+        left.push(Rebuild {
+            machine,
+            dir,
+            stop,
+            _lock: lock,
+        });
     }
-    for copy in stopped(data)? {
-        // A copy stopped because replay re-judged an operation's recorded
-        // holds can apply now that copies keep them as facts, whatever
-        // version stopped it (issue #114).
-        let holds_differed = copy.why.starts_with(crate::operations::HOLDS_DIFFER);
-        if (copy.version == orcnotes_core::VERSION && !holds_differed)
-            || !is_machine_id(&copy.machine)
-        {
-            continue;
-        }
-        let dir = copy_dir(data, &copy.machine);
-        let _lock = lock_copy(&dir)?;
-        // Another Sync now or the app may have rebuilt it while this one
-        // waited for the lock (review of PR #129).
-        if read_stop(&dir).as_ref() != Some(&copy) {
-            continue;
-        }
-        if copy.version == OWN_DATABASE {
-            try_delete_again(&dir, &copy)?;
-            restarted.push(copy.machine);
-            continue;
-        }
-        rebuild_locked(files, timeouts, &copy.machine, &dir, &copy)?;
-        restarted.push(copy.machine);
-    }
-    Ok(restarted)
+    Ok(left)
 }
 
 /// Sets the copy in `dir`, stopped under [`OWN_DATABASE`] at its delete,
@@ -2093,25 +2134,46 @@ fn try_delete_again(dir: &Path, copy: &Stopped) -> Result<()> {
     })
 }
 
-/// Clears the copy in `dir` and rebuilds it from the service's first
-/// operation of `machine`, the caller holding its `apply.lock`. The
-/// rebuilding marker holds `stop` throughout, so a process that ends
-/// part-way leaves a marker the next [`restart_stopped`] resumes from; the
-/// marker goes once the copy is whole or stopped again.
+/// Clears the copies in `rebuilds` and rebuilds them together from the
+/// service's first operation. Each one's rebuilding marker holds its stop
+/// throughout, so a process that ends part-way leaves markers the next
+/// [`restart_stopped`] resumes from; they go once every copy is whole or
+/// stopped again.
 fn rebuild_locked(
     files: &orcnotes_core::sync::settings::Files,
     timeouts: orcnotes_sync_client::Timeouts,
-    machine: &str,
-    dir: &Path,
-    stop: &Stopped,
+    rebuilds: &[Rebuild],
 ) -> Result<()> {
-    // Readers leave the copy out while it's rebuilt (sync-service FR-026).
-    // The marker is written whole or not at all: a process that ends while
-    // writing it leaves no half-written one (review of #132, L-a).
-    let partial = dir.join(format!("{REBUILDING}.partial"));
-    std::fs::write(&partial, serde_json::to_string(stop)?)?;
-    std::fs::rename(&partial, dir.join(REBUILDING))?;
-    let _rebuilt = Rebuilt(dir.join(REBUILDING));
+    if rebuilds.is_empty() {
+        return Ok(());
+    }
+    let mut markers = Vec::new();
+    for Rebuild { dir, stop, .. } in rebuilds {
+        // Readers leave the copy out while it's rebuilt (sync-service
+        // FR-026). The marker is written whole or not at all: a process that
+        // ends while writing it leaves no half-written one (review of #132,
+        // L-a).
+        let partial = dir.join(format!("{REBUILDING}.partial"));
+        std::fs::write(&partial, serde_json::to_string(stop)?)?;
+        std::fs::rename(&partial, dir.join(REBUILDING))?;
+        markers.push(Rebuilt(dir.join(REBUILDING)));
+    }
+    let rebuilt = rebuilds
+        .iter()
+        .try_for_each(clear_copy)
+        .and_then(|()| rebuild_copies(files, timeouts, rebuilds));
+    if rebuilt.is_err() {
+        // Stopped again as they were, so the next Sync now tries again
+        // rather than applying later operations into a part-built copy.
+        for Rebuild { dir, stop, .. } in rebuilds {
+            write_stopped(dir, stop)?;
+        }
+    }
+    rebuilt
+}
+
+/// Removes the copy's database, for its rebuild.
+fn clear_copy(Rebuild { dir, stop, .. }: &Rebuild) -> Result<()> {
     for suffix in ["", "-wal", "-shm"] {
         let path = dir.join(format!("{}{suffix}", orcnotes_core::store::DATABASE_FILE));
         match std::fs::remove_file(&path) {
@@ -2133,12 +2195,6 @@ fn rebuild_locked(
             Ok(())
         })?;
     }
-    if let Err(error) = rebuild_copy(files, timeouts, machine, dir) {
-        // Stopped again as it was, so the next Sync now tries again rather
-        // than applying later operations into a part-built copy.
-        write_stopped(dir, stop)?;
-        return Err(error);
-    }
     Ok(())
 }
 
@@ -2152,14 +2208,14 @@ impl Drop for Rebuilt {
     }
 }
 
-/// Applies every operation of `machine` the service holds into its copy in
-/// `dir`, from the first, leaving this machine's cursor where it is. The
-/// caller holds the copy's `apply.lock`.
-fn rebuild_copy(
+/// Applies every operation the service holds of the machines of `rebuilds`
+/// into their copies, from the first, in the service's order, leaving this
+/// machine's cursor where it is. A copy that stops takes no more, while the
+/// others go on.
+fn rebuild_copies(
     files: &orcnotes_core::sync::settings::Files,
     timeouts: orcnotes_sync_client::Timeouts,
-    machine: &str,
-    dir: &Path,
+    rebuilds: &[Rebuild],
 ) -> Result<()> {
     use orcnotes_core::{Error, ErrorCode};
     use orcnotes_sync_client::{Client, ServiceUrl};
@@ -2173,6 +2229,7 @@ fn rebuild_copy(
     // a copy either: the rebuild ends there, and the catch-up goes on from
     // it once Orc Notes is updated (review round 1 of PR #240, L2).
     let stop = update_required(files.dir())?;
+    let mut going: Vec<&Rebuild> = rebuilds.iter().collect();
     let mut after = 0;
     loop {
         let answer = client
@@ -2181,44 +2238,62 @@ fn rebuild_copy(
         let count = answer.ops.len();
         for raw in answer.ops {
             after = raw["seq"].as_i64().unwrap_or(after);
-            if stop.as_ref().is_some_and(|stop| after >= stop.seq) {
+            if stop.as_ref().is_some_and(|stop| after >= stop.seq) || going.is_empty() {
                 return Ok(());
             }
-            let theirs = raw["envelope"]["machine"].as_str() == Some(machine);
             // Read as a catch-up reads it, so a newer body version stops
             // the copy too; another machine's that this copy holds stops it
             // as the copy's own machine's does.
-            let op = match readable(&raw["envelope"]) {
-                Ok(envelope) => Relayed {
-                    seq: after,
-                    received_at: raw["received_at"].as_str().unwrap_or_default().to_owned(),
-                    envelope,
-                },
-                Err(_)
-                    if !theirs
-                        && route_raw(files.dir(), &raw["envelope"], Some(machine))
-                            != Route::Copy(machine.to_owned()) =>
-                {
-                    continue;
+            let op = readable(&raw["envelope"]).map(|envelope| Relayed {
+                seq: after,
+                received_at: raw["received_at"].as_str().unwrap_or_default().to_owned(),
+                envelope,
+            });
+            let mut still = Vec::new();
+            for rebuild in going {
+                if rebuild_with(files.dir(), rebuild, after, &raw, &op)? {
+                    still.push(rebuild);
                 }
-                Err(why) => {
-                    write_stopped(dir, &Stopped::new(machine, after, why))?;
-                    return Ok(());
-                }
-            };
-            // The copy's own machine's operations, and any other linked
-            // machine's of a workspace it holds (FR-040).
-            if !routes_to_rebuilt(files.dir(), machine, &op.envelope) {
-                continue;
             }
-            if let Outcome::Stopped(_) | Outcome::Retry(_) | Outcome::UpdateRequired(_) =
-                apply_locked(dir, &op)?
-            {
-                return Ok(());
-            }
+            going = still;
         }
         if count < orcnotes_sync_client::send::CATCH_UP_PAGE {
             return Ok(());
+        }
+    }
+}
+
+/// Applies the operation `op`, relayed at `seq` as `raw`, into the copy
+/// `rebuild` rebuilds, when it's one the copy holds: the copy's own
+/// machine's, or any other linked machine's of a workspace it holds
+/// (FR-040). Returns whether the copy takes the operations after it.
+fn rebuild_with(
+    data: &Path,
+    rebuild: &Rebuild,
+    seq: i64,
+    raw: &serde_json::Value,
+    op: &std::result::Result<Relayed, String>,
+) -> Result<bool> {
+    let Rebuild { machine, dir, .. } = rebuild;
+    match op {
+        Ok(op) => {
+            if !routes_to_rebuilt(data, machine, &op.envelope) {
+                return Ok(true);
+            }
+            Ok(!matches!(
+                apply_locked(dir, op)?,
+                Outcome::Stopped(_) | Outcome::Retry(_) | Outcome::UpdateRequired(_)
+            ))
+        }
+        Err(why) => {
+            let theirs = raw["envelope"]["machine"].as_str() == Some(machine);
+            if !theirs
+                && route_raw(data, &raw["envelope"], Some(machine)) != Route::Copy(machine.clone())
+            {
+                return Ok(true);
+            }
+            write_stopped(dir, &Stopped::new(machine, seq, why.as_str()))?;
+            Ok(false)
         }
     }
 }
