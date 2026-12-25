@@ -580,7 +580,7 @@ mod given_any_order_of_writes_syncs_copies_and_drops {
             let mac = Machine::working(&service, NAMES[0]);
             let pc = Machine::working(&service, NAMES[1]);
             for machine in [&mac, &pc] {
-                let second = second_workspace(&machine.env, &["init"]);
+                let second = second_workspace(&machine.env, &["init", "--from", "repo"]);
                 start_in(&machine.env, &second, "s1");
                 let acting = ["--session", "s1"];
                 in_folder(&machine.env, &second, &[&acting[..], &RARELY].concat());
@@ -878,7 +878,7 @@ mod given_any_order_of_writes_syncs_copies_and_drops {
             }
             let answer = full_copy::try_ask(env, &self.asked);
             match answer["error"]["code"].as_str() {
-                Some(code @ "REPLACED_NEEDS_SHARE") => code.to_owned(),
+                Some(code @ ("REPLACED_NEEDS_SHARE" | "REPLACED_NEEDS_COPY")) => code.to_owned(),
                 Some(_) => panic!("{answer}"),
                 None => format!("{} go, in part", answer["dropped"]),
             }
@@ -920,16 +920,13 @@ mod given_any_order_of_writes_syncs_copies_and_drops {
             env.ok(&["session", "close", name]);
             return;
         }
-        // Without its machine's own: a copy stops at a check that names one,
-        // with or without a drop.
-        let own = "SELECT 'i' || number FROM instructions WHERE scope_machine IS NOT NULL";
-        let own = texts_in(&env.data, own);
-        let missing = ids.iter().filter(|id| !own.contains(id));
-        let missing: Vec<&str> = missing.map(String::as_str).collect();
-        acting(&["session", "check", "--missing", &missing.join(",")]);
-        let retro = ["retro", "record", "--summary", "It held."];
-        let last = ["--instruction", &ids[ids.len() - 1]];
-        acting(&[&retro[..], &last].concat());
+        acting(&["session", "check", "--missing", &ids.join(",")]);
+        // A full copy leaves out its links to a global one and a machine's.
+        let mut retro = vec!["retro", "record", "--summary", "It held."];
+        for id in &ids {
+            retro.extend(["--instruction", id]);
+        }
+        acting(&retro);
     }
 
     /// The instructions pending in the session `name`, by ID.
