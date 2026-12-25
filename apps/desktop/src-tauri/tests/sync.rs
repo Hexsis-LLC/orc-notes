@@ -64,6 +64,42 @@ fn is_live(live: &Live) -> bool {
     matches!(live.stream, Stream::Live { .. })
 }
 
+/// The workspaces in the copy of `machine`, read read-only as the app
+/// reads it; none yet while the copy is missing, being rebuilt, or won't
+/// open, so a poll never races the worker's rebuild.
+fn copy_names(state: &AppState, machine: &str) -> Vec<String> {
+    let dir = orcnotes::copies::copy_dir(state.dir(), machine);
+    if dir.join(orcnotes::copies::REBUILDING).exists() {
+        return Vec::new();
+    }
+    let Ok(orcnotes_core::read_only::Opened::Ready(mut store)) =
+        orcnotes_core::read_only::open(&dir)
+    else {
+        return Vec::new();
+    };
+    store
+        .read(|tx| {
+            let mut stmt = tx.prepare("SELECT name FROM workspaces")?;
+            let names = stmt
+                .query_map([], |row| row.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            Ok(names)
+        })
+        .unwrap_or_default()
+}
+
+/// Waits up to ten seconds for `done`.
+fn eventually(done: impl Fn() -> bool) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < deadline {
+        if done() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    done()
+}
+
 /// A machine added on a running service and connected through the app.
 struct Connected {
     service: SyncService,
@@ -148,7 +184,11 @@ mod given_a_connected_machine {
             let connected = connected();
             start_worker(&connected.state);
             let live = wait_for(&connected.state, |live| {
-                is_live(live) && !live.machines.is_empty()
+                is_live(live)
+                    && live
+                        .machines
+                        .iter()
+                        .any(|machine| machine.this && machine.status == "live")
             });
             (connected, live)
         }
@@ -446,9 +486,9 @@ mod given_the_app_following_a_connected_machine {
     }
 }
 
-/// A stand-in for the service's stream: it accepts every connection and
-/// answers with a stream's headers, then holds the connection open and sends
-/// nothing, or closes it at once.
+/// A stand-in for the service: it has no operations for a catch-up, and
+/// answers a stream with its headers, then holds the connection open and
+/// sends nothing, or closes it at once.
 fn stand_in(close_at_once: bool) -> String {
     use std::io::{BufRead, BufReader, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -460,9 +500,29 @@ fn stand_in(close_at_once: bool) -> String {
                 continue;
             };
             let mut request = BufReader::new(connection.try_clone().unwrap());
+            let mut asked = String::new();
+            let _ = request.read_line(&mut asked);
             let mut line = String::new();
             while request.read_line(&mut line).is_ok_and(|read| read > 0) && line != "\r\n" {
                 line.clear();
+            }
+            if !asked.contains("/v1/stream") {
+                let body = serde_json::json!({
+                    "ops": [],
+                    "service": {
+                        "id": "stand-in",
+                        "last_seq": 0,
+                        "time": orcnotes_core::clock::system_now(),
+                        "version": orcnotes_core::VERSION,
+                    },
+                })
+                .to_string();
+                let _ = write!(
+                    connection,
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                continue;
             }
             let _ = connection.write_all(
                 b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncache-control: no-cache\r\n\r\n",
@@ -914,42 +974,6 @@ mod given_a_connected_app_and_another_machine_that_sent_a_workspace {
         (connected, omarchy)
     }
 
-    /// The workspaces in the copy of `machine`, read read-only as the app
-    /// reads it; none yet while the copy is missing, being rebuilt, or won't
-    /// open, so a poll never races the worker's rebuild.
-    fn copy_names(state: &AppState, machine: &str) -> Vec<String> {
-        let dir = orcnotes::copies::copy_dir(state.dir(), machine);
-        if dir.join(orcnotes::copies::REBUILDING).exists() {
-            return Vec::new();
-        }
-        let Ok(orcnotes_core::read_only::Opened::Ready(mut store)) =
-            orcnotes_core::read_only::open(&dir)
-        else {
-            return Vec::new();
-        };
-        store
-            .read(|tx| {
-                let mut stmt = tx.prepare("SELECT name FROM workspaces")?;
-                let names = stmt
-                    .query_map([], |row| row.get(0))?
-                    .collect::<rusqlite::Result<_>>()?;
-                Ok(names)
-            })
-            .unwrap_or_default()
-    }
-
-    /// Waits up to ten seconds for `done`.
-    fn eventually(done: impl Fn() -> bool) -> bool {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while Instant::now() < deadline {
-            if done() {
-                return true;
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        done()
-    }
-
     #[test]
     fn when_the_worker_holds_the_stream_then_its_copy_of_the_other_machine_holds_its_workspace() {
         let (connected, omarchy) = setup();
@@ -1257,6 +1281,129 @@ mod given_a_connected_app_and_another_machine_that_sent_a_workspace {
             })
             .unwrap();
         assert!(!names.contains(&"theirs".to_owned()), "{names:?}");
+    }
+}
+
+/// What waits on the service when the app starts comes in pages before its
+/// stream opens (sync-service FR-018).
+mod given_a_connected_app_and_twenty_operations_another_machine_sent {
+    use super::*;
+
+    const SENT: i64 = 20;
+
+    /// The app live once its worker has caught up, and omarchy's ID.
+    fn act() -> (Connected, String) {
+        let connected = connected();
+        let (omarchy, _) = connected.service.add_machine("omarchy");
+        for seq in 1..=SENT {
+            connected
+                .service
+                .send_snapshot_as_next(&omarchy, &format!("theirs-{seq}"), seq);
+        }
+        start_worker(&connected.state);
+        wait_for(&connected.state, is_live);
+        (connected, omarchy)
+    }
+
+    #[test]
+    fn when_its_stream_is_live_then_the_copy_holds_every_one() {
+        let (connected, omarchy) = act();
+        assert_eq!(
+            copy_names(&connected.state, &omarchy).len(),
+            usize::try_from(SENT).unwrap()
+        );
+    }
+
+    #[test]
+    fn when_its_stream_is_live_then_the_service_heard_its_cursor_once() {
+        let (connected, _) = act();
+        let last = connected.service.last_seq();
+        eventually(|| connected.service.cursor_of(&connected.uid) == last);
+        assert_eq!(connected.service.reports_by(&connected.uid), 1);
+    }
+}
+
+/// A copy that can't be written, as on a full disk: here a file stands where
+/// its folder goes.
+mod given_a_connected_app_that_cant_save_another_machines_work {
+    use super::*;
+
+    fn block(state: &AppState, machine: &str) -> std::path::PathBuf {
+        let dir = orcnotes::copies::copy_dir(state.dir(), machine);
+        std::fs::create_dir_all(dir.parent().unwrap()).unwrap();
+        std::fs::write(&dir, "").unwrap();
+        dir
+    }
+
+    /// The worker started with omarchy's work waiting and its copy blocked.
+    fn setup() -> (Connected, String, std::path::PathBuf) {
+        let connected = connected();
+        let (omarchy, _) = connected.service.add_machine("omarchy");
+        connected.service.send_snapshot_as(&omarchy, "theirs");
+        let blocked = block(&connected.state, &omarchy);
+        start_worker(&connected.state);
+        (connected, omarchy, blocked)
+    }
+
+    fn waits(live: &Live) -> Option<u64> {
+        match live.stream {
+            Stream::Retrying {
+                retry_in_seconds, ..
+            } => Some(retry_in_seconds),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn when_it_keeps_failing_then_the_worker_waits_longer_each_time() {
+        let (connected, _, _) = setup();
+
+        let seen: Vec<bool> = [1, 2, 4]
+            .iter()
+            .map(|wait| {
+                waits(&wait_for(&connected.state, |live| {
+                    waits(live) == Some(*wait)
+                }))
+            })
+            .map(|wait| wait.is_some())
+            .collect();
+
+        assert_eq!(
+            (seen, waits(&connected.state.sync().live())),
+            (vec![true; 3], Some(4))
+        );
+    }
+
+    #[test]
+    fn when_it_can_be_saved_again_then_the_copy_holds_it() {
+        let (connected, omarchy, blocked) = setup();
+        wait_for(&connected.state, |live| waits(live).is_some());
+
+        std::fs::remove_file(blocked).unwrap();
+
+        let arrived = eventually(|| copy_names(&connected.state, &omarchy) == ["theirs"]);
+        assert!(arrived, "{:?}", connected.state.sync().live());
+    }
+
+    /// The stream brings one operation at a time, and the next never moves
+    /// the cursor past one that wasn't saved.
+    #[test]
+    fn when_one_that_came_while_live_can_be_saved_again_then_the_copy_holds_it_and_the_next() {
+        let connected = connected();
+        let (omarchy, _) = connected.service.add_machine("omarchy");
+        start_worker(&connected.state);
+        wait_for(&connected.state, is_live);
+        let blocked = block(&connected.state, &omarchy);
+        connected.service.send_snapshot_as(&omarchy, "theirs");
+        connected
+            .service
+            .send_snapshot_as_next(&omarchy, "later", 2);
+        wait_for(&connected.state, |live| waits(live).is_some());
+
+        std::fs::remove_file(blocked).unwrap();
+
+        let arrived = eventually(|| copy_names(&connected.state, &omarchy).len() == 2);
+        assert!(arrived, "{:?}", copy_names(&connected.state, &omarchy));
     }
 }
 

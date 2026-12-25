@@ -4,6 +4,34 @@ status: accepted
 
 # Stream from the sync service with Server-Sent Events and send with HTTPS POST
 
+> Amended on 2026-12-25: a machine catches up in pages, and saves each page in one go.
+>
+> - **The app catches up before it opens the stream.** It asks for the service's `hello`, so it can name the machines whose work arrives, then for `GET /v1/ops?after=` pages of 500, as `sync now` does, and then opens the stream after its cursor. It reports its position once a page. Live, it reports at once for the first five operations of a burst and then at most once a second, so its reports stay well under the service's limit of 20 requests a second and leave the rest for this machine's own writes, which it sends between pages.
+> - **One transaction per copy.** A page's operations for a copy go into one transaction, with the copy's database and its `apply.lock` held for at most 100 ms at a time, then let go for 5 ms so another process waiting for the copy gets it. This machine's cursor moves last, once the copies are saved, so a process killed in between applies nothing twice and loses nothing: each copy keeps a cursor of its own. An operation that reads another copy, as one that names instructions does, applies with everything before it saved, and is saved at once. The parts of a full copy are read back once, when the last one arrives, not at each part.
+> - **An answer has a limit, 30 of the largest operations** (256 KiB each, about 7.6 MiB), taken from those constants. `ureq` stops at 10 MB by default, which a page of 500 can pass: 500 of the largest are 125 MiB. A page over the limit, or too slow for a request that waits the usual 10 seconds, is asked for again with 30 operations, then 1, and grows back fourfold while the answers stay small and quick. Asking for less was chosen over a limit that covers a full page, which a small machine might not hold in memory nor a slow link carry in time. An answer still over the limit is refused with what to do. The limit holds for every answer the client reads, except the live stream, which is read an event at a time.
+> - **A page that can't be saved,** on a full disk for example, ends the app's connection, which it tries again with its usual growing waits. The app's log says why once, until the reason changes or a connection goes live.
+>
+> Nothing changed in the service or in a database's schema.
+>
+> **Measured on 2026-12-25** on an Apple silicon Mac in ordinary use, with release builds, a service on loopback, and operations from two other machines:
+>
+> |                                                            | Before                             | After          |
+> | ---------------------------------------------------------- | ---------------------------------- | -------------- |
+> | `sync now`, 4,004 operations                               | 10.5 to 13.0 s                     | 3.1 to 4.2 s   |
+> | `sync now`, 16,004 operations                              | 57.3 s                             | 13.6 s         |
+> | The app, 4,006 operations                                  | 3,183 applied when stopped at 60 s | 3.2 to 4.2 s   |
+> | The app, 16,006 operations                                 | 3,716 applied when stopped at 60 s | 13.9 to 14.4 s |
+> | The app's reports, 16,006 operations                       | one per operation                  | 33             |
+> | A full copy in 37 parts                                    | 1.0 s                              | 0.7 s          |
+> | A full copy in 73 parts, 14.4 MB                           | failed over 10 MB                  | 1.9 s          |
+> | Longest write here while the app catches up, by run        | 83 to 194 ms                       | 34 to 281 ms   |
+> | Median of those writes                                     | 24 to 32 ms                        | 24 to 36 ms    |
+> | Writes here that had to queue meanwhile                    | 155 of 191, 325 of 345             | 0              |
+> | Longest write here during `sync now`, which catches up too | 2.9 s                              | 1.4 to 1.8 s   |
+> | Longest wait for a copy's `apply.lock`                     | 36 to 47 ms                        | 102 to 120 ms  |
+>
+> The 100 ms was picked from these: 4,000 operations took 3.8 to 4.6 s at 50 ms, 3.1 to 4.2 s at 100 ms, and 3.4 to 3.7 s at 250 ms, with longest waits for the lock of 65, 119, and 250 ms.
+
 > Amended on 2026-12-12: every network step a command takes counts against one budget of 1.5 seconds, timed from its first network step, with reading the outbox and recording a failure inside it, so a command takes at most 1.5 seconds longer than on an unconnected machine even when the service accepts the connection and never answers (`sync-service` FR-038, [issue #202](https://github.com/Hexsis-LLC/orc-notes/issues/202)). Each request gets what's left less 200 ms, at most 1 second of it to connect; the send's write before its first request waits for a database another process holds only until then, recording what the service answered, that it accepted the send or wants a resend, waits only until 100 ms is left, without the disk sync, and if that database is still held the operations stay queued and the next send gives them again, which the service answers with the seqs it first gave; and the failure it records after one is tried once, without waiting for that database or the disk; with nothing left, the write stays queued and says the command's network time ran out, without starting the 30-second skip. `sync now` and the app keep their own limits.
 
 > Amended on 2026-12-04: a machine fills each send by count and by bytes, at most 100 operations and 2 MiB less 64 KiB together, and on a 413 that isn't `OP_TOO_LARGE` sends half as many and tries again (review B H2 of PR #101). The service reads a send's body only after it has checked the machine's token, and answers `SEND_TOO_LARGE` past 2 MiB. A refusal waiting can't fix (`OP_TOO_LARGE`, `UNSUPPORTED_OPERATION`, `UNKNOWN_KIND`, `INVALID_OPERATION`, `OP_CONFLICT`, `SEQ_CONFLICT`, `SEQ_GAP`, `OP_MACHINE_MISMATCH`, `TOO_MANY_OPS`, `INVALID_REQUEST`) never starts the CLI's 30-second wait, and `sync now` reports it as `SYNC_OPERATION_REFUSED`. A `SEQ_GAP` whose `details.expected` is below what the machine sent marks what it sent from there as unsent and sends it again, once. After review round 2: a send after a CLI write or app write carries at most about 256 KiB, so a write stays quick, while `sync now` and the app's worker keep 2 MiB sends; and `hello`'s `machine` gains `machine_seq`, the highest of this machine's `machine_seq`s the service holds, so a machine with nothing queued, which never meets a `SEQ_GAP`, sends again what a restored service lost, at `sync now` and when the app's stream opens. A machine reading a `hello` without it, from a 0.4.0 service, sends nothing again on its account; 0.4.0 machines ignore the field.

@@ -6,13 +6,17 @@
 //! only reads what this keeps (ADR 0007, ADR 0016).
 //!
 //! On a machine that isn't connected it waits and makes no request. From
-//! phase 3 it also moves work (FR-017, FR-018): when its stream goes live,
-//! and at each keep-alive while anything waits, it sends what this machine
-//! queued; it asks the stream for every operation after this machine's
-//! cursor and applies each other machine's into a read-only copy of that
-//! machine ([`orcnotes::copies`]), reporting its cursor; and while live it
-//! holds `sync-live.lock` in the data folder, so the CLI can tell an app is
-//! keeping this machine up to date.
+//! phase 3 it also moves work (FR-017, FR-018): before its stream opens it
+//! catches up as `sync now` does, a page of 500 operations at a time, each
+//! other machine's applied into a read-only copy of that machine
+//! ([`orcnotes::copies`]), reporting its cursor once a page; then it asks the
+//! stream for every operation after that cursor and applies each as it comes.
+//! After each page, when its stream goes live, and at each keep-alive while
+//! anything waits, it sends what this machine queued. While it catches up
+//! and while it's live it holds `sync-live.lock` in the data folder, so the
+//! CLI can tell an app is keeping this machine up to date. What it can't save
+//! here, as on a full disk, comes again after the same waits as a dropped
+//! stream's.
 //!
 //! It follows the settings files, not only the app's own commands: the
 //! data-folder watcher tells it when `sync.json` or `sync-token` changed,
@@ -33,6 +37,43 @@ use std::time::Duration;
 
 /// The longest wait before reconnecting.
 pub const MAX_BACKOFF: Duration = Duration::from_secs(30);
+
+/// How often this machine may report its cursor while operations come on the
+/// stream, so its reports never use up what the service lets it ask (20
+/// requests a second, in bursts of 100), which its own writes need too: at
+/// once for the first few, then one a second. The next operation or
+/// keep-alive reports what one left out.
+struct ReportPace {
+    left: u32,
+    filled: std::time::Instant,
+}
+
+impl ReportPace {
+    const BURST: u32 = 5;
+    const APART: Duration = Duration::from_secs(1);
+
+    fn new() -> ReportPace {
+        ReportPace {
+            left: ReportPace::BURST,
+            filled: std::time::Instant::now(),
+        }
+    }
+
+    /// Whether a report may go now, `now` being the time; it counts as made.
+    fn allows(&mut self, now: std::time::Instant) -> bool {
+        let earned = now.duration_since(self.filled).as_secs() / ReportPace::APART.as_secs();
+        if earned > 0 {
+            self.filled = now;
+            self.left = u32::try_from(earned)
+                .unwrap_or(u32::MAX)
+                .saturating_add(self.left)
+                .min(ReportPace::BURST);
+        }
+        let allowed = self.left > 0;
+        self.left = self.left.saturating_sub(1);
+        allowed
+    }
+}
 
 /// How long to wait before the `attempt`th reconnect in a row, counted from
 /// 1: 1, 2, 4, 8, 16, then 30 seconds.
@@ -376,6 +417,9 @@ impl SyncWorker {
         let mut attempt = 0u32;
         // Why the database's state last couldn't be read, so it's logged once.
         let mut unreadable: Option<String> = None;
+        // Why other machines' work last couldn't be saved here, so it's
+        // logged once, not at every retry.
+        let mut unsaved: Option<String> = None;
         loop {
             let seen = self.generation();
             *self.shared.acted_on.lock().expect("sync settings lock") = Some(settings_held(dir));
@@ -445,7 +489,22 @@ impl SyncWorker {
                     self.wait(seen, None);
                     continue;
                 }
+                Ended::Unsaved { why, was_live } => {
+                    if was_live {
+                        unsaved = None;
+                        attempt = 0;
+                    }
+                    if unsaved.as_ref() != Some(&why) {
+                        crate::applog::line(format!(
+                            "sync: couldn't save another machine's work, so it comes again until it's saved: {why}"
+                        ));
+                        unsaved = Some(why.clone());
+                    }
+                    attempt += 1;
+                    self.retry(why, attempt, seen, on_change);
+                }
                 Ended::WasLive(why) => {
+                    unsaved = None;
                     crate::applog::line(format!("sync: the stream dropped: {why}"));
                     attempt = 1;
                     self.retry(why, attempt, seen, on_change);
@@ -474,6 +533,52 @@ impl SyncWorker {
             };
         });
         self.wait(seen, Some(wait));
+    }
+
+    /// Takes in what the service's `hello` says: sends again what the
+    /// service lost, as after a restore from a backup (review round 2), and
+    /// keeps its list of machines, for the CLI too (review round 2 of
+    /// PR #142, M1).
+    fn take_hello(
+        &self,
+        files: &Files,
+        connection: &Connection,
+        hello: Hello,
+        on_change: &dyn Fn(),
+    ) {
+        let lost = match hello.machine.machine_seq {
+            Some(service_seq) => orcnotes_sync_client::send::resend_lost(files, service_seq),
+            // A service before it said, such as 0.4.0.
+            None => Ok(0),
+        };
+        match lost {
+            Ok(0) => {}
+            Ok(resent) => crate::applog::line(format!(
+                "sync: the service had lost {resent} of this machine's operations; sending them again"
+            )),
+            Err(error) => crate::applog::line(format!(
+                "sync: couldn't check what the service lost: {}",
+                error.message
+            )),
+        }
+        if let Err(error) = orcnotes_sync_client::connection::save_machines(
+            files,
+            &connection.service.id,
+            &connection.machine.id,
+            &hello.machines,
+            Some(hello.service.last_seq),
+        ) {
+            crate::applog::line(format!(
+                "sync: couldn't save the machines the service listed: {}",
+                error.message
+            ));
+        }
+        let skew = orcnotes_sync_client::skew_seconds(&hello.service.time);
+        self.set(on_change, |live| {
+            live.machines = hello.machines;
+            live.service_version = Some(hello.service.version);
+            live.skew_seconds = skew;
+        });
     }
 
     /// Opens the stream and reads it until it ends or the settings change.
@@ -514,29 +619,14 @@ impl SyncWorker {
             Ok(false) => {}
             Err(failure) => return Ended::from_failure(failure, Opened::No),
         }
-        let cursor = copies::cursor(dir).unwrap_or(0);
-        let mut events = match stream::open_after(
-            url,
-            token,
-            orcnotes_sync_client::INTERACTIVE,
-            silence,
-            Some(cursor),
-        ) {
-            Ok(events) => events,
-            Err(failure) => return Ended::from_failure(failure, Opened::No),
-        };
-        let opened = std::time::Instant::now();
-        let mut proven = false;
-        // Held while live; another app's lock is left alone.
-        let _lock = live_lock(dir);
         let client = orcnotes_sync_client::Client::new(url, orcnotes_sync_client::INTERACTIVE);
         let mut reported: Option<i64> = None;
-        let report = |reported: &mut Option<i64>| {
+        let mut report = || {
             if let Ok(cursor) = copies::cursor(dir)
-                && *reported != Some(cursor)
+                && reported != Some(cursor)
                 && client.report_cursor(token, cursor).is_ok()
             {
-                *reported = Some(cursor);
+                reported = Some(cursor);
             }
         };
         let send_queued = || {
@@ -596,6 +686,75 @@ impl SyncWorker {
                 }
             }
         };
+        // Held while it catches up and while live; another app's lock is
+        // left alone.
+        let _lock = live_lock(dir);
+        // The service's list of machines comes before their work, so the app
+        // names each machine whose work the catch-up brings, and what the
+        // service lost is sent again, as `sync now` does. The stream's hello
+        // does both again.
+        match client.hello(token) {
+            Ok(hello) => self.take_hello(&files, connection, hello, on_change),
+            Err(failure) => crate::applog::line(format!(
+                "sync: couldn't read the machines the service lists before catching up: {failure}"
+            )),
+        }
+        // What this machine queued goes first, as `sync now` sends it, so it
+        // doesn't wait for a long catch-up.
+        share_due(None);
+        send_queued();
+        // The stop at an operation this build can't read, once logged: the
+        // stream brings that operation again.
+        let mut stop_logged: Option<i64> = None;
+        // What the service holds after the cursor comes in pages first, each
+        // saved in one go, and the stream then brings only what's new.
+        let caught = copies::catch_up_paged(
+            dir,
+            &connection.machine.id,
+            url,
+            token,
+            orcnotes_sync_client::INTERACTIVE,
+            &mut |page, _| {
+                log_page(&files, page, &mut stop_logged);
+                let stopped = copies::stopped(dir).unwrap_or_default();
+                self.set(on_change, |live| live.stopped = stopped);
+                if page.applied > 0 {
+                    on_change();
+                }
+                report();
+                send_queued();
+                self.generation() == seen
+            },
+        );
+        if self.generation() != seen {
+            return Ended::SettingsChanged;
+        }
+        match caught {
+            Ok(_) => {}
+            Err(copies::PagedFailure::Local(error)) => {
+                return Ended::Unsaved {
+                    why: error.message,
+                    was_live: false,
+                };
+            }
+            Err(copies::PagedFailure::Network(failure)) => {
+                return Ended::from_failure(failure, Opened::No);
+            }
+        }
+        let cursor = copies::cursor(dir).unwrap_or(0);
+        let mut events = match stream::open_after(
+            url,
+            token,
+            orcnotes_sync_client::INTERACTIVE,
+            silence,
+            Some(cursor),
+        ) {
+            Ok(events) => events,
+            Err(failure) => return Ended::from_failure(failure, Opened::No),
+        };
+        let opened = std::time::Instant::now();
+        let mut proven = false;
+        let mut pace = ReportPace::new();
         crate::applog::line(format!("sync: live with {}", url.as_str()));
         self.set(on_change, |live| {
             live.stream = Stream::Live {
@@ -623,7 +782,7 @@ impl SyncWorker {
                 Ok(Some(Item::KeepAlive)) => {
                     share_due(hello_seq);
                     send_queued();
-                    report(&mut reported);
+                    report();
                 }
                 Ok(Some(Item::Event(event))) => match event.event.as_str() {
                     "hello" => {
@@ -631,54 +790,16 @@ impl SyncWorker {
                         if let Ok(hello) = serde_json::from_str::<Hello>(&event.data) {
                             stream_seq = stream_seq.max(Some(hello.service.last_seq));
                             hello_seq = Some(hello.service.last_seq);
-                            // What the service lost, as after a restore from
-                            // a backup, is sent again (review round 2).
-                            let lost = match hello.machine.machine_seq {
-                                Some(service_seq) => {
-                                    orcnotes_sync_client::send::resend_lost(&files, service_seq)
-                                }
-                                // A service before it said, such as 0.4.0.
-                                None => Ok(0),
-                            };
-                            match lost {
-                                Ok(0) => {}
-                                Ok(resent) => crate::applog::line(format!(
-                                    "sync: the service had lost {resent} of this machine's operations; sending them again"
-                                )),
-                                Err(error) => crate::applog::line(format!(
-                                    "sync: couldn't check what the service lost: {}",
-                                    error.message
-                                )),
-                            }
                             // A copy an earlier version stopped starts again,
                             // as after an update, without a Sync now, on a
                             // thread of its own so the stream and sends go on
                             // (issue #114, review of PR #129).
                             self.restart_stopped_copies(dir);
-                            // The service's list of machines, kept for the
-                            // CLI too (review round 2 of PR #142, M1).
-                            if let Err(error) = orcnotes_sync_client::connection::save_machines(
-                                &files,
-                                &connection.service.id,
-                                &connection.machine.id,
-                                &hello.machines,
-                                Some(hello.service.last_seq),
-                            ) {
-                                crate::applog::line(format!(
-                                    "sync: couldn't save the machines the service listed: {}",
-                                    error.message
-                                ));
-                            }
-                            let skew = orcnotes_sync_client::skew_seconds(&hello.service.time);
-                            self.set(on_change, |live| {
-                                live.machines = hello.machines;
-                                live.service_version = Some(hello.service.version);
-                                live.skew_seconds = skew;
-                            });
+                            self.take_hello(&files, connection, hello, on_change);
                         }
                         share_due(hello_seq);
                         send_queued();
-                        report(&mut reported);
+                        report();
                     }
                     // Read and applied as a catch-up's page is, so at an
                     // operation this build can't read the machine stops,
@@ -696,12 +817,7 @@ impl SyncWorker {
                                     .iter()
                                     .map(|retrying| retrying.machine.clone())
                                     .collect();
-                                if let Some(stop) = &applied.update_required {
-                                    crate::applog::line(format!(
-                                        "sync: {}",
-                                        orcnotes::sync_now::update_required(&files, stop).message
-                                    ));
-                                } else {
+                                if applied.update_required.is_none() {
                                     match copies::repull(dir, &client, token, &tried) {
                                         Ok(pulled) => {
                                             applied.ignored.extend(pulled.ignored);
@@ -713,33 +829,25 @@ impl SyncWorker {
                                         )),
                                     }
                                 }
-                                for ignored in &applied.ignored {
-                                    crate::applog::line(format!("sync: ignored {ignored}"));
-                                }
-                                for retrying in &applied.retrying {
-                                    crate::applog::line(format!(
-                                        "sync: {}",
-                                        orcnotes::sync_now::retrying_line(retrying)
-                                    ));
-                                }
-                                for stopped in &applied.stopped {
-                                    crate::applog::line(format!(
-                                        "sync: the copy of {} stopped at {}: {}",
-                                        stopped.machine, stopped.seq, stopped.why
-                                    ));
-                                }
+                                log_page(&files, &applied, &mut stop_logged);
                                 let stopped = copies::stopped(dir).unwrap_or_default();
                                 self.set(on_change, |live| live.stopped = stopped);
                                 if applied.applied > 0 {
                                     on_change();
                                 }
                                 share_due(hello_seq);
-                                report(&mut reported);
+                                if pace.allows(std::time::Instant::now()) {
+                                    report();
+                                }
                             }
-                            Err(error) => crate::applog::line(format!(
-                                "sync: couldn't apply an operation: {}",
-                                error.message
-                            )),
+                            // The cursor stays before it, so it comes again
+                            // rather than the next one passing it.
+                            Err(error) => {
+                                return Ended::Unsaved {
+                                    why: error.message,
+                                    was_live: proven,
+                                };
+                            }
                         },
                         Err(error) => crate::applog::line(format!(
                             "sync: an operation couldn't be read: {error}"
@@ -795,6 +903,13 @@ enum Ended {
     Unproven(String),
     /// It couldn't open.
     Failed(String),
+    /// Another machine's work couldn't be saved here: this machine's cursor
+    /// stays before it, so it comes again. `was_live` when the stream was
+    /// proven live, so everything before it was saved.
+    Unsaved {
+        why: String,
+        was_live: bool,
+    },
 }
 
 impl Ended {
@@ -885,6 +1000,36 @@ fn save_listed(files: &Files, connection: &Connection, machines: &[MachineView],
     }
 }
 
+/// Logs what applying `page` came to: the operation this build can't read
+/// that this machine stopped at, unless `stop_logged` holds its seq, the
+/// deletes ignored, those that wait to be tried again, and the copies that
+/// stopped.
+fn log_page(files: &Files, page: &copies::Page, stop_logged: &mut Option<i64>) {
+    if let Some(stop) = &page.update_required
+        && stop_logged.replace(stop.seq) != Some(stop.seq)
+    {
+        crate::applog::line(format!(
+            "sync: {}",
+            orcnotes::sync_now::update_required(files, stop).message
+        ));
+    }
+    for ignored in &page.ignored {
+        crate::applog::line(format!("sync: ignored {ignored}"));
+    }
+    for retrying in &page.retrying {
+        crate::applog::line(format!(
+            "sync: {}",
+            orcnotes::sync_now::retrying_line(retrying)
+        ));
+    }
+    for stopped in &page.stopped {
+        crate::applog::line(format!(
+            "sync: the copy of {} stopped at {}: {}",
+            stopped.machine, stopped.seq, stopped.why
+        ));
+    }
+}
+
 /// Applies one relayed operation, `raw`, raising `stream_seq` to its seq.
 fn apply_one(
     dir: &std::path::Path,
@@ -926,6 +1071,36 @@ mod listed_machines_tests {
         );
 
         assert_eq!(listed.map(|(_, seq)| seq), Some(Some(9)));
+    }
+}
+
+#[cfg(test)]
+mod report_pace_tests {
+    use super::*;
+
+    /// A pace whose first reports are spent, and when they were.
+    fn spent() -> (ReportPace, std::time::Instant) {
+        let mut pace = ReportPace::new();
+        let now = pace.filled;
+        for _ in 0..ReportPace::BURST {
+            assert!(pace.allows(now));
+        }
+        (pace, now)
+    }
+
+    #[test]
+    fn given_its_first_reports_made_when_another_follows_at_once_then_it_waits() {
+        let (mut pace, now) = spent();
+        assert!(!pace.allows(now));
+    }
+
+    #[test]
+    fn given_its_first_reports_made_when_operations_come_for_ten_seconds_then_it_makes_ten() {
+        let (mut pace, now) = spent();
+        let made = (0..=1000)
+            .filter(|step| pace.allows(now + Duration::from_millis(10 * step)))
+            .count();
+        assert_eq!(made, 10);
     }
 }
 

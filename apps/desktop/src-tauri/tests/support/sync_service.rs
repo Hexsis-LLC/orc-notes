@@ -11,6 +11,8 @@ pub struct SyncService {
     runtime: tokio::runtime::Runtime,
     running: Option<Running>,
     _data: TempDir,
+    /// The lines the service logged, one a request.
+    log: Arc<std::sync::Mutex<Vec<String>>>,
 }
 
 impl SyncService {
@@ -30,8 +32,10 @@ impl SyncService {
         let config = Config { port: 0, ..config };
         // Keep-alives every 200 ms, so a worker reading the stream notices a
         // disconnect at once.
+        let log = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let logged = Arc::clone(&log);
         let options = Options {
-            log: Arc::new(|_: &str| {}),
+            log: Arc::new(move |line: &str| logged.lock().unwrap().push(line.to_owned())),
             keep_alive: std::time::Duration::from_millis(200),
             ..Options::default()
         };
@@ -42,6 +46,7 @@ impl SyncService {
             runtime,
             running: Some(running),
             _data: data,
+            log,
         }
     }
 
@@ -221,6 +226,16 @@ impl SyncService {
     /// The last operation's `seq` the service holds.
     pub fn last_seq(&self) -> i64 {
         self.running().state.store.last_seq().unwrap()
+    }
+
+    /// How many times the machine `uid` reported its cursor.
+    pub fn reports_by(&self, uid: &str) -> usize {
+        self.log
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|line| line.contains("POST /v1/cursor") && line.contains(uid))
+            .count()
     }
 
     /// The cursor the machine `uid` last reported.

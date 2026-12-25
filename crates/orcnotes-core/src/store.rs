@@ -279,6 +279,15 @@ impl Store {
     /// a savepoint that a failure rolls back alone.
     fn in_transaction<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
         if self.catching_up {
+            // SQLite takes back the whole transaction itself on some
+            // failures, as when the disk is full; a savepoint would then
+            // begin, and commit, one of its own.
+            if self.conn.is_autocommit() {
+                return Err(Error::new(
+                    ErrorCode::Storage,
+                    "the catch-up's transaction is no longer open, since an earlier write in it failed",
+                ));
+            }
             self.conn.execute_batch("SAVEPOINT orcnotes_write")?;
             return match f(&self.conn) {
                 Ok(value) => {
