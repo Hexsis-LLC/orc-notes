@@ -779,6 +779,15 @@ pub fn held_back(conn: &Database, connection: &Connection) -> Result<Option<Held
 }
 
 impl HeldBack {
+    /// It as the CLI's JSON and the app have it: the reason and what goes
+    /// with it, and the words, with times as stored.
+    pub fn json(&self) -> Result<Value> {
+        let mut json = serde_json::to_value(self)?;
+        json["why"] = Value::from(self.why());
+        json["way_out"] = Value::from(self.way_out(str::to_owned));
+        Ok(json)
+    }
+
     /// What stays, and why.
     pub fn why(&self) -> String {
         match self {

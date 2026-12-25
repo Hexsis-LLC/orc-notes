@@ -5,6 +5,7 @@ import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SyncStatus } from '$lib/api';
 import { clearMocks, mockBackend, type Backend, type Handlers } from '$lib/api/testing';
+import { localDateTime } from '$lib/format/time';
 import { settle } from '$lib/testing/entries';
 import SyncSettings from './SyncSettings.svelte';
 
@@ -18,6 +19,7 @@ const notConnected: SyncStatus = {
 	skew_seconds: null,
 	stopped: [],
 	update_required: null,
+	old_changes: null,
 	to_share: [],
 	to_share_machine: { instructions: [], friction_policies: [] },
 	to_renumber: [],
@@ -53,6 +55,7 @@ const live = (others: SyncStatus['machines'] = []): SyncStatus => ({
 	skew_seconds: 0,
 	stopped: [],
 	update_required: null,
+	old_changes: null,
 	to_share: [],
 	to_share_machine: { instructions: [], friction_policies: [] },
 	to_renumber: [],
@@ -331,6 +334,7 @@ describe('Given a machine whose instructions connecting renumbers', () => {
 			sync_status: () => ({
 				...notConnected,
 				update_required: null,
+				old_changes: null,
 				to_share: ['orc-notes'],
 				to_share_machine: { instructions: ['i10'], friction_policies: [] },
 				to_renumber: [{ from: 'i3', to: 'i10' }]
@@ -784,6 +788,8 @@ describe('Given a connected machine', () => {
 					ignored: [],
 					rebuilt: false,
 					resent: 0,
+					copied: 0,
+					dropped: 0,
 					summary: 'Sent 1 and received 2 operations.'
 				})
 			});
@@ -911,6 +917,8 @@ describe('Given a Sync now that found a copy of another machine stopped', () => 
 				ignored: [],
 				rebuilt: false,
 				resent: 0,
+				copied: 0,
+				dropped: 0,
 				summary: 'unused'
 			})
 		});
@@ -932,6 +940,72 @@ describe('Given a Sync now that found a copy of another machine stopped', () => 
 	});
 });
 
+/** Shows Settings › Sync while `old_changes` keeps old changes on the service. */
+async function showHeldBack(old_changes: SyncStatus['old_changes']) {
+	mockBackend({ sync_status: () => ({ ...live([omarchy]), old_changes }) });
+	await show();
+}
+
+describe('Given old changes that a machine on an older release keeps on the service', () => {
+	const why = 'Old changes stay on the service until omarchy updates Orc Notes.';
+	const way_out =
+		"Update it to 0.10.0 or later, or, if it's gone, remove it from the service in its web UI.";
+
+	beforeEach(() =>
+		showHeldBack({
+			reason: 'machines',
+			machines: [{ name: 'omarchy', version: '0.8.0' }],
+			why,
+			way_out
+		})
+	);
+
+	afterEach(() => clearMocks());
+
+	it('Then it says which machine they wait for', () => {
+		expect(screen.getByText(why)).toBeTruthy();
+	});
+
+	it('Then it says how to go on', () => {
+		expect(screen.getByText(way_out)).toBeTruthy();
+	});
+});
+
+describe('Given old changes the service refused to drop', () => {
+	const again_at = '2026-12-27T10:00:00.000Z';
+
+	beforeEach(() =>
+		showHeldBack({
+			reason: 'refused',
+			code: 'REPLACED_MISMATCH',
+			message: "That isn't one full copy.",
+			again_at,
+			why: "The sync service refused to drop old changes (REPLACED_MISMATCH: That isn't one full copy).",
+			way_out: `Nothing is lost; this machine tries again with a new copy after ${again_at}.`
+		})
+	);
+
+	afterEach(() => clearMocks());
+
+	it('Then it says when this machine tries again, in the person’s own time', () => {
+		expect(
+			screen.getByText(
+				`Nothing is lost; this machine tries again with a new copy after ${localDateTime(again_at)}.`
+			)
+		).toBeTruthy();
+	});
+});
+
+describe('Given nothing that keeps old changes on the service', () => {
+	afterEach(() => clearMocks());
+
+	it('Then Sync says nothing about them', async () => {
+		await showHeldBack(null);
+
+		expect(screen.queryByText('Old changes')).toBeNull();
+	});
+});
+
 /** What a Sync now did, with nothing sent or received unless `changes` says. */
 function syncedNow(changes: Record<string, unknown> = {}) {
 	return {
@@ -945,6 +1019,8 @@ function syncedNow(changes: Record<string, unknown> = {}) {
 		ignored: [],
 		rebuilt: false,
 		resent: 0,
+		copied: 0,
+		dropped: 0,
 		summary: 'unused',
 		...changes
 	};
@@ -975,6 +1051,20 @@ describe('Given a Sync now that sent again what the service had lost', () => {
 
 	it('Then it says how many the service had lost', () => {
 		expect(screen.getByText(/had lost 2 of this machine's operations/)).toBeTruthy();
+	});
+});
+
+describe('Given a Sync now that had old changes dropped', () => {
+	beforeEach(() => pressSyncNow(() => syncedNow({ sent: 9, copied: 1, dropped: 2010 })));
+
+	afterEach(() => clearMocks());
+
+	it('Then it says how many went, and why', () => {
+		expect(
+			screen.getByText(
+				/The sync service dropped 2010 old changes that this machine's full copy replaces\./
+			)
+		).toBeTruthy();
 	});
 });
 

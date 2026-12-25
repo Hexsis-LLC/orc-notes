@@ -16,6 +16,7 @@ import type {
 	Harness,
 	Instruction,
 	MapNode,
+	OldChanges,
 	Rollup,
 	MapResult,
 	ReferenceTarget,
@@ -26,6 +27,7 @@ import type {
 	UpdateDelivery
 } from '../types';
 import { joinLinked, linkedPart, linkedWorkflows, linkOn } from './linked';
+import { machinesHolding, oldChanges } from './old-changes';
 import setupPrompts from './setup-prompts.json';
 import {
 	entries,
@@ -122,6 +124,13 @@ let fixtureSyncStopped = false;
 
 export function setFixtureSyncStopped(stopped: boolean): void {
 	fixtureSyncStopped = stopped;
+}
+
+/** What keeps old changes on the service, with `?old-changes=<name>` (`old-changes.ts`). */
+let fixtureOldChanges: OldChanges | null = null;
+
+export function setFixtureOldChanges(name: string): void {
+	fixtureOldChanges = oldChanges[name] ?? null;
 }
 
 /**
@@ -299,6 +308,7 @@ const connectedStopped = {
 	skew_seconds: 0,
 	stopped: [stoppedCopy],
 	update_required: null,
+	old_changes: null,
 	to_share: [],
 	to_share_machine: { instructions: [], friction_policies: [] },
 	to_renumber: [],
@@ -1252,23 +1262,31 @@ const handlers: Record<string, (args: Args) => unknown> = {
 	// A machine that isn't connected to a sync service, unless asked for one
 	// whose copy of another stopped.
 	sync_status: () =>
-		fixtureSyncStopped
-			? connectedStopped
-			: {
-					connected: false,
-					connection: null,
-					last_disconnect: null,
-					stream: { state: 'off' },
-					machines: [],
-					service_version: null,
-					skew_seconds: null,
+		fixtureOldChanges
+			? {
+					...connectedStopped,
+					machines: machinesHolding(fixtureOldChanges),
 					stopped: [],
-					update_required: null,
-					to_share: [],
-					to_share_machine: { instructions: [], friction_policies: [] },
-					to_renumber: [],
-					renumbered: []
-				},
+					old_changes: fixtureOldChanges
+				}
+			: fixtureSyncStopped
+				? connectedStopped
+				: {
+						connected: false,
+						connection: null,
+						last_disconnect: null,
+						stream: { state: 'off' },
+						machines: [],
+						service_version: null,
+						skew_seconds: null,
+						stopped: [],
+						update_required: null,
+						old_changes: null,
+						to_share: [],
+						to_share_machine: { instructions: [], friction_policies: [] },
+						to_renumber: [],
+						renumbered: []
+					},
 	// Omarchy's copy, whose orc-notes the workspaces list holds, and the
 	// MacBook Pro's stopped one when asked (sync-service FR-030).
 	other_machines: () => ({
@@ -1331,6 +1349,8 @@ const handlers: Record<string, (args: Args) => unknown> = {
 		ignored: [],
 		rebuilt: false,
 		resent: 0,
+		copied: 0,
+		dropped: 0,
 		summary: 'Sent 0 and received 0 operations.'
 	}),
 	'plugin:clipboard-manager|write_text': () => null

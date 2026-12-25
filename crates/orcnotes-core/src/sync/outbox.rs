@@ -225,6 +225,15 @@ pub fn unsent(conn: &Connection, machine: &str, limit: usize) -> Result<Vec<Unse
     Ok(rows)
 }
 
+/// Whether the operation `op` is marked sent.
+pub fn is_sent(conn: &Connection, op: &str) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sync_outbox WHERE op = ?1 AND sent_at IS NOT NULL)",
+        [op],
+        |row| row.get(0),
+    )?)
+}
+
 /// How many operations wait to be sent, read outside a write.
 pub fn waiting(conn: &Connection) -> Result<u64> {
     let exists: bool = conn.query_row(

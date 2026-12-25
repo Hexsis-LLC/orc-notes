@@ -582,12 +582,11 @@ impl SyncWorker {
                 error.message
             )),
         }
-        if let Err(error) = orcnotes_sync_client::connection::save_machines(
+        if let Err(error) = orcnotes_sync_client::connection::save_hello(
             files,
             &connection.service.id,
             &connection.machine.id,
-            &hello.machines,
-            Some(hello.service.last_seq),
+            &hello,
         ) {
             crate::applog::line(format!(
                 "sync: couldn't save the machines the service listed: {}",
@@ -707,6 +706,46 @@ impl SyncWorker {
                 }
             }
         };
+        // Once this stream has applied everything the service held at its
+        // hello, this machine sends a full copy when one is due and has the
+        // old changes it replaces dropped, as `sync now` does (prune-old-work
+        // FR-005). A failure is logged once for each reason.
+        let round_failed: std::cell::RefCell<Option<String>> = std::cell::RefCell::new(None);
+        let run_round = |hello_seq: Option<i64>| {
+            if !hello_seq.is_some_and(|seq| copies::cursor(dir).is_ok_and(|cursor| cursor >= seq)) {
+                return;
+            }
+            let failed = match orcnotes_sync_client::full_copies::run(
+                &files,
+                orcnotes_sync_client::INTERACTIVE,
+            ) {
+                Ok(round) => {
+                    if round.copied > 0 {
+                        crate::applog::line(format!(
+                            "sync: sent a full copy of {} workspaces",
+                            round.copied
+                        ));
+                    }
+                    if round.dropped > 0 {
+                        crate::applog::line(format!(
+                            "sync: the service dropped {} old changes a full copy replaces",
+                            round.dropped
+                        ));
+                    }
+                    if round.copied > 0 || round.dropped > 0 || round.refused.is_some() {
+                        on_change();
+                    }
+                    round.refused.or(round.stopped)
+                }
+                Err(error) => Some(error.message),
+            };
+            if let Some(why) = &failed
+                && round_failed.borrow().as_ref() != Some(why)
+            {
+                crate::applog::line(format!("sync: old changes stay on the service: {why}"));
+            }
+            round_failed.replace(failed);
+        };
         // Held while it catches up and while live; another app's lock is
         // left alone.
         let _lock = live_lock(dir);
@@ -814,6 +853,7 @@ impl SyncWorker {
                     share_due(hello_seq);
                     send_queued();
                     report();
+                    run_round(hello_seq);
                 }
                 Ok(Some(Item::Event(event))) => match event.event.as_str() {
                     "hello" => {
@@ -831,6 +871,7 @@ impl SyncWorker {
                         share_due(hello_seq);
                         send_queued();
                         report();
+                        run_round(hello_seq);
                     }
                     // Read and applied as a catch-up's page is, so at an
                     // operation this build can't read the machine stops,

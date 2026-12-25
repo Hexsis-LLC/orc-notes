@@ -451,6 +451,15 @@ fn try_send(
                     details,
                 });
             }
+            // Another process sent these while this one read them, and the
+            // service has since dropped them, a full copy replacing them, so
+            // it no longer knows them as repeats. The queue has moved on.
+            Err(failure @ Failure::Refused { .. })
+                if matches!(&failure, Failure::Refused { code, .. } if code == "SEQ_CONFLICT")
+                    && outbox::is_sent(store.connection(), &unsent[0].op)? =>
+            {
+                last = Some(failure);
+            }
             Err(failure) => return failed(&mut store, limits, files, &now, waiting_now, failure),
         }
     }
@@ -625,12 +634,11 @@ pub fn recover_lost(files: &Files, timeouts: Timeouts) -> Result<usize, Failure>
     let hello = Client::new(&url, timeouts).hello(&token)?;
     // The service's list of machines comes with it; keep it (review round 2
     // of PR #142, M1).
-    crate::connection::save_machines(
+    crate::connection::save_hello(
         files,
         &connection.service.id,
         &connection.machine.id,
-        &hello.machines,
-        Some(hello.service.last_seq),
+        &hello,
     )
     .map_err(local)?;
     match hello.machine.machine_seq {

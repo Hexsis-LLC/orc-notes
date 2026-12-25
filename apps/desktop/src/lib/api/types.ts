@@ -603,7 +603,30 @@ export type SyncStatus = {
 	stopped: StoppedCopyInfo[];
 	/** The operation this machine stopped at because this version of Orc Notes can't read it; null while it hasn't (sync-service FR-021). */
 	update_required: UpdateRequired | null;
+	/** What keeps this machine's old changes on the service, though a full copy could replace them; null while nothing does (prune-old-work FR-006). */
+	old_changes: OldChanges | null;
 };
+
+/** Why old changes stay on the service, in the CLI's words, and what to do about it. */
+export type OldChanges =
+	| {
+			reason: 'machines';
+			/** The machines that don't read a full copy yet; one that never connected has no version. */
+			machines: { name: string; version: string | null }[];
+			why: string;
+			way_out: string;
+	  }
+	| { reason: 'service'; why: string; way_out: null }
+	| {
+			reason: 'refused';
+			/** The service's refusal. */
+			code: string;
+			message: string;
+			/** When this machine tries again with a new copy. */
+			again_at: string;
+			why: string;
+			way_out: string;
+	  };
 
 /** An operation this machine stopped at: nothing after it applies here until Orc Notes is updated (sync-service FR-021, FR-050). */
 export type UpdateRequired = {
@@ -673,6 +696,10 @@ export type SyncedNow = {
 	rebuilt: boolean;
 	/** How many of this machine's operations it sent again, as the service had lost them. */
 	resent: number;
+	/** How many workspaces it sent a full copy of (prune-old-work FR-005). */
+	copied: number;
+	/** How many of this machine's old changes the service dropped, which its full copies replace. */
+	dropped: number;
 	/** What it did, as a sentence. */
 	summary: string;
 };

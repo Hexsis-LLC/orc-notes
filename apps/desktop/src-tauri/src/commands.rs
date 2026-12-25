@@ -1484,6 +1484,15 @@ pub fn sync_status(state: &AppState) -> CommandResult {
     } else {
         None
     };
+    // What keeps this machine's old changes on the service, while a full copy
+    // could replace them (prune-old-work FR-006).
+    let old_changes = match &settings.connection {
+        Some(connection) if readable && connection.removed_at.is_none() => state
+            .read(|tx| orcnotes_core::sync::full_copy::held_back(tx, connection))?
+            .map(|held| held.json())
+            .transpose()?,
+        _ => None,
+    };
     let live = state.sync().live();
     Ok(json!({
         "connected": settings.connection.is_some(),
@@ -1495,6 +1504,7 @@ pub fn sync_status(state: &AppState) -> CommandResult {
         "skew_seconds": live.skew_seconds,
         "stopped": live.stopped,
         "update_required": update_required,
+        "old_changes": old_changes,
         "to_share": preview.workspaces,
         "to_share_machine": preview.machine,
         "to_renumber": preview.renumbered,

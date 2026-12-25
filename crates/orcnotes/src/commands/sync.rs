@@ -498,6 +498,7 @@ fn status(files: &Files) -> CommandResult {
                     "service": Value::Null,
                     "machines": [],
                     "queued": queued()?,
+                    "old_changes": Value::Null,
                     "stopped": [],
                     "stopped_workspaces": [],
                     "update_required": Value::Null,
@@ -537,6 +538,17 @@ fn status(files: &Files) -> CommandResult {
                 text.push('.');
             }
             text.push_str(&queued_line(queued()?));
+            // What keeps this machine's old changes on the service, while a
+            // full copy could replace them (prune-old-work FR-006).
+            let old_changes = old_changes(files, &connection)?;
+            if let Some(held) = &old_changes {
+                text.push('\n');
+                text.push_str(&held.why());
+                if let Some(way_out) = held.way_out(str::to_owned) {
+                    text.push(' ');
+                    text.push_str(&way_out);
+                }
+            }
             // Each copy of another machine that's stopped, plainly; the
             // reason itself is in the JSON (issue #114).
             let stopped = crate::copies::stopped(files.dir())?;
@@ -621,6 +633,7 @@ fn status(files: &Files) -> CommandResult {
                     })),
                     "machines": machines,
                     "queued": queued()?,
+                    "old_changes": old_changes.map(|held| held.json()).transpose()?,
                     "stopped": stopped,
                     "stopped_workspaces": stopped_workspaces,
                     "update_required": update_required,
@@ -635,6 +648,19 @@ fn status(files: &Files) -> CommandResult {
             ))
         }
     }
+}
+
+/// What keeps this machine's old changes on the service, if anything does.
+fn old_changes(
+    files: &Files,
+    connection: &Connection,
+) -> orcnotes_core::Result<Option<orcnotes_core::sync::full_copy::HeldBack>> {
+    let database = files.dir().join(orcnotes_core::store::DATABASE_FILE);
+    if connection.removed_at.is_some() || !database.exists() {
+        return Ok(None);
+    }
+    let mut store = orcnotes_core::Store::open(files.dir())?;
+    store.read(|conn| orcnotes_core::sync::full_copy::held_back(conn, connection))
 }
 
 /// Each linked workspace another service's first snapshot of it replaced

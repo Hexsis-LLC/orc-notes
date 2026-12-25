@@ -10,6 +10,7 @@
 
 mod budget;
 pub mod connection;
+pub mod full_copies;
 pub mod pages;
 pub mod send;
 pub mod stream;
@@ -217,6 +218,17 @@ pub struct Hello {
     pub service: ServiceView,
     pub machine: ThisMachine,
     pub machines: Vec<MachineView>,
+    /// Whether the service drops the changes a full copy replaces
+    /// (`POST /v1/replaced`); an older one doesn't say.
+    #[serde(default)]
+    pub drops_replaced: bool,
+}
+
+/// `POST /v1/replaced`'s answer.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Dropped {
+    /// How many operations it dropped.
+    pub dropped: u64,
 }
 
 /// `GET /v1/ops`'s answer: the operations, each as JSON, and the service.
@@ -308,6 +320,25 @@ impl Client {
                 .send(body.as_str())
         })
         .map(|_| ())
+    }
+
+    /// `POST /v1/replaced`: asks the service to drop the operations of this
+    /// machine's that the full copies in `ask` replace.
+    pub fn drop_replaced(
+        &self,
+        machine_token: &str,
+        ask: &orcnotes_core::sync::full_copy::Ask,
+    ) -> Result<Dropped, Failure> {
+        let body = serde_json::to_string(ask).map_err(|why| Failure::Invalid(why.to_string()))?;
+        self.send(|agent| {
+            agent
+                .post(self.url.join("/v1/replaced"))
+                .header("authorization", format!("Bearer {machine_token}"))
+                .header("orcnotes-version", orcnotes_core::VERSION)
+                .header(TIME_HEADER, orcnotes_core::clock::system_now())
+                .header("content-type", "application/json")
+                .send(body.as_str())
+        })
     }
 
     /// `GET /v1/ops?after=N`: up to 500 operations after the `seq` `after`,

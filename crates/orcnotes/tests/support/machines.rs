@@ -1,0 +1,371 @@
+//! Connected machines whose work is compared: one that wrote it, and others
+//! that hold it in their copies.
+
+use super::linked::{connect_with, go_online};
+use super::sync_service::SyncService;
+use super::{Env, full_copy};
+use orcnotes::copies;
+use orcnotes_core::sync::{group, snapshot};
+use orcnotes_core::workspace;
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+/// Has no checkpoint, context check, or drift interrupt a workspace.
+pub const RARELY: [&str; 10] = [
+    "workspace",
+    "set",
+    "--checkpoint-every",
+    "1000000",
+    "--drift-after",
+    "1000000",
+    "--context-check-every",
+    "1000000",
+    "--user-said",
+    "Rarely.",
+];
+
+/// A connected machine.
+pub struct Machine {
+    pub env: Env,
+    pub uid: String,
+}
+
+impl Machine {
+    /// One with a workspace `repo`, its session `s1` and the entry `e1`,
+    /// that no checkpoint, context check, or drift interrupts.
+    pub fn working(service: &SyncService, name: &str) -> Machine {
+        let env = Env::with_session();
+        env.write(&RARELY);
+        let add = [
+            "entry",
+            "add",
+            "Ship it",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ];
+        env.write(&add);
+        Machine::connected(service, name, env)
+    }
+
+    /// One that only reads the others' work.
+    pub fn reading(service: &SyncService, name: &str) -> Machine {
+        Machine::connected(service, name, Env::new())
+    }
+
+    fn connected(service: &SyncService, name: &str, mut env: Env) -> Machine {
+        let (uid, token) = service.add_machine(name);
+        connect_with(&env, service, &token);
+        // Settling a new session's first checkpoint for it records nothing.
+        env.settle_first_checkpoints = false;
+        Machine { env, uid }
+    }
+
+    /// Sends and receives everything, and stops no copy.
+    pub fn sync(&self) -> Value {
+        let synced = self.env.json(&["sync", "now"]);
+        assert_eq!(synced["data"]["stopped"], json!([]), "{synced}");
+        synced
+    }
+
+    /// Records a full copy of its work, sends it, and asks the service to
+    /// drop what it replaces: what it asked, and how many operations went.
+    pub fn replace_its_changes(&self) -> (Value, i64) {
+        let asked = full_copy::record(&self.env);
+        self.sync();
+        let dropped = full_copy::ask(&self.env, &asked);
+        (asked, dropped)
+    }
+
+    /// The admin removes it and adds it again under `name`, so it connects
+    /// afresh under a new identity.
+    pub fn remove_and_add_again(&mut self, service: &SyncService, name: &str) {
+        service.remove(&self.uid);
+        self.add_again(service, name);
+    }
+
+    /// The rest of [`Machine::remove_and_add_again`], once it's removed.
+    pub fn add_again(&mut self, service: &SyncService, name: &str) {
+        go_online(&self.env);
+        self.env.ok(&["sync", "status"]);
+        self.env
+            .ok(&["sync", "disconnect", "--reason", "Removed from sync."]);
+        let (uid, token) = service.add_machine(name);
+        connect_with(&self.env, service, &token);
+        self.uid = uid;
+    }
+
+    /// Makes `count` changes with the CLI's own commands, in this process,
+    /// so thousands take seconds. They wait to be sent.
+    pub fn make_changes(&self, count: usize) {
+        use clap::Parser;
+        use orcnotes_core::sync::settings::{Files, writer};
+        let mut store = orcnotes_core::Store::open(&self.env.data).unwrap();
+        store.set_writer(writer(&Files::in_dir(&self.env.data)).unwrap());
+        let quick = "PRAGMA synchronous = OFF";
+        store.connection().execute_batch(quick).unwrap();
+        for change in 0..count {
+            let text = format!("Made-up change {change}: the parser drops a quote.");
+            let args = match change % 5 {
+                0 => vec!["entry", "edit", "e1", "--title", &text],
+                1 => vec![
+                    "entry",
+                    "next",
+                    "e1",
+                    "--next-step",
+                    &text,
+                    "--next-by",
+                    "agent",
+                ],
+                _ => vec!["log", "add", &text],
+            };
+            let all = [&["orcnotes", "--session", "s1"][..], &args].concat();
+            let mut cli = orcnotes::cli::Cli::parse_from(all);
+            let mut ctx = orcnotes::context::Context::new(&cli, String::new())
+                .with_store(store)
+                .with_cwd(self.env.repo.clone());
+            let prepared = orcnotes::operations::prepare(&mut cli.command).unwrap();
+            ctx.record_as(cli.command.clone(), prepared);
+            if let Err(failure) = orcnotes::commands::run(&cli.command, &mut ctx) {
+                panic!("change {change}: {}", failure.error.message);
+            }
+            store = ctx.into_store();
+        }
+    }
+
+    /// Makes `count` changes at once: one line logged with the CLI, then
+    /// the same again with its own IDs and text, as `log add` leaves it.
+    pub fn repeat_a_line(&self, count: usize) {
+        self.env.write(&["log", "add", "A line of its own."]);
+        let new_gid = orcnotes_core::sync::scope::new_gid;
+        let mut store = orcnotes_core::Store::open(&self.env.data).unwrap();
+        store
+            .write(|tx| {
+                let last: String = tx.query_row(
+                    "SELECT envelope FROM sync_outbox ORDER BY machine_seq DESC LIMIT 1",
+                    [],
+                    |row| row.get(0),
+                )?;
+                let mut line: Value = serde_json::from_str(&last)?;
+                let repeated = line["op"].as_str().unwrap().to_owned();
+                let logged = line["body"]["new"]["gids"][0].as_str().unwrap().to_owned();
+                let machine_seq = line["machine_seq"].as_i64().unwrap();
+                for seq in (machine_seq + 1..).take(count - 1) {
+                    let (op, gid) = (new_gid(), new_gid());
+                    let text = format!("Made-up change {seq}: the parser drops a quote.");
+                    line["op"] = json!(op);
+                    line["machine_seq"] = json!(seq);
+                    line["body"]["text"] = json!(text);
+                    line["body"]["new"]["gids"][0] = json!(gid);
+                    tx.prepare_cached(
+                        "INSERT INTO log_lines (session_id, text, written_at, gid, applied_at)
+                         SELECT session_id, ?2, written_at, ?3, applied_at
+                           FROM log_lines WHERE gid = ?1",
+                    )?
+                    .execute([&logged, &text, &gid])?;
+                    tx.prepare_cached(
+                        "INSERT INTO sync_outbox
+                             (op, machine, machine_seq, workspace, kind, envelope, recorded_at)
+                         SELECT ?2, machine, ?3, workspace, kind, ?4, recorded_at
+                           FROM sync_outbox WHERE op = ?1",
+                    )?
+                    .execute(rusqlite::params![
+                        repeated,
+                        op,
+                        seq,
+                        line.to_string()
+                    ])?;
+                }
+                let made = i64::try_from(count - 1).unwrap();
+                tx.execute(
+                    "UPDATE sessions SET write_count = write_count + ?1 WHERE name = 's1'",
+                    [made],
+                )?;
+                tx.execute(
+                    "UPDATE sync_state SET value = ?1 WHERE key LIKE 'machine_seq:%'",
+                    [(machine_seq + made).to_string()],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    /// Puts everything unsent in the service's database, as sending it in
+    /// pages leaves it, since thousands of operations take a minute to send
+    /// in a debug build.
+    pub fn hand_over(&self, service: &SyncService) {
+        let outbox = self.env.data.join("orcnotes.db");
+        service.execute(&format!(
+            "ATTACH '{}' AS sender;
+             INSERT INTO operations
+               (op, machine_id, machine_seq, workspace, kind, envelope, size, received_at)
+             SELECT op, (SELECT id FROM machines WHERE uid = machine), machine_seq, workspace,
+                    kind, envelope, length(CAST(envelope AS BLOB)), recorded_at
+               FROM sender.sync_outbox WHERE sent_at IS NULL ORDER BY machine_seq;
+             UPDATE sender.sync_outbox SET sent_at = recorded_at,
+                    seq = (SELECT o.seq FROM main.operations o WHERE o.op = sync_outbox.op)
+              WHERE sent_at IS NULL;
+             DETACH sender;",
+            outbox.display()
+        ));
+    }
+
+    /// Every operation it recorded under the identity it has now, in order.
+    pub fn recorded(&self) -> Vec<Value> {
+        let store = orcnotes_core::Store::open(&self.env.data).unwrap();
+        let sql = "SELECT envelope FROM sync_outbox WHERE machine = ?1 ORDER BY machine_seq";
+        let mut recorded = store.connection().prepare(sql).unwrap();
+        let recorded = recorded.query_map([&self.uid], |row| row.get::<_, String>(0));
+        recorded
+            .unwrap()
+            .map(|envelope| serde_json::from_str(&envelope.unwrap()).unwrap())
+            .collect()
+    }
+
+    pub fn work(&self) -> Work {
+        work_in(&self.env.data)
+    }
+
+    /// The other machine's work, as this one's copy holds it.
+    pub fn work_of(&self, other: &Machine) -> Work {
+        work_in(&self.copy_of(other))
+    }
+
+    pub fn copy_of(&self, other: &Machine) -> PathBuf {
+        copies::copy_dir(&self.env.data, &other.uid)
+    }
+}
+
+/// Every row a machine's work is made of, by its workspace, or `machine`
+/// for what belongs to none, and its table.
+pub type Work = BTreeMap<(String, String), Vec<String>>;
+
+/// The work in the database in `dir`: what its full copies carry, with each
+/// row named by its place in its table, since two databases number the same
+/// rows differently, and without when each arrived; and where each workspace
+/// lives and what it's linked to, which follow a copy.
+pub fn work_in(dir: &Path) -> Work {
+    let store = orcnotes_core::Store::open(dir).unwrap();
+    let conn = store.connection();
+    let own: Vec<(i64, String, String)> = conn
+        .prepare("SELECT id, gid, name FROM workspaces ORDER BY gid")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    let mut work = Work::new();
+    for (id, gid, name) in own {
+        let tables = snapshot::take(conn, id).unwrap().tables;
+        add_tables(conn, &gid, &tables, &mut work);
+        let place = workspace::find_by_name(conn, &name).unwrap();
+        let place = workspace::location(conn, &place).unwrap();
+        let of = |what: &str| (gid.clone(), what.to_owned());
+        work.insert(of("location"), vec![format!("{place:?}")]);
+        let group = group::read(conn, &gid).unwrap();
+        work.insert(of("group"), vec![format!("{group:?}")]);
+    }
+    let share = snapshot::take_machine(conn).unwrap().tables;
+    add_tables(conn, "machine", &share, &mut work);
+    work
+}
+
+fn add_tables(
+    conn: &rusqlite::Connection,
+    of: &str,
+    tables: &[orcnotes_core::sync::operation::SnapshotTable],
+    work: &mut Work,
+) {
+    let places: BTreeMap<&str, BTreeMap<i64, String>> = tables
+        .iter()
+        .filter_map(|table| {
+            let id = table.columns.iter().position(|column| column == "id")?;
+            // A machine share leaves a row the copy holds where it is, so
+            // only its global ID names it in both.
+            let gid = table.columns.iter().position(|column| column == "gid");
+            let gid = gid.filter(|_| of == "machine");
+            let ids = table.rows.iter().enumerate();
+            let ids = ids.map(|(place, row)| {
+                let name = gid.and_then(|gid| row[gid].as_str());
+                let name = name.map_or(place.to_string(), str::to_owned);
+                (row[id].as_i64().unwrap(), name)
+            });
+            Some((table.table.as_str(), ids.collect()))
+        })
+        .collect();
+    for table in tables {
+        let mut names: BTreeMap<String, String> = conn
+            .prepare("SELECT \"from\", \"table\" FROM pragma_foreign_key_list(?1)")
+            .unwrap()
+            .query_map([&table.table], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        names.insert("id".to_owned(), table.table.clone());
+        let rows = table.rows.iter().map(|row| {
+            let columns = table.columns.iter().zip(row);
+            columns
+                .filter(|(column, _)| !column.ends_with("applied_at"))
+                // A machine share brings no operation of its rows, which
+                // only sharing a workspace between machines reads.
+                .filter(|(column, _)| {
+                    of != "machine" || !["id", "op", "written_on"].contains(&column.as_str())
+                })
+                // When a machine's database first met another connected one.
+                .filter(|(column, _)| (&*table.table, column.as_str()) != ("machines", "added_at"))
+                .map(|(column, value)| {
+                    let place = names
+                        .get(column)
+                        .and_then(|target| places.get(target.as_str()))
+                        .zip(value.as_i64())
+                        .and_then(|(places, id)| places.get(&id));
+                    match place {
+                        Some(place) => format!("{column}=#{place}"),
+                        None => format!("{column}={}", without_rows(value)),
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(" ")
+        });
+        let mut rows: Vec<String> = rows.collect();
+        if of == "machine" {
+            rows.sort();
+        }
+        work.insert((of.to_owned(), table.table.clone()), rows);
+    }
+}
+
+/// A column's `value` without what names rows by their numbers in the
+/// writer's own database, which only the writer reads: how far each session
+/// was when a rule was added, and the log lines an acknowledgement's
+/// evidence quotes.
+fn without_rows(value: &Value) -> Value {
+    let details = value.as_str().filter(|text| text.starts_with('{'));
+    let Some(Ok(mut details)) = details.map(serde_json::from_str::<Value>) else {
+        return value.clone();
+    };
+    details["session_write_counts"].take();
+    for line in details["log_lines"].as_array_mut().into_iter().flatten() {
+        line["row"].take();
+    }
+    details
+}
+
+/// `held` is the work `written` is, showing the first rows that differ when
+/// it isn't.
+pub fn assert_same(held: &Work, written: &Work) {
+    let places: Vec<_> = held.keys().collect();
+    assert_eq!(places, written.keys().collect::<Vec<_>>());
+    for (table, rows) in written {
+        let differs = rows
+            .iter()
+            .map(Some)
+            .chain(std::iter::repeat(None))
+            .zip(held[table].iter().map(Some).chain(std::iter::repeat(None)))
+            .take(rows.len().max(held[table].len()))
+            .find(|(written, held)| written != held);
+        assert_eq!(differs, None, "{table:?}: (written, held)");
+    }
+}

@@ -13,7 +13,7 @@
   "executionId": "2026-12-25T09-54-20-213Z",
   "trackId": "prune-old-work",
   "status": "in_progress",
-  "checkpoint": "P4:running",
+  "checkpoint": "T4.1:completed",
   "requestedMode": "parallel",
   "effectiveMode": "parallel",
   "approvalMode": "track",
@@ -450,16 +450,46 @@
       "dependencies": [
         "P1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "5043c46c968404ca11958b0a610ec966dfcd59a4",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Core: full_copy 53, outbox 2, settings_versions 3, identity_record 1, workspace_delete 94 (1 ignored), all passed; service: replaced 80 passed; clippy with -D warnings on orcnotes-core clean; cargo fmt --check clean; scripts/check-names.sh clean.",
+      "approval": "The orchestrator approved the phase 4 plan in this thread on 2026-12-26, with the addition that workspaces with 200 changes or more join a round.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "A round starts at 2,000 own changes in one workspace, also copies every workspace with 200 or more, at most once in 24 hours.",
+          "The gate needs the hello's drops_replaced and 0.10.0 or later from every other listed machine; a test ties the constant to schema 15.",
+          "What a machine knows about its copies is one sync_state value scoped by its machine ID, so there is no schema change.",
+          "ALWAYS_KEPT lives in the core, shared by the service and the outbox.",
+          "The recording is in full_copy.rs and calls snapshot::take and take_machine; snapshot.rs is unchanged."
+        ],
+        "failedApproaches": [
+          "Checking the raw bytes of the database after emptying: about 3 of 2,000 texts stay in unused page space that SQLite moved rows out of, even with secure_delete."
+        ],
+        "openQuestions": [
+          "The design says no vacuum is needed after a removal; AC-007's raw-bytes search in phase 5 will need one, as the service's drop did."
+        ],
+        "nextAction": "T4.2: the client's ask, sync now, the app's worker, sync status, and the Settings row.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/sync/full_copy.rs",
+            "sha256": "a885723e73305ddbfe8d729463aaee0345c3a408f409a57b2544d09f43af9ff7"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/full_copy.rs",
+            "sha256": "c6da2e4013a77cb58f266f2749e6c6807335e3ce231898f39b00ffc78fbc3c7d"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/outbox.rs",
+            "sha256": "397f36b237e2ac22e43ec1468b9b80c16fb0e37d5d9d2d3c19797458e6d295ca"
+          }
+        ]
+      }
     },
     "T4.2": {
       "commitGroup": "copy-send",

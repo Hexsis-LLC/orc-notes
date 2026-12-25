@@ -809,6 +809,30 @@ pub fn save_machines(
     views: &[crate::MachineView],
     seq: Option<i64>,
 ) -> Result<()> {
+    save(files, service, machine, views, seq, None)
+}
+
+/// [`save_machines`] with what else the service's `hello` says that this
+/// machine goes by: whether it drops the changes a full copy replaces.
+pub fn save_hello(files: &Files, service: &str, machine: &str, hello: &crate::Hello) -> Result<()> {
+    save(
+        files,
+        service,
+        machine,
+        &hello.machines,
+        Some(hello.service.last_seq),
+        Some(hello.drops_replaced),
+    )
+}
+
+fn save(
+    files: &Files,
+    service: &str,
+    machine: &str,
+    views: &[crate::MachineView],
+    seq: Option<i64>,
+    drops_replaced: Option<bool>,
+) -> Result<()> {
     let current = files.read()?;
     let Some(mut connection) = current.connection.clone() else {
         return Ok(());
@@ -818,11 +842,16 @@ pub fn save_machines(
     }
     let listed = machines(views);
     let seq = seq.or(connection.machines_seq);
-    if connection.machines == listed && connection.machines_seq == seq {
+    let drops_replaced = drops_replaced.or(connection.drops_replaced);
+    if connection.machines == listed
+        && connection.machines_seq == seq
+        && connection.drops_replaced == drops_replaced
+    {
         return Ok(());
     }
     connection.machines = listed;
     connection.machines_seq = seq;
+    connection.drops_replaced = drops_replaced;
     files.write(&settings::Settings {
         connection: Some(connection),
         last_disconnect: current.last_disconnect,
@@ -897,6 +926,7 @@ pub fn status_with(files: &Files, timeouts: Timeouts) -> Result<Status> {
             Ok(hello) => {
                 connection.machines = machines(&hello.machines);
                 connection.machines_seq = Some(hello.service.last_seq);
+                connection.drops_replaced = Some(hello.drops_replaced);
                 Reach::Answered(hello)
             }
             Err(Failure::Unreachable(why)) => Reach::Unreachable(why),

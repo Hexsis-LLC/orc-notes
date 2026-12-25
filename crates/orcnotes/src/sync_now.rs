@@ -39,6 +39,12 @@ pub struct Synced {
     /// How many of this machine's sent operations it marked to send again,
     /// because the service no longer held them.
     pub resent: usize,
+    /// How many workspaces it sent a full copy of, because of their many
+    /// changes since the last one (prune-old-work FR-005).
+    pub copied: usize,
+    /// How many of this machine's old changes the service dropped, which its
+    /// full copies replace.
+    pub dropped: u64,
     /// The machines' names by ID, as the service last listed them, for the
     /// text.
     #[serde(skip)]
@@ -71,6 +77,17 @@ impl Synced {
                 " {} {} still {verb} to be sent.",
                 self.waiting,
                 operations(self.waiting)
+            ));
+        }
+        if self.dropped > 0 {
+            let changes = if self.dropped == 1 {
+                "change"
+            } else {
+                "changes"
+            };
+            text.push_str(&format!(
+                " The sync service dropped {} old {changes} that this machine's full copy replaces.",
+                self.dropped
             ));
         }
         for stopped in &self.stopped {
@@ -210,6 +227,10 @@ pub fn sync_now(files: &Files, timeouts: Timeouts) -> Result<Synced> {
             sent_after += before.saturating_sub(waiting(files)?);
         }
     }
+    // A round the service refuses or doesn't answer fails nothing here: the
+    // next run goes on with it, and `sync status` says what holds it back.
+    let round = orcnotes_sync_client::full_copies::run(files, timeouts)?;
+    sent_after += round.sent;
     let waiting = waiting(files)?;
     Ok(Synced {
         sent: waiting_before.saturating_sub(queued) + sent_after,
@@ -224,6 +245,8 @@ pub fn sync_now(files: &Files, timeouts: Timeouts) -> Result<Synced> {
         ignored: caught.ignored,
         rebuilt: caught.rebuilt,
         resent,
+        copied: round.copied,
+        dropped: round.dropped,
         names: files
             .connection()?
             .map(|connection| {
