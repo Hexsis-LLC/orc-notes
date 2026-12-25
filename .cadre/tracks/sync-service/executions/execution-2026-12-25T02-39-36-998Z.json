@@ -14,7 +14,7 @@
   "executionId": "2026-12-25T02-39-36-998Z",
   "trackId": "sync-service",
   "status": "in_progress",
-  "checkpoint": "T6.15:completed",
+  "checkpoint": "T6.16:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "phase",
@@ -2863,16 +2863,66 @@
         "P5",
         "T6.15"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "a6877a44593ee4816f003a097731ddac7c6c621e",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Commit a6877a44 on main at 88eee3c5: 12 files, 340 lines added and 252 deleted. The new tests failed first, then passed. Every orcnotes-core test: 2,610 passed, 1 ignored (a timing run by hand). 16 CLI suites (earlier_builds, replay, migration, late_copy, linking, holders, replaced, restored_backup, update_required, receive_delete, and the copies and workspace_delete ones): 511 passed, 1 ignored (#330). The desktop suites schemas, sync, pending_close and workspace_delete: 141 passed. The service's ops and storage: 40 passed. In earlier_builds.rs the built CLI opens a database at each schema from 1 to 15, 0.6.0's 9 and 0.7.0's and 0.8.0's 15 among them: its entry, session and log read as before, and once it connects another machine reads its entry. A database a development build linked a workspace in keeps its log and sends its next write, and the backup keeps the dropped rows. The databases are built from the shipped migrations, whose SQL is the same in every tag. The installed 0.7.0 CLI was also tried by hand in temporary folders: it leaves the four tables empty, its full copy applies here, a schema 16 full copy stops only that machine's copy there with advice to update, and it refuses the upgraded database. Clippy with warnings denied, cargo fmt, scripts/check-names.sh and the docs' formatting are clean. Not run: the other CLI suites, and Linux and Windows, which CI's full check covers before the merge.",
+      "approval": "The orchestrator (T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116) approved digest e32dade4ef84db29cb9644e8cb09ed1942f6070ffddf5a7d430497fccf004551 for this execution's group drop-tables under the owner's standing rules.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The schema step is 16, the next free number on main and every open branch.",
+          "A row left in one of the four tables is dropped, not kept or refused. Only a development build could write one, nothing reads it since T6.15, and the backup made before the migration, orcnotes.db.backup-v15-<time>, keeps it.",
+          "A full copy or a machine's share from schema 15 applies as it is, since neither ever carried these tables.",
+          "A machine on 0.7.0 to 0.9.0 stops its copy of a machine that sends a full copy at schema 16, says to update, and catches up once updated. Its own work and its other copies go on.",
+          "The first build's leftover sync_state keys, such as linked_cursor, stay as they are: T6.16 names only the tables."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T6.20, phase 6's manual verification, run headless by the agents.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/deletion.rs",
+            "sha256": "d7ae28755db6d4e0e6403fb0dfb30de78c7206b4027ff022ea8b93d5c61b4e1a"
+          },
+          {
+            "path": "crates/orcnotes-core/src/schema.rs",
+            "sha256": "dccf13f9f109405cc786fb82ec766eb5976396535e08799a352cef46cdab0efb"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/snapshot.rs",
+            "sha256": "b7ecfd6d4418de0267130b1cd8df92032a39bc2a13b94a313ed47446dd391113"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/schema_16.rs",
+            "sha256": "ee6968a3d6aea77cb0a51733b11abad0fc4985590f0038fb27283b5ef1a0e7e6"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/snapshot_migrate.rs",
+            "sha256": "a4a18d7a2978cdceb4b8a538b5b95218d6091bd48239bf6bc6da9090ac9c51d6"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/workspace_delete.rs",
+            "sha256": "a15252656d8e8280e929cca63dd9044b6027214bcf11d7998fc2d3d77df00439"
+          },
+          {
+            "path": "crates/orcnotes/tests/earlier_builds.rs",
+            "sha256": "6a3c6d343626d84219dd9b279f2b788c6e0137e639efe3c0bb8308d3e5dd1cd6"
+          },
+          {
+            "path": "docs/adr/0002-storage-location-and-schema-shape.md",
+            "sha256": "8ae6eaf5bf02a00dd6bcb28acfa494a04f87e229b7f9fdcb4d7579b89885e686"
+          },
+          {
+            "path": "docs/adr/0007-desktop-app-read-only-boundary.md",
+            "sha256": "75aaaa4e599b3f94b7d83c316f108bf6e5868404595ab2cbe4402c4e4c86e27b"
+          }
+        ]
+      }
     },
     "T6.17": {
       "commitGroup": "moved-session-switch",
