@@ -500,6 +500,16 @@ pub fn runs_here(conn: &Connection, session: &Session) -> Result<bool> {
     )
 }
 
+/// The global ID of the session of row `session_id`: what this machine keeps
+/// about it in `sync_state` is named by.
+pub(crate) fn gid(conn: &Connection, session_id: i64) -> Result<String> {
+    Ok(conn.query_row(
+        "SELECT gid FROM sessions WHERE id = ?1",
+        [session_id],
+        |row| row.get(0),
+    )?)
+}
+
 /// Whether a session on the machine `gid`, or on none, runs on this
 /// machine, as [`runs_here`] judges it.
 pub fn is_here(conn: &Connection, gid: Option<&str>) -> Result<bool> {

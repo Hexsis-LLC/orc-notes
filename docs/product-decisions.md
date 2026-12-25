@@ -1243,7 +1243,9 @@ Accepted on 2026-12-25. Asked whether deleted work may be removed for good, the 
 
 This narrows "A deleted entry is hidden, kept in history, and restorable" in [Version every change to an entry](#version-every-change-to-an-entry) and "Every reason is kept in history" in [Require a reason for every consequential change](#require-a-reason-for-every-consequential-change).
 
-Decided, not built yet: today a deleted entry or session is only hidden.
+Built so far, in the release after 0.8.0: `entry delete` takes many entries at once, and a session that holds 200 or more entries finished more than 7 days ago can't write until the agent deletes some or keeps them with a reason ([ADR 0006](adr/0006-acknowledgement-model.md)).
+
+The removal is decided, not built yet: today a deleted entry or session is only hidden.
 
 ## Let the service forget changes a newer full copy replaces
 

@@ -87,13 +87,61 @@ pub fn state(conn: &Connection, workspace: &Workspace, session: &Session) -> Res
         [session.id],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
+    let left_out = match kept(conn, &left_out_key(conn, session)?)? {
+        Some((of, writes)) if of == event => writes,
+        _ => 0,
+    };
     Ok(ContextCheck {
-        writes_since: (write_count - base).max(0),
+        writes_since: (write_count - base - left_out).max(0),
         every: settings.context_check_every(),
         active_secs,
         after_secs: settings.context_check_after_secs(),
         event,
     })
+}
+
+/// Leaves the write just counted in `session` out of the check: one of
+/// several its command made, which the agent ran as one (prune-old-work
+/// FR-008). Kept on this machine, which judges the check, with the event the
+/// check counts from, so the next check starts afresh.
+pub(crate) fn leave_out_write(
+    conn: &Connection,
+    workspace: &Workspace,
+    session: &Session,
+) -> Result<()> {
+    let event = state(conn, workspace, session)?.event;
+    let key = left_out_key(conn, session)?;
+    let writes = match kept(conn, &key)? {
+        Some((of, writes)) if of == event => writes + 1,
+        _ => 1,
+    };
+    conn.execute(
+        "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![key, format!("{event}:{writes}")],
+    )?;
+    Ok(())
+}
+
+/// The `sync_state` key of the writes left out of `session`'s check.
+fn left_out_key(conn: &Connection, session: &Session) -> Result<String> {
+    Ok(format!(
+        "context_left_out:{}",
+        session::gid(conn, session.id)?
+    ))
+}
+
+/// What [`leave_out_write`] kept under `key`: the event, and how many.
+fn kept(conn: &Connection, key: &str) -> Result<Option<(i64, i64)>> {
+    let value: Option<String> = conn
+        .query_row("SELECT value FROM sync_state WHERE key = ?1", [key], |r| {
+            r.get(0)
+        })
+        .optional()?;
+    Ok(value.and_then(|value| {
+        let (event, writes) = value.split_once(':')?;
+        Some((event.parse().ok()?, writes.parse().ok()?))
+    }))
 }
 
 /// Refuses a session write with `CONTEXT_CHECK` while the session's context
