@@ -41,6 +41,11 @@ export function toInternal(path: string): string | undefined {
 	return `/w/${name}@${machine}${rest ?? ''}`;
 }
 
+/** The machine whose workspace a visible path opens, or null for this machine's. */
+export function machineOf(path: string): string | null {
+	return VISIBLE.exec(path)?.[1] ?? null;
+}
+
 /** What people see for a route: another machine's workspace under `/m/<id>`. */
 export function toVisible(path: string): string {
 	const match = INTERNAL.exec(path);

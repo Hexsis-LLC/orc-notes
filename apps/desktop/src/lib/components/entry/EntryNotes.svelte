@@ -8,6 +8,7 @@
 		body,
 		workspace,
 		entry,
+		machine = null,
 		session,
 		harness = null,
 		written = null,
@@ -19,6 +20,7 @@
 		body: string;
 		workspace: string;
 		entry: string;
+		machine?: string | null;
 		session: string;
 		harness?: string | null;
 		written?: { version: number; at: string } | null;
@@ -29,7 +31,18 @@
 </script>
 
 <div class="notes">
-	<HumanNote {note} {workspace} {entry} {session} {harness} {written} {requested} {focus} {level} />
+	<HumanNote
+		{note}
+		{workspace}
+		{entry}
+		{machine}
+		{session}
+		{harness}
+		{written}
+		{requested}
+		{focus}
+		{level}
+	/>
 	<AgentNotes {body} collapsed={note !== null} />
 </div>
 

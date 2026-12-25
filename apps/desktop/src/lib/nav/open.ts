@@ -4,7 +4,9 @@ import { toasts } from './toasts.svelte';
 import { api, ApiError } from '$lib/api';
 import { resolve } from '$app/paths';
 import { sayDeleted } from './deleted';
-import { openingReference, renameOf } from './renamed';
+import { moveView } from '$lib/prefs/preferences.svelte';
+import { machineOf, workspaceKey } from './machine';
+import { openingReference, renameOf, sayRenamed, type Rename } from './renamed';
 
 /**
  * Whether this run has explained an old link. Stored text keeps old links
@@ -32,11 +34,12 @@ export async function openReference(
 /**
  * Opens `text`; `explained` is the old OR Notes link it came from, when a
  * retry under a workspace's new name opens it, so that link is still
- * explained.
+ * explained, and `renamed` is the rename that retry follows.
  */
 async function open(
 	text: string,
-	explained: string | null
+	explained: string | null,
+	renamed: Rename | null = null
 ): Promise<{ ok: true } | { ok: false; error: ApiError }> {
 	const reference = text.trim();
 	if (!reference) {
@@ -51,6 +54,12 @@ async function open(
 	const resolving = rewriteOldReference(reference) ?? reference;
 	try {
 		const { route, notice, elsewhere = [] } = await api.resolveReference(resolving);
+		// Only the route says whose workspace was renamed, by its machine's ID,
+		// so the view remembered for it moves here, before its new name opens.
+		if (renamed) {
+			const machine = machineOf(route);
+			moveView(workspaceKey(renamed.from, machine), workspaceKey(renamed.to, machine));
+		}
 		// The route is an app path the backend built from a parsed reference.
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
 		await goto(route);
@@ -79,13 +88,14 @@ async function open(
 	} catch (reason) {
 		const error = ApiError.from(reason);
 		// A reference to a workspace's former name opens the same place under
-		// its name now; the client's follower says so (workspace-rename
-		// FR-018).
+		// its name now, on the same machine, and a toast says so
+		// (workspace-rename FR-018).
 		const rename = renameOf(error);
 		if (rename) {
+			sayRenamed(rename);
 			const now = renamedReference(resolving, rename.from, rename.to);
 			// An old link stays explained, its new link naming the new name.
-			if (now) return open(now, rewritten ? now : null);
+			if (now) return open(now, rewritten ? now : null, rename);
 		}
 		// A deleted workspace's reference opens the workspace list, with the
 		// toast that says it was deleted every time it's opened, since the
@@ -144,13 +154,11 @@ export function referenceMachine(reference: string): string | null {
 }
 
 /**
- * The same reference naming the workspace `to` where it named `from`, or
- * null when its workspace isn't `from`.
+ * The same reference naming the workspace `to` where it named `from`, on the
+ * machine it names, if any, or null when its workspace isn't `from`.
  */
 export function renamedReference(reference: string, from: string, to: string): string | null {
-	const prefix = `orcnotes://${from}`;
-	if (!reference.startsWith(prefix)) return null;
-	const rest = reference.slice(prefix.length);
-	if (rest !== '' && !/^[/?#]/.test(rest)) return null;
-	return `orcnotes://${to}${rest}`;
+	const parts = /^(orcnotes:\/\/(?:[^/?#@]*@)?)([^/?#]*)(.*)$/s.exec(reference);
+	if (!parts || parts[2] !== from) return null;
+	return `${parts[1]}${to}${parts[3]}`;
 }

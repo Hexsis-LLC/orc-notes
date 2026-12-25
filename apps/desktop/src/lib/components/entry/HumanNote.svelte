@@ -7,6 +7,7 @@
 <script lang="ts">
 	import SessionLink from '../SessionLink.svelte';
 	import Markdown from '$lib/markdown/Markdown.svelte';
+	import { nameOf } from '$lib/nav/machine';
 	import { harnessName } from '$lib/format/harness.svelte';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
 	import CopyLink from '../CopyLink.svelte';
@@ -16,6 +17,7 @@
 		note,
 		workspace,
 		entry,
+		machine = null,
 		written = null,
 		session,
 		harness = null,
@@ -26,6 +28,8 @@
 		note: string | null;
 		workspace: string;
 		entry: string;
+		/** The other machine that holds the entry, where notes from several show. */
+		machine?: string | null;
 		written?: { version: number; at: string } | null;
 		session: string;
 		harness?: string | null;
@@ -46,10 +50,11 @@
 </script>
 
 {#if note}
-	<!-- Named for its entry, so Waiting on you's notes are told apart. -->
+	<!-- Named for its entry, and another machine's for that machine too, so
+	     Waiting on you's notes are told apart. -->
 	<section
 		class="note"
-		aria-label={`Note for you on ${workspace} ${entry}`}
+		aria-label={`Note for you on ${nameOf(workspace)} ${entry}${machine ? `, on ${machine}` : ''}`}
 		tabindex="-1"
 		{@attach focusNote}
 	>
