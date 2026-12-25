@@ -76,24 +76,34 @@ files=("${mac_files[@]}" "${linux_files[@]}" "${windows_files[@]}")
 
 names=$(gh release view "$tag" --repo "$RELEASE_REPOSITORY" --json assets --jq '.assets[].name') \
   || fail "can't list the draft for $tag with \`gh\`; check \`gh auth status\` can reach $RELEASE_REPOSITORY"
-# Stops when the draft lacks one of a platform's files, naming how to build
-# and attach them by hand: <build command> <publish script> <folder> <file>...
+workflow="\`gh workflow run release.yml --repo $RELEASE_REPOSITORY --ref $tag\`"
+# How to replace the Mac's and the Windows files, always together: one run of
+# sign-updates.sh signs both updates, and latest.json, among the Mac's files,
+# carries both signatures. Signing again for one platform would leave the
+# other's signature in the draft different from the one latest.json gives.
+replace_updates() {
+  local held=() name delete=""
+  for name in "${windows_files[@]}" "${mac_files[@]}"; do
+    if grep -qxF "$name" <<<"$names"; then held+=("$name"); fi
+  done
+  if [ ${#held[@]} -gt 0 ]; then
+    delete="delete those the draft holds with \`for file in ${held[*]}; do gh release delete-asset $tag \"\$file\" --repo $RELEASE_REPOSITORY --yes; done\`, then "
+  fi
+  echo "the Mac's and the Windows update are signed together, so replace both platforms' files: ${delete}rerun the release run's \`sign and attach\` job, or run the release workflow with $workflow, or, at the tag, build them with \`scripts/release/build-windows.sh\` and \`scripts/release/build-macos.sh\`, sign once with \`scripts/release/sign-updates.sh target/release-bundle target/release-bundle-windows\`, and attach both with \`scripts/release/publish-windows.sh target/release-bundle-windows $tag\` and \`scripts/release/publish-macos.sh target/release-bundle $tag\`; then run this again"
+}
+# Stops when the draft lacks one of <file>..., with <how to add them>.
 require_files() {
-  local build=$1 attach=$2 folder=$3 lacking=() name
-  shift 3
+  local advice=$1 lacking=() name
+  shift
   for name in "$@"; do
     grep -qxF "$name" <<<"$names" || lacking+=("$name")
   done
   [ ${#lacking[@]} -eq 0 ] \
-    || fail "the draft for $tag lacks ${lacking[*]}, and every release is published with every platform's files; run the release workflow with \`gh workflow run release.yml --repo $RELEASE_REPOSITORY --ref $tag\`, or, at the tag, build them with $build and attach them with \`$attach $folder $tag\`, which uploads only what's missing, then run this again"
+    || fail "the draft for $tag lacks ${lacking[*]}, and every release is published with every platform's files; $advice"
 }
-sign="\`scripts/release/sign-updates.sh target/release-bundle target/release-bundle-windows\`"
-require_files "\`scripts/release/build-macos.sh\` and $sign" \
-  scripts/release/publish-macos.sh target/release-bundle "${mac_files[@]}"
-require_files "\`scripts/release/build-linux.sh\`" \
-  scripts/release/publish-linux.sh target/release-bundle-linux "${linux_files[@]}"
-require_files "\`scripts/release/build-windows.sh\` and $sign" \
-  scripts/release/publish-windows.sh target/release-bundle-windows "${windows_files[@]}"
+require_files "$(replace_updates)" "${mac_files[@]}" "${windows_files[@]}"
+require_files "run the release workflow with $workflow, or, at the tag, build them with \`scripts/release/build-linux.sh\` and attach them with \`scripts/release/publish-linux.sh target/release-bundle-linux $tag\`, which uploads only what's missing, then run this again" \
+  "${linux_files[@]}"
 others=$(grep -vxF -f <(printf '%s\n' "${files[@]}") <<<"$names" || true)
 [ -z "$others" ] \
   || fail "the draft for $tag holds files beyond the release's own: $(tr '\n' ' ' <<<"$others"). Delete each with \`gh release delete-asset $tag <file> --repo $RELEASE_REPOSITORY --yes\`, then run this again"
@@ -113,19 +123,25 @@ sha256_of() {
     shasum -a 256 "$1" | awk '{ print $1 }'
   fi
 }
+# <checksum file> <file>...
 check_digests() {
-  local sums=$1 attach=$2 name listed actual
-  shift 2
+  local sums=$1 name listed actual advice
+  shift
   for name in "$@"; do
     listed=$(awk -v name="$name" '$2 == name { print $1 }' "$draft/$sums")
     actual=$(sha256_of "$draft/$name")
-    [ "$listed" = "$actual" ] \
-      || fail "the draft for $tag holds a $name whose digest $actual isn't the one its $sums gives; delete both with \`gh release delete-asset $tag $name --repo $RELEASE_REPOSITORY --yes\` and \`gh release delete-asset $tag $sums --repo $RELEASE_REPOSITORY --yes\`, attach them again with \`$attach <release out dir> $tag\` or the release workflow, then run this again"
+    [ "$listed" != "$actual" ] || continue
+    if [ "$sums" = SHA256SUMS-linux-x86_64 ]; then
+      advice="delete both with \`gh release delete-asset $tag $name --repo $RELEASE_REPOSITORY --yes\` and \`gh release delete-asset $tag $sums --repo $RELEASE_REPOSITORY --yes\`, attach them again with \`scripts/release/publish-linux.sh <release out dir> $tag\` or the release workflow, then run this again"
+    else
+      advice=$(replace_updates)
+    fi
+    fail "the draft for $tag holds a $name whose digest $actual isn't the one its $sums gives; $advice"
   done
 }
-check_digests SHA256SUMS scripts/release/publish-macos.sh "${mac_files[@]:0:3}"
-check_digests SHA256SUMS-linux-x86_64 scripts/release/publish-linux.sh "${linux_files[@]:0:3}"
-check_digests SHA256SUMS-windows-x86_64 scripts/release/publish-windows.sh "${windows_files[@]:0:2}"
+check_digests SHA256SUMS "${mac_files[@]:0:3}"
+check_digests SHA256SUMS-linux-x86_64 "${linux_files[@]:0:3}"
+check_digests SHA256SUMS-windows-x86_64 "${windows_files[@]:0:2}"
 
 # --- Installed apps can update to it. ---
 
@@ -136,14 +152,13 @@ release_tools() {
     cargo run --quiet --locked -p release-tools -- "$@"
   fi
 }
-# <file> <the platform's files, for the refusal>
 check_signature() {
   release_tools verify-signature --public-key-file packaging/updater/update-key.pub \
     --signature-file "$draft/$1.sig" --file "$draft/$1" >/dev/null \
-    || fail "the draft for $tag holds a $1 that isn't signed by the key the app embeds, packaging/updater/update-key.pub, so no installed app could update; delete the $2 files from the draft and sign it again with the right key (docs/operations/release.md#the-updaters-key)"
+    || fail "the draft for $tag holds a $1 that isn't signed by the key the app embeds, packaging/updater/update-key.pub, so no installed app could update; make sure the updater's key is the right one (docs/operations/release.md#the-updaters-key); $(replace_updates)"
 }
-check_signature "$archive" Mac\'s
-check_signature "$installer" Windows
+check_signature "$archive"
+check_signature "$installer"
 # The updater on each platform reads its own entry, so each is compared with
 # its own file.
 wrong=$(node -e '
@@ -166,7 +181,7 @@ wrong=$(node -e '
 ' "$draft" "$version" "https://github.com/$RELEASE_REPOSITORY/releases/download/$tag" "$archive" "$installer" 2>/dev/null) \
   || wrong="its JSON"
 [ -z "$wrong" ] \
-  || fail "the draft for $tag holds a latest.json that is wrong in $wrong: it must name version $version, and give macOS its $archive and Windows its $installer, each with that file's signature, so installed apps couldn't update; delete the Mac's files from the draft with \`gh release delete-asset $tag <file> --repo $RELEASE_REPOSITORY --yes\`, attach them again, then run this again"
+  || fail "the draft for $tag holds a latest.json that is wrong in $wrong: it must name version $version, and give macOS its $archive and Windows its $installer, each with that file's signature, so installed apps couldn't update; $(replace_updates)"
 
 if ! $publish; then
   echo "The draft for $tag holds every platform's files, each as its checksum file gives it. Run this again with --publish to publish it."
