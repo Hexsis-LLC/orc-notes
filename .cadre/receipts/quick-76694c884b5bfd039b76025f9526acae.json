@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-76694c884b5bfd039b76025f9526acae",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "18e5c8ea570fd1d413a1d6472735e95240019999f325648790f1c494765061e9",
+  "baseCommit": "a910e81431f48258fd22cba578823ce806c85696",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/windows-installer-path-review.json",
+      "sha256": "570b071a5499ffdfa872a50323504cc4787e2fb0bcd53414763b34146e364b01"
+    }
+  ]
+}

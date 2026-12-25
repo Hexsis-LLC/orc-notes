@@ -1,6 +1,6 @@
 //! Where Settings finds the CLI on Windows, without a shell: PATH's folders
 //! first, then the app's own folder, since the installer puts the CLI there
-//! and adds nothing to PATH (windows-release FR-011).
+//! even when that folder is missing from PATH (windows-release FR-011).
 
 use orcnotes_desktop::versions::find_cli;
 use std::path::{Path, PathBuf};

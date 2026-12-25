@@ -64,8 +64,8 @@ const updateSettings = {
 /**
  * The platform the fixtures report: macOS, as the app is built for first,
  * unless a test asks for Linux, where the system package manager updates the
- * app (release-arch-linux FR-007), or Windows, where its installer does and
- * adds nothing to PATH (windows-release FR-010, FR-011).
+ * app (release-arch-linux FR-007), or Windows, where its installer does
+ * (windows-release FR-010, FR-011).
  */
 type FixturePlatform = 'macos' | 'linux' | 'windows';
 
@@ -317,7 +317,10 @@ const linuxUpdates = {
 	reason: "Orc Notes updates with your system's package manager, so the app checks for nothing."
 };
 
-/** The CLI on PATH, or on Windows beside the app, as its installer leaves it. */
+/**
+ * The CLI on PATH, or on Windows only beside the app, its folder missing from
+ * PATH, so that the checks of every view cover the steps Settings then gives.
+ */
 const fixtureCli = () => ({
 	found: true,
 	version: APP_VERSION,

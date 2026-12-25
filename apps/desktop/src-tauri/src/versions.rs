@@ -31,8 +31,8 @@ pub struct CliVersion {
     /// Whether it's the version the app bundles.
     pub matches: bool,
     /// Whether PATH finds it, so agents can run it. False for one found only
-    /// beside the app on Windows, whose installer adds nothing to PATH
-    /// (windows-release FR-011).
+    /// beside the app on Windows, when the folder the installer adds to PATH
+    /// isn't there (ADR 0032).
     pub on_path: bool,
 }
 
@@ -182,10 +182,14 @@ pub fn cli_here() -> CliVersion {
     }
 }
 
-/// The CLI on the app's own PATH or beside the app, and its version: a
-/// Windows app inherits the user's PATH, so no shell runs.
+/// The CLI on PATH as Windows holds it now, which a terminal opened next
+/// gets, or beside the app, and its version. The app's own PATH, from when it
+/// started, stands in only when Windows' can't be read. No shell runs.
 fn cli_without_a_shell() -> CliVersion {
-    let path = std::env::var_os("PATH").unwrap_or_default();
+    let path = crate::user_path::now()
+        .map(Into::into)
+        .or_else(|| std::env::var_os("PATH"))
+        .unwrap_or_default();
     let app = std::env::current_exe().ok();
     match find_cli(
         std::env::split_paths(&path),
