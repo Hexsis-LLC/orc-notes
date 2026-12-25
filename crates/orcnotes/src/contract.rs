@@ -81,7 +81,7 @@ mod tests {
         "orcnotes session list --all",
         "orcnotes session close <name>",
         "orcnotes session reopen <name> --reason",
-        "orcnotes session delete <name> --reason",
+        "orcnotes session delete <name> --reason --user-said",
         "orcnotes session restore <name> --deleted-at --reason",
         "orcnotes session keep <name> --reason",
         "orcnotes session check --have-all --missing --reload",

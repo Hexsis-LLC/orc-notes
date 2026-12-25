@@ -488,12 +488,19 @@ pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Ope
                     reason: reason.clone(),
                 })?)
             }
-            SessionCommand::Delete { name, reason } => {
-                Operation::SessionDelete(n.body(op::SessionReason {
-                    target: n.session(name)?,
-                    reason: reason.clone(),
-                })?)
-            }
+            // The user's words go in the reason, so the operation is the one
+            // older machines read (prune-old-work FR-012).
+            SessionCommand::Delete {
+                name,
+                reason,
+                user_said,
+            } => Operation::SessionDelete(n.body(op::SessionReason {
+                target: n.session(name)?,
+                reason: match user_said {
+                    Some(words) => orcnotes_core::session::deleted_reason(reason, words),
+                    None => reason.clone(),
+                },
+            })?),
             SessionCommand::Restore {
                 name,
                 deleted_at,
@@ -1654,6 +1661,7 @@ pub fn command_of(
         Operation::SessionDelete(b) => Command::Session(SessionCommand::Delete {
             name: n.session(&b.args.target)?,
             reason: b.args.reason.clone(),
+            user_said: None,
         }),
         Operation::SessionRestore(b) => Command::Session(SessionCommand::Restore {
             name: n.session(&b.args.target)?,

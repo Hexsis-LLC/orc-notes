@@ -113,6 +113,8 @@ status: accepted
 
 > Amended on 2026-12-25: `orcnotes entry keep-finished --reason <text>` is new, a session write that returns `{log_line}`, the line it adds to the session's log, and is refused with `NO_CHANGE` while nothing holds the session over finished entries (prune-old-work FR-009). The code `FINISHED_ENTRIES_PENDING` is new, listed after `ENTRIES_NOT_DELETABLE`, with `details: {session, count, limit, commands: {list, delete, keep}, repeated}`: the session holds `count` entries that finished more than 7 days ago, `limit` (200) or more ([ADR 0006](0006-acknowledgement-model.md)).
 
+> Amended on 2026-12-25: `orcnotes session delete` takes `--user-said <words>`, and without it is refused with `INVALID_INPUT` (prune-old-work FR-012). The words are kept in the `deleted` event's reason, as `<reason> (the user said: "<words>")`.
+
 Agents parse the `ornotes` CLI's output and branch on its exit codes, so its output is a contract that follows semantic versioning. A breaking change needs the owner's approval and a major version.
 
 ## Text

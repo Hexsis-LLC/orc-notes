@@ -913,12 +913,16 @@ pub enum SessionCommand {
         #[arg(long)]
         reason: String,
     },
-    /// Delete a closed session, hiding it and its entries.
+    /// Delete a closed session, hiding it and its entries. Only the user
+    /// decides that: ask them first.
     Delete {
         name: String,
         /// Why it is deleted, kept on its events.
         #[arg(long)]
         reason: String,
+        /// The user's words that asked for it, kept with the reason.
+        #[arg(long, value_name = "WORDS")]
+        user_said: Option<String>,
     },
     /// Restore a deleted session.
     Restore {

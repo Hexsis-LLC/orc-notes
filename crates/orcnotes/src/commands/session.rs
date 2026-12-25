@@ -17,7 +17,7 @@ use orcnotes_core::reference::Target;
 use orcnotes_core::session::{self, CheckAnswer, Session, SessionState};
 use orcnotes_core::session_work::{self, Resumption, SessionView};
 use orcnotes_core::staleness;
-use orcnotes_core::types::Reason;
+use orcnotes_core::types::{Reason, UserSaid};
 use orcnotes_core::{Error, ErrorCode};
 use serde_json::{Value, json};
 
@@ -145,10 +145,15 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
             )
             .with_instructions(due))
         }
-        SessionCommand::Delete { name, reason } => {
+        SessionCommand::Delete {
+            name,
+            reason,
+            user_said,
+        } => {
             let reason = Reason::new(reason, "reason")?;
+            let words = user_said.as_deref().map(UserSaid::new).transpose()?;
             let deleted = ctx.session_command(name, |tx, workspace| {
-                session::delete(tx, workspace, name, &reason)
+                session::delete(tx, workspace, name, &reason, words.as_ref())
             })?;
             Ok(simple(
                 &deleted,

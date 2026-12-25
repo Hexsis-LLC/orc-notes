@@ -120,7 +120,13 @@ mod given_a_started_session {
         let (mut test, workspace) = setup();
 
         let error = test.write_err(|tx| {
-            session::delete(tx, &workspace, "s1", &support::reason_of("tidying up"))
+            session::delete(
+                tx,
+                &workspace,
+                "s1",
+                &support::reason_of("tidying up"),
+                Some(&support::words("Yes, delete it.")),
+            )
         });
 
         assert_eq!(error.code, ErrorCode::SessionOpen);
@@ -263,7 +269,13 @@ mod given_a_closed_session {
         fn act() -> (TestWorkspace, Workspace) {
             let (mut test, workspace) = setup();
             test.write(|tx| {
-                session::delete(tx, &workspace, "s1", &support::reason_of("tidying up"))
+                session::delete(
+                    tx,
+                    &workspace,
+                    "s1",
+                    &support::reason_of("tidying up"),
+                    Some(&support::words("Yes, delete it.")),
+                )
             });
             (test, workspace)
         }
@@ -319,7 +331,13 @@ mod given_a_closed_session {
         fn act() -> (TestWorkspace, Workspace, orcnotes_core::Error) {
             let (mut test, workspace) = setup();
             test.write(|tx| {
-                session::delete(tx, &workspace, "s1", &support::reason_of("tidying up"))
+                session::delete(
+                    tx,
+                    &workspace,
+                    "s1",
+                    &support::reason_of("tidying up"),
+                    Some(&support::words("Yes, delete it.")),
+                )
             });
             let error = test.write_err(|tx| session::start(tx, &workspace, "S1", "codex"));
             (test, workspace, error)
@@ -525,12 +543,11 @@ mod given_two_deleted_sessions_of_one_name {
         fn then_the_refusal_says_to_delete_the_restored_one_then_restore_by_deletion_time() {
             let (_, _, _, error) = act();
             assert!(
-                error
-                    .message
-                    .contains("orcnotes session delete a1 --reason <text>")
-                    && error.message.contains(&format!(
-                        "orcnotes session restore a1 --deleted-at {NEWER} --reason <text>"
-                    )),
+                error.message.contains(
+                    "orcnotes session delete a1 --user-said \"<their words>\" --reason <text>"
+                ) && error.message.contains(&format!(
+                    "orcnotes session restore a1 --deleted-at {NEWER} --reason <text>"
+                )),
                 "{}",
                 error.message
             );
@@ -539,7 +556,15 @@ mod given_two_deleted_sessions_of_one_name {
         #[test]
         fn then_deleting_the_restored_one_lets_the_newer_be_restored() {
             let (mut test, workspace, newer, _) = act();
-            test.write(|tx| session::delete(tx, &workspace, "a1", &support::reason_of("swap")));
+            test.write(|tx| {
+                session::delete(
+                    tx,
+                    &workspace,
+                    "a1",
+                    &support::reason_of("swap"),
+                    Some(&support::words("Yes, delete it.")),
+                )
+            });
             let restored = test.write(|tx| {
                 session::restore(
                     tx,
@@ -604,9 +629,9 @@ mod given_an_open_session_holding_a_deleted_sessions_name {
             let (_, _, _, error) = act();
             assert!(
                 error.message.contains("orcnotes session close a1")
-                    && error
-                        .message
-                        .contains("orcnotes session delete a1 --reason <text>")
+                    && error.message.contains(
+                        "orcnotes session delete a1 --user-said \"<their words>\" --reason <text>"
+                    )
                     && error.message.contains(&format!(
                         "orcnotes session restore a1 --deleted-at {DELETED_AT} --reason <text>"
                     )),
@@ -620,7 +645,15 @@ mod given_an_open_session_holding_a_deleted_sessions_name {
             let (mut test, workspace, deleted, _) = act();
             support::ack_all(&mut test, "a1");
             support::close_session(&mut test, "a1").unwrap();
-            test.write(|tx| session::delete(tx, &workspace, "a1", &support::reason_of("swap")));
+            test.write(|tx| {
+                session::delete(
+                    tx,
+                    &workspace,
+                    "a1",
+                    &support::reason_of("swap"),
+                    Some(&support::words("Yes, delete it.")),
+                )
+            });
             let restored = test.write(|tx| {
                 session::restore(
                     tx,

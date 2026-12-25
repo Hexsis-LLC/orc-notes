@@ -6,7 +6,7 @@
 use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
 use crate::instruction::{self, Moment};
-use crate::types::{Reason, validate_name};
+use crate::types::{Reason, UserSaid, validate_name};
 use crate::workspace::Workspace;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
@@ -700,13 +700,30 @@ pub fn reopen(
     started(conn, workspace, session.id)
 }
 
+/// The command that deletes the session `name`, a shell word, as advice gives it. Whatever
+/// gives it says to ask the user first (prune-old-work FR-012).
+pub(crate) fn delete_advice(name: &str) -> String {
+    format!("`orcnotes session delete {name} --user-said \"<their words>\" --reason <text>`")
+}
+
+/// The reason a deleted session's event keeps: `reason`, then the user's
+/// words. They go in one text, so the operation is the one older machines
+/// read (prune-old-work FR-012, NFR-003).
+pub fn deleted_reason(reason: &str, user_said: &str) -> String {
+    format!("{reason} (the user said: \"{user_said}\")")
+}
+
 /// Deletes a closed session, hiding it and its entries until restored, and
-/// keeps the reason on its `deleted` event.
+/// keeps the reason with the user's words on its `deleted` event. An agent
+/// deletes a session only with those words, so it's refused without them,
+/// except on a replay, whose reason already holds them (prune-old-work
+/// FR-012, NFR-005).
 pub fn delete(
     conn: &Connection,
     workspace: &Workspace,
     name: &str,
     reason: &Reason,
+    user_said: Option<&UserSaid>,
 ) -> Result<Session> {
     let session = find(conn, workspace, name)?;
     if session.state != SessionState::Closed {
@@ -715,17 +732,25 @@ pub fn delete(
             format!("the session '{name}' is open; close it before you delete it"),
         ));
     }
+    let reason = match user_said {
+        Some(words) => deleted_reason(reason.as_str(), words.as_str()),
+        None if crate::sync::scope::replaying() => reason.as_str().to_owned(),
+        None => {
+            return Err(Error::new(
+                ErrorCode::InvalidInput,
+                format!(
+                    "only the user decides to delete a session, so ask them first whether to delete '{name}', then pass what they answered: run {}",
+                    delete_advice(&crate::renamed::shell_word(name))
+                ),
+            )
+            .with_details(json!({"session": session.name})));
+        }
+    };
     conn.execute(
         "UPDATE sessions SET deleted_at = ?2 WHERE id = ?1",
         params![session.id, clock::now()],
     )?;
-    record_event(
-        conn,
-        session.id,
-        EventKind::Deleted,
-        Some(reason.as_str()),
-        None,
-    )?;
+    record_event(conn, session.id, EventKind::Deleted, Some(&reason), None)?;
     get(conn, session.id)
 }
 
@@ -787,7 +812,8 @@ pub fn restore(
         return Err(Error::new(
             ErrorCode::SessionExists,
             format!(
-                "another session named '{other}' exists, and names are unique regardless of case; to restore this one, run `orcnotes session close {other}` if it is open and `orcnotes session delete {other} --reason <text>`, then `orcnotes session restore {name} --deleted-at {} --reason <text>`",
+                "another session named '{other}' exists, and names are unique regardless of case; to restore this one, ask the user whether to delete that one; if so, run `orcnotes session close {other}` if it is open and {}, then `orcnotes session restore {name} --deleted-at {} --reason <text>`",
+                delete_advice(&crate::renamed::shell_word(&other)),
                 chosen.deleted_at
             ),
         )

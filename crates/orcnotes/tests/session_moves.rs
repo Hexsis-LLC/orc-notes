@@ -471,7 +471,15 @@ mod given_the_macs_session_s1_on_the_pc {
 
             let error = refused(
                 &machines.pc,
-                &["session", "delete", "s1", "--reason", "Not needed."],
+                &[
+                    "session",
+                    "delete",
+                    "s1",
+                    "--user-said",
+                    "Yes, delete it.",
+                    "--reason",
+                    "Not needed.",
+                ],
             );
 
             assert_eq!(error["code"], "SESSION_ON_OTHER_MACHINE");

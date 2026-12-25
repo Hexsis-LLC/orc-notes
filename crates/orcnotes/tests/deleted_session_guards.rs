@@ -132,7 +132,15 @@ mod given_a_blocker_whose_finished_dependent_is_in_a_deleted_session_whose_name_
         close_and_delete_a(&env);
         env.ack_close("b");
         env.ok(&["session", "close", "b"]);
-        env.ok(&["session", "delete", "b", "--reason", "done with it"]);
+        env.ok(&[
+            "session",
+            "delete",
+            "b",
+            "--user-said",
+            "Yes, delete it.",
+            "--reason",
+            "done with it",
+        ]);
         env.sql(&format!(
             "UPDATE sessions SET deleted_at = '{OLDER}' WHERE name = 'a';
              UPDATE sessions SET name = 'a', deleted_at = '{NEWER}' WHERE name = 'b';"
@@ -440,7 +448,15 @@ fn finish(env: &Env, session: &str, id: &str) {
 fn close_and_delete_a(env: &Env) {
     env.ack_close("a");
     env.ok(&["session", "close", "a"]);
-    env.ok(&["session", "delete", "a", "--reason", "done with it"]);
+    env.ok(&[
+        "session",
+        "delete",
+        "a",
+        "--user-said",
+        "Yes, delete it.",
+        "--reason",
+        "done with it",
+    ]);
 }
 
 /// Runs a command as s1 with `--json`, whatever its outcome.
@@ -503,12 +519,13 @@ fn advised(run: &Run) -> Vec<String> {
 }
 
 /// Runs each advised command from s1, requiring success, with a reason for
-/// each `<text>`, `doing` for each `<status>`, and `agent` for each
-/// `<owner>`, then runs `args` as s1. A `session` command names its session,
-/// so it runs without `--session`.
+/// each `<text>`, `doing` for each `<status>`, `agent` for each `<owner>`,
+/// and `Yes` for the user's words, then runs `args` as s1. A `session`
+/// command names its session, so it runs without `--session`.
 fn after(env: &Env, advice: &[&String], args: &[&str]) -> Run {
     for command in advice {
-        let words: Vec<&str> = command
+        let answered = command.replace("\"<their words>\"", "Yes");
+        let words: Vec<&str> = answered
             .split_whitespace()
             .skip(1)
             .map(|word| match word {

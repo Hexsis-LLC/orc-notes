@@ -1759,7 +1759,15 @@ mod given_a_connected_machine {
         let connected = connected();
         connected.start_s2();
         connected.close_s2();
-        connected.run(&["session", "delete", "s2", "--reason", "Unused."]);
+        connected.run(&[
+            "session",
+            "delete",
+            "s2",
+            "--user-said",
+            "Yes, delete it.",
+            "--reason",
+            "Unused.",
+        ]);
 
         connected.run(&["session", "restore", "s2", "--reason", "Needed."]);
 
@@ -1772,7 +1780,15 @@ mod given_a_connected_machine {
         connected.start_s2();
         connected.close_s2();
 
-        connected.run(&["session", "delete", "s2", "--reason", "Unused."]);
+        connected.run(&[
+            "session",
+            "delete",
+            "s2",
+            "--user-said",
+            "Yes, delete it.",
+            "--reason",
+            "Unused.",
+        ]);
 
         assert_eq!(last(&connected.env)["kind"], "session.delete");
     }
@@ -1826,6 +1842,57 @@ mod given_a_connected_machine {
             operation["body"]["human_notes"]["notes"][0][1],
             serde_json::from_str::<Value>(&notes).unwrap()[&connected.ids["build"]]
         );
+    }
+
+    mod when_a_session_is_deleted_with_the_users_words {
+        use super::*;
+
+        fn act() -> Value {
+            let connected = connected();
+            connected.start_s2();
+            connected.close_s2();
+            connected.run(&[
+                "session",
+                "delete",
+                "s2",
+                "--user-said",
+                "Yes, delete it.",
+                "--reason",
+                "Unused.",
+            ]);
+            last(&connected.env)
+        }
+
+        #[test]
+        fn then_its_reason_holds_the_words() {
+            assert_eq!(
+                act()["body"]["reason"],
+                "Unused. (the user said: \"Yes, delete it.\")"
+            );
+        }
+
+        /// The body release 0.8.0 reads, pinned whole: one more field would
+        /// be one it doesn't know.
+        #[test]
+        fn then_its_body_has_the_fields_release_0_8_0_reads() {
+            let operation = act();
+            let mut fields: Vec<&String> = operation["body"].as_object().unwrap().keys().collect();
+            fields.sort();
+            assert_eq!(
+                fields,
+                [
+                    "carry_out",
+                    "effects",
+                    "expect",
+                    "new",
+                    "reason",
+                    "session",
+                    "target",
+                    "v",
+                    "writer"
+                ]
+            );
+        }
     }
 
     #[test]
