@@ -152,8 +152,12 @@
 				return 'Live';
 			case 'connecting':
 				return 'Connecting…';
+			case 'catching_up':
+				return 'Catching up…';
 			case 'retrying':
 				return `Not reached; trying again in ${stream.retry_in_seconds}s`;
+			case 'unsaved':
+				return `Couldn't save here; trying again in ${stream.retry_in_seconds}s`;
 			case 'removed':
 				return 'Removed from the sync service';
 			case 'token_replaced':
@@ -354,6 +358,9 @@
 					Disconnect, then connect again with a new connect token from the web UI.
 				{:else if stream.state === 'retrying'}
 					{stream.why}. Writes here still commit, and nothing is lost.
+				{:else if stream.state === 'unsaved'}
+					{stream.why}. Free up disk space if the disk is full. Nothing is lost: the work comes
+					again.
 				{:else if stream.state === 'waiting_for_database'}
 					The app never creates or updates the database, so Sync starts once the CLI has. On a new
 					machine, <code>orcnotes skills ack</code> creates it, after

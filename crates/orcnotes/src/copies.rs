@@ -1716,7 +1716,24 @@ impl OpenCopy {
                         orcnotes_core::sync::switch::record_numbered_as(tx, &applying.op, &mark)
                     })?;
                 }
-                applied_in_copy(self.store()?, dir, envelope, applying, op)
+                let outcome = applied_in_copy(self.store()?, dir, envelope, applying, op)?;
+                // A share puts its foreign keys off until its transaction
+                // commits, so it's saved at once: one that names nothing stops
+                // this copy, not every catch-up from here on.
+                if matches!(
+                    applying.operation,
+                    Operation::MachineSnapshot(_) | Operation::WorkspaceSnapshot(_)
+                ) && let Err(error) = self.store()?.commit_unit()
+                {
+                    let unnamed =
+                        error.sqlite_error_code() == Some(rusqlite::ErrorCode::ConstraintViolation);
+                    let error = orcnotes_core::Error::from(error);
+                    if !unnamed {
+                        return Err(error);
+                    }
+                    return stop_copy(self.store()?, envelope, op.seq, error.message);
+                }
+                Ok(outcome)
             }
             Err(error) => stop_copy(self.store()?, envelope, op.seq, error.message),
         }

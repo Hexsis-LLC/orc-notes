@@ -519,6 +519,73 @@ mod given_a_history_of_every_kind_of_operation {
     }
 }
 
+/// The history, but for omarchy's broken line: in its place omarchy shares
+/// its global instructions again, without the one its session `s2` has.
+/// SQLite finds what that leaves naming nothing only as it commits.
+mod given_a_share_without_an_instruction_its_copy_still_names {
+    use super::*;
+
+    fn relayed() -> Vec<Value> {
+        let mut relayed = history().relayed.clone();
+        let broken = relayed
+            .iter()
+            .position(|raw| raw["envelope"].to_string().contains("\"Broken.\""))
+            .unwrap();
+        let machine = relayed[broken]["envelope"]["machine"].clone();
+        let shared = relayed
+            .iter()
+            .find(|raw| {
+                raw["envelope"]["machine"] == machine
+                    && raw["envelope"]["kind"] == "machine.snapshot"
+            })
+            .unwrap();
+        let mut again = shared["envelope"].clone();
+        for table in again["body"]["tables"].as_array_mut().unwrap() {
+            table["rows"] = serde_json::json!([]);
+        }
+        for own in ["op", "machine_seq"] {
+            again[own] = relayed[broken]["envelope"][own].clone();
+        }
+        relayed[broken]["envelope"] = again;
+        relayed
+    }
+
+    fn act(size: usize) -> (Env, Vec<copies::Stopped>) {
+        let env = receiver();
+        let mut stopped = Vec::new();
+        for page in relayed().chunks(size) {
+            let id = &history().receiver_id;
+            let page = copies::apply_relayed(&env.data, id, page, 0).unwrap();
+            stopped.extend(page.stopped);
+        }
+        (env, stopped)
+    }
+
+    #[test]
+    fn when_it_applies_in_one_page_then_that_copy_stops_over_it() {
+        let (_, stopped) = act(usize::MAX);
+        assert!(
+            stopped.len() == 1 && stopped[0].why.contains("FOREIGN KEY constraint failed"),
+            "{stopped:?}"
+        );
+    }
+
+    #[test]
+    fn when_it_applies_in_one_page_then_the_cursor_passes_the_page() {
+        let (env, _) = act(usize::MAX);
+        assert_eq!(
+            copies::cursor(&env.data).unwrap(),
+            relayed().last().unwrap()["seq"].as_i64().unwrap()
+        );
+    }
+
+    #[test]
+    fn when_it_applies_in_one_page_then_every_database_is_as_one_at_a_time() {
+        let ((one, _), (page, _)) = (act(1), act(usize::MAX));
+        assert_same(&held(&page.data), &held(&one.data), "one page");
+    }
+}
+
 /// `sync now` catches up with the whole history in one page, its copies
 /// committing one after another and its cursor moving last. The process ends
 /// as a kill ends it, with nothing closed.

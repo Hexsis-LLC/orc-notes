@@ -9,7 +9,7 @@ pub const PAGE: usize = 500;
 
 /// How many operations a page asks for once one of [`PAGE`] was too large.
 /// Whatever their size, their answer is within [`ANSWER_BYTES`], which is
-/// made to hold them: 500 of the largest would be 125 MiB, too much to hold
+/// made to hold them: 500 of the largest are over 125 MiB, too much to hold
 /// in memory and to fetch in one request's time.
 pub const SMALL_PAGE: usize = 30;
 

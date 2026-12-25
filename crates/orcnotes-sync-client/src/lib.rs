@@ -50,9 +50,9 @@ pub const INTERACTIVE: Timeouts = Timeouts {
 };
 
 /// The most one operation takes in an answer, in bytes: the most the service
-/// stores of one, above which a machine sends it in parts, with the `seq`
-/// and the time the service puts around it.
-const LARGEST_OPERATION: usize = orcnotes_core::sync::outbox::SPLIT_OVER + 256;
+/// stores of one, a scrubbed operation or a delete holding only that, with
+/// the `seq` and the time the service puts around it.
+const LARGEST_OPERATION: usize = orcnotes_core::sync::delete::LONE_DELETE_OVER + 256;
 
 /// The most an answer may hold, in bytes: a [`pages::SMALL_PAGE`] of the
 /// largest operations, and what the service says of itself around them.

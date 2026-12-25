@@ -486,17 +486,15 @@ mod given_the_app_following_a_connected_machine {
     }
 }
 
-/// A stand-in for the service: it has no operations for a catch-up, and
-/// answers a stream with its headers, then holds the connection open and
-/// sends nothing, or closes it at once.
-fn stand_in(close_at_once: bool) -> String {
-    use std::io::{BufRead, BufReader, Write};
+/// A stand-in for the service, which hands each request's first line and
+/// its connection to `answer`.
+fn answering(mut answer: impl FnMut(&str, std::net::TcpStream) + Send + 'static) -> String {
+    use std::io::{BufRead, BufReader};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     std::thread::spawn(move || {
-        let mut held = Vec::new();
         for connection in listener.incoming() {
-            let Ok(mut connection) = connection else {
+            let Ok(connection) = connection else {
                 continue;
             };
             let mut request = BufReader::new(connection.try_clone().unwrap());
@@ -506,44 +504,170 @@ fn stand_in(close_at_once: bool) -> String {
             while request.read_line(&mut line).is_ok_and(|read| read > 0) && line != "\r\n" {
                 line.clear();
             }
-            if !asked.contains("/v1/stream") {
-                let body = serde_json::json!({
-                    "ops": [],
-                    "service": {
-                        "id": "stand-in",
-                        "last_seq": 0,
-                        "time": orcnotes_core::clock::system_now(),
-                        "version": orcnotes_core::VERSION,
-                    },
-                })
-                .to_string();
-                let _ = write!(
-                    connection,
-                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                continue;
-            }
-            let _ = connection.write_all(
-                b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncache-control: no-cache\r\n\r\n",
-            );
-            let _ = connection.flush();
-            if !close_at_once {
-                held.push(connection);
-            }
+            answer(&asked, connection);
         }
     });
     url
 }
 
+/// Answers a catch-up's request with `ops`, by a service that holds
+/// `last_seq`.
+fn answer_ops(mut connection: std::net::TcpStream, ops: &[Value], last_seq: i64) {
+    use std::io::Write;
+    let body = serde_json::json!({
+        "ops": ops,
+        "service": {
+            "id": "stand-in",
+            "last_seq": last_seq,
+            "time": orcnotes_core::clock::system_now(),
+            "version": orcnotes_core::VERSION,
+        },
+    })
+    .to_string();
+    let _ = write!(
+        connection,
+        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+        body.len()
+    );
+}
+
+/// A stand-in that has no operations for a catch-up, and answers a stream
+/// with its headers, then holds the connection open and sends nothing, or
+/// closes it at once.
+fn stand_in(close_at_once: bool) -> String {
+    use std::io::Write;
+    let mut held = Vec::new();
+    answering(move |asked, mut connection| {
+        if !asked.contains("/v1/stream") {
+            return answer_ops(connection, &[], 0);
+        }
+        let _ = connection.write_all(
+            b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncache-control: no-cache\r\n\r\n",
+        );
+        let _ = connection.flush();
+        if !close_at_once {
+            held.push(connection);
+        }
+    })
+}
+
 /// A connected machine whose settings point at a stand-in for the stream.
 fn pointed_at_stand_in(close_at_once: bool) -> Connected {
     let connected = connected();
+    point_at(&connected, stand_in(close_at_once));
+    connected
+}
+
+fn point_at(connected: &Connected, url: String) {
     let files = cli_files(&connected.state);
     let mut settings = files.read().unwrap();
-    settings.connection.as_mut().unwrap().service.url = stand_in(close_at_once);
+    settings.connection.as_mut().unwrap().service.url = url;
     files.write(&settings).unwrap();
-    connected
+}
+
+/// What the stream showed, in order, from the worker's start until `done`.
+fn streams_until(state: &AppState, done: impl Fn(&[Stream]) -> bool) -> Vec<Stream> {
+    let shown = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (sync, showing) = (state.sync().clone(), shown.clone());
+    state.sync().spawn(state.dir(), move || {
+        let stream = sync.live().stream;
+        let mut shown = showing.lock().unwrap();
+        if shown.last() != Some(&stream) {
+            shown.push(stream);
+        }
+    });
+    eventually(|| done(&shown.lock().unwrap()));
+    shown.lock().unwrap().clone()
+}
+
+/// The service gives a full page, drops the next request, and so on: a
+/// catch-up never ends, and each try saves one page more. A page starts with
+/// omarchy's work, and the rest is this machine's own, which it skips, so
+/// the page saves quickly.
+mod given_a_service_that_drops_the_connection_after_each_full_page {
+    use super::*;
+
+    fn setup() -> Connected {
+        let connected = connected();
+        let (omarchy, _) = connected.service.add_machine("omarchy");
+        connected.service.send_snapshot_as(&omarchy, "theirs");
+        let envelope: String = rusqlite::Connection::open(connected.service.database())
+            .unwrap()
+            .query_row(
+                "SELECT envelope FROM operations WHERE kind = 'workspace.snapshot'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let theirs: Value = serde_json::from_str(&envelope).unwrap();
+        let mut own = theirs.clone();
+        own["machine"] = connected.uid.clone().into();
+        let mut gave = false;
+        let url = answering(move |asked, connection| {
+            let number = |name: &str| -> Option<i64> {
+                let (_, rest) = asked.split_once(name)?;
+                rest.split(['&', ' ']).next()?.parse().ok()
+            };
+            let (Some(after), Some(limit)) = (number("after="), number("limit=")) else {
+                return;
+            };
+            // One operation is the check of the cursor, not a page.
+            if limit > 1 {
+                gave = !gave;
+                if !gave {
+                    return;
+                }
+            }
+            let ops: Vec<Value> = (after + 1..=after + limit)
+                .map(|seq| {
+                    serde_json::json!({
+                        "seq": seq,
+                        "received_at": orcnotes_core::clock::system_now(),
+                        "envelope": if seq == after + 1 { &theirs } else { &own },
+                    })
+                })
+                .collect();
+            answer_ops(connection, &ops, 1_000_000);
+        });
+        point_at(&connected, url);
+        connected
+    }
+
+    fn waits(streams: &[Stream]) -> Vec<u64> {
+        let wait = |stream: &Stream| match stream {
+            Stream::Retrying {
+                retry_in_seconds, ..
+            } => Some(*retry_in_seconds),
+            _ => None,
+        };
+        streams.iter().filter_map(wait).collect()
+    }
+
+    #[test]
+    fn when_the_worker_catches_up_then_it_waits_one_second_each_time() {
+        let connected = setup();
+        let streams = streams_until(&connected.state, |shown| waits(shown).len() == 3);
+        assert_eq!(waits(&streams), [1, 1, 1], "{streams:?}");
+    }
+
+    #[test]
+    fn when_a_page_is_saved_then_the_stream_shows_it_catching_up() {
+        let connected = setup();
+        let streams = streams_until(&connected.state, |shown| !waits(shown).is_empty());
+        assert!(streams.contains(&Stream::CatchingUp), "{streams:?}");
+    }
+}
+
+#[test]
+fn given_a_machine_thats_up_to_date_when_its_worker_starts_then_the_stream_never_shows_it_catching_up()
+ {
+    let connected = connected();
+    let live = |stream: &Stream| matches!(stream, Stream::Live { .. });
+    let streams = streams_until(&connected.state, |shown| shown.iter().any(live));
+    assert!(
+        streams.iter().any(live) && !streams.contains(&Stream::CatchingUp),
+        "{streams:?}"
+    );
 }
 
 mod given_a_stream_that_opens_then_sends_nothing {
@@ -1347,7 +1471,7 @@ mod given_a_connected_app_that_cant_save_another_machines_work {
 
     fn waits(live: &Live) -> Option<u64> {
         match live.stream {
-            Stream::Retrying {
+            Stream::Unsaved {
                 retry_in_seconds, ..
             } => Some(retry_in_seconds),
             _ => None,

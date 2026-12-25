@@ -368,6 +368,22 @@ impl Store {
         Ok(())
     }
 
+    /// Commits the catch-up's transaction with the unit open in it, and goes
+    /// on in a new one of each. SQLite checks a foreign key a write put off
+    /// (`PRAGMA defer_foreign_keys`) only then: when one names nothing, this
+    /// fails, and the unit, still open, holds none of its writes.
+    pub fn commit_unit(&mut self) -> rusqlite::Result<()> {
+        let committed = self.conn.execute_batch("COMMIT");
+        if committed.is_ok() {
+            self.conn
+                .execute_batch("BEGIN IMMEDIATE; SAVEPOINT orcnotes_atomic")?;
+        } else if !self.conn.is_autocommit() {
+            self.conn
+                .execute_batch("ROLLBACK TO orcnotes_atomic; PRAGMA defer_foreign_keys = OFF")?;
+        }
+        committed
+    }
+
     /// Whether a catch-up's transaction is open.
     pub fn catching_up(&self) -> bool {
         self.catching_up

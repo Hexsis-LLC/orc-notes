@@ -40,7 +40,7 @@ fn given_another_machines_work_that_keeps_failing_to_save_when_the_app_retries_t
     let third = |stream: &Stream| {
         matches!(
             stream,
-            Stream::Retrying {
+            Stream::Unsaved {
                 retry_in_seconds: 4,
                 ..
             }

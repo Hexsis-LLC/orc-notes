@@ -107,10 +107,16 @@ pub enum Stream {
     Off,
     /// Opening the stream.
     Connecting,
+    /// Saving what the service held for this machine, a page at a time,
+    /// before the stream opens; at least one page is saved.
+    CatchingUp,
     /// The stream is open: this machine shows as Live.
     Live { since: String },
     /// The stream dropped or couldn't open; it opens again after a wait.
     Retrying { why: String, retry_in_seconds: u64 },
+    /// Another machine's work couldn't be saved here; it comes again after a
+    /// wait.
+    Unsaved { why: String, retry_in_seconds: u64 },
     /// The admin removed this machine; writes refuse until it disconnects
     /// or connects again.
     Removed,
@@ -297,7 +303,7 @@ impl SyncWorker {
     pub fn reconnect_now(&self) {
         let waiting = matches!(
             self.shared.live.lock().expect("sync state lock").stream,
-            Stream::Retrying { .. }
+            Stream::Retrying { .. } | Stream::Unsaved { .. }
         );
         if waiting {
             let mut generation = self.shared.generation.lock().expect("sync generation lock");
@@ -501,11 +507,15 @@ impl SyncWorker {
                         unsaved = Some(why.clone());
                     }
                     attempt += 1;
-                    self.retry(why, attempt, seen, on_change);
+                    let stream = |retry_in_seconds| Stream::Unsaved {
+                        why,
+                        retry_in_seconds,
+                    };
+                    self.retry_as(stream, attempt, seen, on_change);
                 }
                 Ended::WasLive(why) => {
                     unsaved = None;
-                    crate::applog::line(format!("sync: the stream dropped: {why}"));
+                    crate::applog::line(format!("sync: the connection dropped: {why}"));
                     attempt = 1;
                     self.retry(why, attempt, seen, on_change);
                 }
@@ -525,13 +535,24 @@ impl SyncWorker {
     }
 
     fn retry(&self, why: String, attempt: u32, seen: u64, on_change: &dyn Fn()) {
+        let stream = |retry_in_seconds| Stream::Retrying {
+            why,
+            retry_in_seconds,
+        };
+        self.retry_as(stream, attempt, seen, on_change);
+    }
+
+    /// Waits as long as `attempt` does, showing the `stream` made of the
+    /// seconds.
+    fn retry_as(
+        &self,
+        stream: impl FnOnce(u64) -> Stream,
+        attempt: u32,
+        seen: u64,
+        on_change: &dyn Fn(),
+    ) {
         let wait = backoff(attempt);
-        self.set(on_change, |live| {
-            live.stream = Stream::Retrying {
-                why,
-                retry_in_seconds: wait.as_secs(),
-            };
-        });
+        self.set(on_change, |live| live.stream = stream(wait.as_secs()));
         self.wait(seen, Some(wait));
     }
 
@@ -708,16 +729,26 @@ impl SyncWorker {
         let mut stop_logged: Option<i64> = None;
         // What the service holds after the cursor comes in pages first, each
         // saved in one go, and the stream then brings only what's new.
+        let start = copies::cursor(dir).unwrap_or(0);
+        let mut saved = Opened::No;
         let caught = copies::catch_up_paged(
             dir,
             &connection.machine.id,
             url,
             token,
             orcnotes_sync_client::INTERACTIVE,
-            &mut |page, _| {
+            &mut |page, cursor| {
+                if cursor > start {
+                    saved = Opened::Proven;
+                }
                 log_page(&files, page, &mut stop_logged);
                 let stopped = copies::stopped(dir).unwrap_or_default();
-                self.set(on_change, |live| live.stopped = stopped);
+                self.set(on_change, |live| {
+                    live.stopped = stopped;
+                    if page.received > 0 {
+                        live.stream = Stream::CatchingUp;
+                    }
+                });
                 if page.applied > 0 {
                     on_change();
                 }
@@ -738,7 +769,7 @@ impl SyncWorker {
                 };
             }
             Err(copies::PagedFailure::Network(failure)) => {
-                return Ended::from_failure(failure, Opened::No);
+                return Ended::from_failure(failure, saved);
             }
         }
         let cursor = copies::cursor(dir).unwrap_or(0);
@@ -888,7 +919,8 @@ enum Opened {
     /// It opened, but sent no `hello` and stayed up no longer than the
     /// silence limit.
     Unproven,
-    /// It sent a `hello`, or stayed up past the silence limit.
+    /// It sent a `hello`, or stayed up past the silence limit; or, before the
+    /// stream, the catch-up saved a page.
     Proven,
 }
 
@@ -897,7 +929,8 @@ enum Ended {
     SettingsChanged,
     Removed,
     TokenReplaced,
-    /// It was proven live, then dropped: reconnect after the shortest wait.
+    /// It was proven live, or its catch-up saved a page, then it dropped:
+    /// reconnect after the shortest wait.
     WasLive(String),
     /// It opened, then dropped before it was proven: wait longer each time.
     Unproven(String),
