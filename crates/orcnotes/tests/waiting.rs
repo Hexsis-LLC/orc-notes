@@ -744,26 +744,29 @@ mod given_the_macs_parked_entry_held_on_the_pc {
         (service, pc)
     }
 
+    /// What the PC reads as waiting in its copy of the Mac's `repo`.
+    fn waiting(pc: &Env) -> Value {
+        let read = ["--json", "waiting", "--workspace", "repo"];
+        let read = [&read[..], &["--machine", "mac"]].concat();
+        pc.run_with(&pc.outside(), &read, &[]).json()
+    }
+
     #[test]
     fn when_waiting_is_read_with_machine_then_it_lists_the_macs_parked_entry_and_deadline() {
         let (_service, pc) = setup();
-        let envelope = pc
-            .run_with(
-                &pc.outside(),
-                &[
-                    "--json",
-                    "waiting",
-                    "--workspace",
-                    "repo",
-                    "--machine",
-                    "mac",
-                ],
-                &[],
-            )
-            .json();
+        let envelope = waiting(&pc);
         assert_eq!(
             (ids_in(&envelope, "parked"), ids_in(&envelope, "deadlines")),
             (vec!["e3".to_owned()], vec!["e5".to_owned()])
         );
+    }
+
+    #[test]
+    fn when_waiting_is_read_with_machine_then_each_item_names_the_mac_as_its_owners_machine() {
+        let (_service, pc) = setup();
+        let data = waiting(&pc)["data"].clone();
+        let owners = ["waiting_on_human", "parked", "deadlines"]
+            .map(|section| data[section][0]["owner"]["machine"]["name"].clone());
+        assert_eq!(owners, ["mac", "mac", "mac"]);
     }
 }

@@ -8,6 +8,7 @@
 
 mod support;
 
+use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use support::Env;
@@ -63,6 +64,28 @@ mod given_every_machine_moved_to_another_service {
         let mut world = setup();
         let third = world.start_service();
         world.move_all([PC, BOX, MAC], third);
+        world.assert_every_machine_holds_every_write();
+    }
+
+    #[test]
+    fn when_they_go_on_to_a_third_and_back_to_the_first_then_every_machine_holds_every_write() {
+        let mut world = setup();
+        let third = world.start_service();
+        world.move_all([BOX, MAC, PC], third);
+        world.move_all_back(As::Itself);
+        world.assert_every_machine_holds_every_write();
+    }
+
+    #[test]
+    fn when_it_removes_a_writer_which_returns_to_the_first_then_every_machine_holds_every_write() {
+        let mut world = setup();
+        world.leave(MAC);
+        world.write(MAC, "removed there");
+        for machine in [BOX, PC] {
+            world.pause(machine);
+            world.resume(machine);
+        }
+        world.resume(MAC);
         world.assert_every_machine_holds_every_write();
     }
 
@@ -146,6 +169,173 @@ mod given_one_machine_moves_alone_while_the_others_write {
     }
 }
 
+/// Whatever a writer changed while it was away from the service, the reader
+/// then reads as the writer does: a return shares the workspace again, and
+/// what it held before is replaced.
+mod given_a_writer_that_changes_what_it_shared_while_it_is_away {
+    use super::*;
+
+    /// The mac makes what it changes later, and every machine holds it; then
+    /// it leaves, changes it, and comes back, as `trip` says.
+    fn act(trip: fn(&mut World, &Work)) -> World {
+        let mut world = World::on_one_service();
+        let work = Work::made_on(world.env(MAC));
+        world.sync();
+        trip(&mut world, &work);
+        world.sync();
+        world
+    }
+
+    #[test]
+    fn when_it_pauses_and_resumes_then_the_reader_reads_what_it_reads() {
+        let world = act(|world, work| {
+            world.pause(MAC);
+            work.change_on(world.env(MAC));
+            world.resume(MAC);
+        });
+        assert_eq!(world.reads_that_differ(MAC, BOX), Vec::<String>::new());
+    }
+
+    #[test]
+    fn when_it_visits_another_service_as_itself_then_the_reader_reads_what_it_reads() {
+        let world = act(|world, work| visit(world, work, As::Itself));
+        assert_eq!(world.reads_that_differ(MAC, BOX), Vec::<String>::new());
+    }
+
+    #[test]
+    fn when_it_visits_another_service_and_returns_as_new_then_the_reader_reads_what_it_reads() {
+        let world = act(|world, work| visit(world, work, As::New));
+        assert_eq!(world.reads_that_differ(MAC, BOX), Vec::<String>::new());
+    }
+
+    #[test]
+    fn when_it_is_removed_and_added_again_then_the_reader_reads_what_it_reads() {
+        let world = act(|world, work| {
+            world.leave(MAC);
+            work.change_on(world.env(MAC));
+            world.join_first(MAC);
+        });
+        assert_eq!(world.reads_that_differ(MAC, BOX), Vec::<String>::new());
+    }
+
+    #[test]
+    fn when_every_machine_moves_to_another_service_then_the_reader_reads_what_it_reads() {
+        let world = act(|world, work| {
+            let second = world.start_service();
+            world.pause(MAC);
+            work.change_on(world.env(MAC));
+            world.join(MAC, second);
+            for machine in [PC, BOX] {
+                world.pause(machine);
+                world.join(machine, second);
+            }
+        });
+        assert_eq!(world.reads_that_differ(MAC, BOX), Vec::<String>::new());
+    }
+
+    /// The mac changes its work on another service, then comes back.
+    fn visit(world: &mut World, work: &Work, back: As) {
+        let second = world.start_service();
+        world.pause(MAC);
+        world.join(MAC, second);
+        work.change_on(world.env(MAC));
+        world.now(MAC);
+        world.pause(MAC);
+        world.come_back(MAC, back);
+    }
+}
+
+/// The mac renames `repo`, or deletes it, on another service, while the
+/// reader stays on the first, then comes back.
+mod given_a_writer_that_renames_or_deletes_its_workspace_on_another_service {
+    use super::*;
+
+    fn setup(change: fn(&Env)) -> World {
+        let mut world = World::on_one_service();
+        let second = world.start_service();
+        world.pause(MAC);
+        world.join(MAC, second);
+        change(world.env(MAC));
+        world.now(MAC);
+        world.pause(MAC);
+        world.come_back(MAC, As::Itself);
+        world.sync();
+        world
+    }
+
+    fn renamed() -> World {
+        setup(|env| {
+            env.write(&["workspace", "rename", "app", "--reason", "Clearer."]);
+        })
+    }
+
+    #[test]
+    fn when_a_renamed_one_comes_back_then_the_reader_lists_it_once_by_its_new_name() {
+        let world = renamed();
+        assert_eq!(world.workspaces_listed(BOX, MAC), ["app", "side"]);
+    }
+
+    #[test]
+    fn when_a_renamed_one_comes_back_then_its_former_name_is_refused_on_the_reader() {
+        let world = renamed();
+        let on = ["--machine", &world.machines[MAC].uid, "--workspace", "repo"];
+        let read = [&["entry", "list"], &on[..]].concat();
+        assert_eq!(
+            world.env(BOX).json(&read)["error"]["code"],
+            "WORKSPACE_RENAMED"
+        );
+    }
+
+    #[test]
+    #[ignore = "red, as on main: the delete never reaches the first service; see #270"]
+    fn when_a_deleted_one_comes_back_then_the_reader_no_longer_lists_it() {
+        let world = setup(|env| {
+            let delete = ["workspace", "delete", "repo"];
+            let typed = support::terminal::Stdout::Terminal;
+            let run = support::terminal::run_at_terminal(env, &env.repo, &delete, b"repo\n", typed);
+            assert_eq!(run.code, 0, "{run:?}");
+        });
+        assert_eq!(world.workspaces_listed(BOX, MAC), ["side"]);
+    }
+}
+
+mod given_a_writer_whose_workspace_is_sent_in_parts {
+    use super::*;
+
+    /// The mac holds an entry over what one operation holds.
+    fn setup() -> World {
+        let world = World::on_one_service();
+        let env = world.env(MAC);
+        let body = env.root.path().join("large.md");
+        std::fs::write(&body, LARGE.repeat(300 * 1024 / LARGE.len())).unwrap();
+        let add = ["--session", "s1", "entry", "add", "Parse the large file"];
+        let status = ["--workflow", "work", "--status", "todo", "--body-file"];
+        env.ok(&[&add[..], &status, &[body.to_str().unwrap()]].concat());
+        world.sync();
+        world
+    }
+
+    const LARGE: &str = "Parse it. ";
+
+    #[test]
+    fn when_every_machine_moves_and_comes_back_then_every_machine_holds_every_write() {
+        let mut world = setup();
+        let second = world.start_service();
+        world.move_all([MAC, PC, BOX], second);
+        world.move_all_back(As::Itself);
+        world.assert_every_machine_holds_every_write();
+    }
+
+    #[test]
+    fn when_every_machine_moves_and_comes_back_then_the_reader_reads_what_it_reads() {
+        let mut world = setup();
+        let second = world.start_service();
+        world.move_all([MAC, PC, BOX], second);
+        world.move_all_back(As::Itself);
+        assert_eq!(world.reads_that_differ(MAC, BOX), Vec::<String>::new());
+    }
+}
+
 mod given_a_machine_the_service_removed {
     use super::*;
 
@@ -196,6 +386,103 @@ mod given_a_machine_the_service_removed {
     }
 }
 
+/// The mac visited another service and came back to the first, which hasn't
+/// taken its share yet: the return has recorded its share but not sent it.
+mod given_a_writer_back_on_the_first_service_before_it_shared_there {
+    use super::*;
+
+    fn setup(back: As) -> World {
+        let mut world = World::on_one_service();
+        let second = world.start_service();
+        world.pause(MAC);
+        world.join(MAC, second);
+        world.write(MAC, "away");
+        world.now(MAC);
+        world.pause(MAC);
+        world.come_back(MAC, back);
+        world
+    }
+
+    #[test]
+    fn when_it_pauses_writes_and_resumes_then_every_machine_holds_every_write() {
+        let mut world = setup(As::Itself);
+        world.pause(MAC);
+        world.write(MAC, "paused before it shared");
+        world.resume(MAC);
+        world.assert_every_machine_holds_every_write();
+    }
+
+    #[test]
+    fn when_it_is_removed_writes_and_is_added_again_then_every_machine_holds_every_write() {
+        let mut world = setup(As::Itself);
+        world.leave(MAC);
+        world.write(MAC, "removed before it shared");
+        world.join_first(MAC);
+        world.assert_every_machine_holds_every_write();
+    }
+
+    #[test]
+    fn when_the_reader_must_rebuild_its_copy_first_then_every_machine_holds_every_write() {
+        let world = setup(As::New);
+        world.now(MAC);
+        let uid = &world.machines[MAC].uid;
+        let copy = orcnotes::copies::copy_dir(&world.env(BOX).data, uid);
+        std::fs::create_dir_all(&copy).unwrap();
+        drop(orcnotes_core::Store::open(&copy).unwrap());
+        let stopped = serde_json::json!({
+            "machine": uid,
+            "seq": 1,
+            "why": "Rebuilt for the test.",
+            "version": orcnotes::copies::REBUILD,
+        });
+        open(&copy)
+            .execute(
+                "INSERT INTO sync_state (key, value) VALUES (?1, ?2)",
+                [orcnotes::copies::STOPPED, &stopped.to_string()],
+            )
+            .unwrap();
+        world.assert_every_machine_holds_every_write();
+    }
+}
+
+/// The mac's connect records its shares, then stops before it writes
+/// `sync.json`, so the mac is still out of sync and writes on.
+#[test]
+fn given_a_writers_connect_that_stopped_part_way_when_it_connects_again_then_every_machine_holds_every_write()
+ {
+    let mut world = World::on_one_service();
+    world.leave(MAC);
+    let settings = world.env(MAC).data.join("sync.json");
+    let before = std::fs::read(&settings).unwrap();
+    world.join_first(MAC);
+    std::fs::write(&settings, before).unwrap();
+    world.services[0].remove(&world.machines[MAC].uid);
+    world.write(MAC, "after it stopped");
+    world.join_first(MAC);
+    world.assert_every_machine_holds_every_write();
+}
+
+#[test]
+fn given_a_removed_writer_that_never_disconnects_when_it_is_added_again_then_every_machine_holds_every_write()
+ {
+    let mut world = World::on_one_service();
+    world.write(MAC, "before it was removed");
+    world.services[0].remove(&world.machines[MAC].uid);
+    world.env(MAC).ok(&["sync", "status"]);
+    world.join_first(MAC);
+    world.assert_every_machine_holds_every_write();
+}
+
+#[test]
+fn given_a_service_that_stopped_answering_when_every_machine_moves_then_each_holds_every_write() {
+    let mut world = World::on_one_service();
+    world.services[0].stop();
+    world.write_all("unsent");
+    let second = world.start_service();
+    world.move_all([MAC, PC, BOX], second);
+    world.assert_every_machine_holds_every_write();
+}
+
 #[test]
 fn given_a_writer_that_pauses_and_writes_when_it_resumes_then_every_machine_holds_every_write() {
     let mut world = World::on_one_service();
@@ -203,6 +490,39 @@ fn given_a_writer_that_pauses_and_writes_when_it_resumes_then_every_machine_hold
     world.write(MAC, "paused");
     world.others_write(MAC, "stayed");
     world.resume(MAC);
+    world.assert_every_machine_holds_every_write();
+}
+
+#[test]
+fn given_a_reader_that_pauses_on_another_service_when_a_writer_joins_then_every_machine_holds_every_write()
+ {
+    let mut world = World::on_one_service();
+    let second = world.start_service();
+    for machine in [PC, BOX] {
+        world.pause(machine);
+        world.join(machine, second);
+        world.now(machine);
+    }
+    world.pause(BOX);
+    let token = world.services[second].new_token(&world.machines[BOX].uid);
+    let uid = world.machines[BOX].uid.clone();
+    world.connect(BOX, second, uid, &token);
+    world.pause(MAC);
+    world.write(MAC, "moving second");
+    world.join(MAC, second);
+    world.assert_every_machine_holds_every_write();
+}
+
+/// The user adds the mac again without removing the old one, whose copy
+/// every reader keeps.
+#[test]
+fn given_a_writer_added_again_while_the_service_lists_it_when_all_sync_then_every_machine_holds_every_write()
+ {
+    let mut world = World::on_one_service();
+    world.pause(MAC);
+    world.write(MAC, "paused");
+    let (uid, token) = world.services[0].add_machine("mac2");
+    world.connect(MAC, 0, uid, &token);
     world.assert_every_machine_holds_every_write();
 }
 
@@ -222,6 +542,8 @@ struct Machine {
     /// Its identity on the first service, and on the one it's on.
     first_uid: String,
     uid: String,
+    /// The service it's on.
+    service: usize,
     /// How many writes it made, and whether it has a workspace to write in.
     writes: usize,
     writer: bool,
@@ -257,6 +579,7 @@ impl World {
                     env,
                     first_uid: String::new(),
                     uid: String::new(),
+                    service: 0,
                     writes: 0,
                     writer,
                 }
@@ -298,6 +621,7 @@ impl World {
             self.machines[machine].first_uid = uid.clone();
         }
         self.machines[machine].uid = uid;
+        self.machines[machine].service = service;
     }
 
     /// Adds `machine` to `service` and connects it.
@@ -331,12 +655,13 @@ impl World {
             .ok(&["sync", "disconnect", "--reason", "It moves."]);
     }
 
-    /// The first service removes `machine`, which learns of it and leaves. It
+    /// Its service removes `machine`, which learns of it and leaves. It
     /// wrote just before, so once it's added again it receives that write as
     /// another machine's (issue #303).
     fn leave(&mut self, machine: usize) {
         self.write(machine, "before it left");
-        self.services[0].remove(&self.machines[machine].uid);
+        let service = self.machines[machine].service;
+        self.services[service].remove(&self.machines[machine].uid);
         self.env(machine).ok(&["sync", "status"]);
         self.pause(machine);
     }
@@ -439,6 +764,52 @@ impl World {
             .unwrap()
     }
 
+    /// The names of the workspaces of `writer` that `reader` lists.
+    fn workspaces_listed(&self, reader: usize, writer: usize) -> Vec<String> {
+        let listed = self
+            .env(reader)
+            .json(&["workspace", "list", "--all-machines"]);
+        let all = listed["data"]["workspaces"].as_array().unwrap().iter();
+        all.filter(|one| one["machine"]["name"] == NAMES[writer])
+            .map(|one| one["name"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    /// Each read of the writer's `repo` that `reader` answers otherwise than
+    /// the writer does.
+    fn reads_that_differ(&self, writer: usize, reader: usize) -> Vec<String> {
+        let (writer, reader) = (&self.machines[writer], &self.machines[reader].env);
+        let entries = writer.env.json(&["entry", "list", "--all"])["data"]["entries"].clone();
+        let ids = entries.as_array().unwrap().iter();
+        let ids: Vec<String> = ids.map(|e| e["id"].as_str().unwrap().to_owned()).collect();
+        let mut reads: Vec<Vec<&str>> = READS.iter().map(|read| read.to_vec()).collect();
+        for id in &ids {
+            for read in ["show", "history", "human-note"] {
+                reads.push(vec!["entry", read, id]);
+            }
+        }
+        let workflows = writer.env.json(&["workflow", "list"])["data"]["workflows"].clone();
+        for workflow in workflows
+            .as_array()
+            .unwrap_or_else(|| panic!("{workflows}"))
+        {
+            reads.push(vec!["workflow", "show", workflow["name"].as_str().unwrap()]);
+        }
+        let mut differing = Vec::new();
+        for read in reads {
+            let own = writer.env.json(&read);
+            let on = ["--machine", &writer.uid, "--workspace", "repo"];
+            let all = [&["--json"], &read[..], &on].concat();
+            let copied = reader.run_with(&reader.outside(), &all, &[]).json();
+            assert_eq!(own["ok"], true, "{read:?}: {own}");
+            let (own, copied) = (alike(&own["data"]), alike(&copied["data"]));
+            if own != copied {
+                differing.push(format!("{read:?}: {own}\n  but {copied}"));
+            }
+        }
+        differing
+    }
+
     /// Every database `machine` keeps: its own, then each copy.
     fn databases(&self, machine: usize) -> Vec<PathBuf> {
         let data = &self.env(machine).data;
@@ -501,6 +872,113 @@ impl World {
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
+}
+
+/// What the mac makes before it goes away, and changes while it's away, a
+/// change of each kind a workspace holds.
+struct Work {
+    /// The entry it changes, and the one it waits on.
+    build: String,
+    ask: String,
+    fog: String,
+}
+
+impl Work {
+    fn made_on(env: &Env) -> Work {
+        // More writes than the default context check allows without a resume.
+        let often = ["workspace", "set", "--context-check-every", "500"];
+        env.write(&[&often[..], &["--user-said", "Check less."]].concat());
+        let build = added(env, "Build it");
+        let ask = added(env, "Ask first");
+        env.write(&["entry", "checklist", "add", &build, "Test it"]);
+        env.write(&["entry", "link", &build, "--blocked-by", &ask]);
+        let fog = env.write(&["fog", "add", "Unclear scope"]);
+        env.write(&["workflow", "create", "side"]);
+        env.write(&["workflow", "create", "spare"]);
+        Work {
+            build,
+            ask,
+            fog: fog["data"]["fog_item"]["id"].as_str().unwrap().to_owned(),
+        }
+    }
+
+    fn change_on(&self, env: &Env) {
+        let Work { build, ask, fog } = self;
+        let over = ["--group", "done"];
+        let step = ["--next-step", "Build it on the pc.", "--next-by"];
+        let friction = ["friction", "add", "error", "--key", "flaky"];
+        let unlink = ["entry", "unlink", build, "--blocked-by", ask];
+        let tick = ["entry", "checklist", "tick", build, "1"];
+        for args in [
+            &[&tick[..], &["--evidence", "It passed."]].concat()[..],
+            &[&unlink[..], &["--reason", "It can start."]].concat(),
+            &["entry", "edit", build, "--title", "Build it well"],
+            &["entry", "edit", build, "--append", "More."],
+            &["entry", "deadline", "set", build, "5d"],
+            &[&["entry", "next", build], &step[..], &["agent"]].concat(),
+            &["entry", "status", ask, "dropped", "--reason", "Answered."],
+            &["entry", "delete", ask, "--reason", "Tidy."],
+            &["fog", "dismiss", fog, "--reason", "Clear now."],
+            &["workflow", "rename", "side", "lane"],
+            &["workflow", "delete", "spare"],
+            &[&["workflow", "status", "add", "lane", "over"], &over[..]].concat(),
+            &["workflow", "status", "rename", "work", "waiting", "held"],
+            &[&friction[..], &["--note", "Failed once."]].concat(),
+            &["retro", "record", "--summary", "One failed test."],
+            &["workspace", "set", "--idle-after", "5d"],
+        ] {
+            env.write(args);
+        }
+        // Not through `Env::ok`, which settles the session's first checkpoint
+        // in the database, sending no operation.
+        let start = ["session", "start", "s2", "--harness", "codex"];
+        let started = env.command(&env.repo).args(start).output().unwrap();
+        assert!(started.status.success(), "{started:?}");
+        // Last: with items left open, s1 writes nothing else.
+        let opened = env.write(&["checkpoint", "run"])["data"]["checkpoint"].clone();
+        let items = opened["items"].as_array().unwrap();
+        let asked = items
+            .iter()
+            .find(|item| item["kind"] == "friction")
+            .unwrap();
+        let item = asked["id"].as_str().unwrap();
+        env.write(&["checkpoint", "settle", item, "--outcome", "none"]);
+    }
+}
+
+/// The reads of a workspace, apart from those of one entry.
+const READS: &[&[&str]] = &[
+    &["session", "list"],
+    &["entry", "list", "--all"],
+    &["fog", "list"],
+    &["workflow", "list"],
+    &["friction", "list"],
+    &["checkpoint", "list", "--session", "s1"],
+    &["changes", "--since", "1d"],
+    &["log", "--session", "s1"],
+    &["map"],
+    &["workspace", "show"],
+];
+
+/// `read` without what a copy can't give: its checkout's folder, and the name
+/// of the machine a version was written on, which a reader never on that
+/// service doesn't know.
+fn alike(read: &Value) -> Value {
+    let mut read = read.clone();
+    if let Some(workspace) = read["workspace"].as_object_mut() {
+        workspace.remove("repo_root");
+    }
+    for version in read["versions"].as_array_mut().into_iter().flatten() {
+        version["written_on"] = Value::Null;
+    }
+    read
+}
+
+/// Adds an entry in s1 and returns its ID.
+fn added(env: &Env, title: &str) -> String {
+    let status = ["--workflow", "work", "--status", "todo"];
+    let entry = env.write(&[&["entry", "add", title], &status[..]].concat());
+    entry["data"]["entry"]["id"].as_str().unwrap().to_owned()
 }
 
 fn open(folder: &Path) -> rusqlite::Connection {

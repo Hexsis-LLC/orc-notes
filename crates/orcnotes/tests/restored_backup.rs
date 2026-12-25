@@ -27,10 +27,7 @@ mod given_a_machine_restored_from_a_backup_taken_before_it_added_an_entry {
         mac.sql(&format!("VACUUM INTO '{}'", backup.display()));
         add_entry(&mac, "Lost");
         reader.ok(&["sync", "now"]);
-        for tail in ["-wal", "-shm"] {
-            let _ = std::fs::remove_file(mac.data.join(format!("orcnotes.db{tail}")));
-        }
-        std::fs::copy(backup, mac.data.join("orcnotes.db")).unwrap();
+        restore(&mac, &backup);
         add_entry(&mac, "Kept");
         Machines {
             service,
@@ -88,6 +85,29 @@ mod given_a_machine_restored_from_a_backup_taken_before_it_added_an_entry {
     }
 }
 
+/// Issue #280: the restored database holds nothing of an operation the
+/// service holds in parts.
+#[test]
+fn given_a_machine_restored_from_a_backup_before_a_large_entry_when_it_syncs_now_then_it_syncs() {
+    let service = SyncService::start();
+    let (_, token) = service.add_machine("mac");
+    let mac = Env::with_session();
+    connect(&mac, &service, &token);
+    let backup = mac.root.path().join("backup.db");
+    mac.sql(&format!("VACUUM INTO '{}'", backup.display()));
+    let body = mac.root.path().join("large.md");
+    std::fs::write(&body, "x".repeat(300 * 1024)).unwrap();
+    let add = ["entry", "add", "Large", "--workflow", "work"];
+    let given = ["--status", "todo", "--body-file", body.to_str().unwrap()];
+    mac.write(&[&add[..], &given].concat());
+    mac.ok(&["sync", "now"]);
+    restore(&mac, &backup);
+
+    let synced = mac.json(&["sync", "now"]);
+
+    assert_eq!(synced["ok"], true, "{synced}");
+}
+
 struct Machines {
     service: SyncService,
     uid: String,
@@ -116,6 +136,14 @@ impl Machines {
         }
         titles
     }
+}
+
+/// Puts `backup` in the place of `env`'s database.
+fn restore(env: &Env, backup: &std::path::Path) {
+    for tail in ["-wal", "-shm"] {
+        let _ = std::fs::remove_file(env.data.join(format!("orcnotes.db{tail}")));
+    }
+    std::fs::copy(backup, env.data.join("orcnotes.db")).unwrap();
 }
 
 fn add_entry(env: &Env, title: &str) -> Value {
