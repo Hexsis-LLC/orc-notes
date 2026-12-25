@@ -1657,9 +1657,9 @@ impl OpenCopy {
         let sessionless = without_missing_session(self.store()?, applying)?;
         let applying = sessionless.as_ref().unwrap_or(applying);
         import_instructions(self.store()?, dir, applying, others)?;
-        let without = match without_unheld_instructions(self.store()?, applying)? {
-            Naming::AsWritten => None,
-            Naming::Without(envelope) => Some(envelope),
+        let (without, answered) = match without_unheld_instructions(self.store()?, applying)? {
+            Naming::AsWritten => (None, None),
+            Naming::Without(envelope, answered) => (Some(envelope), answered),
             Naming::Nothing => {
                 return applied_in_copy(self.store()?, dir, envelope, applying, op);
             }
@@ -1714,6 +1714,10 @@ impl OpenCopy {
         };
         match result {
             Ok(()) => {
+                if let Some(missing) = &answered {
+                    self.store()?
+                        .write_unscoped(|tx| record_missing(tx, &applying.op, missing))?;
+                }
                 // The share the copy took, numbered by the service this machine
                 // is on now (round 15 of #268's review, M2).
                 if SHARING
@@ -2016,8 +2020,10 @@ fn without_missing_session(store: &Store, envelope: &Envelope) -> Result<Option<
 enum Naming {
     /// It names no instruction the copy lacks.
     AsWritten,
-    /// It applies without the ones the copy lacks.
-    Without(Box<Envelope>),
+    /// It applies without the ones the copy lacks. An answer to a context
+    /// check that named some still records them all, by short ID
+    /// ([`record_missing`]).
+    Without(Box<Envelope>, Option<Vec<String>>),
     /// It's only about instructions the copy lacks, so it applies as
     /// nothing.
     Nothing,
@@ -2025,16 +2031,18 @@ enum Naming {
 
 /// `envelope` without the instructions it names that the copy `store`
 /// doesn't hold, or doesn't hold as the operation needs (prune-old-work
-/// FR-004). The service may have dropped the operation that made one, for a
-/// newer machine share that comes later, and a workspace's full copy
-/// carries no pending global instruction. So:
+/// FR-004). The service may have dropped the operation that made a global,
+/// harness, or machine one, for a newer machine share that comes later, and
+/// a workspace's full copy carries none of those that is pending. A
+/// workspace's own instruction is always in its copy, so one that's lacking
+/// is a fault, and the operation is left to stop at it. So, for the others:
 ///
 /// - a hold on one the copy lacks isn't raised;
 /// - one carried out or acknowledged that isn't pending here is left out,
 ///   with the global ID recorded for its acknowledgement, or the rows after
 ///   it would take each other's;
-/// - an answer to a context check leaves out one that's lacking or removed,
-///   and a retro one that's lacking.
+/// - an answer to a context check asks for the rest, but records every one
+///   it named, and a retro leaves out one that's lacking.
 fn without_unheld_instructions(store: &Store, envelope: &Envelope) -> Result<Naming> {
     if envelope.operation.is_scrubbed() || instruction_gids(envelope)?.is_empty() {
         return Ok(Naming::AsWritten);
@@ -2066,19 +2074,22 @@ fn without_unheld_instructions(store: &Store, envelope: &Envelope) -> Result<Nam
     let left_out = |body: &serde_json::Value, key: &str, sql: &str| -> Result<Vec<usize>> {
         let mut out = Vec::new();
         for (index, reference) in body[key].as_array().into_iter().flatten().enumerate() {
-            if !is(sql, reference)? {
+            if machine_level(reference) && !is(sql, reference)? {
                 out.push(index);
             }
         }
         Ok(out)
     };
-    if body["instruction"].is_object() && !is(HELD, &body["instruction"])? {
+    if body["instruction"].is_object()
+        && machine_level(&body["instruction"])
+        && !is(HELD, &body["instruction"])?
+    {
         return Ok(Naming::Nothing);
     }
     let pending = body["effects"]["pending"].take();
     let mut held = Vec::new();
     for hold in pending.as_array().into_iter().flatten() {
-        if is(HELD, &hold["instruction"])? {
+        if !machine_level(&hold["instruction"]) || is(HELD, &hold["instruction"])? {
             held.push(hold.clone());
         }
     }
@@ -2110,10 +2121,49 @@ fn without_unheld_instructions(store: &Store, envelope: &Envelope) -> Result<Nam
         let len = |body: &serde_json::Value| body[key].as_array().map_or(0, Vec::len);
         len(&written["body"]) > 0 && len(&value["body"]) == 0
     };
-    if emptied("missing") || (acknowledges && emptied("instructions")) {
+    if acknowledges && emptied("instructions") {
         return Ok(Naming::Nothing);
     }
-    Envelope::from_json(&value.to_string()).map(|envelope| Naming::Without(Box::new(envelope)))
+    let answered = (value["body"]["missing"] != written["body"]["missing"]).then(|| {
+        let mut missing: Vec<String> = Vec::new();
+        for reference in written["body"]["missing"].as_array().into_iter().flatten() {
+            let id = number_of(reference).map(|number| format!("i{number}"));
+            missing.extend(id.filter(|id| !missing.contains(id)));
+        }
+        missing
+    });
+    // An answer asks for at least one instruction, or for none by saying
+    // that all are there.
+    if emptied("missing") {
+        value["body"]["answer"] = "have-all".into();
+    }
+    Envelope::from_json(&value.to_string())
+        .map(|envelope| Naming::Without(Box::new(envelope), answered))
+}
+
+/// The number of the instruction `reference` names, as its writer had it.
+fn number_of(reference: &serde_json::Value) -> Option<i64> {
+    orcnotes_core::instruction::parse_id(reference["was"].as_str()?.trim()).ok()
+}
+
+/// Whether `reference` names a global, harness, or machine instruction: a
+/// connected machine gives those numbers that end in 0, and a workspace's
+/// ones that don't (ADR 0003).
+fn machine_level(reference: &serde_json::Value) -> bool {
+    number_of(reference).is_some_and(|number| number % 10 == 0)
+}
+
+/// Makes the answer to a context check that the operation `op` just recorded
+/// in a copy the one its writer gave: that the instructions `missing`, by
+/// short ID, weren't in its context.
+fn record_missing(tx: &rusqlite::Connection, op: &str, missing: &[String]) -> Result<()> {
+    tx.execute(
+        "UPDATE session_events
+            SET details = json_set(details, '$.answer', 'missing', '$.missing', json(?2))
+          WHERE op = ?1 AND kind = 'context_checked'",
+        rusqlite::params![op, serde_json::to_string(missing)?],
+    )?;
+    Ok(())
 }
 
 /// Removes the item at `index` of the JSON list `list`, if it's there.

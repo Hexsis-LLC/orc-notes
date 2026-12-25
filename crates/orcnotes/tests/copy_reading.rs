@@ -69,6 +69,22 @@ mod given_operations_naming_an_instruction_the_copy_holds_only_later {
         env.ok(&["--session", "s2", "session", "check", "--missing", id]);
     }
 
+    /// The first is the workspace's own, which the copy holds.
+    fn answer_a_context_check_with_another(env: &Env, id: &str) {
+        env.ack_pending("s2");
+        let missing = format!("i1,{id}");
+        env.ok(&["--session", "s2", "session", "check", "--missing", &missing]);
+    }
+
+    fn assert_it_holds_the_answers(reading: &Reading) {
+        let answers = "SELECT at || (details ->> 'answer') || (details -> 'missing')
+                              || (details ->> 'write_count')
+                         FROM session_events WHERE kind = 'context_checked'";
+        let written = texts_in(&reading.mac.env.data, answers);
+        assert_eq!(written.len(), 1, "{written:?}");
+        assert_eq!(reading.b.texts(&reading.mac, answers), written);
+    }
+
     fn record_a_retro(env: &Env, id: &str) {
         env.ack_pending("s2");
         env.ok(&[
@@ -149,6 +165,16 @@ mod given_operations_naming_an_instruction_the_copy_holds_only_later {
     }
 
     #[test]
+    fn when_one_answers_a_context_check_with_only_it_then_the_copy_holds_the_answer() {
+        assert_it_holds_the_answers(&act(answer_a_context_check));
+    }
+
+    #[test]
+    fn when_one_answers_a_context_check_with_it_and_another_then_the_copy_holds_the_answer() {
+        assert_it_holds_the_answers(&act(answer_a_context_check_with_another));
+    }
+
+    #[test]
     fn when_a_retro_names_it_then_the_copy_goes_on() {
         assert_it_goes_on(&act(record_a_retro));
     }
@@ -183,6 +209,26 @@ mod given_operations_naming_an_instruction_the_copy_holds_only_later {
         let rule = format!("SELECT text FROM instructions WHERE text = '{RULE}'");
         assert_eq!(reading.b.texts(&reading.mac, &rule), [RULE]);
     }
+}
+
+/// The service drops nothing a workspace's copy needs before the copy, so
+/// an instruction of the workspace's own that its copy lacks is a fault.
+#[test]
+fn given_a_copy_without_an_instruction_of_the_workspace_when_a_session_acknowledges_it_then_the_copy_stops()
+ {
+    let mac = Mac::connected();
+    let scope = ["--layer", "workspace", "--cadence", "start"];
+    mac.env
+        .write(&[&["instructions", "add", RULE][..], &scope].concat());
+    mac.env
+        .ok(&["session", "start", "s2", "--harness", "claude-code"]);
+    mac.env.ack_pending("s2");
+    let mut ops = mac.ops(EARLY);
+    ops.retain(|op| op.envelope.operation.kind() != "instructions.add");
+
+    let applied = Reader::new().apply(&ops);
+
+    assert_eq!(applied.stopped.len(), 1, "{:?}", applied.stopped);
 }
 
 /// A workspace's full copy carries no pending global instruction, so a
@@ -283,6 +329,50 @@ mod given_a_workspace_a_copy_holds_since_early {
         assert_eq!(arrived_late, ["log_lines"]);
     }
 
+    /// A copy from before 0.7.0 kept no arrival times.
+    #[test]
+    fn when_a_full_copy_replaces_what_it_held_with_no_arrival_time_then_only_the_rest_arrived_late()
+    {
+        let (mac, b, late) = setup();
+        let mut copy = orcnotes_core::Store::open(&b.copy_of(&mac)).unwrap();
+        copy.write_unscoped(|tx| {
+            for (table, _, column) in ARRIVALS {
+                tx.execute(&format!("UPDATE {table} SET {column} = NULL"), [])?;
+            }
+            Ok(())
+        })
+        .unwrap();
+        drop(copy);
+
+        b.apply(&late);
+
+        let arrived_late: Vec<String> = arrivals(&b, &mac)
+            .into_iter()
+            .map(|(table, _, _)| table)
+            .collect();
+        assert_eq!(arrived_late, ["log_lines"]);
+    }
+
+    #[test]
+    fn when_a_full_copy_brings_an_item_settled_since_then_its_settlement_arrived_late() {
+        let mac = Mac::connected();
+        mac.env.ok(&["--session", "s1", "checkpoint", "run"]);
+        let b = Reader::new();
+        b.apply(&mac.ops(EARLY));
+        let sent = mac.ops(EARLY).len();
+        let settle = ["checkpoint", "settle", "c2.1", "--outcome", "none"];
+        mac.env.ok(&[&["--session", "s1"][..], &settle].concat());
+        let settled = mac.ops(EARLY).len();
+        full_copy::record(&mac.env);
+
+        b.apply(&mac.ops(LATE).split_off(settled));
+
+        assert!(settled > sent);
+        let item = "SELECT i.settled_applied_at FROM checkpoint_items i
+                      JOIN checkpoints c ON c.id = i.checkpoint_id WHERE c.number = 2";
+        assert_eq!(b.texts(&mac, item), [LATE]);
+    }
+
     /// Each kind of history a copy keeps an arrival time for, so the tests
     /// above check them all.
     #[test]
@@ -332,6 +422,69 @@ fn given_parts_of_a_copy_that_never_finished_when_a_newer_copy_applies_then_none
 
     let parts = "SELECT key FROM sync_state WHERE key LIKE 'part:%'";
     assert_eq!(b.texts(&mac, parts), Vec::<String>::new());
+}
+
+/// B stopped halfway through a copy in parts whose rest the service then
+/// dropped, and the newer copy's own parts come in two pages.
+#[cfg(not(feature = "sharing"))]
+mod given_a_copy_cut_off_halfway_and_a_newer_one_in_parts_on_two_pages {
+    use super::*;
+
+    fn act() -> (Mac, Reader, Applied) {
+        let mac = Mac::connected();
+        mac.env.relax_context_check();
+        // Each entry goes whole, and a copy of them all in parts.
+        let plan = mac.env.root.path().join("plan.md");
+        std::fs::write(&plan, "Parse it. ".repeat(15_000)).unwrap();
+        let add = ["entry", "add", "Ship it", "--workflow", "work"];
+        let body = ["--status", "todo", "--body-file", plan.to_str().unwrap()];
+        for _ in 0..4 {
+            mac.env.write(&[&add[..], &body].concat());
+        }
+        let b = Reader::new();
+        full_copy::record(&mac.env);
+        let mut first = mac.ops(EARLY);
+        let cut = first.iter().position(|op| part_of(op) == Some(2)).unwrap();
+        mac.env.write(&["log", "add", "Since the first copy."]);
+        let start = mac.ops(LATE).len();
+        full_copy::record(&mac.env);
+        let mut newer = mac.ops(LATE).split_off(start);
+        first.truncate(cut);
+        b.apply(&first);
+        let page = newer.iter().position(|op| part_of(op) == Some(3)).unwrap();
+        let rest = newer.split_off(page);
+        b.apply(&newer);
+        let applied = b.apply(&rest);
+        (mac, b, applied)
+    }
+
+    /// The number of the part `op` is, if it's one.
+    fn part_of(op: &Relayed) -> Option<u32> {
+        match &op.envelope.operation {
+            orcnotes_core::sync::operation::Operation::OperationPart(body) => Some(body.args.part),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn when_both_pages_apply_then_no_copy_stops() {
+        let (_, _, applied) = act();
+        assert!(applied.stopped.is_empty(), "{:?}", applied.stopped);
+    }
+
+    #[test]
+    fn when_both_pages_apply_then_the_copy_holds_what_came_since_the_first() {
+        let (mac, b, _) = act();
+        let line = "SELECT gid FROM log_lines WHERE text = 'Since the first copy.'";
+        assert_eq!(b.texts(&mac, line), texts_in(&mac.env.data, line));
+    }
+
+    #[test]
+    fn when_both_pages_apply_then_no_part_stays() {
+        let (mac, b, _) = act();
+        let parts = "SELECT key FROM sync_state WHERE key LIKE 'part:%'";
+        assert_eq!(b.texts(&mac, parts), Vec::<String>::new());
+    }
 }
 
 /// Each table with a time a change arrived here: its name, the SQL that

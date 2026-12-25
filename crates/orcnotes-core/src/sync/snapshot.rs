@@ -964,7 +964,12 @@ const ARRIVALS: &[(&str, &str, &str)] = &[
     ("friction_settlements", "t.gid", "applied_at"),
     ("checkpoints", "t.gid", "applied_at"),
     ("retros", "t.gid", "applied_at"),
-    ("checkpoint_items", "t.gid", "settled_applied_at"),
+    // Only one settled has a settlement that arrived.
+    (
+        "checkpoint_items",
+        "CASE WHEN t.settled_at IS NOT NULL THEN t.gid END",
+        "settled_applied_at",
+    ),
 ];
 
 /// When each change of what a full copy replaces arrived here, by table and
@@ -1014,8 +1019,9 @@ fn arrivals(
 
 /// Gives each change of the rows `selects` picks, which a full copy just
 /// wrote, the time it first arrived here, from `held`, so a newer copy never
-/// shows old work as new (prune-old-work FR-004). One this database didn't
-/// hold arrived with the copy.
+/// shows old work as new (prune-old-work FR-004): none for one held since
+/// before arrival times were kept. One this database didn't hold arrived
+/// with the copy.
 fn keep_arrivals(
     conn: &Connection,
     selects: &'static [(&'static str, &'static str)],
@@ -1034,8 +1040,7 @@ fn keep_arrivals(
         for (id, name) in changes {
             let arrived = name
                 .and_then(|name| held.get_mut(&(table, name)))
-                .and_then(std::collections::VecDeque::pop_front)
-                .flatten();
+                .and_then(std::collections::VecDeque::pop_front);
             if let Some(arrived) = arrived {
                 update.execute(rusqlite::params![id, arrived])?;
             }
@@ -1462,6 +1467,23 @@ pub fn mirror_machine(conn: &Connection, share: &MachineSnapshot) -> Result<()> 
         }
     }
     conn.pragma_update(None, "defer_foreign_keys", true)?;
+    // One this database took in as another machine's, before this share
+    // brought it, is the sharing machine's own from here on: it was read from
+    // where it was kept with an owner, as from the copy of an earlier
+    // identity of that machine (prune-old-work FR-004).
+    for table in &share.tables {
+        let gid = table.columns.iter().position(|c| c == "gid");
+        let Some(gid) = gid.filter(|_| table.table == "instructions") else {
+            continue;
+        };
+        for row in &table.rows {
+            conn.execute(
+                "UPDATE instructions SET owner_machine = NULL
+                  WHERE gid = ?1 AND workspace_id IS NULL AND owner_machine IS NOT NULL",
+                [row[gid].as_str()],
+            )?;
+        }
+    }
     // An instruction an earlier share mirrored keeps its row, found by its
     // global ID: the copy's acknowledgements, pending instructions, and
     // other rows replayed since name it by that row, so a new row in its
