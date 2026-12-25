@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# A stand-in for cargo in build-windows.sh's tests: `build` records the
+# RUSTFLAGS it saw in $STAND_IN_DIR/cargo-build and makes a stand-in CLI, and
+# `run -p release-tools -- …` runs the real release-tools the tests built
+# ($RELEASE_TOOLS). $STAND_IN_CLI_VERSION, _CLI_MACHINE, and _CLI_HOLDS change
+# the CLI.
+set -euo pipefail
+case "$1" in
+  build)
+    printf 'RUSTFLAGS=%s\nargs: %s\n' "${RUSTFLAGS-unset}" "$*" >"${STAND_IN_DIR:?}/cargo-build"
+    mkdir -p target/release
+    "$(dirname "$0")/make-exe" target/release/orcnotes.exe \
+      "orcnotes ${STAND_IN_CLI_VERSION:-$("$RELEASE_TOOLS" version)}" \
+      "${STAND_IN_CLI_MACHINE:-x64}" console "${STAND_IN_CLI_HOLDS:-}"
+    ;;
+  run)
+    while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done
+    shift
+    exec "$RELEASE_TOOLS" "$@"
+    ;;
+  *) echo "stand-in cargo: unexpected call: $*" >&2; exit 2 ;;
+esac

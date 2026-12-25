@@ -6,7 +6,9 @@
 	one change to work the app makes (workspace-delete FR-018); the app's, the CLI's, and the skill's
 	versions with their update actions; and About. Update app downloads, verifies, and installs the newest
 	release, then asks the person to restart (release-homebrew FR-010); the
-	CLI inside the app updates with it. `orcnotes update` opens Settings with
+	CLI inside the app updates with it. On Windows the person downloads and
+	runs the newest installer instead, and closing the window quits, so there
+	is no General group (windows-release FR-009, FR-010). `orcnotes update` opens Settings with
 	`orcnotes://app/update`, which starts the install (FR-011). While update checks
 	are off, every update action is disabled and says why. While a check runs,
 	by hand from any window or automatically, Check now shows it working and
@@ -265,12 +267,31 @@
 	// gives the commands that update the package, and nothing checks or
 	// installs (release-arch-linux FR-007).
 	const linux = currentPlatform() === 'linux';
+	const windows = currentPlatform() === 'windows';
+	const showDataFolder = linux
+		? 'Show in Files'
+		: windows
+			? 'Show in Explorer'
+			: 'Reveal in Finder';
 	let packageCommands = $derived(updates.value?.package_update_commands ?? []);
 	let systemUpdates = $derived(
 		versions.value
 			? `Orc Notes ${versions.value.app.version} updates with your system.`
 			: 'Orc Notes updates with your system.'
 	);
+
+	// On Windows running the newest installer updates the app and the CLI
+	// together, and nothing checks (windows-release FR-010).
+	let installer = $derived(updates.value?.installer_url ?? null);
+
+	function download(url: string) {
+		openUrl(url).catch(() => toasts.error(`Couldn't open ${url}`));
+	}
+
+	/** The CLI's folder on Windows, which the person adds to Path themselves. */
+	function folderOf(path: string): string {
+		return path.replace(/[\\/][^\\/]*$/, '');
+	}
 
 	async function copyCommands() {
 		try {
@@ -294,7 +315,7 @@
 			<p class="sub">Couldn't read the versions: {versions.error.message}</p>
 		{/if}
 
-		<GeneralSettings />
+		{#if !windows}<GeneralSettings />{/if}
 
 		<div class="updates" {@attach scrollToUpdates}>
 			<SettingsGroup id="updates-title" title="Updates">
@@ -318,6 +339,27 @@
 							<div role="group" aria-label="Commands that update Orc Notes">
 								<pre class="commands">{packageCommands.join('\n')}</pre>
 							</div>
+						{/snippet}
+					</SettingsRow>
+				{:else if windows}
+					<SettingsRow label="Installer">
+						{#snippet value()}
+							{#if versions.value}<span class="v">{versions.value.app.version}</span>{/if}
+							<span class="line">
+								Orc Notes doesn't check for updates on Windows. To update, download and run the
+								newest installer: it updates the app and the <code>orcnotes</code> CLI together, and keeps
+								your data.
+							</span>
+						{/snippet}
+						{#snippet control()}
+							<ActionButton
+								disabled={!installer}
+								onclick={() => {
+									if (installer) download(installer);
+								}}
+							>
+								Download installer
+							</ActionButton>
 						{/snippet}
 					</SettingsRow>
 				{:else}
@@ -425,12 +467,23 @@
 							<span class={['state', { warn: v.cli.matches === false }]}>
 								{v.cli.matches === false ? `not the app's ${v.app.version}` : 'matches the app'}
 							</span>
+						{:else if windows}
+							<span>Not found on your <code>PATH</code> or beside the app</span>
 						{:else}
 							<span>Not found on your login shell's <code>PATH</code></span>
 						{/if}
 					{/snippet}
 					{#snippet note()}
 						{#if v.cli.path}<span class="path">{v.cli.path}</span>{/if}
+						{#if v.cli.path && v.cli.on_path === false}
+							<span class="message">
+								This folder isn't on your <code>PATH</code>, so agents can't run
+								<code>orcnotes</code>. Open "Edit environment variables for your account" from the
+								Start menu, select Path, click Edit, then New, and enter
+								<span class="path">{folderOf(v.cli.path)}</span>. Then reopen Orc Notes and your
+								agent's terminal.
+							</span>
+						{/if}
 					{/snippet}
 				</SettingsRow>
 				{#each v.skills as skill (skill.harness)}
@@ -534,7 +587,7 @@
 							{#snippet value()}<span class="path">{about.data_dir}</span>{/snippet}
 							{#snippet control()}
 								<ActionButton onclick={() => void reveal()}>
-									{linux ? 'Show in Files' : 'Reveal in Finder'}
+									{showDataFolder}
 								</ActionButton>
 							{/snippet}
 						</SettingsRow>
@@ -585,6 +638,10 @@
 	}
 	.installing progress {
 		width: 120px;
+	}
+	/* The version stands on its own line above what it says. */
+	.line {
+		display: block;
 	}
 	.v {
 		color: var(--text);

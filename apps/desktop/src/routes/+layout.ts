@@ -13,9 +13,10 @@ export async function load() {
 		fixtures.installFixtures();
 		const params = new URL(location.href).searchParams;
 		if (params.get('theme') === 'light') document.documentElement.dataset.theme = 'light';
-		// The layout tests open each view as Linux reports it, and each
-		// database screen, from the URL.
-		if (params.get('platform') === 'linux') fixtures.setFixturePlatform('linux');
+		// The layout tests open each view as Linux or Windows reports it, and
+		// each database screen, from the URL.
+		const platform = params.get('platform');
+		if (platform === 'linux' || platform === 'windows') fixtures.setFixturePlatform(platform);
 		const database = params.get('database');
 		if (database === 'missing' || database === 'older' || database === 'newer')
 			fixtures.setFixtureDatabase(database);

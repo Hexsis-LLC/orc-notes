@@ -9,6 +9,7 @@ pub use orcnotes_core::skill::{
     status,
 };
 use orcnotes_core::store::DATA_DIR_ENV;
+use orcnotes_core::updates::{self, Delivery};
 use orcnotes_core::{Error, ErrorCode, Result, detect};
 use std::path::{Path, PathBuf};
 
@@ -103,7 +104,7 @@ fn project_paths_named(cwd: &Path, skill: &str) -> Vec<PathBuf> {
         start
             .ancestors()
             .find(|dir| dir.join(".git").exists())
-            .map(Path::to_path_buf)
+            .map(|root| detect::plain(root.to_path_buf()))
     });
     let main = detect::main_worktree_root(cwd).ok().flatten();
     let mut roots: Vec<PathBuf> = Vec::new();
@@ -159,6 +160,15 @@ pub fn ensure_installed_cli() -> Result<()> {
         )
         .with_details(serde_json::json!({ "shadowing": shadowing, "commands": commands })));
     }
+    if updates::DELIVERY == Delivery::Installer {
+        let running = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("this orcnotes"));
+        let installed = is_beside_installed_app(&running);
+        return Err(not_installed_on_windows(
+            &running,
+            installed,
+            on_path.as_deref(),
+        ));
+    }
     let running = std::env::current_exe()
         .map(|exe| exe.display().to_string())
         .unwrap_or_else(|_| "this orcnotes".to_owned());
@@ -174,6 +184,64 @@ pub fn ensure_installed_cli() -> Result<()> {
             orcnotes_core::updates::install_advice(orcnotes_core::updates::DELIVERY)
         ),
     ))
+}
+
+/// The files the Windows installer puts beside the CLI: the app, and the
+/// uninstaller, which a build folder has no copy of.
+const INSTALLED_BESIDE: [&str; 2] = ["orcnotes-desktop.exe", "uninstall.exe"];
+
+/// Whether `exe` is the CLI the Windows installer put beside the app.
+fn is_beside_installed_app(exe: &Path) -> bool {
+    exe.parent().is_some_and(|folder| {
+        INSTALLED_BESIDE
+            .iter()
+            .all(|name| folder.join(name).is_file())
+    })
+}
+
+/// `NOT_INSTALLED_CLI` on Windows, for the CLI at `running` while PATH finds
+/// `on_path` (windows-release FR-006). The installer adds nothing to PATH, so
+/// the usual case is the `installed` CLI whose folder isn't there yet. Only
+/// the user can change Path, in Windows' own dialog.
+fn not_installed_on_windows(running: &Path, installed: bool, on_path: Option<&Path>) -> Error {
+    let product = orcnotes_core::names::PRODUCT;
+    let folder = running.parent().unwrap_or(running).display().to_string();
+    let (message, details) = match (installed, on_path) {
+        (true, None) => (
+            format!(
+                "{product} is installed in {folder}, but that folder isn't on PATH, so no terminal or agent finds `orcnotes`: ask the user to {}; then retry",
+                updates::add_to_path_advice(&folder)
+            ),
+            Some(serde_json::json!({ "add_to_path": folder })),
+        ),
+        (true, Some(shadowing)) => (
+            format!(
+                "{} is the installed CLI, but the `orcnotes` on PATH is {}, which comes first, so agents would run that one: with the user's say, delete that file, then retry",
+                running.display(),
+                shadowing.display()
+            ),
+            Some(serde_json::json!({ "shadowing": shadowing })),
+        ),
+        (false, _) => {
+            let found = match on_path {
+                Some(found) => format!("the `orcnotes` on PATH is {}", found.display()),
+                None => "no `orcnotes` is on PATH".to_owned(),
+            };
+            (
+                format!(
+                    "{} isn't the installed CLI ({found}): run the installed `orcnotes`, or, where {product} isn't installed, {}; to run this build, set both {DATA_DIR_ENV} and {CONFIG_DIR_ENV} to temporary folders to run it against them",
+                    running.display(),
+                    updates::install_advice(Delivery::Installer)
+                ),
+                None,
+            )
+        }
+    };
+    let error = Error::new(ErrorCode::NotInstalledCli, message);
+    match details {
+        Some(details) => error.with_details(details),
+        None => error,
+    }
 }
 
 /// Where the Linux package installs the CLI.
@@ -480,6 +548,119 @@ fn carries_old_marker(file: &Path) -> bool {
 
 fn shell_quote(path: &Path) -> String {
     orcnotes_core::renamed::shell_quote(&path.display().to_string())
+}
+
+// Readable on any platform; `tests/not_installed_windows.rs` runs the CLI
+// there. Only the user can follow the advice, in Windows' own dialog, so it's
+// pinned, not run (the `actionable-refusals` pattern's limit).
+#[cfg(test)]
+mod not_installed_on_windows {
+    use super::*;
+
+    const FOLDER: &str = "C:/Users/Sam/AppData/Local/Orc Notes";
+
+    fn refusal(installed: bool, on_path: Option<&str>) -> Error {
+        super::not_installed_on_windows(
+            &Path::new(FOLDER).join("orcnotes.exe"),
+            installed,
+            on_path.map(Path::new),
+        )
+    }
+
+    mod given_the_installed_cli_whose_folder_is_not_on_path {
+        use super::*;
+
+        fn act() -> Error {
+            refusal(true, None)
+        }
+
+        #[test]
+        fn then_the_details_give_the_folder_to_add() {
+            assert_eq!(
+                act().details,
+                Some(serde_json::json!({ "add_to_path": FOLDER }))
+            );
+        }
+
+        #[test]
+        fn then_the_message_gives_windows_own_steps_for_that_folder() {
+            let message = act().message;
+            assert!(
+                message.contains(&format!(
+                    "open \"Edit environment variables for your account\" from the Start menu, select Path in the upper list, click Edit, click New, enter `{FOLDER}`, and click OK in both windows; then open a new terminal and start the agent again from it"
+                )),
+                "{message}"
+            );
+        }
+    }
+
+    mod given_the_installed_cli_and_another_orcnotes_first_on_path {
+        use super::*;
+
+        const OTHER: &str = "C:/tools/orcnotes.exe";
+
+        #[test]
+        fn then_the_message_names_that_file() {
+            let message = refusal(true, Some(OTHER)).message;
+            assert!(
+                message.contains(&format!("the `orcnotes` on PATH is {OTHER}")),
+                "{message}"
+            );
+        }
+
+        #[test]
+        fn then_the_details_name_that_file() {
+            assert_eq!(
+                refusal(true, Some(OTHER)).details,
+                Some(serde_json::json!({ "shadowing": OTHER }))
+            );
+        }
+    }
+
+    mod given_a_cli_the_installer_did_not_put_there {
+        use super::*;
+
+        fn act() -> String {
+            refusal(false, None).message
+        }
+
+        #[test]
+        fn then_the_message_says_how_to_install_orc_notes_on_windows() {
+            let advice = updates::install_advice(Delivery::Installer);
+            assert!(act().contains(&advice), "{}", act());
+        }
+
+        #[test]
+        fn then_the_message_names_both_variables_that_isolate_a_build() {
+            assert!(
+                act().contains("ORCNOTES_DATA_DIR") && act().contains("CLAUDE_CONFIG_DIR"),
+                "{}",
+                act()
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod is_beside_installed_app {
+    /// Whether the CLI counts as installed in a folder that holds `files`.
+    fn act(files: &[&str]) -> bool {
+        let folder = tempfile::tempdir().unwrap();
+        for name in files {
+            std::fs::write(folder.path().join(name), "").unwrap();
+        }
+        super::is_beside_installed_app(&folder.path().join("orcnotes.exe"))
+    }
+
+    #[test]
+    fn given_the_app_and_its_uninstaller_beside_the_cli_then_it_is_installed() {
+        assert!(act(&["orcnotes-desktop.exe", "uninstall.exe"]));
+    }
+
+    #[test]
+    fn given_a_build_folder_with_the_app_alone_then_it_is_not_installed() {
+        assert!(!act(&["orcnotes-desktop.exe"]));
+    }
 }
 
 #[cfg(test)]

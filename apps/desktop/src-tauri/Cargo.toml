@@ -61,6 +61,10 @@ zbus = "~5.19.0"
 # Sets the program name GTK takes the window's app ID from (src/app_id.rs).
 glib = "~0.22.11"
 
+[target.'cfg(windows)'.dependencies]
+# One running app on Windows too, where a link starts the app again.
+tauri-plugin-single-instance = { version = "~2.5.5", features = ["deep-link"] }
+
 [dev-dependencies]
 # The sync worker's tests start the phase 1 service in process
 # (sync-service FR-013); dev-dependencies never reach the app's build.

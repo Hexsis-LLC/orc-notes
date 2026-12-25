@@ -270,6 +270,53 @@ fn given_a_part_the_pc_renamed_when_the_macs_reference_is_shown_then_it_opens_th
     );
 }
 
+/// Windows can't delete a copy the open app holds, so a rebuild there
+/// empties it in place first, with its marker beside it.
+mod given_a_macs_copy_on_the_pc_that_is_rebuilt_in_place {
+    use super::*;
+    use orcnotes::copies;
+    use orcnotes_core::sync::{receive, settings::Files};
+
+    fn setup() -> (SyncService, Env, std::path::PathBuf) {
+        let service = SyncService::start();
+        let _mac = working(&service, "mac", Some(ORIGIN));
+        let pc = working(&service, "pc", Some(ORIGIN));
+        linked(&pc);
+        let copies = std::fs::read_dir(copies::copies_dir(&pc.data)).unwrap();
+        let copy = copies.flatten().next().unwrap().path();
+        (service, pc, copy)
+    }
+
+    #[test]
+    fn when_it_is_empty_so_far_then_the_pcs_own_part_still_lists() {
+        let (_service, pc, copy) = setup();
+        std::fs::write(copy.join(copies::REBUILDING), "").unwrap();
+        receive::empty_in_place(&copy).unwrap();
+
+        let listed = pc.json(&["entry", "list"]);
+
+        assert_eq!(listed["data"]["entries"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn when_it_is_whole_again_then_both_parts_list() {
+        let (_service, pc, copy) = setup();
+        std::fs::write(copy.join(copies::REBUILDING), "").unwrap();
+        copies::restart_stopped_in_place(
+            &Files::in_dir(&pc.data),
+            orcnotes_sync_client::INTERACTIVE,
+        )
+        .unwrap();
+
+        let listed = pc.json(&["entry", "list"]);
+
+        assert_eq!(
+            on_machines(&listed["data"]["entries"], "title"),
+            [("Ship mac's parser", "mac"), ("Ship pc's parser", "pc")]
+        );
+    }
+}
+
 /// Each item's `key` and the machine it's marked with, by `key`.
 fn on_machines<'v>(items: &'v Value, key: &str) -> Vec<(&'v str, &'v str)> {
     let mut found: Vec<(&str, &str)> = items

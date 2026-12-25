@@ -1,6 +1,6 @@
 # Set Up a Machine
 
-How to go from a fresh machine to a passing `task check`, what CI checks, and how to change the tools Orc Notes pins. asdf installs every tool the project needs ([decision](../product-decisions.md#manage-all-project-tooling-with-asdf)), except GitHub CLI, which each machine installs itself ([decision](../product-decisions.md#install-github-cli-outside-asdf)), and Docker, which the Linux release build and its dry run need, and which the machine that builds them installs itself ([decision](../product-decisions.md#require-docker-to-build-the-deb-and-rpm)). Read this before you set up a machine, or add, remove, or upgrade a tool.
+How to go from a fresh machine to a passing `task check`, what CI checks, and how to change the tools Orc Notes pins. asdf installs every tool the project needs ([decision](../product-decisions.md#manage-all-project-tooling-with-asdf)), except GitHub CLI, which each machine installs itself ([decision](../product-decisions.md#install-github-cli-outside-asdf)), and Docker, which the Linux release build and its dry run need, and which the machine that builds them installs itself ([decision](../product-decisions.md#require-docker-to-build-the-deb-and-rpm)). asdf doesn't run on Windows, where the pinned versions are installed by hand ([Build on Windows](#build-on-windows)). Read this before you set up a machine, or add, remove, or upgrade a tool.
 
 ## What you need first
 
@@ -57,6 +57,33 @@ If the browser still can't start, Playwright's error names the library it's miss
 - `task check` runs the desktop app's tests through `scripts/test-desktop.sh`, which points `HOME`, every `XDG_*` folder, `CLAUDE_CONFIG_DIR`, `ORCNOTES_DATA_DIR`, and the session bus inside a file, and puts stand-ins that open nothing first on `PATH`.
 - When you run the app or the CLI by hand against other data, set `ORCNOTES_DATA_DIR` and `CLAUDE_CONFIG_DIR` as [desktop-app.md](desktop-app.md#run-it) says, and `XDG_DATA_HOME`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, and `XDG_STATE_HOME` to temporary folders too.
 - While you develop, never set `ORCNOTES_RELEASE_BUILD` yourself, and never install a build of your own, or a release build, to try a change: only a marked build running as `/usr/bin/orc-notes` may move real data ([ADR 0014](../adr/0014-linux-release.md#the-tarball)). Checking a published release is the last step of a release, run headless without installing it ([release.md](../operations/release.md#cut-a-release)), not part of development.
+
+## Build on Windows
+
+The Windows installer builds only on Windows 10 or 11 on x86_64, in Git Bash ([ADR 0032](../adr/0032-windows-release.md)). asdf doesn't run there, so install these by hand, at the versions `.tool-versions` pins ([decision](../product-decisions.md#release-orc-notes-for-windows-alongside-macos-and-linux)):
+
+- [Git for Windows](https://git-scm.com/downloads/win), which brings Git Bash;
+- the [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/), with **Desktop development with C++**, for the linker and the Windows SDK;
+- Rust, with [rustup](https://rustup.rs): in the checkout it reads the version from `rust-toolchain.toml`;
+- [Node.js](https://nodejs.org/en/download);
+- pnpm, with `npm install --global pnpm@<version>`.
+
+Then, in Git Bash, in the checkout:
+
+```sh
+RELEASE_DRY_RUN=1 scripts/release/build-windows.sh
+```
+
+It refuses any other version of Rust, Node.js, or pnpm, and writes the installer to `target/release-bundle-windows/`. [release.md](../operations/release.md) says what it checks.
+
+**If Tauri can't download NSIS,** which makes the installer, the build says so. Run it again first. If the download keeps failing, place both parts by hand:
+
+1. Download [nsis-3.13.zip](https://github.com/tauri-apps/binary-releases/releases/download/nsis-3.13/nsis-3.13.zip) and check it: `sha1sum nsis-3.13.zip` must print `db14f8af2ea346b786c6ae19343f61aaf5e09b8e`. Unpack it so that `makensis.exe` is at `target/.tauri/NSIS-3.13/makensis.exe`.
+2. Download [nsis_tauri_utils.zip](https://github.com/tauri-apps/nsis-tauri-utils/releases/download/nsis_tauri_utils-v0.6.1/nsis_tauri_utils.zip) and check it: `sha256sum nsis_tauri_utils.zip` must print `83aede92017ac290a7f2bd606b01950cab2c0e88093d5f2dc9d2ae83bd94db96`. Unpack it into `target/.tauri/NSIS-plugins/nsis_tauri_utils-0.6.1/`, which then holds a `Plugins` folder.
+
+`task check` doesn't run on Windows. There, run the Rust tests with `cargo test`, with `HOME`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `ORCNOTES_DATA_DIR`, and `CLAUDE_CONFIG_DIR` set to temporary folders, so no test reaches your own data. CI has no Windows job.
+
+On macOS or Linux, tests cover what Windows says and decides, because each such function takes the platform or the delivery as an argument. A test that needs Windows itself is marked `#[cfg(windows)]`, and only a Windows machine runs it.
 
 ## Continuous integration
 

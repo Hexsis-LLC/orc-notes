@@ -54,6 +54,8 @@ status: accepted
 
 > Amended on 2026-12-04: at schema 8 the app reads a schema 8 database directly and schemas 3 to 7 through the copy migrated in memory; the readable range is pinned at 3 to 8. It follows a workspace's rename and makes none: every command that takes a workspace's name answers a former name with the core's `WORKSPACE_RENAMED` and `details.now`, and `workspaces` gives each card `former_names`. No command or capability is added, and the pinned lists don't change ([decision](../product-decisions.md#let-agents-rename-a-workspace), [ADR 0024](0024-rename-a-workspace-with-former-names.md)).
 
+> Amended on 2026-12-25: the app runs on Windows with the same commands and capabilities. `platform` can answer `windows`, `app_versions` gains `cli.on_path`, and `update_status` gains `installer_url` and the delivery `installer`. Settings opens that link in the browser through the opener the app already has ([decision](../product-decisions.md#release-orc-notes-for-windows-alongside-macos-and-linux), [ADR 0032](0032-windows-release.md)).
+
 The desktop app is a read-only view for people: it changes no workspace, session, entry, fog item, workflow, or instruction ([decision](../product-decisions.md#keep-the-desktop-app-read-only-for-work)), and it makes no network connection ([decision](../product-decisions.md#keep-or-notes-offline-only-and-open-source)). A rule that only the views keep would break the first time a view gains a careless control, so the app enforces it in three layers, each of which holds on its own.
 
 ## The connection

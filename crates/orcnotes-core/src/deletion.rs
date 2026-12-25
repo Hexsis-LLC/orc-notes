@@ -649,8 +649,23 @@ fn locked<T>(dir: &Path, f: impl FnOnce() -> Result<T>) -> Result<T> {
 }
 
 #[cfg(not(unix))]
-fn locked<T>(_dir: &Path, f: impl FnOnce() -> Result<T>) -> Result<T> {
-    f()
+fn locked<T>(dir: &Path, f: impl FnOnce() -> Result<T>) -> Result<T> {
+    let path = dir.join(RECORD_LOCK);
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&path)?;
+    file.lock().map_err(|error| {
+        Error::new(
+            ErrorCode::Io,
+            format!("couldn't lock {}: {error}", path.display()),
+        )
+    })?;
+    let done = f();
+    // Closing the file would release it too, but Windows doesn't say when.
+    let _ = file.unlock();
+    done
 }
 
 fn write(dir: &Path, entries: &[Recorded]) -> Result<()> {

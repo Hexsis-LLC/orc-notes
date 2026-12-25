@@ -2,9 +2,9 @@
 // one platform reports it, in a window of one width.
 import type { Page } from '@playwright/test';
 
-export type Platform = 'macos' | 'linux';
+export type Platform = 'macos' | 'linux' | 'windows';
 
-export const platforms: Platform[] = ['macos', 'linux'];
+export const platforms: Platform[] = ['macos', 'linux', 'windows'];
 
 /**
  * The widths every view is checked at (desktop-layout-linux FR-028): a phone,
@@ -29,7 +29,7 @@ export async function openView(
 ): Promise<void> {
 	await page.setViewportSize({ width, height });
 	const target = new URL(url, 'http://localhost');
-	if (platform === 'linux') target.searchParams.set('platform', 'linux');
+	if (platform !== 'macos') target.searchParams.set('platform', platform);
 	for (const [key, value] of Object.entries(extra)) target.searchParams.set(key, value);
 	await page.goto(target.pathname + target.search);
 	await page.locator('[data-screen]').waitFor();

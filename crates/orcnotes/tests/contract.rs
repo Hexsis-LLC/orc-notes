@@ -1686,7 +1686,9 @@ mod given_the_error_codes {
     // and the workspace-delete track's six codes from HUMAN_ONLY to
     // SYNC_DELETE_UNSENT (ADR 0004's 2026-12-03 note), and the sync-service
     // track's SYNC_LINKED_UNSENT after it (ADR 0004's 2026-12-15 note), and
-    // its MACHINE_UPDATE_REQUIRED after that (ADR 0004's 2026-12-16 note).
+    // its MACHINE_UPDATE_REQUIRED after that (ADR 0004's 2026-12-16 note),
+    // and the windows-release track's UPDATES_FROM_INSTALLER after
+    // UPDATES_FROM_PACKAGE_MANAGER (ADR 0004's 2026-12-25 note).
     #[test]
     fn then_they_are_exactly_the_contract_codes() {
         let codes: Vec<&str> = ErrorCode::ALL.iter().map(|code| code.as_str()).collect();
@@ -1765,6 +1767,7 @@ mod given_the_error_codes {
                 "UPDATES_OFF",
                 "NOT_BUNDLED_CLI",
                 "UPDATES_FROM_PACKAGE_MANAGER",
+                "UPDATES_FROM_INSTALLER",
                 "SYNC_URL_NOT_HTTPS",
                 "SYNC_TOKEN_INVALID",
                 "SYNC_SERVICE_UNREACHABLE",
@@ -2421,6 +2424,7 @@ mod given_the_sync_refusals {
 /// A machine paused with its delete of `doomed` unsent, connecting to
 /// another service (workspace-delete FR-014): the app reads the refusal's
 /// details to say it in its own words, so their shape is pinned.
+#[cfg(unix)]
 mod given_a_paused_machine_with_a_delete_unsent {
     use super::*;
     use support::sync_service::SyncService;

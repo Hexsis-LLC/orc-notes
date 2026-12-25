@@ -492,14 +492,21 @@ mod given_another_orcnotes_on_path {
         }
 
         #[test]
-        fn then_the_message_names_both_variables_and_task_install() {
+        fn then_the_message_names_both_variables() {
             let message = error_message(&act().1);
             assert!(
-                message.contains("ORCNOTES_DATA_DIR")
-                    && message.contains("CLAUDE_CONFIG_DIR")
-                    && message.contains("`task install`"),
+                message.contains("ORCNOTES_DATA_DIR") && message.contains("CLAUDE_CONFIG_DIR"),
                 "{message}"
             );
+        }
+
+        // `task install` is for a checkout on macOS or Linux; Windows'
+        // messages never name it (windows-release FR-005).
+        #[cfg(not(windows))]
+        #[test]
+        fn then_the_message_names_task_install() {
+            let message = error_message(&act().1);
+            assert!(message.contains("`task install`"), "{message}");
         }
 
         #[test]

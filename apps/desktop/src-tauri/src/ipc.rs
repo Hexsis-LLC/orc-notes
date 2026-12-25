@@ -369,9 +369,7 @@ pub async fn check_for_updates<R: Runtime>(app: AppHandle<R>) -> CommandResult {
 /// this version is the newest. It never restarts the app.
 #[tauri::command(rename_all = "snake_case")]
 pub async fn install_update<R: Runtime>(app: AppHandle<R>) -> CommandResult {
-    if orcnotes_core::updates::DELIVERY == orcnotes_core::updates::Delivery::PackageManager {
-        return Err(updater::from_package_manager());
-    }
+    updater::refuse_without_updater(orcnotes_core::updates::DELIVERY)?;
     let status = commands::update_status(&app.state::<AppState>())?;
     if let Some(reason) = status["reason"].as_str() {
         return Err(CommandError::new("UPDATES_OFF", reason));

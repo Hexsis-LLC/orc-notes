@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "operationId": "implement-1bcde8d296e09582c3821404007ec034",
+  "kind": "implement",
+  "status": "completed",
+  "approvalDigest": "f791476aaa24e2cf82039096a62c61f4bded9a0d3f48ef44f8da751e32d4f1cf",
+  "baseCommit": "5dd4a8894819d7430b67679a0813b0b6735b9a1e",
+  "artifacts": [
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "a0d46371b8b72f41706f30a4ef3ca785841dad500323ce0bb209ef2ef70f3281"
+    },
+    {
+      "path": ".cadre/tracks/windows-release/executions/execution-2026-12-25T02-39-20-948Z.json",
+      "sha256": "85fc18279921441baaae3845e9db166b04b091cc4d80a19fea24d5d4a8f745fa"
+    },
+    {
+      "path": ".cadre/tracks/windows-release/learning.md",
+      "sha256": "eb209503752de774bcd393afe5d30b7a4f5b754c215a0ab3b3d04d5a9442f3ba"
+    },
+    {
+      "path": ".cadre/tracks/windows-release/plan.md",
+      "sha256": "badfa065b9559a0df4caac84f6ec8fff0f3c523b664fd59a32f44439ba326b95"
+    },
+    {
+      "path": ".cadre/tracks/windows-release/state.json",
+      "sha256": "8a2951d4e291df80a1b0f29126e805e5474b61beec7baffcdca3de8de5a9c7ec"
+    }
+  ]
+}

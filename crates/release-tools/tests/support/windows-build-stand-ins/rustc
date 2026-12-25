@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# A stand-in for rustc: the pinned version, or $STAND_IN_RUST's.
+echo "rustc ${STAND_IN_RUST:-$(awk '$1 == "rust" { print $2 }' .tool-versions)} (0000000 2026-01-01)"
