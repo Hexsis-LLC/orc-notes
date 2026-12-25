@@ -795,6 +795,18 @@ pub fn apply(conn: &Connection, snapshot: &WorkspaceSnapshot) -> Result<()> {
             }
         }
     }
+    // A pending friction item's occurrence mark moves up with the rows it
+    // marks a place among, and no higher than the last of them: its machine
+    // may have counted rows of workspaces this database doesn't hold.
+    conn.execute(
+        "UPDATE checkpoint_items
+            SET details = json_set(details, '$.occurrence_mark',
+                    MIN(json_extract(details, '$.occurrence_mark') + ?2,
+                        (SELECT IFNULL(MAX(id), 0) FROM friction_occurrences)))
+          WHERE id > ?1 AND kind = 'friction' AND outcome IS NULL AND json_valid(details)
+            AND json_extract(details, '$.occurrence_mark') IS NOT NULL",
+        rusqlite::params![offsets["checkpoint_items"], offsets["friction_occurrences"]],
+    )?;
     // This machine received the workspace; its checkout here links to it.
     conn.execute(
         "UPDATE workspaces SET received_at = ?2 WHERE gid = ?1",

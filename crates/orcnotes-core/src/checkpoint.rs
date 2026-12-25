@@ -531,7 +531,11 @@ pub(crate) fn open_if_due(
 /// items. The caller holds the session to pending instructions and friction
 /// first, and doesn't count it as a write.
 pub fn run(conn: &Connection, workspace: &Workspace, acting: &Session) -> Result<Checkpoint> {
-    if let Some(open) = open_checkpoint(conn, acting)? {
+    // Judged once, by the machine that wrote: a replay never refuses over it
+    // (sync-service FR-019).
+    if !crate::sync::scope::replaying()
+        && let Some(open) = open_checkpoint(conn, acting)?
+    {
         return Err(pending_error(
             acting,
             &open,
@@ -1791,6 +1795,25 @@ impl WriteMarks {
 /// occurrence row before the write that opened its checkpoint.
 const OCCURRENCE_MARK: &str = "occurrence_mark";
 
+/// `details`, a checkpoint item's as the machine that wrote it stored them,
+/// with a `friction` item's occurrence mark set to `mark`. The mark is a row
+/// ID, which only the database that numbered the row can compare, so one
+/// that arrives from another machine takes the receiving database's own.
+pub fn with_occurrence_mark(details: Option<&str>, mark: Option<i64>) -> Option<String> {
+    let text = details?;
+    let Ok(Value::Object(mut stored)) = serde_json::from_str::<Value>(text) else {
+        return Some(text.to_owned());
+    };
+    if !stored.contains_key(OCCURRENCE_MARK) {
+        return Some(text.to_owned());
+    }
+    match mark {
+        Some(mark) => stored.insert(OCCURRENCE_MARK.to_owned(), json!(mark)),
+        None => stored.remove(OCCURRENCE_MARK),
+    };
+    Some(Value::Object(stored).to_string())
+}
+
 /// The `FROM` clause of the pending items of every open checkpoint, `i` of
 /// checkpoint `c`, that starts from the sessions, never from the items: a
 /// session has at most one open checkpoint, its latest, so each is one
@@ -2262,7 +2285,10 @@ fn named(conn: &Connection, acting: &Session, id: ItemId) -> Result<Named> {
 /// `item` opened, those the write that opened it recorded included: the
 /// rows above the item's occurrence mark, or, for an item stored without
 /// one, those recorded after the checkpoint opened. Refuses a `recorded`
-/// outcome with `INVALID_INPUT` when there are none.
+/// outcome with `INVALID_INPUT` when there are none, unless it's a replay:
+/// the machine that wrote it judged that once, by its own rows. A replay
+/// that finds none above the mark, as when an earlier version kept the
+/// writer's own mark here, gives those recorded since the checkpoint opened.
 fn recorded_since(conn: &Connection, acting: &Session, item: &Named) -> Result<Vec<Value>> {
     let mark: Option<i64> = item
         .details
@@ -2276,11 +2302,16 @@ fn recorded_since(conn: &Connection, acting: &Session, item: &Named) -> Result<V
             AND (CASE WHEN ?3 IS NULL THEN o.recorded_at > ?2 ELSE o.id > ?3 END)
           ORDER BY o.id",
     )?;
-    let found: Vec<Value> = stmt
-        .query_map(params![acting.id, item.opened_at, mark], |row| {
+    let mut above = |mark: Option<i64>| -> Result<Vec<Value>> {
+        let rows = stmt.query_map(params![acting.id, item.opened_at, mark], |row| {
             Ok(json!({"key": row.get::<_, String>(0)?, "recorded_at": row.get::<_, String>(1)?}))
-        })?
-        .collect::<rusqlite::Result<_>>()?;
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    };
+    let found = above(mark)?;
+    if found.is_empty() && crate::sync::scope::replaying() {
+        return above(None);
+    }
     if found.is_empty() {
         return Err(Error::new(
             ErrorCode::InvalidInput,

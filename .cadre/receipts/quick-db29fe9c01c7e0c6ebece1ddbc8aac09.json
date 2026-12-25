@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-db29fe9c01c7e0c6ebece1ddbc8aac09",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "6bb865ea051a6b488e62a96ad849ac7ba94927c66427328ead88fbe019cf37d7",
+  "baseCommit": "d5d0fb68f908b756d9e3c82d0c658961f7423958",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/late-machine-copy-stops.json",
+      "sha256": "21acbe21d2710bb8177bd2a149a28679e6952862f1c1aea99c2d10a263a9c240"
+    }
+  ]
+}

@@ -166,6 +166,9 @@ pub struct Before {
     pending: BTreeSet<(i64, i64)>,
     checkpoint: i64,
     friction: BTreeMap<i64, Option<i64>>,
+    /// The highest friction occurrence row: the occurrence mark of a
+    /// checkpoint the write opens, as this database numbers it.
+    occurrence: i64,
     workspace: i64,
     /// `sqlite_sequence`'s checkpoint and checkpoint-item counters, none
     /// before the first row, so a copy keeping the recorded holds puts them
@@ -195,6 +198,11 @@ impl Before {
                 row.get(0)
             })?,
             friction,
+            occurrence: tx.query_row(
+                "SELECT IFNULL(MAX(id), 0) FROM friction_occurrences",
+                [],
+                |row| row.get(0),
+            )?,
             workspace: tx.query_row("SELECT IFNULL(MAX(id), 0) FROM workspaces", [], |row| {
                 row.get(0)
             })?,
@@ -687,7 +695,11 @@ fn keep_recorded(tx: &Connection, replaying: &Replaying, before: &Before) -> Res
                     row("entries", &item.entry)?,
                     row("fog_items", &item.fog)?,
                     row("log_lines", &item.log_line)?,
-                    item.details,
+                    // The writer's mark is a row ID of its own database.
+                    orcnotes_core::checkpoint::with_occurrence_mark(
+                        item.details.as_deref(),
+                        Some(before.occurrence)
+                    ),
                     item.gid
                 ],
             )?;
