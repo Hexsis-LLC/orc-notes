@@ -73,31 +73,25 @@ fn point_at(env: &Env, url: &str) {
 
 /// A listener in front of `service` that passes on the first `limit`
 /// requests it takes, over however many connections, and never answers a later
-/// one. Returns its URL, the limit, which a test may raise, and how many
-/// requests it took.
-fn answers_at_most(
-    service: &SyncService,
-    limit: usize,
-) -> (String, Arc<AtomicUsize>, Arc<AtomicUsize>) {
+/// one. Returns its URL, and how many requests it took.
+fn answers_at_most(service: &SyncService, limit: usize) -> (String, Arc<AtomicUsize>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let upstream = service.url().trim_start_matches("http://").to_owned();
-    let limit = Arc::new(AtomicUsize::new(limit));
     let taken = Arc::new(AtomicUsize::new(0));
-    let (allowed, count) = (Arc::clone(&limit), Arc::clone(&taken));
+    let count = Arc::clone(&taken);
     std::thread::spawn(move || {
         for mut stream in listener.incoming().flatten() {
             let mut server = TcpStream::connect(&upstream).unwrap();
             pipe(server.try_clone().unwrap(), stream.try_clone().unwrap());
-            let (allowed, count) = (Arc::clone(&allowed), Arc::clone(&count));
+            let count = Arc::clone(&count);
             std::thread::spawn(move || {
                 let mut buffer = [0; 16 * 1024];
                 let mut held = false;
                 while let Ok(n) = stream.read(&mut buffer) {
                     // The client sends each request's head in one write.
                     if buffer[..n].windows(11).any(|text| text == b" HTTP/1.1\r\n") {
-                        held =
-                            count.fetch_add(1, Ordering::SeqCst) >= allowed.load(Ordering::SeqCst);
+                        held = count.fetch_add(1, Ordering::SeqCst) >= limit;
                     }
                     if n == 0 || !held && server.write_all(&buffer[..n]).is_err() {
                         break;
@@ -107,7 +101,7 @@ fn answers_at_most(
             });
         }
     });
-    (url, limit, taken)
+    (url, taken)
 }
 
 /// A listener in front of `service` on a line too slow for a large answer:
@@ -276,34 +270,45 @@ mod given_the_macs_line_is_of_a_kind_no_build_here_knows {
 mod given_a_service_that_stops_answering_after_the_first_page {
     use super::*;
 
-    fn setup_pages() -> (SyncService, Env, i64, Arc<AtomicUsize>) {
+    fn setup_pages() -> (SyncService, Env, i64) {
         let (service, _mac, bx) = setup();
         let before = cursor(&bx);
         add_own_operations(&service, &bx, 501);
         // Checking the cursor, then the first page.
-        let (url, limit, _) = answers_at_most(&service, 2);
+        let (url, _) = answers_at_most(&service, 2);
         point_at(&bx, &url);
-        (service, bx, before, limit)
+        (service, bx, before)
     }
 
     #[test]
     fn when_the_box_reads_then_it_keeps_the_first_page() {
-        let (_service, bx, before, _limit) = setup_pages();
+        let (_service, bx, before) = setup_pages();
 
         bx.ok(&["--machine", "mac", "--workspace", "repo", "log"]);
 
         assert_eq!(cursor(&bx), before + 4);
     }
 
+    /// Its first page is the one after what the first read kept. How many more
+    /// it fetches in its 1.5 seconds depends on the machine's speed.
     #[test]
     fn when_the_box_reads_again_then_it_goes_on_from_there() {
-        let (service, bx, _before, limit) = setup_pages();
+        let (service, bx, _before) = setup_pages();
         bx.ok(&["--machine", "mac", "--workspace", "repo", "log"]);
-        limit.store(usize::MAX, Ordering::SeqCst);
+        let kept = cursor(&bx);
+        let (url, asked) = answers_after(&service, Duration::ZERO);
+        point_at(&bx, &url);
 
         bx.ok(&["--machine", "mac", "--workspace", "repo", "log"]);
 
-        assert_eq!(cursor(&bx), service.last_seq());
+        let asked = asked.lock().unwrap();
+        // Checking the cursor asks for one operation, and a page for more.
+        let first_page = asked.iter().find(|line| !line.ends_with("&limit=1"));
+        let after_kept = format!("GET /v1/ops?after={kept}&");
+        assert!(
+            first_page.is_some_and(|line| line.starts_with(&after_kept)),
+            "kept {kept}, then asked {asked:?}"
+        );
     }
 }
 
@@ -377,7 +382,7 @@ mod given_a_service_that_never_answers {
 
     fn setup_silent() -> (SyncService, Env, Arc<AtomicUsize>) {
         let (service, _mac, bx) = setup();
-        let (url, _, taken) = answers_at_most(&service, 0);
+        let (url, taken) = answers_at_most(&service, 0);
         point_at(&bx, &url);
         (service, bx, taken)
     }
@@ -452,7 +457,7 @@ mod given_a_box_at_cursor_0_and_a_service_that_never_answers {
     fn setup_silent() -> (SyncService, Env, Arc<AtomicUsize>) {
         let (service, _mac, bx) = setup();
         bx.sql("DELETE FROM sync_state WHERE key IN ('cursor', 'cursor_op')");
-        let (url, _, taken) = answers_at_most(&service, 0);
+        let (url, taken) = answers_at_most(&service, 0);
         point_at(&bx, &url);
         (service, bx, taken)
     }

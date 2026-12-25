@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-ca220c382e52bfe84e2e6c81aa372a23",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "b8c3c7d05fbbc3a81c1bda9a931cb8644235aa69b12fc39afc8edf801454ae10",
+  "baseCommit": "7456531a730125ee471136ff18473ef6bf0e787c",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/paged-catch-up-test-speed.json",
+      "sha256": "b0d5185ac6aec4262a2f4babc827ef0130213256c1c539996a71a9fec2b3606a"
+    }
+  ]
+}
