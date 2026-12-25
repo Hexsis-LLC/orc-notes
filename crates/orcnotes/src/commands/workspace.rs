@@ -244,7 +244,7 @@ pub fn run(command: &WorkspaceCommand, ctx: &mut Context) -> CommandResult {
             if let Some(group) = &group {
                 text.push_str(&format!("\n{}", group.text()));
             }
-            Ok(Output::new(
+            let mut output = Output::new(
                 json!({
                     "workspace": to_value(&found),
                     "settings": settings_value(&views),
@@ -252,7 +252,11 @@ pub fn run(command: &WorkspaceCommand, ctx: &mut Context) -> CommandResult {
                     "linked": group.as_ref().map(crate::group::Group::data),
                 }),
                 text,
-            ))
+            );
+            output
+                .notices
+                .extend(group.and_then(|group| group.unread_line()));
+            Ok(output)
         }
         WorkspaceCommand::Set {
             idle_after,
@@ -481,6 +485,8 @@ fn delete(name: &str, ctx: &mut Context) -> CommandResult {
         return Err(human_only(name).into());
     }
     refuse_linked(ctx, Some(name), "delete")?;
+    let held = crate::holders::Holdings::read(&ctx.store()?.data_dir())?;
+    crate::group::refuse_unread(&held, name)?;
     // What deleting a shared workspace would refuse comes before the name
     // is asked for (review of #184, M1).
     let store = ctx.store()?;

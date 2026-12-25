@@ -7,7 +7,7 @@
 	import { resolve } from '$lib/nav/route';
 	import type { EntrySummary } from '$lib/api';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
-	import { itemKey } from '$lib/nav/machine';
+	import { itemKey, onMachine } from '$lib/nav/machine';
 	import { placeKey } from '$lib/nav/places';
 	import CopyLink from '../CopyLink.svelte';
 	import MachineMark from '../MachineMark.svelte';
@@ -68,7 +68,7 @@
 							<RollupMarks
 								rollup={entry.rollup}
 								workspace={its}
-								entry={entry.id}
+								entry={entry.id + onMachine(entry)}
 								insideHref={levelOf(its, entry.id, entry.id, 'list')}
 							/>
 						</span>
@@ -94,7 +94,7 @@
 			<span class="copy">
 				<CopyLink
 					compact
-					label={`Copy link to ${entry.id}`}
+					label={`Copy link to ${entry.id}${onMachine(entry)}`}
 					target={{ kind: 'entry', workspace: its, entry: entry.id }}
 				/>
 			</span>

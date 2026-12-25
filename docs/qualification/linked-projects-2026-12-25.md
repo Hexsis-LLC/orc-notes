@@ -31,4 +31,4 @@ The Mac had 300 entries, 260 of them finished. The PC had one finished entry in 
 
 ## A 0.6.0 machine
 
-The new service answered two 0.6.0 machines as the 0.7.0 service did. After other machines linked, a 0.6.0 machine's writes still went out, and once updated it caught up. Its `sync now` gave no notice that it had stopped applying their work.
+The new service answered two 0.6.0 machines as the 0.7.0 service did. After other machines linked, a 0.6.0 machine's writes still went out, and once updated it caught up. Its `sync now`, `sync status`, and reads of another machine's work said that the copy had stopped, that this version of Orc Notes can't read it, and that updating usually fixes it. In JSON that's in `data.stopped`, not in `notices`; this record first said that nothing was said, because the script read only `notices`.

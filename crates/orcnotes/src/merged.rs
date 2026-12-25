@@ -182,6 +182,14 @@ impl Merges {
         (shown != gid).then(|| self.reference_of(shown)).flatten()
     }
 
+    /// Whether `part`'s entry `id` is finished and left out of lists, as one
+    /// merged into another: what it blocked no longer waits for it.
+    pub fn finished_away(&self, part: &Part, id: &str) -> bool {
+        self.gid(part, id).is_some_and(|gid| {
+            self.next(gid).is_some() && self.entries.get(gid).is_some_and(|entry| entry.finished)
+        })
+    }
+
     /// The entry a list shows in place of `part`'s entry `id`, with where it
     /// is, or `None` when `id` itself shows.
     pub fn kept_entry(&self, part: &Part, id: &str) -> Option<Value> {

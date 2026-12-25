@@ -456,6 +456,48 @@ mod given_orc_notes_on_the_mac_and_one_finished_entry_in_a_workspace_on_the_pc {
     }
 }
 
+/// The pc adopts the mac's `e1`, and `Release` with six entries inside it.
+mod given_eight_of_the_macs_unfinished_entries_adopted_by_the_pc {
+    use super::*;
+
+    fn act() -> Vec<String> {
+        let service = SyncService::start();
+        let mac = working(&service, "mac", Some(ORIGIN));
+        let release = add(&mac, "Release", &[]);
+        for n in 1..=6 {
+            add(&mac, &format!("Step {n}"), &["--part-of", &release]);
+        }
+        let pc = working(&service, "pc", Some(ORIGIN));
+        linked(&pc);
+        adopt_all(&pc, &[]);
+        mac.ok(&["sync", "now"]);
+        let written = mac.write(&["log", "add", "First", "--no-promise"]);
+        let notices = written["notices"].as_array().unwrap();
+        let text = |notice: &Value| notice.as_str().unwrap().to_owned();
+        notices
+            .iter()
+            .map(text)
+            .filter(|notice| notice.contains("merged"))
+            .collect()
+    }
+
+    #[test]
+    fn when_the_mac_writes_then_it_is_told_of_five_that_are_inside_another() {
+        let told = act();
+        let inside = told.iter().filter(|notice| notice.contains("('Step "));
+        assert_eq!(inside.count(), 5, "{told:#?}");
+    }
+
+    #[test]
+    fn when_the_mac_writes_then_the_last_notice_counts_the_rest() {
+        let told = act();
+        assert!(
+            told.len() == 6 && told[5].starts_with("3 more of this machine's entries"),
+            "{told:#?}"
+        );
+    }
+}
+
 fn merge(env: &Env, entry: &str, into: &str) {
     env.ok(&[&["entry", "merge", entry, "--into", into], &WHY[..]].concat());
 }

@@ -21,7 +21,7 @@ use orcnotes_core::workspace::{self, Workspace};
 use orcnotes_core::{Error, ErrorCode, Result};
 use rusqlite::Connection;
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 /// One machine's part of a shared workspace, as this machine holds it.
@@ -132,8 +132,14 @@ impl Part {
 pub struct Group {
     /// This machine's own first, when it has one, then by machine name.
     pub parts: Vec<Part>,
-    /// How many more parts are linked but haven't arrived here.
+    /// How many more parts are linked but aren't read here: they haven't
+    /// arrived, or are in a copy of `unread`.
     pub not_here_yet: usize,
+    /// The machines whose copy can't be read now, when some part isn't
+    /// here, since it may be one of theirs.
+    unread: Vec<Machine>,
+    /// What brings those copies back.
+    resuming: &'static str,
     /// The marks each part keeps on duplicates, with the machine that made
     /// them ([`Group::merges`]).
     pub(crate) marks: Vec<(Option<Machine>, Mark)>,
@@ -150,12 +156,29 @@ impl Group {
         self.parts.iter().filter(|part| !part.is_here())
     }
 
+    /// Why some parts may be missing, for a notice: the copies that can't be
+    /// read now, or `None` when they're only not here yet.
+    pub fn unread_line(&self) -> Option<String> {
+        if self.unread.is_empty() {
+            return None;
+        }
+        Some(format!(
+            "{} can't be read now, so what's linked from there is left out; {}",
+            copies_of(&self.unread),
+            self.resuming
+        ))
+    }
+
     /// What it's linked with from here, for text: "mac's 'repo' and
     /// omarchy's 'repo'".
     pub fn with(&self) -> String {
         let mut names: Vec<String> = self.others().map(Part::named).collect();
         match self.not_here_yet {
             0 => {}
+            _ if !self.unread.is_empty() => names.push(format!(
+                "one in {}, which can't be read now",
+                copies_of(&self.unread)
+            )),
             1 => names.push("a workspace that hasn't arrived here yet".to_owned()),
             n => names.push(format!("{n} workspaces that haven't arrived here yet")),
         }
@@ -175,7 +198,9 @@ impl Group {
                 format!("  {}, read-only here, as of {as_of}{stopped}", part.named())
             }
         }));
-        if self.not_here_yet > 0 {
+        if let Some(unread) = self.unread_line() {
+            lines.push(format!("  {} more not shown: {unread}", self.not_here_yet));
+        } else if self.not_here_yet > 0 {
             lines.push(format!(
                 "  {} more that {} arrived here yet",
                 self.not_here_yet,
@@ -205,6 +230,11 @@ pub struct Groups {
     /// Every workspace held here that's linked to no other.
     alone: Vec<Part>,
     memberships: BTreeMap<String, Membership>,
+    /// The machines whose copy can't be read now, so whose links aren't
+    /// known: one being rebuilt, or one that fails to open. A machine the
+    /// service no longer lists doesn't count, since its copy never comes
+    /// back.
+    unread: Vec<Machine>,
 }
 
 impl Groups {
@@ -239,16 +269,31 @@ impl Groups {
         if let Opened::Ready(mut store) = read_only::open(held.data())? {
             take(Holder::Here, store.read(|tx| held_parts(tx, true))?);
         }
+        let mut unread = held.rebuilding.clone();
         for copy in &held.copies {
             // One bad copy leaves out its own part, never every group.
             let Ok(found) = copy
                 .open()
                 .and_then(|mut store| store.read(|tx| held_parts(tx, false)))
             else {
+                unread.push(copy.machine.clone());
                 continue;
             };
             take(Holder::Copy(copy.clone()), found);
         }
+        // A workspace this machine recorded as deleted is linked to nothing,
+        // though the record that it was unlinked went with it. One that's
+        // held here again counts.
+        let deleted = orcnotes_core::deletion::record(held.data()).unwrap_or_default();
+        let gone: BTreeSet<String> = deleted
+            .into_iter()
+            .filter_map(|one| one.gid)
+            .filter(|gid| !parts.contains_key(gid))
+            .collect();
+        for membership in memberships.values_mut() {
+            membership.ties.retain(|tie| !gone.contains(&tie.workspace));
+        }
+        unread.retain(|machine| held.listed(&machine.id));
         let mut groups = Vec::new();
         let mut alone = Vec::new();
         while let Some(gid) = parts.keys().next().cloned() {
@@ -274,8 +319,15 @@ impl Groups {
                         .map(|mark| (part.machine.clone(), mark.clone()))
                 })
                 .collect();
+            let not_here_yet = members.len() - joined.len();
             groups.push(Group {
-                not_here_yet: members.len() - joined.len(),
+                not_here_yet,
+                unread: if not_here_yet > 0 {
+                    unread.clone()
+                } else {
+                    Vec::new()
+                },
+                resuming: crate::holders::resuming(held.resumable),
                 marks,
                 parts: joined,
             });
@@ -284,6 +336,7 @@ impl Groups {
             groups,
             alone,
             memberships,
+            unread,
         })
     }
 
@@ -338,6 +391,33 @@ pub fn refuse_linked(held: &Holdings, name: &str, action: &str) -> Result<()> {
     .with_details(json!({"workspace": name, "linked": group.data()})))
 }
 
+/// Refuses to delete this machine's workspace `name`, which no part read
+/// here links, while another machine's copy can't be read: that machine may
+/// have linked it, and only its own part says so. A workspace that was never
+/// shared with a sync service can't be linked, so it isn't refused.
+pub fn refuse_unread(held: &Holdings, name: &str) -> Result<()> {
+    let groups = Groups::read(held)?;
+    let own = groups
+        .alone
+        .iter()
+        .find(|part| part.is_here() && part.workspace.name == name);
+    let Some(own) = own.filter(|_| !groups.unread.is_empty()) else {
+        return Ok(());
+    };
+    if !own.read(|tx, _| orcnotes_core::sync::delete::shared(tx, &own.gid))? {
+        return Ok(());
+    }
+    Err(Error::new(
+        ErrorCode::DatabaseBusy,
+        format!(
+            "{} can't be read now, so Orc Notes can't tell whether the workspace '{name}' is linked from there, and it wasn't deleted; {}",
+            copies_of(&groups.unread),
+            crate::holders::resuming(held.resumable)
+        ),
+    )
+    .with_details(json!({"workspace": name, "machines": groups.unread})))
+}
+
 /// Whether `a` is a newer holder of one part than `b`: this machine's own
 /// database, then a copy of a machine the service lists, then the copy
 /// brought up to date last.
@@ -369,6 +449,16 @@ fn held_parts(tx: &Connection, own: bool) -> Result<Vec<(String, Workspace, Memb
         found.push((gid, workspace, membership));
     }
     Ok(found)
+}
+
+/// The copies here of `machines`, in a sentence: "mac's and pc's copies here".
+fn copies_of(machines: &[Machine]) -> String {
+    let names: Vec<String> = machines
+        .iter()
+        .map(|machine| format!("{}'s", machine.name))
+        .collect();
+    let copies = if names.len() == 1 { "copy" } else { "copies" };
+    format!("{} {copies} here", and(&names))
 }
 
 /// `names` in a sentence: "a", "a and b", "a, b and c".

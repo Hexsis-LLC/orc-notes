@@ -270,6 +270,110 @@ fn given_a_part_the_pc_renamed_when_the_macs_reference_is_shown_then_it_opens_th
     );
 }
 
+#[test]
+fn given_a_macs_copy_that_cannot_be_read_when_the_pc_lists_then_a_notice_says_so() {
+    let service = SyncService::start();
+    let _mac = working(&service, "mac", Some(ORIGIN));
+    let pc = working(&service, "pc", Some(ORIGIN));
+    linked(&pc);
+    break_copy(&pc);
+
+    let notices = pc.json(&["entry", "list"])["notices"].to_string();
+
+    assert!(
+        notices.contains("mac's copy here can't be read now"),
+        "{notices}"
+    );
+}
+
+/// `repo` and `other`, each with an `e1` and a session `s1`, on a machine
+/// that never connected.
+mod given_two_workspaces_on_one_machine {
+    use super::*;
+
+    const OTHERS: &str = "orcnotes://other/entry/e1";
+
+    fn setup() -> (Env, std::path::PathBuf) {
+        let env = Env::with_session();
+        let other = env.root.path().join("other");
+        std::fs::create_dir_all(other.join(".git")).unwrap();
+        env.run_with(&other, &["init"], &[]);
+        env.run_with(
+            &other,
+            &["session", "start", "s1", "--harness", "claude-code"],
+            &[],
+        );
+        for (dir, title) in [(&env.repo, "In repo"), (&other, "In other")] {
+            let pending = ["--json", "--session", "s1", "instructions", "pending"];
+            let due = env.run_with(dir, &pending, &[]).json();
+            let due = due["data"]["pending_instructions"].as_array().unwrap();
+            let due = due.iter().map(|one| one["id"].as_str().unwrap());
+            let mut add = vec!["--json", "--session", "s1", "entry", "add", title];
+            add.extend(["--workflow", "work", "--status", "todo"]);
+            add.extend(due.flat_map(|id| ["--for", id]));
+            let run = env.run_with(dir, &add, &[]);
+            assert_eq!(run.code, 0, "{run:?}");
+        }
+        (env, other)
+    }
+
+    /// The code and message a refused read in `repo` gives.
+    fn refused(env: &Env, args: &[&str]) -> (String, String) {
+        let error = env.json(args)["error"].clone();
+        let text = |field: &str| error[field].as_str().unwrap_or_default().to_owned();
+        (text("code"), text("message"))
+    }
+
+    #[test]
+    fn when_the_others_entry_is_read_by_reference_then_each_read_says_how_to_show_it() {
+        let (env, _other) = setup();
+        let advice = format!("`orcnotes show {OTHERS}`");
+        for read in ["show", "history", "transitions", "human-note"] {
+            let (code, message) = refused(&env, &["entry", read, OTHERS]);
+            assert!(
+                code == "INVALID_INPUT" && message.contains(&advice),
+                "{read}: {code}: {message}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_the_others_session_is_shown_by_reference_then_it_is_refused() {
+        let (env, _other) = setup();
+        let refused = refused(&env, &["session", "show", "orcnotes://other/session/s1"]);
+        assert_eq!(refused.0, "INVALID_INPUT", "{}", refused.1);
+    }
+
+    #[test]
+    fn when_a_reference_names_no_workspace_here_then_it_is_refused_as_not_found() {
+        let (env, _other) = setup();
+        let refused = refused(&env, &["entry", "show", "orcnotes://nonesuch/entry/e1"]);
+        assert_eq!(refused.0, "WORKSPACE_NOT_FOUND", "{}", refused.1);
+    }
+
+    #[test]
+    fn when_this_checkouts_own_reference_is_read_then_it_shows_its_entry() {
+        let (env, _other) = setup();
+        let shown = env.json(&["entry", "show", "orcnotes://repo/entry/e1"]);
+        assert_eq!(shown["data"]["entry"]["title"], "In repo", "{shown}");
+    }
+
+    #[test]
+    fn when_the_reference_is_read_outside_any_repository_then_it_shows_its_entry() {
+        let (env, _other) = setup();
+        let run = env.run_with(&env.outside(), &["--json", "entry", "show", OTHERS], &[]);
+        assert_eq!(run.json()["data"]["entry"]["title"], "In other", "{run:?}");
+    }
+
+    #[test]
+    fn when_a_log_line_names_the_others_entry_then_it_is_refused() {
+        let (env, _other) = setup();
+        let line = ["--session", "s1", "log", "add", "About it.", "--entry"];
+        let refused = refused(&env, &[&line[..], &[OTHERS]].concat());
+        assert_eq!(refused.0, "ENTRY_NOT_FOUND", "{}", refused.1);
+    }
+}
+
 /// Windows can't delete a copy the open app holds, so a rebuild there
 /// empties it in place first, with its marker beside it.
 mod given_a_macs_copy_on_the_pc_that_is_rebuilt_in_place {

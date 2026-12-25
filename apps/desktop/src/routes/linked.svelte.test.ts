@@ -8,6 +8,7 @@ import type { Component } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installFixtures, setFixtureLinked } from '$lib/api/fixtures/index';
 import { clearMocks } from '$lib/api/testing';
+import { lastView } from '$lib/prefs/preferences.svelte';
 import { settle } from '$lib/testing/entries';
 import ViewHarness from './ViewHarness.svelte';
 import Activity from './w/[workspace]/activity/+page.svelte';
@@ -75,6 +76,21 @@ const main = () => document.querySelector<HTMLElement>('[data-screen]') ?? docum
 const placeOf = (text: string) =>
 	within(main()).getAllByText(text)[0].closest<HTMLElement>('li, [data-place]')!;
 
+/** What the copy buttons for each e30 are called, and what they should be. */
+const copyNames = () =>
+	[
+		...new Set(
+			within(main())
+				.getAllByRole('button', { name: /^Copy link to e30/ })
+				.map((button) => button.getAttribute('aria-label'))
+		)
+	].sort();
+const E30_COPIES = [
+	'Copy link to e30',
+	'Copy link to e30 on Build box',
+	'Copy link to e30 on Omarchy'
+];
+
 describe('Given a workspace linked on three machines', () => {
 	beforeEach(() => {
 		goto.mockReset();
@@ -108,6 +124,10 @@ describe('Given a workspace linked on three machines', () => {
 			const sidebar = screen.getByRole('navigation', { name: 'Workspaces' });
 			expect(within(sidebar).getAllByText('orc-notes')).toHaveLength(1);
 		});
+
+		it("Then each machine's e30 has a copy button of its own name", () => {
+			expect(copyNames()).toEqual(E30_COPIES);
+		});
 	});
 
 	describe('When Waiting on you opens', () => {
@@ -140,6 +160,10 @@ describe('Given a workspace linked on three machines', () => {
 				'Note for you on orc-notes e30, on Build box',
 				'Note for you on orc-notes e30, on Omarchy'
 			]);
+		});
+
+		it("Then each machine's e30 has a copy button of its own name", () => {
+			expect(copyNames()).toEqual(E30_COPIES);
 		});
 	});
 
@@ -179,6 +203,10 @@ describe('Given a workspace linked on three machines', () => {
 
 		it('Then a status only another machine has shows under its own name', () => {
 			expect(placeOf('Cache the Linux release image').textContent).toContain('queued');
+		});
+
+		it("Then each machine's e30 has a copy button of its own name", () => {
+			expect(copyNames()).toEqual(E30_COPIES);
 		});
 
 		it("Then the header says how old each other machine's part is", () => {
@@ -243,6 +271,23 @@ describe('Given a workspace linked on three machines', () => {
 
 		it("Then another machine's card opens its own map there", () => {
 			expect(hrefs('Package Orc Notes for the AUR')).toEqual([`${OMARCHY}/map/entry/e4`]);
+		});
+
+		it("Then the map is the last view of every machine's part", () => {
+			expect(
+				['', '@0193a1b2-0000-7000-8000-00000000000b', '@0193a1b2-0000-7000-8000-00000000000c'].map(
+					(machine) => lastView(`orc-notes${machine}`)
+				)
+			).toEqual(['map', 'map', 'map']);
+		});
+
+		it("Then each machine's e4 is named with its machine", () => {
+			expect(
+				within(main())
+					.getAllByRole('group', { name: /^e4( |$)/ })
+					.map((card) => card.getAttribute('aria-label'))
+					.sort()
+			).toEqual(['e4', 'e4 on Build box', 'e4 on Omarchy']);
 		});
 	});
 

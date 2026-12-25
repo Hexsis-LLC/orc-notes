@@ -78,6 +78,17 @@ export function localId(key: string, item: Parameters<typeof itemKey>[1], id: st
 	return its === key ? id : `${its}/${id}`;
 }
 
+/**
+ * What a label that names an item by its short ID adds for another
+ * machine's, since machines repeat short IDs: " on Omarchy", or nothing.
+ */
+export function onMachine(item: {
+	read_only?: boolean;
+	machine?: { name: string } | null;
+}): string {
+	return item.read_only ? ` on ${item.machine?.name ?? 'another machine'}` : '';
+}
+
 /** A card's or group's key: another machine's names its machine. */
 export function keyFor(item: {
 	name?: string;

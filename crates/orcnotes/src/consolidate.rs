@@ -593,8 +593,13 @@ fn finishing(part: &Part, entry: &Entry, kept: &str) -> Result<String> {
     })
 }
 
-/// A notice, once, for each of this machine's own unfinished entries that
-/// another machine merged, with the command that finishes it.
+/// How many merged entries [`news`] names at once.
+const NAMED: usize = 5;
+
+/// Says once which of this machine's own unfinished entries another machine
+/// merged: a notice for each of the first few, with the command that
+/// finishes it, those inside others first, since an entry finishes only
+/// after what's in it; then how many more there are, and what lists them.
 pub fn news(ctx: &mut Context) -> Result<Vec<String>> {
     let Some(group) = ctx.group()? else {
         return Ok(Vec::new());
@@ -610,21 +615,39 @@ pub fn news(ctx: &mut Context) -> Result<Vec<String>> {
     let key = format!("merged-told:{}", own.gid);
     let told = ctx.read_db(|tx| told(tx, &key))?;
     let mut now = told.clone();
-    let mut notices = Vec::new();
-    for (id, mark) in merged {
-        let kept = mark["reference"].as_str().unwrap_or_default().to_owned();
-        if told.get(&id) == Some(&kept) {
-            continue;
+    let mut new = own.read(|tx, workspace| {
+        let mut new = Vec::new();
+        for (id, mark) in &merged {
+            let kept = mark["reference"].as_str().unwrap_or_default();
+            if told.get(id).map(String::as_str) != Some(kept) {
+                new.push((entry::get(tx, workspace, id)?, kept.to_owned(), mark));
+            }
         }
-        let entry = own.read(|tx, workspace| entry::get(tx, workspace, &id))?;
+        Ok(new)
+    })?;
+    let parents: BTreeMap<String, String> = new
+        .iter()
+        .filter_map(|(entry, ..)| Some((entry.id.clone(), entry.parent.clone()?)))
+        .collect();
+    let depth = |id: &str| std::iter::successors(parents.get(id), |id| parents.get(*id)).count();
+    new.sort_by_key(|(entry, ..)| (std::cmp::Reverse(depth(&entry.id)), entry.row));
+    let mut notices = Vec::new();
+    for (entry, kept, mark) in new.iter().take(NAMED) {
         notices.push(format!(
-            "{} merged this machine's {id} ('{}') into {kept}, so lists show that one in its place: {}",
+            "{} merged this machine's {} ('{}') into {kept}, so lists show that one in its place: {}",
             mark["merged_by"]["name"].as_str().unwrap_or_default(),
+            entry.id,
             entry.title,
-            finishing(&own, &entry, &kept)?
+            finishing(&own, entry, kept)?
         ));
-        now.insert(id, kept);
     }
+    if new.len() > NAMED {
+        notices.push(format!(
+            "{} more of this machine's entries were merged the same way; `orcnotes entry list --json` names each in `merged_away`. Finish what's inside an entry before the entry itself.",
+            new.len() - NAMED
+        ));
+    }
+    now.extend(new.into_iter().map(|(entry, kept, _)| (entry.id, kept)));
     if now != told {
         let text = serde_json::to_string(&now)?;
         ctx.store()?.write_unscoped(|tx| {

@@ -6,7 +6,7 @@
 -->
 <script lang="ts">
 	import { resolve } from '$lib/nav/route';
-	import { itemKey } from '$lib/nav/machine';
+	import { itemKey, onMachine } from '$lib/nav/machine';
 	import { placeKey } from '$lib/nav/places';
 	import CopyLink from '../CopyLink.svelte';
 	import MachineMark from '../MachineMark.svelte';
@@ -33,6 +33,9 @@
 		onactivate: (key: string) => void;
 		ondeactivate: (key: string) => void;
 	} = $props();
+
+	/** The card's ID, with its machine's name when it's another machine's. */
+	let named = $derived(card.id + onMachine(card.whose));
 
 	/** The card's own workspace's key: another machine's, in a shared workspace. */
 	let workspace = $derived(itemKey(open, card.whose));
@@ -72,7 +75,7 @@
 	data-place={placeKey(workspace, card.id)}
 	data-place-label={`${card.id}, ${card.title}`}
 	role="group"
-	aria-label={card.id}
+	aria-label={named}
 	onpointerenter={() => onactivate(card.key)}
 	onpointerleave={() => ondeactivate(card.key)}
 	onfocusin={() => onactivate(card.key)}
@@ -96,7 +99,7 @@
 			{/if}
 			{#if card.rollup}
 				<!-- What waits on you inside, at any depth, beside the card's own status (FR-040). -->
-				<RollupMarks rollup={card.rollup} {workspace} entry={card.id} progress={false} />
+				<RollupMarks rollup={card.rollup} {workspace} entry={named} progress={false} />
 			{/if}
 			{#if card.drills}
 				<!-- It opens its own map: the map glyph, done of total inside, fog inside,
@@ -123,11 +126,20 @@
 		</span>
 		<span class="actions">
 			{#if card.drills}
-				<a class="action" href={detail} aria-label={`Open ${card.id}'s detail`} title="Open detail">
+				<a
+					class="action"
+					href={detail}
+					aria-label={`Open the detail of ${named}`}
+					title="Open detail"
+				>
 					<Icon name="arrowRight" />
 				</a>
 			{/if}
-			<CopyLink target={{ kind: 'entry', workspace, entry: card.id }} compact />
+			<CopyLink
+				label={`Copy link to ${named}`}
+				target={{ kind: 'entry', workspace, entry: card.id }}
+				compact
+			/>
 		</span>
 	</div>
 	{#if card.state !== 'done'}

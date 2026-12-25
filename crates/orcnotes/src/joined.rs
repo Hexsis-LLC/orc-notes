@@ -11,8 +11,9 @@ use crate::context::Context;
 use crate::group::{Group, Part, and};
 use crate::holders::{self, Holder, Holdings};
 use crate::merged::Merges;
+use orcnotes_core::detect::Locator;
 use orcnotes_core::reference::{self, Target};
-use orcnotes_core::workspace::Workspace;
+use orcnotes_core::workspace::{self, Workspace};
 use orcnotes_core::{Error, ErrorCode, Result, entry, session};
 use rusqlite::Connection;
 use serde_json::{Value, json};
@@ -110,6 +111,9 @@ impl Context {
                 merges: Merges::default(),
             });
         };
+        if let Some(unread) = group.unread_line() {
+            self.notice(unread);
+        }
         let mut reads = Vec::new();
         let mut missing = None;
         match own {
@@ -248,9 +252,12 @@ pub fn redirect(command: &mut Command, ctx: &mut Context) -> Result<()> {
             _ => return Ok(()),
         };
         let held = Holdings::read(&orcnotes_core::store::data_dir()?)?;
-        if let Holder::Copy(copy) = held.resolve(&parsed)?.holder {
-            ctx.read_from(copy);
-            ctx.workspace_flag = Some(parsed.workspace);
+        match held.resolve(&parsed)?.holder {
+            Holder::Copy(copy) => {
+                ctx.read_from(copy);
+                ctx.workspace_flag = Some(parsed.workspace);
+            }
+            Holder::Here => read_here(ctx, &parsed.workspace, name)?,
         }
         *name = wanted;
         return Ok(());
@@ -300,6 +307,30 @@ pub fn redirect(command: &mut Command, ctx: &mut Context) -> Result<()> {
                 and(&references())
             ),
         )),
+    }
+}
+
+/// Makes the read that `reference` names read this machine's own workspace
+/// `name`: this checkout's, or, outside any repository, the one named. In a
+/// checkout of another workspace it's refused, since the short ID there is
+/// another entry's.
+fn read_here(ctx: &mut Context, name: &str, reference: &str) -> Result<()> {
+    let named = Locator::Named(name.to_owned());
+    let meant = ctx.read_db(|tx| workspace::find(tx, &named))?;
+    match ctx.read(|_, workspace| Ok(workspace.id)) {
+        Ok(id) if id == meant.id => Ok(()),
+        Err(error) if error.code == ErrorCode::NotInWorkspace => {
+            ctx.workspace_flag = Some(meant.name);
+            Ok(())
+        }
+        _ => Err(Error::new(
+            ErrorCode::InvalidInput,
+            format!(
+                "{reference} is in the workspace '{}', which isn't this checkout's; read it with `orcnotes show {reference}`, or run this in a checkout of '{}'",
+                meant.name, meant.name
+            ),
+        )
+        .with_details(json!({"workspace": meant.name, "reference": reference}))),
     }
 }
 

@@ -48,6 +48,8 @@ A group has no ID, so machines never have to agree on one. Each part keeps its o
 - Only a part's own machine writes its membership, so rule 1 holds, and the result is the same in whatever order the parts arrive (rule 3).
 - A machine that links names every member it knows, so the others stay together when one leaves.
 - Each link has its part's count of changes, never a clock's time. Unlinking ends each link it has seen up to that count, and a later link stands again.
+- `workspace link` refuses to give one machine two parts of a group, as a second clone of the repository would. A Git worktree uses its main checkout's workspace, so it needs none.
+- A workspace this machine recorded as deleted is no member. What it ended by unlinking went with it, so a link another part made to it would otherwise stand again.
 - A membership is one value in `sync_state`, so linking needs no schema step. A new schema version would make a 0.7.0 machine refuse every snapshot from an updated one, whether or not it's linked.
 
 The alternative was an ID that the first link makes and the others take. It was rejected because two machines that link at the same time make two IDs, which then need a rule that merges them.

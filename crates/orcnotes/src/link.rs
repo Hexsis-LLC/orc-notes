@@ -9,6 +9,7 @@
 
 use crate::context::Context;
 use crate::copies;
+use crate::group::{Groups, Part};
 use crate::holders::{Copy, Holder, Holdings, Linked, Machine};
 use crate::linking::quoted;
 use orcnotes_core::sync::links::{self, Link};
@@ -750,6 +751,24 @@ pub fn not_linked(held: &Holdings, root: &Path) -> Option<Error> {
     let remote = orcnotes_core::detect::git_remote(root)?;
     let found = held.for_remote(&remote);
     let (copy, name) = found.first()?;
+    if let Some(part) = part_here(held, &found) {
+        return Some(
+            Error::new(
+                ErrorCode::WorkspaceNotLinked,
+                format!(
+                    "the repository at {} has no workspace here: {}, and a project has one on each machine. {}",
+                    root.display(),
+                    crate::linking::taking_part(&part),
+                    crate::linking::WORK_THERE
+                ),
+            )
+            .with_details(json!({
+                "workspace": part.workspace.name,
+                "machine": part.machine_name(),
+                "repo_root": root.to_string_lossy(),
+            })),
+        );
+    }
     Some(
         Error::new(
             ErrorCode::WorkspaceNotLinked,
@@ -768,12 +787,24 @@ pub fn not_linked(held: &Holdings, root: &Path) -> Option<Error> {
     )
 }
 
+/// This machine's part of a project one of `found` is in, if it has one: a
+/// second clone here can't join it too.
+fn part_here(held: &Holdings, found: &[(Copy, String)]) -> Option<Part> {
+    let groups = Groups::read(held).ok()?;
+    found
+        .iter()
+        .find_map(|(copy, name)| groups.of(&Holder::Copy(copy.clone()), name)?.own().cloned())
+}
+
 /// The notice `init` gives in a checkout another machine's workspace is
 /// for (FR-039), or none.
 pub fn init_notice(held: &Holdings, root: &Path) -> Option<String> {
     let remote = orcnotes_core::detect::git_remote(root)?;
     let found = held.for_remote(&remote);
     let (copy, name) = found.first()?;
+    if part_here(held, &found).is_some() {
+        return None;
+    }
     if !orcnotes_core::sync::SHARING {
         return Some(format!(
             "{}'s workspace '{name}' is for this repository too; to show the two as one project on every machine, link them with `orcnotes workspace link {name} --machine {} --reason {WHY}`",

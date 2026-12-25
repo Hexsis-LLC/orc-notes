@@ -124,7 +124,9 @@ fn leave_out(merges: &Merges, part: &Part, items: &mut Value) {
 }
 
 /// As [`leave_out`], for the cards of a map and those inside them: what's
-/// inside a card that's left out takes its place.
+/// inside a card that's left out takes its place. A card's `blocked_by`
+/// drops each finished one left out, since the map has no card that shows
+/// it's done.
 fn leave_out_cards(merges: &Merges, part: &Part, cards: &mut Value) {
     let Some(held) = cards.as_array_mut() else {
         return;
@@ -132,6 +134,9 @@ fn leave_out_cards(merges: &Merges, part: &Part, cards: &mut Value) {
     let mut shown = Vec::new();
     for mut card in std::mem::take(held) {
         leave_out_cards(merges, part, &mut card["children"]);
+        if let Some(blockers) = card["blocked_by"].as_array_mut() {
+            blockers.retain(|id| !id.as_str().is_some_and(|id| merges.finished_away(part, id)));
+        }
         if merges.kept(part, &text(&card, "id")).is_none() {
             shown.push(card);
         } else {
@@ -544,9 +549,13 @@ pub fn machine_name(group: &Group, machine: Option<&str>, name: &str) -> Option<
 }
 
 /// Refuses a delete of a shared workspace, which would read as one of the
-/// whole group: a person unlinks it first (sync-service FR-064).
+/// whole group: a person unlinks it first (sync-service FR-064). One that a
+/// copy which can't be read now may link is refused too.
 pub fn refuse_delete(state: &AppState, machine: Option<&str>, name: &str) -> CommandResult<()> {
     let Some(group) = group_of(state, machine, name)? else {
+        if machine.is_none() {
+            orcnotes::group::refuse_unread(&Holdings::read(state.dir())?, name)?;
+        }
         return Ok(());
     };
     let others: Vec<&str> = group

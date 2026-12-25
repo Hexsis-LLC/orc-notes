@@ -15,7 +15,7 @@
 	import { followModality, modality } from '$lib/nav/modality.svelte';
 	import { rememberCamera, rememberedCamera } from '$lib/prefs/preferences.svelte';
 	import Icon from '../Icon.svelte';
-	import { itemKey } from '$lib/nav/machine';
+	import { itemKey, onMachine } from '$lib/nav/machine';
 	import MachineMark from '../MachineMark.svelte';
 	import SessionLink from '../SessionLink.svelte';
 	import StatusGlyph from '../StatusGlyph.svelte';
@@ -442,7 +442,9 @@
 	{#if narrow}
 		<div class="list" role="region" aria-label={label}>
 			{#each layout.lanes as lane (lane.key)}
-				<section aria-label={lane.session ? `Session ${lane.session}` : undefined}>
+				<section
+					aria-label={lane.session ? `Session ${lane.session}${onMachine(lane.whose)}` : undefined}
+				>
 					{#if lane.session}<h2 class="lane-head">
 							<SessionLink workspace={itemKey(workspace, lane.whose)} session={lane.session} />
 							<MachineMark item={lane.whose} />

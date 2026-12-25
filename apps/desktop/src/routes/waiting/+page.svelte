@@ -19,7 +19,7 @@
 	import { setCrumbs } from '$lib/nav/current.svelte';
 	import { placeHref } from '$lib/nav/map-place';
 	import { placeKey } from '$lib/nav/places';
-	import { itemKey, keyFor, localId, nameOf } from '$lib/nav/machine';
+	import { itemKey, keyFor, localId, nameOf, onMachine } from '$lib/nav/machine';
 
 	// Each entry's body and human note, and each session's harness. One entry
 	// that can't be read, such as one deleted since the list was read, says so
@@ -139,7 +139,7 @@
 									</span>
 									<CopyLink
 										compact
-										label={`Copy link to ${summary.id}`}
+										label={`Copy link to ${summary.id}${onMachine(summary)}`}
 										target={{ kind: 'entry', workspace: its, entry: summary.id }}
 									/>
 								</header>

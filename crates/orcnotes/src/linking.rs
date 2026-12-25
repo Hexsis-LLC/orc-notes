@@ -92,6 +92,7 @@ pub fn link(
             notices: Vec::new(),
         });
     }
+    refuse_second_part(&groups, own.as_ref(), target, target_group)?;
     let others: Vec<&Part> = match target_group {
         Some(group) => group.others().collect(),
         None => vec![target],
@@ -250,6 +251,96 @@ pub fn unlink(ctx: &mut Context, reason: &str) -> Result<(Workspace, Group)> {
         group::write(tx, &gid, &membership)
     })?;
     Ok((own, group.clone()))
+}
+
+/// Refuses a link that would give one machine two parts of a project, which
+/// has one for each (ADR 0031): a second clone's, or two workspaces of
+/// another machine.
+fn refuse_second_part(
+    groups: &Groups,
+    own: Option<&Workspace>,
+    target: &Part,
+    target_group: Option<&Group>,
+) -> Result<()> {
+    let of = |part: &Part, group: Option<&Group>| match group {
+        Some(group) => group.parts.clone(),
+        None => vec![part.clone()],
+    };
+    let joining = of(target, target_group);
+    let Some(own) = own else {
+        return match joining.iter().find(|part| part.is_here()) {
+            Some(part) => Err(second_clone(part, "a second workspace can't join it")),
+            None => Ok(()),
+        };
+    };
+    let ours = groups
+        .parts()
+        .find(|(part, _)| part.is_here() && part.workspace.name == own.name)
+        .map(|(part, group)| of(part, group))
+        .unwrap_or_default();
+    let same = |a: &Part, b: &Part| {
+        a.gid != b.gid
+            && (a.is_here() && b.is_here() || a.machine.is_some() && a.machine == b.machine)
+    };
+    for part in &ours {
+        let Some(other) = joining.iter().find(|other| same(part, other)) else {
+            continue;
+        };
+        if part.is_here() {
+            return Err(second_clone(
+                other,
+                &format!("'{}' can't join it", own.name),
+            ));
+        }
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            format!(
+                "{} is already in this project, which has one workspace on each machine, so {} can't join it; nothing was changed. If the project should hold that one instead, first run `orcnotes workspace unlink --reason '<why>'` in the checkout of the one that shouldn't",
+                part.named(),
+                other.named()
+            ),
+        )
+        .with_details(json!({
+            "workspace": other.workspace.name,
+            "machine": other.machine,
+            "part": part.workspace.name,
+        })));
+    }
+    Ok(())
+}
+
+/// The refusal to link another workspace on this machine beside `part`, its
+/// part of the project already.
+fn second_clone(part: &Part, so: &str) -> Error {
+    Error::new(
+        ErrorCode::InvalidInput,
+        format!(
+            "{}, and a project has one on each machine, so {so}; nothing was changed. {}",
+            taking_part(part),
+            WORK_THERE
+        ),
+    )
+    .with_details(json!({
+        "workspace": part.workspace.name,
+        "machine": part.machine,
+        "repo_root": part.workspace.repo_root,
+    }))
+}
+
+/// What to do in a checkout whose project has a part on this machine.
+pub(crate) const WORK_THERE: &str = "Work there, or in a Git worktree of it, which uses the same workspace; or, if the user wants this checkout's work kept apart, make it a workspace of its own with `orcnotes init`";
+
+/// That `part` is this machine's part of its project, and where it is.
+pub(crate) fn taking_part(part: &Part) -> String {
+    let at = part
+        .workspace
+        .repo_root
+        .as_deref()
+        .map_or(String::new(), |root| format!(", for {root}"));
+    format!(
+        "this machine already takes part in that project with its workspace '{}'{at}",
+        part.workspace.name
+    )
 }
 
 /// The other machine's workspace that `name`, and `machine` when it's

@@ -133,7 +133,7 @@
 							</a>
 							<CopyLink
 								compact
-								label={`Copy link to ${entry.id}`}
+								label={`Copy link to ${entry.id}${machine ? ` on ${machine}` : ''}`}
 								target={{ kind: 'entry', workspace, entry: entry.id }}
 							/>
 						</li>

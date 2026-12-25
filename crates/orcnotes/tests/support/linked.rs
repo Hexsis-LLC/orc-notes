@@ -132,3 +132,9 @@ pub fn machines(env: &Env) -> Vec<String> {
 pub fn names(names: &[&str]) -> Vec<String> {
     names.iter().map(|name| (*name).to_owned()).collect()
 }
+
+/// Damages the database of `env`'s only copy of another machine.
+pub fn break_copy(env: &Env) {
+    let held = orcnotes::holders::Holdings::read(&env.data).unwrap();
+    std::fs::write(held.copies[0].dir.join("orcnotes.db"), "not a database").unwrap();
+}

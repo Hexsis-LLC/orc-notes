@@ -527,6 +527,92 @@ mod given_a_duplicate_with_an_entry_inside_it {
     }
 }
 
+mod given_an_entry_blocked_by_a_duplicate_that_was_merged {
+    use super::*;
+
+    /// The mac's e3, blocked by its e2, which is merged into the PC's.
+    fn setup() -> Shared {
+        let shared = Shared::linked_after(&[MAC], |store, _| write_blocked(store, "e2"));
+        shared.merge(MAC, "e2", "e2");
+        shared
+    }
+
+    /// What blocks e3 on the mac's lane of the map.
+    fn blockers(shared: &Shared) -> Value {
+        let read = commands::map(&shared.state, None, "ws", &ScopeArgs::default()).unwrap();
+        let lanes = rows(&read, "sessions");
+        let mac = lanes
+            .iter()
+            .find(|l| l["machine"]["name"] == "mac")
+            .unwrap();
+        let cards = rows(mac, "entries");
+        let blocked = cards.iter().find(|card| card["id"] == "e3").unwrap();
+        blocked["blocked_by"].clone()
+    }
+
+    #[test]
+    fn when_the_map_is_read_then_it_is_still_blocked() {
+        assert_eq!(blockers(&setup()), json!(["e2"]));
+    }
+
+    #[test]
+    fn when_the_duplicate_is_finished_then_nothing_blocks_it_on_the_map() {
+        let shared = setup();
+        shared.finish(MAC, "e2");
+        assert_eq!(blockers(&shared), json!([]));
+    }
+}
+
+/// Only the mac's part says that it's linked with the PC's.
+mod given_the_copy_that_may_hold_the_link_cannot_be_read {
+    use super::*;
+
+    fn setup() -> Shared {
+        let shared = Shared::apart(&[MAC]);
+        shared.damage(MAC);
+        shared
+    }
+
+    #[test]
+    fn when_a_shared_workspace_is_deleted_then_it_is_refused_naming_the_machine() {
+        let shared = setup();
+        shared.record_shared();
+        let refused = commands::workspace_delete(&shared.state, "ws", "ws").unwrap_err();
+        assert!(
+            refused.code == "DATABASE_BUSY"
+                && refused
+                    .message
+                    .contains("mac's copy here can't be read now"),
+            "{refused:?}"
+        );
+    }
+
+    #[test]
+    fn when_its_delete_is_previewed_then_it_is_refused() {
+        let shared = setup();
+        shared.record_shared();
+        let refused = commands::workspace_delete_preview(&shared.state, None, "ws").unwrap_err();
+        assert_eq!(refused.code, "DATABASE_BUSY");
+    }
+
+    #[test]
+    fn when_a_workspace_that_was_never_shared_is_deleted_then_it_is_gone() {
+        let shared = setup();
+        commands::workspace_delete(&shared.state, "ws", "ws").unwrap();
+        let gone = commands::workspace(&shared.state, None, "ws").unwrap_err();
+        assert_eq!(gone.code, "WORKSPACE_DELETED");
+    }
+}
+
+#[test]
+fn given_a_shared_workspace_on_the_only_machine_when_it_is_deleted_then_it_is_gone() {
+    let shared = Shared::apart(&[]);
+    shared.record_shared();
+    commands::workspace_delete(&shared.state, "ws", "ws").unwrap();
+    let gone = commands::workspace(&shared.state, None, "ws").unwrap_err();
+    assert_eq!(gone.code, "WORKSPACE_DELETED");
+}
+
 mod given_a_linked_machine_whose_copy_cannot_be_read {
     use super::*;
 
@@ -733,6 +819,39 @@ impl Shared {
         .unwrap();
     }
 
+    /// Finishes `machine`'s entry `id`, as its copy shows once it syncs.
+    fn finish(&self, machine: &str, id: &str) {
+        let number = id.trim_start_matches('e');
+        self.copy_of(machine)
+            .execute(
+                "UPDATE entries SET version = version + 1, status_id =
+                    (SELECT st.id FROM statuses st JOIN statuses now ON now.id = entries.status_id
+                      WHERE st.workflow_id = now.workflow_id AND st.status_group = 'done' LIMIT 1)
+                  WHERE number = ?1",
+                [number],
+            )
+            .unwrap();
+    }
+
+    /// Damages the copy of `machine`'s database.
+    fn damage(&self, machine: &str) {
+        let dir = orcnotes::copies::copy_dir(self.dir.path(), machine);
+        std::fs::write(dir.join("orcnotes.db"), "not a database").unwrap();
+    }
+
+    /// Records that the PC's `ws` was shared with the service.
+    fn record_shared(&self) {
+        Store::open(self.dir.path())
+            .unwrap()
+            .connection()
+            .execute(
+                "INSERT INTO sync_state (key, value)
+                 SELECT 'shared:service:' || gid, '1' FROM workspaces WHERE name = 'ws'",
+                [],
+            )
+            .unwrap();
+    }
+
     /// Changes `machine`'s entry `id`, as its copy shows once it syncs.
     fn change(&self, machine: &str, id: &str) {
         let number = id.trim_start_matches('e');
@@ -832,6 +951,23 @@ fn write_entry(store: &mut Store, title: &str, status: &str) {
 
 /// Writes an entry inside `parent`.
 fn write_child(store: &mut Store, parent: &str) {
+    let inside = NewEntry {
+        parent: Some(parent.to_owned()),
+        ..Default::default()
+    };
+    write_more(store, inside);
+}
+
+/// Writes an entry blocked by `blocker`.
+fn write_blocked(store: &mut Store, blocker: &str) {
+    let blocked = NewEntry {
+        blocked_by: vec![blocker.to_owned()],
+        ..Default::default()
+    };
+    write_more(store, blocked);
+}
+
+fn write_more(store: &mut Store, linked: NewEntry) {
     store
         .write(|tx| {
             let ws = workspace::find_by_name(tx, "ws")?;
@@ -840,9 +976,8 @@ fn write_child(store: &mut Store, parent: &str) {
                 title: "A part of it".to_owned(),
                 workflow: "work".to_owned(),
                 status: "todo".to_owned(),
-                parent: Some(parent.to_owned()),
                 next_step: Some(support::next_step()),
-                ..Default::default()
+                ..linked
             };
             entry::add(tx, &ws, &s1, &new)
         })

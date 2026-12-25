@@ -7,7 +7,7 @@
 	import { tabFor, tabs } from '$lib/components/workspace/views';
 	import { setCrumbs } from '$lib/nav/current.svelte';
 	import { workspaceCrumb } from '$lib/nav/lineage';
-	import { nameOf } from '$lib/nav/machine';
+	import { keyFor, nameOf } from '$lib/nav/machine';
 	import ReadOnlyBar from '$lib/components/workspace/ReadOnlyBar.svelte';
 	import { rememberView } from '$lib/prefs/preferences.svelte';
 
@@ -62,6 +62,13 @@
 		if (workspace && (view === 'list' || view === 'map' || view === 'kanban')) {
 			rememberView(workspace, view);
 		}
+	});
+
+	// A shared workspace's view is every part's, so an entry on another machine
+	// leads back to it too.
+	$effect(() => {
+		if (!joined || (tab !== 'list' && tab !== 'map' && tab !== 'kanban')) return;
+		for (const part of detail.value?.parts ?? []) rememberView(keyFor(part), tab);
 	});
 </script>
 

@@ -269,6 +269,159 @@ mod given_the_same_repository_with_work_on_two_machines {
     }
 }
 
+/// The pc's checkout is linked with the mac's, and the pc has a second
+/// clone of the repository.
+mod given_a_second_clone_on_a_machine_that_is_linked {
+    use super::*;
+
+    fn setup() -> (SyncService, Env, Env, std::path::PathBuf) {
+        let service = SyncService::start();
+        let mac = working(&service, "mac", Some(ORIGIN));
+        let pc = working(&service, "pc", Some(ORIGIN));
+        linked(&pc);
+        mac.ok(&["sync", "now"]);
+        let clone = pc.root.path().join("second");
+        std::fs::create_dir_all(clone.join(".git")).unwrap();
+        std::fs::copy(pc.repo.join(".git/config"), clone.join(".git/config")).unwrap();
+        (service, mac, pc, clone)
+    }
+
+    /// The message a refused command gave.
+    fn refused(run: &support::Run) -> String {
+        run.json()["error"]["message"].as_str().unwrap().to_owned()
+    }
+
+    #[test]
+    fn when_a_read_runs_there_then_its_refusal_names_the_first_clone_and_not_the_link() {
+        let (_service, _mac, pc, clone) = setup();
+        let message = refused(&pc.run_with(&clone, &["--json", "entry", "list"], &[]));
+        assert!(
+            message.contains(&*pc.repo.to_string_lossy()) && !message.contains("workspace link"),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn when_it_links_then_it_is_refused_and_no_workspace_is_made() {
+        let (_service, _mac, pc, clone) = setup();
+        let link = "--json workspace link repo --machine mac --reason One.";
+        let run = pc.run_with(&clone, &link.split(' ').collect::<Vec<_>>(), &[]);
+        let made = pc.json(&["workspace", "list"])["data"]["workspaces"]
+            .as_array()
+            .unwrap()
+            .len();
+        assert!(
+            refused(&run).contains("already takes part in that project") && made == 1,
+            "{run:?}"
+        );
+    }
+
+    #[test]
+    fn when_it_is_initialised_then_no_notice_gives_the_link() {
+        let (_service, _mac, pc, clone) = setup();
+        let made = pc.run_with(&clone, &["--json", "init", "--name", "apart"], &[]);
+        let notices = made.json()["notices"].to_string();
+        assert!(!notices.contains("workspace link"), "{notices}");
+    }
+
+    #[test]
+    fn when_the_mac_links_to_its_workspace_then_it_is_refused() {
+        let (_service, mac, pc, clone) = setup();
+        pc.run_with(&clone, &["init", "--name", "apart"], &[]);
+        mac.ok(&["sync", "now"]);
+        let refused = link(&mac, &["apart", "--machine", "pc"], &SAID);
+        assert!(
+            refused["error"]["message"]
+                .to_string()
+                .contains("pc's 'repo' is already in this project"),
+            "{refused}"
+        );
+    }
+
+    #[test]
+    fn when_a_git_worktree_of_the_first_clone_reads_then_it_is_in_the_project() {
+        let (_service, _mac, pc, _clone) = setup();
+        let worktree = pc.root.path().join("worktree");
+        let inside = pc.repo.join(".git/worktrees/worktree");
+        std::fs::create_dir_all(&inside).unwrap();
+        std::fs::create_dir_all(&worktree).unwrap();
+        std::fs::write(inside.join("commondir"), "../..\n").unwrap();
+        std::fs::write(inside.join("HEAD"), "ref: refs/heads/side\n").unwrap();
+        std::fs::write(
+            worktree.join(".git"),
+            format!("gitdir: {}\n", inside.display()),
+        )
+        .unwrap();
+        let shown = pc.run_with(&worktree, &["--json", "workspace", "show"], &[]);
+        let parts = shown.json()["data"]["linked"]["parts"]
+            .as_array()
+            .map(Vec::len);
+        assert_eq!(parts, Some(2), "{shown:?}");
+    }
+}
+
+/// The mac made the link, so only its part says that the two are linked.
+#[cfg(unix)]
+mod given_the_pc_cannot_read_the_copy_of_the_mac_that_linked_them {
+    use super::*;
+
+    fn setup() -> (SyncService, Env, Env) {
+        let service = SyncService::start();
+        let mac = working(&service, "mac", Some(ORIGIN));
+        let pc = working(&service, "pc", Some(ORIGIN));
+        mac.ok(&["sync", "now"]);
+        linked(&mac);
+        pc.ok(&["sync", "now"]);
+        break_copy(&pc);
+        (service, mac, pc)
+    }
+
+    #[test]
+    fn when_a_person_deletes_the_pcs_workspace_then_it_is_refused_naming_the_mac() {
+        let (_service, _mac, pc) = setup();
+        let refused = delete(&pc);
+        assert!(
+            refused.stderr.contains("mac's copy here can't be read now")
+                && pc.run(&["workspace", "show"]).code == 0,
+            "{refused:?}"
+        );
+    }
+}
+
+/// The pc linked them, and the mac unlinked its part and then deleted it.
+#[cfg(unix)]
+mod given_a_linked_workspace_that_was_unlinked_and_deleted_on_its_machine {
+    use super::*;
+
+    fn setup() -> (SyncService, Env, Env) {
+        let service = SyncService::start();
+        let mac = working(&service, "mac", Some(ORIGIN));
+        let pc = working(&service, "pc", Some(ORIGIN));
+        linked(&pc);
+        mac.ok(&["sync", "now"]);
+        mac.ok(&["workspace", "unlink", "--reason", "It moves."]);
+        assert_eq!(delete(&mac).code, 0);
+        mac.ok(&["sync", "now"]);
+        pc.ok(&["sync", "now"]);
+        (service, mac, pc)
+    }
+
+    #[test]
+    fn then_the_other_machines_workspace_is_not_linked() {
+        let (_service, _mac, pc) = setup();
+        let shown = pc.json(&["workspace", "show"]);
+        assert!(shown["data"]["linked"].is_null(), "{shown}");
+    }
+
+    #[test]
+    fn then_the_other_machines_workspace_can_be_renamed() {
+        let (_service, _mac, pc) = setup();
+        pc.write(&["workspace", "rename", "app", "--reason", "Clearer."]);
+        let shown = pc.json(&["workspace", "show"]);
+        assert_eq!(shown["data"]["workspace"]["name"], "app");
+    }
+}
+
 /// The owner's case: the older side, with the work, was made before a
 /// workspace kept its Git remote.
 mod given_a_workspace_that_recorded_no_remote_on_the_mac_and_one_that_did_on_the_pc {
@@ -417,4 +570,16 @@ mod given_workspaces_whose_remotes_differ {
         link(&pc, &["repo"], &SAID);
         assert_eq!(machines(&pc), ["pc", "mac"]);
     }
+}
+
+/// Deletes `env`'s workspace as a person at a terminal does.
+#[cfg(unix)]
+fn delete(env: &Env) -> support::terminal::TerminalRun {
+    support::terminal::run_at_terminal(
+        env,
+        &env.repo,
+        &["workspace", "delete", "repo"],
+        b"repo\n",
+        support::terminal::Stdout::Terminal,
+    )
 }
