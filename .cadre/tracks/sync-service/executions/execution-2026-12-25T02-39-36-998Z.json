@@ -14,7 +14,7 @@
   "executionId": "2026-12-25T02-39-36-998Z",
   "trackId": "sync-service",
   "status": "in_progress",
-  "checkpoint": "T7.1:completed",
+  "checkpoint": "T7.5:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "phase",
@@ -3126,16 +3126,35 @@
         "P5",
         "T7.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "0afe2f6a",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "cargo test -p orcnotes -p orcnotes-core --no-fail-fast passed but for skill_text, which passed with the new skill; linking (26), contract, sharing_off, group rerun; sync server, client and desktop tests, clippy -D warnings, fmt and check-names passed.",
+      "approval": "Approved by the orchestrator under the owner's standing rules, naming digest 64e0ca37e0099176e3c4c0bc47095d727efdfbd87a28e607c2fc401f53a436a9.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "workspace.group carries the whole membership and the Git remote; record_unsent records it whenever it differs from what was last recorded.",
+          "T7.2 and T7.3 share one commit, as the orchestrator asked."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Record T7.3 with the same commit.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/linking.rs",
+            "sha256": "c474700e51853067c495b56c5056705786ac6d1eeed29380f370a95d95e96fa3"
+          },
+          {
+            "path": "crates/orcnotes/src/group.rs",
+            "sha256": "5cae48090ca389365c9695253d3371993f5344712464a6f3884a1d16d13e91a5"
+          }
+        ]
+      }
     },
     "T7.3": {
       "commitGroup": "joined-reads",
@@ -3146,16 +3165,34 @@
         "P5",
         "T7.2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "ea3a0ace",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "The CLI's joined reads were built and tested with T7.2 in 0afe2f6a (crates/orcnotes/tests/joined.rs, 16 passed); this commit finishes them: one copy that opens but can't be read is left out of the groups instead of failing every read. At ea3a0ace crates/orcnotes/tests/group.rs passes (6), and its new test fails with the previous group.rs.",
+      "approval": "Digest 46e268765883d445d71403fdaab31282e819788d1666d706603bb846fffac9f9 approved by the orchestrator under the owner's standing rules.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "A part that can't be read is left out and counted as not here yet; it never fails a joined view."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T7.6 verification with the built CLI, a real service, and a 0.7.0 machine.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/joined.rs",
+            "sha256": "2a31340fb87d6ad8f503b94c62031f192dbee750e83e3ef2c04498175be31fde"
+          },
+          {
+            "path": "crates/orcnotes/src/group.rs",
+            "sha256": "d69c16d765100f38e5d9ff9647fbc360440d6656d9bf81bfc243cab93ea256bc"
+          }
+        ]
+      }
     },
     "T7.4": {
       "commitGroup": "joined-views",
@@ -3166,16 +3203,30 @@
         "P5",
         "T7.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "4c7cb26d041e10b5a34c4186480ed777a190bb7a",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "On the merge of e8d9d18f with linking's group.rs, scripts/test-desktop.sh --test linked (38), other_machines_views (26), workspace_delete (33) and rebuilding_copy (1) passed. The merged efd44195 adds only a Kanban heading fix in the front end and its layout test, which were not run here.",
+      "approval": "Approved by the orchestrator under the owner's standing rules: linking-app is final at efd44195.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "All of the app's joining is in apps/desktop/src-tauri/src/joined.rs."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Hide merged entries in joined.rs in T7.5, and leave out a part whose copy can't be read.",
+        "sources": [
+          {
+            "path": "apps/desktop/src-tauri/src/joined.rs",
+            "sha256": "1d004c775d0ee45b39be06e28db71c39bb2eeb0566aba08c9f502ddcbc18a8af"
+          }
+        ]
+      }
     },
     "T7.5": {
       "commitGroup": "consolidate",
@@ -3187,16 +3238,42 @@
         "T7.3",
         "T7.4"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "90f0bae3",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "On the committed tree 88ad2595: 5921 orcnotes, orcnotes-core, sync client and sync server tests, 510 desktop tests, and clippy with -D warnings passed; crates/orcnotes/tests/consolidate.rs (28) covers stilt-rage and orc-notes by name. 1348 front-end tests passed; the 598 affected by a last wording and fixture-title fix were rerun and passed. svelte-check, eslint, prettier, cargo fmt, check-names and the sharing build passed. The list, Kanban and entry page were looked at in headless screenshots.",
+      "approval": "Digest 46e268765883d445d71403fdaab31282e819788d1666d706603bb846fffac9f9 approved by the orchestrator under the owner's standing rules.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Merge marks live in a part's membership, so merge and unmerge need no operation kind.",
+          "entry.adopt is one operation, all or nothing.",
+          "What a list shows is worked out from every part's marks when it is read; a duplicate changed since and unfinished shows again, and circular merges all show."
+        ],
+        "failedApproaches": [
+          "Building adopt from the existing operations: a machine could receive half an entry, and a whole project would count as hundreds of writes."
+        ],
+        "openQuestions": [],
+        "nextAction": "T7.6 verification with the built CLI, a real service, and a 0.7.0 machine.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/merged.rs",
+            "sha256": "b96b22a4a6d96505d7dffeca986281c472596cbdc9eebd2ced896911119fbf4a"
+          },
+          {
+            "path": "crates/orcnotes/src/consolidate.rs",
+            "sha256": "746edf289fbf6a46d684b1d604a59b3fcac137385abd2b4cc15db779e6089524"
+          },
+          {
+            "path": "crates/orcnotes-core/src/adopt.rs",
+            "sha256": "7aa3dbbe2c6b7c120c8328070000e7e3c10756bb546447350b2a11ee26ddf5ac"
+          }
+        ]
+      }
     },
     "T7.6": {
       "id": "T7.6",
