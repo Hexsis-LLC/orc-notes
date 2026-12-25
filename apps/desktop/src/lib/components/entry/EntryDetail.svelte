@@ -1,14 +1,15 @@
 <!--
 	Entry detail (FR-012): the human note first and the agent's notes behind
 	it (FR-023), and a side panel with the entry's status, workflow, session,
-	links, park and deadline (wake-triggers-deadlines FR-028), attached fog,
-	and times. Opening the human-note reference focuses the note (FR-025).
+	links, park and deadline (wake-triggers-deadlines FR-028), merges in a
+	shared workspace (sync-service FR-065), attached fog, and times. Opening
+	the human-note reference focuses the note (FR-025).
 	Show on map opens the map its card is on, centred on it and highlighted
 	(FR-033).
 -->
 <script lang="ts">
 	import SessionLink from '../SessionLink.svelte';
-	import { api, live } from '$lib/api';
+	import { api, live, type Merge } from '$lib/api';
 	import Deadline from '$lib/format/Deadline.svelte';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
 	import { now } from '$lib/format/clock.svelte';
@@ -17,6 +18,7 @@
 	import { chainTo, entryLineage, workspaceCrumb, type Link } from '$lib/nav/lineage';
 	import { lastView } from '$lib/prefs/preferences.svelte';
 	import { mapPlaceHref } from '$lib/nav/map-place';
+	import { itemKey } from '$lib/nav/machine';
 	import { placeKey } from '$lib/nav/places';
 	import Icon from '../Icon.svelte';
 	import { glyphFor, groupLabels } from '../entries/state';
@@ -45,9 +47,11 @@
 				api.history(ws, id),
 				api.entries(ws, { all: true })
 			]);
-			const titles = Object.fromEntries(all.entries.map((e) => [e.id, e.title]));
+			// Its own machine's: a shared workspace's list holds every machine's (sync-service FR-064).
+			const own = all.entries.filter((e) => itemKey(ws, e) === ws);
+			const titles = Object.fromEntries(own.map((e) => [e.id, e.title]));
 			// Every entry's parent, for the lineage up from this one.
-			const links: Record<string, Link> = Object.fromEntries(all.entries.map((e) => [e.id, e]));
+			const links: Record<string, Link> = Object.fromEntries(own.map((e) => [e.id, e]));
 			links[detail.entry.id] = detail.entry;
 			const wrote = [...history.versions].reverse().find((v) => v.changed.includes('human_note'));
 			return {
@@ -75,7 +79,9 @@
 	});
 
 	let harness = $derived(
-		context?.value?.sessions.find((s) => s.name === data.value?.entry.session)?.harness ?? null
+		context?.value?.sessions.find(
+			(s) => s.name === data.value?.entry.session && itemKey(workspace, s) === workspace
+		)?.harness ?? null
 	);
 </script>
 
@@ -143,24 +149,27 @@
 						<dt>Session</dt>
 						<dd><SessionLink {workspace} session={e.session} /></dd>
 					</div>
-					<div class="kv">
-						<dt>Part of</dt>
-						<dd>
-							{#if e.parent}
-								<EntryRef {workspace} id={e.parent} title={data.value.titles[e.parent]} />
-							{:else}<span class="none">None</span>{/if}
-						</dd>
-					</div>
 					{#snippet refs(label: string, ids: string[])}
 						<div class="kv">
 							<dt>{label}</dt>
 							<dd class="list">
 								{#each ids as id (id)}
-									<EntryRef {workspace} {id} title={data.value?.titles[id]} />
+									<!-- A link to a merged entry leads to the one that's kept. -->
+									{@const kept = data.value?.kept?.[id]}
+									{#if kept}
+										<EntryRef
+											workspace={itemKey(workspace, kept)}
+											id={kept.entry}
+											title={kept.title}
+										/>
+									{:else}
+										<EntryRef {workspace} {id} title={data.value?.titles[id]} />
+									{/if}
 								{:else}<span class="none">None</span>{/each}
 							</dd>
 						</div>
 					{/snippet}
+					{@render refs('Part of', e.parent ? [e.parent] : [])}
 					{@render refs(
 						'Children',
 						data.value.children.map((c) => c.id)
@@ -171,6 +180,30 @@
 						data.value.blocks.map((b) => b.id)
 					)}
 					{@render refs('Related to', e.related_to)}
+					{#snippet merges(label: string, merged: Merge[])}
+						<div class="kv">
+							<dt>{label}</dt>
+							<dd class="list">
+								{#each merged as one (one.reference)}
+									<div class="merge">
+										<EntryRef
+											workspace={itemKey(workspace, one)}
+											id={one.entry}
+											title={one.title}
+										/>
+										<span class="why">
+											On {one.machine?.name ?? 'this machine'}: {one.reason}
+											{#if one.changed_since}
+												Changed since, so it's listed again.
+											{/if}
+										</span>
+									</div>
+								{/each}
+							</dd>
+						</div>
+					{/snippet}
+					{#if e.merged}{@render merges('Merged here', e.merged)}{/if}
+					{#if e.merged_into}{@render merges('Merged into', [e.merged_into])}{/if}
 					<!-- An unfinished entry's park and any entry's deadline, read-only
 					     (wake-triggers-deadlines FR-028). -->
 					{#if parkedNow(e.parked ?? false, e.revisit_at, now()) && e.status_group !== 'done'}
@@ -335,6 +368,14 @@
 		flex-direction: column;
 		align-items: stretch;
 		gap: var(--space-1);
+	}
+	.merge {
+		min-width: 0;
+	}
+	.why {
+		overflow-wrap: anywhere;
+		font: var(--type-meta);
+		color: var(--text-3);
 	}
 	.sub {
 		margin-left: 2px;

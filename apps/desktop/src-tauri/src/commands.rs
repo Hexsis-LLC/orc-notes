@@ -11,6 +11,7 @@
 //! `ipc.rs` wraps each as a Tauri command.
 
 use crate::error::{CommandError, CommandResult};
+use crate::joined::{self, Before};
 use crate::state::AppState;
 use crate::updater::{CheckEvent, Checking};
 use crate::versions;
@@ -245,7 +246,10 @@ pub fn workspaces(state: &AppState) -> CommandResult {
         let Ok(mut store) = copy.open() else {
             continue;
         };
-        let mut theirs = store.read(|tx| cards_of(tx, &held, &holder))?;
+        // One bad copy leaves out its own cards, never the whole list.
+        let Ok(mut theirs) = store.read(|tx| cards_of(tx, &held, &holder)) else {
+            continue;
+        };
         let home = others
             .iter()
             .find(|database| database.machine.id.as_deref() == Some(copy.machine.id.as_str()));
@@ -267,6 +271,8 @@ pub fn workspaces(state: &AppState) -> CommandResult {
         }
         cards.extend(theirs);
     }
+    // One card for a shared workspace, not one for each machine (FR-064).
+    joined::cards(&mut cards, &orcnotes::group::Groups::read(&held)?)?;
     let last = |card: &Value| card["last_activity_at"].as_str().map(str::to_owned);
     cards.sort_by(|a, b| match (last(a), last(b)) {
         (Some(x), Some(y)) => y.cmp(&x),
@@ -407,13 +413,11 @@ fn other_databases(
 pub fn waiting_on_you(state: &AppState) -> CommandResult {
     let held = orcnotes::holders::Holdings::read(state.dir())?;
     let mut groups = Vec::new();
-    let mut total = 0;
     let here = state.read(overview::waiting_on_you)?;
     let mut add = |waiting: overview::Waiting,
                    machine: Option<orcnotes::holders::Machine>,
                    read_only: bool|
      -> CommandResult<()> {
-        total += waiting.total;
         for group in waiting.workspaces {
             let mut row = serde_json::to_value(&group)?;
             row["machine"] = json!(machine);
@@ -430,14 +434,35 @@ pub fn waiting_on_you(state: &AppState) -> CommandResult {
         let Ok(mut store) = copy.open() else {
             continue;
         };
-        let theirs = store.read(overview::waiting_on_you)?;
+        let Ok(theirs) = store.read(overview::waiting_on_you) else {
+            continue;
+        };
         add(theirs, Some(copy.machine.clone()), true)?;
     }
+    // One group for a shared workspace, not one for each machine (FR-064).
+    joined::waiting(&mut groups, &orcnotes::group::Groups::read(&held)?)?;
+    let total: usize = groups
+        .iter()
+        .filter_map(|group| group["entries"].as_array().map(Vec::len))
+        .sum();
     Ok(json!({ "total": total, "workspaces": groups }))
 }
 
-/// A workspace with its sessions, open and closed, and its workflows.
+/// A workspace's sessions, open and closed, and its workflows.
+fn workspace_in(tx: &Connection, found: &Workspace) -> orcnotes_core::Result<Value> {
+    Ok(json!({
+        "sessions": session::list(tx, found, true)?,
+        "workflows": workflow_reference(tx, found)?,
+    }))
+}
+
+/// A workspace with its sessions, open and closed, and its workflows; for a
+/// linked one, every part's, with each part's machine and age.
 pub fn workspace(state: &AppState, machine: Option<&str>, name: &str) -> CommandResult {
+    if let Some(group) = joined::group_of(state, machine, name)? {
+        let parts = joined::each(&group, |tx, part| workspace_in(tx, &part.workspace))?;
+        return Ok(joined::workspace(&group, parts));
+    }
     // Its reference names the owning machine when FR-027 says it should
     // (review round 2, N4).
     let held = orcnotes::holders::Holdings::read(state.dir())?;
@@ -451,12 +476,10 @@ pub fn workspace(state: &AppState, machine: Option<&str>, name: &str) -> Command
         let reference = Reference::new(&found.name, Target::Workspace)
             .on(qualifier)
             .to_string();
-        Ok(json!({
-            "sessions": session::list(tx, &found, true)?,
-            "workflows": workflow_reference(tx, &found)?,
-            "reference": reference,
-            "workspace": found,
-        }))
+        let mut detail = workspace_in(tx, &found)?;
+        detail["reference"] = json!(reference);
+        detail["workspace"] = json!(found);
+        Ok(detail)
     })
 }
 
@@ -484,28 +507,42 @@ fn with_rollup(entry: &mut Value, rollups: &BTreeMap<String, Rollup>) {
     }
 }
 
-/// The entries the filters match, each with its roll-up, and the
-/// workspace's fog items (of the filtered session, when there is one).
+/// The entries of one workspace that the filters match, each with its
+/// roll-up, and its fog items (of the filtered session, when there is one).
+fn entries_in(
+    tx: &Connection,
+    found: &Workspace,
+    filter: &FilterArgs,
+) -> orcnotes_core::Result<Value> {
+    let rollups = rollup::rollups(tx, found)?;
+    let mut listed = serde_json::to_value(entry::list(tx, found, &filter.list())?)
+        .map_err(orcnotes_core::Error::from)?;
+    for item in listed.as_array_mut().into_iter().flatten() {
+        with_rollup(item, &rollups);
+    }
+    let fog: Vec<FogView> = overview::fog_items(tx, found)?
+        .into_iter()
+        .filter(|item| filter.session.as_ref().is_none_or(|s| &item.session == s))
+        .collect();
+    Ok(json!({ "entries": listed, "fog": fog }))
+}
+
+/// The entries the filters match, each with its roll-up, and the fog items;
+/// for a shared workspace, every part's in one list, but for a session's or
+/// a parent's, which are one machine's.
 pub fn entries(
     state: &AppState,
     machine: Option<&str>,
     name: &str,
     filter: &FilterArgs,
 ) -> CommandResult {
-    state.read_on(machine, |tx| {
-        let found = find(tx, name)?;
-        let rollups = rollup::rollups(tx, &found)?;
-        let mut listed = serde_json::to_value(entry::list(tx, &found, &filter.list())?)
-            .map_err(orcnotes_core::Error::from)?;
-        for item in listed.as_array_mut().into_iter().flatten() {
-            with_rollup(item, &rollups);
-        }
-        let fog: Vec<FogView> = overview::fog_items(tx, &found)?
-            .into_iter()
-            .filter(|item| filter.session.as_ref().is_none_or(|s| &item.session == s))
-            .collect();
-        Ok(json!({ "entries": listed, "fog": fog }))
-    })
+    if let Some(group) = joined::group_of(state, machine, name)? {
+        let merges = group.merges()?;
+        let shown = joined::shown(group, machine, name, joined::whole(filter));
+        let parts = joined::each(&shown, |tx, part| entries_in(tx, &part.workspace, filter))?;
+        return Ok(joined::entries(&merges, parts));
+    }
+    state.read_on(machine, |tx| entries_in(tx, &find(tx, name)?, filter))
 }
 
 /// Replaces each fog item in a map's JSON with the whole item, so the front
@@ -532,40 +569,77 @@ fn fill_fog(node: &mut Value, fog: &HashMap<String, FogView>, rollups: &BTreeMap
     }
 }
 
-/// The map of the workspace, a session, or an entry (FR-006).
+/// The map of one workspace, or of a session or an entry in it, each fog
+/// item whole.
+fn map_in(tx: &Connection, found: &Workspace, scope: &ScopeArgs) -> orcnotes_core::Result<Value> {
+    let scope = match (&scope.entry, &scope.session) {
+        (Some(entry), _) => MapScope::Entry(entry),
+        (None, Some(session)) => MapScope::Session(session),
+        (None, None) => MapScope::Workspace,
+    };
+    let built = map::map(tx, found, scope)?;
+    let fog = fog_by_id(tx, found)?;
+    let rollups = rollup::rollups(tx, found)?;
+    let mut json = serde_json::to_value(built).map_err(orcnotes_core::Error::from)?;
+    if let Some(sessions) = json.get_mut("sessions").and_then(Value::as_array_mut) {
+        for session in sessions {
+            fill_fog(session, &fog, &rollups);
+        }
+    }
+    if let Some(node) = json.get_mut("entry").filter(|node| !node.is_null()) {
+        fill_fog(node, &fog, &rollups);
+    }
+    Ok(json)
+}
+
+/// What the marks of `group` come to, and its part that is the workspace
+/// `name` on `machine`; `None` for a workspace that isn't linked.
+fn merges_in<'a>(
+    group: Option<&'a orcnotes::group::Group>,
+    machine: Option<&str>,
+    name: &str,
+) -> CommandResult<Option<(orcnotes::merged::Merges, &'a orcnotes::group::Part)>> {
+    let Some(group) = group else {
+        return Ok(None);
+    };
+    let part = group
+        .parts
+        .iter()
+        .find(|part| joined::is(part, machine, name));
+    Ok(match part {
+        Some(part) => Some((group.merges()?, part)),
+        None => None,
+    })
+}
+
+/// The map of the workspace, a session, or an entry (FR-006); a linked
+/// workspace's holds every part's sessions.
 pub fn map(
     state: &AppState,
     machine: Option<&str>,
     name: &str,
     scope: &ScopeArgs,
 ) -> CommandResult {
-    state.read_on(machine, |tx| {
-        let found = find(tx, name)?;
-        let scope = match (&scope.entry, &scope.session) {
-            (Some(entry), _) => MapScope::Entry(entry),
-            (None, Some(session)) => MapScope::Session(session),
-            (None, None) => MapScope::Workspace,
-        };
-        let built = map::map(tx, &found, scope)?;
-        let fog = fog_by_id(tx, &found)?;
-        let rollups = rollup::rollups(tx, &found)?;
-        let mut json = serde_json::to_value(built).map_err(orcnotes_core::Error::from)?;
-        if let Some(sessions) = json.get_mut("sessions").and_then(Value::as_array_mut) {
-            for session in sessions {
-                fill_fog(session, &fog, &rollups);
-            }
-        }
-        if let Some(node) = json.get_mut("entry").filter(|node| !node.is_null()) {
-            fill_fog(node, &fog, &rollups);
-        }
-        Ok(json)
-    })
+    let group = joined::group_of(state, machine, name)?;
+    if let Some(group) = &group
+        && scope.session.is_none()
+        && scope.entry.is_none()
+    {
+        let parts = joined::each(group, |tx, part| map_in(tx, &part.workspace, scope))?;
+        return Ok(joined::map(&group.merges()?, parts));
+    }
+    let mut built = state.read_on(machine, |tx| map_in(tx, &find(tx, name)?, scope))?;
+    if let Some((merges, part)) = merges_in(group.as_ref(), machine, name)? {
+        joined::leave_out_of_map(&merges, part, &mut built);
+    }
+    Ok(built)
 }
 
 /// An entry with its children, the entries it blocks, its fog, and which of
-/// its links point at deleted entries (FR-012).
+/// its links point at deleted entries (FR-012); in a linked workspace, also
+/// what was merged into it and what it was merged into (sync-service FR-065).
 pub fn entry(state: &AppState, machine: Option<&str>, name: &str, id: &str) -> CommandResult {
-    state.read_on(machine, |tx| {
+    let mut detail = state.read_on(machine, |tx| {
         let found = find(tx, name)?;
         let shown = entry::get(tx, &found, id)?;
         let children = entry::list(
@@ -608,7 +682,12 @@ pub fn entry(state: &AppState, machine: Option<&str>, name: &str, id: &str) -> C
             "fog": fog,
             "deleted_links": deleted_links,
         }))
-    })
+    })?;
+    let group = joined::group_of(state, machine, name)?;
+    if let Some((merges, part)) = merges_in(group.as_ref(), machine, name)? {
+        joined::entry(&merges, part, &mut detail);
+    }
+    Ok(detail)
 }
 
 /// An entry's human note now, or as of a version (FR-024).
@@ -665,14 +744,30 @@ pub fn compare(
     })
 }
 
-/// A page of the workspace's activity feed (FR-011).
+/// A page of the workspace's activity feed (FR-011); for a linked one,
+/// every part's, or the one a session is in.
 pub fn activity(
     state: &AppState,
     machine: Option<&str>,
     name: &str,
     session: Option<&str>,
-    before: Option<i64>,
+    before: Option<&Before>,
 ) -> CommandResult {
+    if let Some(group) = joined::group_of(state, machine, name)? {
+        let shown = joined::shown(group, machine, name, session.is_none());
+        let parts = joined::each(&shown, |tx, part| {
+            let before = before.and_then(|before| before.of(&part.gid));
+            let page = overview::activity(tx, &part.workspace, session, before)?;
+            Ok(serde_json::to_value(page)?)
+        })?;
+        return Ok(joined::activity(parts, before));
+    }
+    let before = match before {
+        Some(Before::Version(version)) => Some(*version),
+        // A joined feed's, from before the workspace was unlinked: it starts
+        // again from the newest.
+        _ => None,
+    };
     value(state.read_on(machine, |tx| {
         overview::activity(tx, &find(tx, name)?, session, before)
     })?)
@@ -867,6 +962,11 @@ pub fn build_reference(
         Target::Instruction(id) if built.workspace.is_empty() => {
             held.instruction_qualifier(&holder, id)?
         }
+        _ if let Some(group) =
+            orcnotes::group::Groups::read(&held)?.of(&holder, &built.workspace) =>
+        {
+            joined::machine_name(group, machine, &built.workspace)
+        }
         _ => held.qualifier(&holder, &built.workspace)?,
     };
     let built = built.on(qualifier);
@@ -898,7 +998,28 @@ pub fn resolve_reference(state: &AppState, text: &str) -> CommandResult {
     // The one resolver the CLI shares finds it here or in another machine's
     // read-only copy (sync-service FR-027, ADR 0009).
     let held = orcnotes::holders::Holdings::read(state.dir())?;
-    let located = held.resolve(&parsed)?;
+    let mut located = held.resolve(&parsed)?;
+    // A shared workspace opens as one, whichever machine's part the reference
+    // names, but for a session's, a parent's, or an entry's view, which is
+    // that machine's (FR-064).
+    let groups = orcnotes::group::Groups::read(&held)?;
+    let group = match &parsed.target {
+        Target::Workspace => groups.of(&located.holder, &parsed.workspace),
+        Target::View(filter) if filter.session.is_none() && filter.parent.is_none() => {
+            groups.of(&located.holder, &parsed.workspace)
+        }
+        _ => None,
+    };
+    if let Some(group) = group {
+        joined::leave_out_parts(&mut located.elsewhere, group, &parsed.workspace);
+        let route = group_route(group, &parsed.target)?;
+        let notice = located.notice(&parsed);
+        return Ok(json!({
+            "route": route,
+            "elsewhere": elsewhere(&parsed, &located, notice.is_some()),
+            "notice": notice,
+        }));
+    }
     let notice = located.notice(&parsed);
     let (machine, prefix) = match &located.holder {
         orcnotes::holders::Holder::Here => (None, String::new()),
@@ -958,40 +1079,73 @@ pub fn resolve_reference(state: &AppState, text: &str) -> CommandResult {
                 format!("{base}/entry/{}/compare/{from}..{to}", shown.entry)
             }
             Target::View(filter) => {
-                let list = ListFilter {
-                    session: filter.session.clone(),
-                    workflow: filter.workflow.clone(),
-                    status: filter.status.clone(),
-                    group: filter.group,
-                    needs_human: filter.needs_human,
-                    parent: filter.parent.clone(),
-                    text: filter.text.clone(),
-                    all: filter.all,
-                    deleted: filter.deleted,
-                };
-                entry::validate_filter(tx, &found, &list)?;
+                entry::validate_filter(tx, &found, &list_filter(filter))?;
                 format!("{base}/list{}", view_search(&found.name, filter.clone()))
             }
             Target::Instruction(_) => unreachable!("resolved above"),
         })
     })?;
-    // Each other machine that holds the same name, with the reference that
-    // opens its own, for the notice's action (FR-030).
-    let elsewhere: Vec<Value> = if notice.is_some() {
-        located
-            .elsewhere
-            .iter()
-            .map(|copy| {
-                json!({
-                    "machine": copy.machine,
-                    "reference": parsed.clone().on(Some(&copy.machine.name)).to_string(),
-                })
-            })
-            .collect()
-    } else {
-        Vec::new()
-    };
+    let elsewhere = elsewhere(&parsed, &located, notice.is_some());
     Ok(json!({ "route": route, "notice": notice, "elsewhere": elsewhere }))
+}
+
+/// Each other machine that holds the same name, with the reference that
+/// opens its own, for the notice's action (FR-030).
+fn elsewhere(
+    parsed: &Reference,
+    located: &orcnotes::holders::Located,
+    noticed: bool,
+) -> Vec<Value> {
+    if !noticed {
+        return Vec::new();
+    }
+    located
+        .elsewhere
+        .iter()
+        .map(|copy| {
+            json!({
+                "machine": copy.machine,
+                "reference": parsed.clone().on(Some(&copy.machine.name)).to_string(),
+            })
+        })
+        .collect()
+}
+
+/// A view reference's filters, as the core lists by them.
+fn list_filter(filter: &ViewFilter) -> ListFilter {
+    ListFilter {
+        session: filter.session.clone(),
+        workflow: filter.workflow.clone(),
+        status: filter.status.clone(),
+        group: filter.group,
+        needs_human: filter.needs_human,
+        parent: filter.parent.clone(),
+        text: filter.text.clone(),
+        all: filter.all,
+        deleted: filter.deleted,
+    }
+}
+
+/// The route of a shared workspace's joined view, `target`: its first part's,
+/// this machine's when it has one, once some part has what the view's
+/// filters name.
+fn group_route(group: &orcnotes::group::Group, target: &Target) -> CommandResult<String> {
+    let first = &group.parts[0];
+    let prefix = first
+        .copy()
+        .map(|copy| format!("/m/{}", copy.machine.id))
+        .unwrap_or_default();
+    let base = format!("{prefix}/w/{}", first.workspace.name);
+    let Target::View(filter) = target else {
+        return Ok(base);
+    };
+    joined::each(group, |tx, part| {
+        entry::validate_filter(tx, &part.workspace, &list_filter(filter))
+    })?;
+    Ok(format!(
+        "{base}/list{}",
+        view_search(&first.workspace.name, filter.clone())
+    ))
 }
 
 /// The app's, the CLI's, and the skill's versions, and the About details
@@ -1604,12 +1758,15 @@ fn writable(
 /// this machine is on none, and the other machines it's erased on, which
 /// Settings › Workspaces shows; null for a workspace never shared. With
 /// `machine`, it counts another machine's workspace from that machine's
-/// read-only copy, for its row, which this machine never deletes.
+/// read-only copy, for its row, which this machine never deletes. A linked
+/// workspace is refused with `WORKSPACE_LINKED`, on any machine
+/// (sync-service FR-064).
 pub fn workspace_delete_preview(
     state: &AppState,
     machine: Option<&str>,
     workspace: &str,
 ) -> CommandResult {
+    joined::refuse_delete(state, machine, workspace)?;
     if let Some(machine) = machine {
         let preview = state.read_on(Some(machine), |tx| {
             orcnotes_core::deletion::preview(tx, workspace)
@@ -1655,6 +1812,9 @@ pub fn workspace_delete(state: &AppState, workspace: &str, confirm: &str) -> Com
             format!("no workspace is named '{workspace}'"),
         )));
     }
+    // A person unlinks a shared workspace before deleting it, so nobody takes
+    // one part's delete for the whole group's (sync-service FR-064).
+    joined::refuse_delete(state, None, workspace)?;
     let files = orcnotes_core::sync::settings::Files::in_dir(state.dir());
     let mut store = orcnotes_core::Store::open(state.dir())?;
     store.set_writer(orcnotes_core::sync::settings::writer(&files)?);

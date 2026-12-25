@@ -5,7 +5,8 @@
 	workspace names its machine, counted from its copy, and its Delete…,
 	named with that machine, is disabled with FR-013's reason; one the delete
 	would refuse here says why, in the CLI's words, before anyone types its
-	name. One already deleted is going, and shows nothing.
+	name. A shared workspace's one row says to unlink it first (sync-service
+	FR-064). One already deleted is going, and shows nothing.
 -->
 <script lang="ts">
 	import {
@@ -42,7 +43,9 @@
 			throw reason;
 		})
 	);
-	let elsewhere = $derived(card.read_only ? (card.machine?.name ?? 'another machine') : null);
+	let elsewhere = $derived(
+		card.read_only && !card.parts ? (card.machine?.name ?? 'another machine') : null
+	);
 	let refusal = $derived(
 		elsewhere === null && preview.error ? ApiError.from(preview.error).message : null
 	);

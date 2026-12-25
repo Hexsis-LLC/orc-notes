@@ -1048,6 +1048,21 @@ fn replay_with(
         });
         return (store, result);
     }
+    if let Operation::WorkspaceGroup(body) = operation {
+        // What another machine's part is linked to, kept in its copy through
+        // no command (sync-service FR-054).
+        let result = store.write_unscoped(|tx| {
+            scope::replay(
+                envelope.op.clone(),
+                envelope.written_at.clone(),
+                applied_at.to_owned(),
+                Some(writer),
+                Recorded::default(),
+                || orcnotes_core::sync::group::apply(tx, &body.args),
+            )
+        });
+        return (store, result);
+    }
     if let Operation::MachineSnapshot(body) = operation {
         // Another machine's own instructions and policies are kept as it
         // sent them, labelled with it, never applied here.

@@ -291,7 +291,7 @@ impl Holdings {
     /// Whether the sync service lists the machine with global ID `id`, as
     /// this machine last heard; every machine counts when it has heard no
     /// list.
-    fn listed(&self, id: &str) -> bool {
+    pub(crate) fn listed(&self, id: &str) -> bool {
         self.known.is_empty()
             || self.this.as_ref().is_some_and(|this| this.id == id)
             || self.known.iter().any(|machine| machine.id == id)

@@ -7,6 +7,7 @@
 	(FR-009). In a narrow window the same cards show as a list.
 -->
 <script lang="ts">
+	import type { Marks } from '$lib/api';
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import type { Attachment } from 'svelte/attachments';
 	import { resolve } from '$lib/nav/route';
@@ -14,6 +15,8 @@
 	import { followModality, modality } from '$lib/nav/modality.svelte';
 	import { rememberCamera, rememberedCamera } from '$lib/prefs/preferences.svelte';
 	import Icon from '../Icon.svelte';
+	import { itemKey, onMachine } from '$lib/nav/machine';
+	import MachineMark from '../MachineMark.svelte';
 	import SessionLink from '../SessionLink.svelte';
 	import StatusGlyph from '../StatusGlyph.svelte';
 	import {
@@ -32,7 +35,14 @@
 		type Rect
 	} from './camera';
 	import MapCardView from './MapCard.svelte';
-	import { chainOf, geometry, stateLabels, type FogCard, type MapLayout } from './layout';
+	import {
+		chainOf,
+		geometry,
+		stateLabels,
+		type FogCard,
+		type MapCard,
+		type MapLayout
+	} from './layout';
 	import KeyToggle from './KeyToggle.svelte';
 	import ZoomControl from './ZoomControl.svelte';
 
@@ -47,7 +57,7 @@
 		layout: MapLayout;
 		workspace: string;
 		label: string;
-		/** The entries that match the filters, or null when nothing is filtered. */
+		/** The keys of the entries that match the filters, or null when nothing is filtered. */
 		matches?: Set<string> | null;
 		/** The key this map's pan and zoom are remembered by, or null to forget them. */
 		view?: string | null;
@@ -406,7 +416,17 @@
 	 * moved to another session.
 	 */
 	function named(fog: FogCard): string | null {
-		return fog.beside ?? fog.item.entry;
+		return fog.beside ? layout.cards[fog.beside].id : fog.item.entry;
+	}
+
+	/** What a card waits for, by the IDs its own machine gives them. */
+	function blockers(card: MapCard): string {
+		return [...card.blockedBy.map((key) => layout.cards[key].id), ...card.outside].join(', ');
+	}
+
+	/** Whose a narrow row is, in the words of MachineMark. */
+	function whose(marks: Marks): string {
+		return marks.read_only && marks.machine ? ` · on ${marks.machine.name}, read-only` : '';
 	}
 
 	let tethered = $derived(layout.lanes.flatMap((lane) => lane.fog.filter((f) => f.beside)));
@@ -421,33 +441,42 @@
 <div class={['frame', { narrow }]} bind:clientWidth={width} bind:clientHeight={height}>
 	{#if narrow}
 		<div class="list" role="region" aria-label={label}>
-			{#each layout.lanes as lane, i (lane.session ?? i)}
-				<section aria-label={lane.session ? `Session ${lane.session}` : undefined}>
+			{#each layout.lanes as lane (lane.key)}
+				<section
+					aria-label={lane.session ? `Session ${lane.session}${onMachine(lane.whose)}` : undefined}
+				>
 					{#if lane.session}<h2 class="lane-head">
-							<SessionLink {workspace} session={lane.session} />
+							<SessionLink workspace={itemKey(workspace, lane.whose)} session={lane.session} />
+							<MachineMark item={lane.whose} />
 						</h2>{/if}
 					<ol>
-						{#each lane.cards as card (card.id)}
-							<li class={[card.state, { dimmed: matches && !matches.has(card.id) }]}>
+						{#each lane.cards as card (card.key)}
+							<li class={[card.state, { dimmed: matches && !matches.has(card.key) }]}>
 								<span class="id">{card.id}</span>
 								<StatusGlyph state={card.state} />
 								<a
 									href={card.drills
-										? resolve('/w/[workspace]/map/entry/[entry]', { workspace, entry: card.id })
-										: resolve('/w/[workspace]/entry/[entry]', { workspace, entry: card.id })}
+										? resolve('/w/[workspace]/map/entry/[entry]', {
+												workspace: itemKey(workspace, card.whose),
+												entry: card.id
+											})
+										: resolve('/w/[workspace]/entry/[entry]', {
+												workspace: itemKey(workspace, card.whose),
+												entry: card.id
+											})}
 								>
 									{card.title}
 								</a>
 								<span class="meta">
 									{stateLabels[card.state]}{card.blockedBy.length || card.outside.length
-										? ` · after ${[...card.blockedBy, ...card.outside].join(', ')}`
+										? ` · after ${blockers(card)}`
 										: ''}{card.children
 										? ` · ${card.children} ${card.children === 1 ? 'child' : 'children'}`
-										: ''}{card.fog ? ` · ${card.fog} fog` : ''}
+										: ''}{card.fog ? ` · ${card.fog} fog` : ''}{whose(card.whose)}
 								</span>
 							</li>
 						{/each}
-						{#each lane.fog as fog (fog.item.id)}
+						{#each lane.fog as fog (fog.key)}
 							<li class={['fog', { dismissed: fog.dismissed }]}>
 								<span class="id">{fog.item.id}</span>
 								<Icon name="fog" />
@@ -455,7 +484,7 @@
 								<span class="meta">
 									{fog.dismissed
 										? `Dismissed: ${fog.item.reason ?? 'no reason given'}`
-										: 'Fog'}{named(fog) ? ` · on ${named(fog)}` : ''}
+										: 'Fog'}{named(fog) ? ` · on ${named(fog)}` : ''}{whose(fog.whose)}
 								</span>
 							</li>
 						{/each}
@@ -526,29 +555,30 @@
 							marker-end="url(#map-head)"
 						/>
 					{/each}
-					{#each tethered as fog (fog.item.id)}
+					{#each tethered as fog (fog.key)}
 						<path class="tether" d={tether(fog)} />
 					{/each}
 				</svg>
 
-				{#each layout.lanes as lane, i (lane.session ?? i)}
+				{#each layout.lanes as lane (lane.key)}
 					{#if lane.session}
 						<h2 class="lane-label" style:top="{lane.y + pad.y}px">
-							<SessionLink {workspace} session={lane.session} />
+							<SessionLink workspace={itemKey(workspace, lane.whose)} session={lane.session} />
+							<MachineMark item={lane.whose} />
 						</h2>
 					{/if}
-					{#each lane.cards as card (card.id)}
+					{#each lane.cards as card (card.key)}
 						<MapCardView
 							card={{ ...card, x: card.x + pad.x, y: card.y + pad.y }}
 							{workspace}
-							lit={chain?.has(card.id) ?? false}
-							faded={chain !== null && !chain.has(card.id)}
-							dimmed={matches !== null && !matches.has(card.id)}
+							lit={chain?.has(card.key) ?? false}
+							faded={chain !== null && !chain.has(card.key)}
+							dimmed={matches !== null && !matches.has(card.key)}
 							onactivate={activate}
 							ondeactivate={deactivate}
 						/>
 					{/each}
-					{#each lane.fog as fog (fog.item.id)}
+					{#each lane.fog as fog (fog.key)}
 						<div
 							class={['fog-card', { dismissed: fog.dismissed }]}
 							style:left="{fog.x + pad.x}px"
@@ -559,6 +589,7 @@
 							<span class="top">
 								<Icon name="fog" />
 								<span>{fog.dismissed ? 'Dismissed fog' : 'Fog'}</span>
+								<MachineMark item={fog.whose} />
 								<span class="on">{named(fog) ? `on ${named(fog)}` : fog.item.id}</span>
 							</span>
 							<span class="text">{fog.item.title}</span>
@@ -698,6 +729,7 @@
 		height: 24px;
 		display: flex;
 		align-items: center;
+		gap: var(--space-2);
 		border-bottom: 1px solid var(--line);
 		font: 600 12px/16px var(--font-ui);
 		color: var(--text-2);
@@ -723,6 +755,7 @@
 		color: var(--text-3);
 	}
 	.on {
+		flex: none;
 		margin-left: auto;
 		font-family: var(--font-mono);
 		color: var(--text-3);
@@ -755,6 +788,9 @@
 		background: var(--bg);
 	}
 	.lane-head {
+		display: flex;
+		align-items: center;
+		gap: var(--space-2);
 		margin: var(--space-3) 0 0;
 		padding: 0 var(--gutter);
 		font: 600 12px/24px var(--font-ui);

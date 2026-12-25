@@ -2591,6 +2591,7 @@ pub fn share_all_abandoning(
             }
         }
         crate::sync::locate::record_unlocated(tx)?;
+        crate::sync::group::record_unsent(tx)?;
         let mut due = Vec::new();
         let all_due = if crate::sync::SHARING {
             crate::sync::switch::all_due(tx)?
@@ -2816,11 +2817,15 @@ fn record_share(
     }
     // One operation per workspace, each with its own ID.
     crate::sync::outbox::record_with_op(tx, Some(gid.to_owned()), operation, op)?;
-    // Its location follows its snapshot, which replaces the copy's
-    // workspace without one (workspace-locations FR-003).
+    // Its location and its links follow its snapshot, which replaces the
+    // copy's workspace without them (workspace-locations FR-003,
+    // sync-service FR-054).
     tx.execute(
-        "DELETE FROM sync_state WHERE key = ?1",
-        [crate::sync::locate::located_key(gid)],
+        "DELETE FROM sync_state WHERE key IN (?1, ?2)",
+        [
+            crate::sync::locate::located_key(gid),
+            crate::sync::group::sent_key(gid),
+        ],
     )?;
     Ok(())
 }

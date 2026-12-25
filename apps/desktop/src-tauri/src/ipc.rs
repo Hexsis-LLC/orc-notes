@@ -4,6 +4,7 @@
 
 use crate::commands::{self, FilterArgs, ScopeArgs, SetupArgs, TargetArgs};
 use crate::error::{CommandError, CommandResult};
+use crate::joined::Before;
 use crate::state::AppState;
 use crate::updater;
 use serde_json::json;
@@ -204,7 +205,7 @@ pub async fn activity(
     machine: Option<String>,
     workspace: String,
     session: Option<String>,
-    before: Option<i64>,
+    before: Option<Before>,
 ) -> CommandResult {
     commands::owned(
         &state,
@@ -214,7 +215,7 @@ pub async fn activity(
             machine.as_deref(),
             &workspace,
             session.as_deref(),
-            before,
+            before.as_ref(),
         ),
     )
 }

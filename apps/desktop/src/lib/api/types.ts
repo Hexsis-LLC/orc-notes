@@ -22,6 +22,55 @@ export type HeldOn = {
 	stopped: { machine: string; seq: number; why: string } | null;
 };
 
+/**
+ * Whose an item of a shared workspace's joined list is (sync-service FR-064):
+ * its machine, the name its workspace has there, whether it's read-only
+ * here, and the reference that opens it on every machine. Absent outside a
+ * shared workspace. Short IDs repeat across machines, so an item is known by
+ * these and its ID together (`itemKey`, lib/nav/machine.ts).
+ */
+export type Marks = {
+	machine?: MachineRef | null;
+	workspace?: string;
+	read_only?: boolean;
+	reference?: string;
+};
+
+/** An entry of a shared workspace, by where it is: enough to link to it. */
+export type EntryPlace = Marks & { entry: string; title: string };
+
+/**
+ * One side of a merge an agent made in a shared workspace (sync-service
+ * FR-065), as the other side names it: the entry, who merged them and why,
+ * and whether the duplicate changed since, so it's listed again.
+ */
+export type Merge = EntryPlace & {
+	/** Whether the kept entry carries on another machine's work. */
+	adopted: boolean;
+	reason: string;
+	merged_by: MachineRef | null;
+	merged_at: string;
+	changed_since: boolean;
+};
+
+/** One machine's part of a shared workspace, and how old it is (sync-service FR-064). */
+export type Part = {
+	machine: MachineRef | null;
+	/** Its workspace's name on that machine. */
+	workspace: string;
+	read_only: boolean;
+	/** When the service received the last operation its copy applied; null for this machine's. */
+	as_of: string | null;
+	stopped: StoppedCopyInfo | null;
+};
+
+/** What a shared workspace's card, group, and detail add: each part, this machine's first. */
+export type Joined = {
+	parts?: Part[];
+	/** How many more machines' parts are linked but haven't arrived here. */
+	not_here_yet?: number;
+};
+
 /** Who owns an entry: its session, that session's harness, and its machine. */
 export type Owner = { session: string; harness: string; machine: MachineRef | null };
 
@@ -36,7 +85,8 @@ export type MachinePlace = {
 	this: boolean;
 	/** The machine whose database holds the card's workspace. */
 	home: boolean;
-	relation: 'home' | 'same_repository';
+	/** `linked` for another machine's part of a shared workspace's card. */
+	relation: 'home' | 'same_repository' | 'linked';
 	/** Null for this machine. */
 	status: 'live' | 'seen' | 'never_connected' | null;
 	last_seen: string | null;
@@ -53,27 +103,28 @@ export type MachinePlace = {
  */
 export type DeletedName = { workspace: string; machine: string | null; deleted_at: string };
 
-export type WorkspaceCard = Workspace & {
-	open_sessions: number;
-	waiting_on_human: number;
-	reference: string;
-	/** Its location on this machine; null while none is recorded. */
-	location: Location | null;
-	/** The machines it's on, the one that holds it first. */
-	machines: MachinePlace[];
-	/** The names it had before a rename, oldest first. */
-	former_names: string[];
-	/** Its open sessions, with their harnesses and machines. */
-	sessions?: { name: string; harness: string; machine: MachineRef | null }[];
-	/** The machine that owns it, or null for this machine when it isn't connected. */
-	machine?: MachineRef | null;
-	/** Whether it's another machine's, read from its read-only copy. */
-	read_only?: boolean;
-	as_of?: string | null;
-	stopped?: HeldOn['stopped'];
-};
+export type WorkspaceCard = Workspace &
+	Joined & {
+		open_sessions: number;
+		waiting_on_human: number;
+		reference: string;
+		/** Its location on this machine; null while none is recorded. */
+		location: Location | null;
+		/** The machines it's on, the one that holds it first. */
+		machines: MachinePlace[];
+		/** The names it had before a rename, oldest first. */
+		former_names: string[];
+		/** Its open sessions, with their harnesses and machines. */
+		sessions?: (Marks & { name: string; harness: string; machine: MachineRef | null })[];
+		/** The machine that owns it, or null for this machine when it isn't connected. */
+		machine?: MachineRef | null;
+		/** Whether it's another machine's, read from its read-only copy. */
+		read_only?: boolean;
+		as_of?: string | null;
+		stopped?: HeldOn['stopped'];
+	};
 
-export type Session = {
+export type Session = Marks & {
 	name: string;
 	harness: string;
 	state: 'open' | 'closed';
@@ -97,7 +148,7 @@ export type Workflow = {
 };
 
 /** One row in a list, a card, or a Waiting on you item. Never a body or a human note's text. */
-export type EntrySummary = {
+export type EntrySummary = Marks & {
 	id: string;
 	title: string;
 	workflow: string;
@@ -132,6 +183,10 @@ export type EntrySummary = {
 	 * on you and entry reads give it (review cycle 1 of wake-triggers-deadlines).
 	 */
 	deadline_near_at?: string | null;
+	/** The entries merged into it, when there are some (sync-service FR-065). */
+	merged?: Merge[];
+	/** What it was merged into; a list has it only when it changed since, or both show. */
+	merged_into?: Merge;
 };
 
 /** The entry a park waits on: its ID, its title, and whether it finished or was deleted. */
@@ -153,7 +208,7 @@ export type EntryDetail = EntrySummary & {
 	created_at: string;
 };
 
-export type FogItem = {
+export type FogItem = Marks & {
 	id: string;
 	title: string;
 	session: string;
@@ -237,10 +292,13 @@ export type MapNode = {
 
 export type MapScope = { session?: string; entry?: string };
 
+/** A session's entries and fog on the map. */
+export type MapLane = Marks & { session: string; entries: MapNode[]; fog: FogItem[] };
+
 export type MapResult = {
 	scope: string;
 	entry: MapNode | null;
-	sessions: { session: string; entries: MapNode[]; fog: FogItem[] }[];
+	sessions: MapLane[];
 };
 
 export type Version = {
@@ -262,7 +320,13 @@ export type Comparison = {
 	human_note_diff: string | null;
 };
 
-export type ActivityItem = {
+/**
+ * Where the next, older page of an activity feed starts: before one version,
+ * or, in a shared workspace's, before one in each part, by its global ID.
+ */
+export type ActivityCursor = number | Record<string, number>;
+
+export type ActivityItem = Marks & {
 	version_id: number;
 	entry: string;
 	title: string;

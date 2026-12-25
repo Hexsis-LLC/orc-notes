@@ -415,18 +415,15 @@ fn top_level_commands() -> Vec<String> {
     commands
 }
 
-/// The codes only a workspace shared between machines gives, which are
+/// The codes only the first build of shared workspaces gives, which is
 /// switched off (`orcnotes_core::sync::SHARING`), so the skill leaves them
 /// out.
-const SHARING_CODES: [&str; 10] = [
-    "WORKSPACE_NOT_LINKED",
-    "WORKSPACE_AMBIGUOUS",
+const SHARING_CODES: [&str; 7] = [
     "SYNC_COPY_STOPPED",
     "SYNC_CONFLICT_PENDING",
     "SYNC_CONFLICT_NOT_FOUND",
     "SYNC_WORKSPACE_STOPPED",
     "WORKSPACE_SHARED_FIRST",
-    "SESSION_ON_OTHER_MACHINE",
     "SYNC_LINKED_UNSENT",
     "MACHINE_UPDATE_REQUIRED",
 ];

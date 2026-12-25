@@ -25,6 +25,7 @@ import type {
 	Version,
 	UpdateDelivery
 } from '../types';
+import { joinLinked, linkedPart, linkedWorkflows, linkOn } from './linked';
 import setupPrompts from './setup-prompts.json';
 import {
 	entries,
@@ -132,6 +133,14 @@ let fixtureDeletesUnsent = false;
 
 export function setFixtureDeletesUnsent(unsent: boolean): void {
 	fixtureDeletesUnsent = unsent;
+}
+
+/**
+ * Links orc-notes on two or three machines, or none (sync-service FR-064):
+ * only when a test or a dev URL asks, with `?linked=2` or `?linked=3`.
+ */
+export function setFixtureLinked(machines: 0 | 2 | 3): void {
+	linkOn(machines);
 }
 
 /** A delete the backend refuses as a copy source, for the screenshots. */
@@ -357,7 +366,9 @@ class Refusal {
 }
 
 function statusOf(workflow: string, status: string): { group: Group; needs_human: boolean } {
-	const found = workflows.find((w) => w.name === workflow)?.statuses.find((s) => s.name === status);
+	const found = linkedWorkflows
+		.find((w) => w.name === workflow)
+		?.statuses.find((s) => s.name === status);
 	return { group: found?.group ?? 'todo', needs_human: found?.needs_human ?? false };
 }
 
@@ -371,7 +382,9 @@ let reading: string | null = null;
 const copies: Record<string, Record<string, FixtureEntry[]>> = {};
 
 function list(workspace: string): FixtureEntry[] {
-	const found = reading ? copies[reading]?.[workspace] : entries[workspace];
+	const found = reading
+		? (linkedPart(reading)?.entries ?? copies[reading]?.[workspace])
+		: entries[workspace];
 	if (!found)
 		throw new Refusal('WORKSPACE_NOT_FOUND', `No workspace named ${workspace}.`, { workspace });
 	return found;
@@ -386,7 +399,11 @@ function find(workspace: string, id: string): FixtureEntry {
 
 /** The workspace's entries, here or in a copy, that hold `e`. */
 function home(e: FixtureEntry): FixtureEntry[] {
-	const lists = [...Object.values(entries), ...Object.values(copies).flatMap(Object.values)];
+	const lists = [
+		linkedPart(reading)?.entries ?? [],
+		...Object.values(entries),
+		...Object.values(copies).flatMap(Object.values)
+	];
 	return lists.find((l) => l.includes(e)) ?? [];
 }
 
@@ -509,7 +526,7 @@ function matches(e: FixtureEntry, filter: Filter): boolean {
 }
 
 function fogFor(workspace: string): FogItem[] {
-	return fog[workspace] ?? [];
+	return linkedPart(reading)?.fog ?? fog[workspace] ?? [];
 }
 
 /** What's inside an entry at any depth, as the core rolls it up (FR-040). */
@@ -664,7 +681,7 @@ function activity(
 		});
 	}
 	// Pad the feed so it pages: older, invented edits to e4.
-	for (let k = 0; k < 140; k++) {
+	for (let k = 0; k < (linkedPart(reading) ? 0 : 140); k++) {
 		all.push({
 			version_id: 0,
 			entry: 'e4',
@@ -703,11 +720,12 @@ function sessionLog(workspace: string, session: string, before?: number) {
  * is due. A closed session's check doesn't run.
  */
 function sessionOverview(workspace: string, name: string): SessionOverview {
-	const found = sessions.find((s) => s.name === name);
+	const part = linkedPart(reading);
+	const found = (part?.sessions ?? sessions).find((s) => s.name === name);
 	if (!found) throw new Refusal('SESSION_NOT_FOUND', `No session named ${name} in ${workspace}.`);
-	const machine = reading ? omarchyMachine : thisMachine;
+	const machine = part?.machine ?? (reading ? omarchyMachine : thisMachine);
 	const copy = reading !== null;
-	const harness = copy ? 'pi' : found.harness;
+	const harness = copy && !part ? 'pi' : found.harness;
 	const session = { ...found, harness, machine };
 	const moves =
 		name !== 'orchestrator'
@@ -1445,9 +1463,15 @@ export function installFixtures(onCall?: (command: string, args: Args) => void):
 					details: null
 				};
 			try {
-				return onMachine(typeof machine === 'string' ? machine : null, () =>
-					handler((payload ?? {}) as Args)
-				);
+				const args = (payload ?? {}) as Args;
+				const read = (machine: string | null, command: string, args: Args) =>
+					onMachine(machine, () => handlers[command](args));
+				const joined = joinLinked(command, args, read);
+				if (joined && typeof joined === 'object' && 'refused' in joined) {
+					const { code, message } = joined.refused as { code: string; message: string };
+					throw new Refusal(code, message);
+				}
+				return joined ?? read(typeof machine === 'string' ? machine : null, command, args);
 			} catch (reason) {
 				if (reason instanceof Refusal)
 					throw { code: reason.code, message: reason.message, details: reason.details };

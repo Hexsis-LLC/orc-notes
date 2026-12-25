@@ -4,10 +4,12 @@ import { splitKey } from '$lib/nav/machine';
 import { forgetDeleted, moveViews } from '$lib/prefs/preferences.svelte';
 import type {
 	DeletedName,
+	ActivityCursor,
 	ActivityItem,
 	Comparison,
 	DatabaseStatus,
 	EntryDetail,
+	EntryPlace,
 	EntrySummary,
 	Filter,
 	FogItem,
@@ -42,7 +44,8 @@ import type {
 	Workspace,
 	WorkspaceCard,
 	MachineRef,
-	HeldOn
+	HeldOn,
+	Joined
 } from './types';
 
 /**
@@ -186,21 +189,23 @@ export const api = {
 	waitingOnYou: () =>
 		call<{
 			total: number;
-			workspaces: {
+			workspaces: (Joined & {
 				workspace: string;
 				entries: WaitingEntry[];
 				machine: MachineRef | null;
 				read_only: boolean;
-			}[];
+			})[];
 		}>('waiting_on_you'),
 	workspace: (workspace: string) =>
-		call<{
-			workspace: Workspace;
-			sessions: Session[];
-			workflows: Workflow[];
-			reference: string;
-			held_on?: HeldOn;
-		}>('workspace', on(workspace)),
+		call<
+			Joined & {
+				workspace: Workspace;
+				sessions: Session[];
+				workflows: Workflow[];
+				reference: string;
+				held_on?: HeldOn;
+			}
+		>('workspace', on(workspace)),
 	entries: (workspace: string, filter: Filter) =>
 		call<{ entries: EntrySummary[]; fog: FogItem[] }>('entries', { ...on(workspace), filter }),
 	map: (workspace: string, scope: MapScope) => call<MapResult>('map', { ...on(workspace), scope }),
@@ -211,6 +216,8 @@ export const api = {
 			blocks: EntrySummary[];
 			fog: FogItem[];
 			deleted_links: string[];
+			/** The entry kept in place of each linked one that was merged, by its ID. */
+			kept?: Record<string, EntryPlace>;
 		}>('entry', { ...on(workspace), entry }),
 	humanNote: (workspace: string, entry: string, version?: number) =>
 		call<{ entry: string; version: number; human_note: string | null }>('human_note', {
@@ -235,8 +242,8 @@ export const api = {
 		call<{ version: Version }>('version', { ...on(workspace), entry, version }),
 	compare: (workspace: string, entry: string, from: number, to: number) =>
 		call<{ diff: Comparison }>('compare', { ...on(workspace), entry, from, to }),
-	activity: (workspace: string, options: { session?: string; before?: number } = {}) =>
-		call<{ items: ActivityItem[]; next_before: number | null }>('activity', {
+	activity: (workspace: string, options: { session?: string; before?: ActivityCursor } = {}) =>
+		call<{ items: ActivityItem[]; next_before: ActivityCursor | null }>('activity', {
 			...on(workspace),
 			...options
 		}),

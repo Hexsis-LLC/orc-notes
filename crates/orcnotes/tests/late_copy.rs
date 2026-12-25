@@ -267,6 +267,62 @@ fn given_a_copy_holding_a_checkpoint_its_writer_settled_when_the_next_run_is_rep
     assert_eq!(stops(&synced), Vec::<String>::new());
 }
 
+/// Moving to another service sends each machine's snapshots again, the mac's
+/// with a checkpoint open in one, and their links after those.
+#[cfg(not(feature = "sharing"))]
+mod given_two_linked_machines_that_moved_to_another_service_with_a_checkpoint_open {
+    use super::*;
+    use support::linked;
+
+    fn setup() -> (SyncService, Machine, Env) {
+        let first = SyncService::start();
+        let mac = Machine::unconnected(&first, "mac");
+        linked::set_origin(&mac.env, linked::ORIGIN);
+        in_second_workspace(&mac.env, &["friction", "add", "shell", "--key", "shell:o"]);
+        add_friction(&mac.env, "shell:before");
+        mac.connect(&first);
+        let pc = linked::working(&first, "pc", Some(linked::ORIGIN));
+        linked::linked(&pc);
+        mac.env.ok(&["sync", "now"]);
+        open_checkpoint(&mac.env);
+        for env in [&mac.env, &pc] {
+            env.ok(&["sync", "disconnect", "--reason", "Another service."]);
+        }
+        let service = SyncService::start();
+        let (uid, token) = service.add_machine("mac");
+        let mac = Machine { uid, token, ..mac };
+        mac.connect(&service);
+        linked::connect(&pc, &service, "pc");
+        settle_as_recorded(&mac.env, "shell:after");
+        mac.env.ok(&["sync", "now"]);
+        (service, mac, pc)
+    }
+
+    #[test]
+    fn when_the_other_syncs_then_no_copy_stops_and_they_stay_linked() {
+        let (_service, _mac, pc) = setup();
+
+        let synced = pc.json(&["sync", "now"]);
+
+        assert_eq!(
+            (stops(&synced), linked::machines(&pc)),
+            (Vec::new(), linked::names(&["pc", "mac"]))
+        );
+    }
+
+    #[test]
+    fn when_the_other_syncs_then_its_copy_holds_the_friction_the_writer_settled_with() {
+        let (_service, mac, pc) = setup();
+
+        pc.ok(&["sync", "now"]);
+
+        assert_eq!(
+            recorded_friction(&copy_of(&pc, &mac)),
+            recorded_friction(&Store::open(&mac.env.data).unwrap())
+        );
+    }
+}
+
 /// A machine with its own workspace and the session s1, and its ID and
 /// connect token on the service.
 struct Machine {

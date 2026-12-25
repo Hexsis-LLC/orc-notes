@@ -6,6 +6,8 @@ use crate::commands::entry::{
     diff_output, entry_output, filter, human_note_output, version_output,
 };
 use crate::context::Context;
+use crate::group::Part;
+use crate::merged::Merges;
 use crate::output::{CommandResult, Output, to_value};
 use crate::render::{entry_line, fog_line, section, session_line};
 use orcnotes_core::entry::{self, ListFilter};
@@ -129,14 +131,21 @@ pub fn show(args: &ShowArgs, ctx: &mut Context) -> CommandResult {
     let held = crate::holders::Holdings::read(&data_dir)?;
     let located = held.resolve(&parsed)?;
     let notice = located.notice(&parsed);
+    // An entry of a linked workspace says what was merged into it.
+    let linked = match &parsed.target {
+        Target::Entry(_) => crate::merged::of(&held, &located.holder, &parsed.workspace)?,
+        _ => None,
+    };
     let mut output = match &located.holder {
         crate::holders::Holder::Here => {
             let store = ctx.store()?;
-            store.read(|tx| shown(tx, &parsed))?
+            store.read(|tx| shown(tx, &parsed, linked.as_ref()))?
         }
         crate::holders::Holder::Copy(copy) => {
             crate::holders::set_reader(Some(copy.machine.clone()));
-            let mut output = copy.open()?.read(|tx| shown(tx, &parsed))?;
+            let mut output = copy
+                .open()?
+                .read(|tx| shown(tx, &parsed, linked.as_ref()))?;
             crate::holders::fill_owners(&mut output.data, &copy.machine);
             output.held_on = Some((copy.held_on(), copy.line()));
             output
@@ -147,7 +156,11 @@ pub fn show(args: &ShowArgs, ctx: &mut Context) -> CommandResult {
 }
 
 /// What a reference names, read in `tx`.
-fn shown(tx: &rusqlite::Connection, parsed: &Reference) -> orcnotes_core::Result<Output> {
+fn shown(
+    tx: &rusqlite::Connection,
+    parsed: &Reference,
+    linked: Option<&(Merges, Part)>,
+) -> orcnotes_core::Result<Output> {
     if matches!(parsed.target, Target::Instruction(_)) {
         let found = instruction_read::resolve(tx, parsed)?;
         return Ok(instruction_output(&found));
@@ -204,7 +217,12 @@ fn shown(tx: &rusqlite::Connection, parsed: &Reference) -> orcnotes_core::Result
                         }
                     }
                     let fog_items = fog::list(tx, &found, None, Some(&shown.id))?;
-                    entry_output(&shown, &deleted, &fog_items)
+                    match linked {
+                        Some((merges, part)) => {
+                            merges.shown_entry(part, shown, &deleted, &fog_items)
+                        }
+                        None => entry_output(&shown, &deleted, &fog_items),
+                    }
                 }
                 Target::Version { entry: id, version } => {
                     version_output(&entry::show_version(tx, &found, id, *version)?)

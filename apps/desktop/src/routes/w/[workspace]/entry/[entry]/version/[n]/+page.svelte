@@ -10,6 +10,7 @@
 	import { getWorkspace } from '$lib/components/workspace/context';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
 	import { workspaceCrumb } from '$lib/nav/lineage';
+	import { itemKey } from '$lib/nav/machine';
 	import { setCrumbs, setCurrentTarget } from '$lib/nav/current.svelte';
 
 	const context = getWorkspace();
@@ -50,7 +51,9 @@
 
 	let snapshot = $derived(data.value?.version.snapshot);
 	let harness = $derived(
-		context?.value?.sessions.find((s) => s.name === data.value?.version.session)?.harness ?? null
+		context?.value?.sessions.find(
+			(s) => s.name === data.value?.version.session && itemKey(workspace, s) === workspace
+		)?.harness ?? null
 	);
 </script>
 

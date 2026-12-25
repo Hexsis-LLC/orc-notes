@@ -2,6 +2,7 @@
 
 use crate::cli::{FollowUpFlags, LogArgs, LogCommand};
 use crate::context::Context;
+use crate::joined;
 use crate::output::{CommandResult, Output, to_value};
 use crate::render::log_line;
 use orcnotes_core::drift;
@@ -11,7 +12,7 @@ use orcnotes_core::next_step::NextStep;
 use orcnotes_core::renamed::{Arg, command, flag};
 use orcnotes_core::session_work::WriteOptions;
 use orcnotes_core::{Error, ErrorCode};
-use serde_json::json;
+use serde_json::{Value, json};
 
 pub fn run(args: &LogArgs, ctx: &mut Context) -> CommandResult {
     match &args.command {
@@ -77,28 +78,81 @@ pub fn run(args: &LogArgs, ctx: &mut Context) -> CommandResult {
             Ok(Output::new(data, text).with_instructions(due))
         }
         None => {
+            let limit = args.limit.map(|limit| limit as usize);
+            let since = args.since.as_deref().map(entry::parse_since).transpose()?;
+            let since = since_everywhere(ctx, since)?;
             let filter = LogFilter {
                 session: ctx.session_flag.clone(),
-                since: args.since.as_deref().map(entry::parse_since).transpose()?,
-                limit: args.limit.map(|limit| limit as usize),
+                since,
+                limit,
             };
-            let page = ctx.read(|tx, workspace| log::list(tx, workspace, &filter))?;
+            let joined = ctx.each_part(|tx, workspace| log::list(tx, workspace, &filter))?;
+            // One log, oldest first, whichever machine wrote each line.
+            let mut rows: Vec<(String, String, Value)> = Vec::new();
+            let mut omitted = 0;
+            for read in &joined.reads {
+                omitted += read.value.omitted;
+                let values = joined::marked(
+                    read.part.as_ref(),
+                    to_value(&read.value.log_lines),
+                    |item| joined::session_in(item, "session"),
+                );
+                for (line, value) in read.value.log_lines.iter().zip(values) {
+                    let mut named = line.clone();
+                    if let Some(part) = read.other() {
+                        let machine = part.machine_name();
+                        named.session = format!("{} on {machine}", line.session);
+                        for id in named.entries.iter_mut().chain(&mut named.follow_ups) {
+                            *id = format!("{machine}'s {id}");
+                        }
+                    }
+                    rows.push((line.written_at.clone(), log_line(&named), value));
+                }
+            }
+            if joined.group.is_some() {
+                rows.sort_by(|a, b| a.0.cmp(&b.0));
+                let over = rows
+                    .len()
+                    .saturating_sub(limit.unwrap_or(log::DEFAULT_LIMIT));
+                rows.drain(..over);
+                omitted += over;
+            }
             let mut lines: Vec<String> = Vec::new();
-            if page.omitted > 0 {
-                let noun = if page.omitted == 1 { "line" } else { "lines" };
+            if omitted > 0 {
+                let noun = if omitted == 1 { "line" } else { "lines" };
                 lines.push(format!(
-                    "({} earlier {noun} left out; pass --limit to see more)",
-                    page.omitted
+                    "({omitted} earlier {noun} left out; pass --limit to see more)"
                 ));
             }
-            lines.extend(page.log_lines.iter().map(log_line));
-            let text = if page.log_lines.is_empty() {
+            let (rendered, log_lines): (Vec<String>, Vec<Value>) = rows
+                .into_iter()
+                .map(|(_, line, value)| (line, value))
+                .unzip();
+            lines.extend(rendered);
+            let mut text = if log_lines.is_empty() {
                 "No log lines; write one with `orcnotes log add <text>`.".to_owned()
             } else {
                 lines.join("\n")
             };
-            Ok(Output::new(to_value(&page), text))
+            let mut data = json!({"log_lines": log_lines, "omitted": omitted});
+            joined.describe(&mut data, &mut text);
+            Ok(Output::new(data, text))
         }
+    }
+}
+
+/// `since` as every part of a linked workspace reads it: the time a version
+/// of this machine's own entry was written, for `e12@3`.
+pub fn since_everywhere(
+    ctx: &mut Context,
+    since: Option<entry::Since>,
+) -> Result<Option<entry::Since>, Error> {
+    match since {
+        Some(since @ entry::Since::Version { .. }) if ctx.joined()?.is_some() => {
+            let time = ctx.read(|tx, workspace| entry::since_time(tx, workspace, &since))?;
+            Ok(Some(entry::Since::Time(time)))
+        }
+        since => Ok(since),
     }
 }
 

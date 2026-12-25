@@ -5,6 +5,7 @@
 //! The CLI and the desktop app are thin adapters over this crate, so every rule
 //! lives here once.
 
+pub mod adopt;
 pub mod baseline;
 pub mod carry_out;
 pub mod checklist;

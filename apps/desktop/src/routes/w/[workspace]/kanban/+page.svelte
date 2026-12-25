@@ -5,6 +5,8 @@
 	import FilterBar from '$lib/components/entries/FilterBar.svelte';
 	import { kanbanColumns } from '$lib/components/entries/kanban';
 	import RollupMarks from '$lib/components/entries/RollupMarks.svelte';
+	import MachineMark from '$lib/components/MachineMark.svelte';
+	import { itemKey } from '$lib/nav/machine';
 	import { placeKey } from '$lib/nav/places';
 	import { glyphFor } from '$lib/components/entries/state';
 	import StatusGlyph from '$lib/components/StatusGlyph.svelte';
@@ -34,6 +36,8 @@
 <FilterBar
 	{filter}
 	path={resolve('/w/[workspace]/kanban', { workspace: name })}
+	workspace={name}
+	pathOf={(workspace) => resolve('/w/[workspace]/kanban', { workspace })}
 	sessions={workspace.value?.sessions ?? []}
 	workflows={workspace.value?.workflows ?? []}
 />
@@ -55,21 +59,26 @@
 					<p class="hint">None</p>
 				{:else}
 					<ol>
-						{#each column.entries as entry (entry.id)}
+						{#each column.entries as entry (placeKey(itemKey(name, entry), entry.id))}
+							{@const its = itemKey(name, entry)}
 							<li
-								data-place={placeKey(name, entry.id)}
+								data-place={placeKey(its, entry.id)}
 								data-place-label={`${entry.id}, ${entry.title}`}
 							>
 								<a
 									class={['card', { you: entry.needs_human }]}
 									href={resolve('/w/[workspace]/entry/[entry]', {
-										workspace: name,
+										workspace: its,
 										entry: entry.id
 									})}
 									draggable="false"
 								>
 									<span class="top">
 										<span class="id">{entry.id}</span>
+										<MachineMark item={entry} />
+										{#if entry.merged_into?.changed_since}
+											<span class="merged">Changed since merged</span>
+										{/if}
 										{#if entry.needs_human}<span class="chip">Needs you</span>{/if}
 									</span>
 									<span class="title">{entry.title}</span>
@@ -82,7 +91,7 @@
 											<!-- A card is one link, so what's inside shows without a list (FR-040). -->
 											<RollupMarks
 												rollup={entry.rollup}
-												workspace={name}
+												workspace={its}
 												entry={entry.id}
 												interactive={false}
 											/>
@@ -117,6 +126,7 @@
 	}
 	h2 {
 		display: flex;
+		flex: none;
 		align-items: center;
 		gap: var(--space-2);
 		height: var(--row);
@@ -157,13 +167,20 @@
 		height: 20px;
 		display: flex;
 		align-items: center;
-		justify-content: space-between;
+		gap: var(--space-2);
 	}
 	.id {
 		font: var(--type-id);
 		color: var(--text-3);
 	}
+	.merged {
+		flex: none;
+		font: var(--type-meta);
+		color: var(--text-3);
+	}
 	.chip {
+		flex: none;
+		margin-left: auto;
 		height: 20px;
 		padding: 0 6px;
 		border: 1px solid var(--accent-line);

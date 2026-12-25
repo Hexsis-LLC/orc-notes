@@ -955,6 +955,8 @@ The orchestrator decided the rest under the owner's standing rules: `workspace l
 
 Changed on 2026-12-23: linking no longer moves the other machine's workspace into this machine's database. Each machine keeps its own part, and the parts are joined when read. Unlinking stays, but the machine that leaves keeps only its own work, not a fork of everything the shared workspace held ([decision](#rebuild-shared-workspaces-from-parts-each-written-by-one-machine)). Sharing is still per checkout, and unlinked workspaces still stay as they are.
 
+Changed on 2026-12-25: linking doesn't need both workspaces to have recorded the same Git remote. It reads the checkout's remote as it is now, and links when the remotes match or only one is known. When both are known and differ, it needs the owner's words ([decision](#ship-linking-first-in-a-smaller-form-in-080)).
+
 ## Merge two workspaces for one repository, with the owner's words
 
 Accepted on 2026-12-12. The owner decided, relayed by the orchestrator: "**Build merging now:** merging two existing workspaces for the same repository, one made on each machine, is in scope for phases 6–7." The orchestrator had recommended "later", and asked for a careful design: what merges, how clashes are settled, and that a merge is explicit and reversible, or at least backed up. Asked who may merge, the owner answered: "Agents, with your words." Asked whether a merge backed up on every machine, with no command to undo it, is enough, the owner answered: "Backups are enough."
@@ -1125,17 +1127,40 @@ It changes seven earlier decisions:
 
 0.7.0 ships without shared workspaces, which the owner decided separately ([decision](#ship-070-without-shared-workspaces)). The Cadre track `sync-service` builds the plan ([spec](../.cadre/tracks/sync-service/spec.md), [ADR 0031](adr/0031-shared-workspaces-from-parts.md)).
 
+Changed on 2026-12-25: linking ships first in a smaller form, in 0.8.0, and the rest of the plan follows it ([decision](#ship-linking-first-in-a-smaller-form-in-080)).
+
 ## Ship 0.7.0 without shared workspaces
 
 Accepted on 2026-12-23. The orchestrator asked "Should 0.7.0 ship without shared workspaces?" and recommended yes. The owner answered: "Yeah, go ahead. I think I already answered this as well."
 
 So 0.7.0 ships without them, and they come in a later release, not named yet. [#314](https://github.com/Hexsis-LLC/orc-notes/pull/314) switched the first build off: no command or screen shares a workspace. Its release notes therefore list only the known problems a person can reach without shared workspaces, not the gaps in the first build that the [note of 2026-12-22](#share-every-workspace-when-a-machine-connects) planned to list. This changes [Ship shared workspaces as 0.7.0, upgrading the service and every machine together](#ship-shared-workspaces-as-070-upgrading-the-service-and-every-machine-together). [Rebuild shared workspaces from parts, each written by one machine](#rebuild-shared-workspaces-from-parts-each-written-by-one-machine) says what they become.
 
+Changed on 2026-12-25: the later release is 0.8.0, with a smaller first version of linking ([decision](#ship-linking-first-in-a-smaller-form-in-080)).
+
 ## Name the way back for a machine restored from a backup
 
 Accepted on 2026-12-23. The orchestrator asked: "If you restore Orc Notes from an old backup on a synced machine, its new changes stop syncing (0.6.0 does this too). How should 0.7.0 get that machine syncing again?" The owner chose "Small fix (Recommended)" over "Automatic fix". The small fix read: "The error tells you what to do: remove the machine in the sync service's web page, add it again, connect it. Your other machine keeps the old copy, read-only, so nothing is lost. Downside: afterwards that machine can't rename or delete the workspaces it had shared before; I'd fix that later."
 
 So 0.7.0 carries [#318](https://github.com/Hexsis-LLC/orc-notes/pull/318), and [#313](https://github.com/Hexsis-LLC/orc-notes/pull/313), the automatic fix, was closed unmerged. The sync service still refuses what the restored machine writes next, and `orcnotes sync now` and the app's Sync now name the steps, which the [operator guide](operations/sync-service.md#when-a-machines-own-database-is-restored) gives in full. [#319](https://github.com/Hexsis-LLC/orc-notes/issues/319) tracks the downside.
+
+## Ship linking first, in a smaller form, in 0.8.0
+
+Accepted on 2026-12-25. The owner said, relayed by the orchestrator:
+
+> "What I want you to do is get out project linking as soon as possible. All the different bugs and shit that you are finding are not relevant for what it needs to do. These are edge cases. You have probably solved the 99th percentile of issues, and don't get held up on the 1% of rare cases where things might break. We can fix that when we need to. Get it out as soon as possible. I want it yesterday."
+
+So the next release, 0.8.0, brings shared workspaces in a first version, together with Windows. The design is unchanged ([decision](#rebuild-shared-workspaces-from-parts-each-written-by-one-machine), [ADR 0031](adr/0031-shared-workspaces-from-parts.md)).
+
+- **In it:** linking and unlinking from any machine, one joined list in the CLI and the app, read-only for other machines' work, and consolidating two linked projects (below).
+- **After it:** deleting the first build's code, workspace instructions across a group, links between parts, clashes over the name and thresholds, adopting workflow changes, takeover, deleting a shared workspace from any member, and the generated test. A rare case found while building becomes an issue. Only one where ordinary use loses or corrupts work, or stops sync on a machine, holds the release.
+
+The same day the owner asked for a way to consolidate duplicates:
+
+> "there are duplicate projects right now in my sync service across my machines, so ensure that there's a way for an agent to consolidate things. I don't want the platform itself to do it. Let's keep that as a future feature, but ideally, what can happen then is the agent can essentially backfill from another project into its own project, make that project the link project, and delete the old one. If it is possible for us to merge two projects, and then the agent can consolidate it, essentially we tell Orc Notes, 'Hey, these two projects are getting merged.' Then the agent consolidates any duplicate tasks, timelines, connections, whatever it is, or relationships between the two projects, fixes all of those things, and it's just synced between machines."
+
+So linking is the step that says two projects are getting merged. An agent then marks one entry as a duplicate of another, or brings another machine's entry over into its own part, always by a write to its own part. Orc Notes never decides what is a duplicate, and [only a person deletes a workspace](#let-only-a-person-delete-a-workspace).
+
+The Cadre track `sync-service` builds it in its phase 7 ([spec](../.cadre/tracks/sync-service/spec.md)).
 
 ## Release Orc Notes for Windows alongside macOS and Linux
 
@@ -1168,4 +1193,4 @@ On edge cases the owner said the same day: "don't get held up on the 1% of rare 
 
 ## Open
 
-- **Which release brings shared workspaces?** 0.7.0 ships without them ([decision](#ship-070-without-shared-workspaces)). Missing: the owner's choice of release for [the rebuild](#rebuild-shared-workspaces-from-parts-each-written-by-one-machine).
+No question is open now.
