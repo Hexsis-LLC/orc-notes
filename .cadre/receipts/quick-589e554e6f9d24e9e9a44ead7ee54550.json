@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-589e554e6f9d24e9e9a44ead7ee54550",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "7e30ccc0a29df29b43f22e5c45cf759edf991cb054340637f1dd050e0290659a",
+  "baseCommit": "5dd4a8894819d7430b67679a0813b0b6735b9a1e",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/release-scripts-for-ci.json",
+      "sha256": "7ee2baae49c365770383cfc3c07af982262717d26f45c3c0401ba490a7981555"
+    }
+  ]
+}

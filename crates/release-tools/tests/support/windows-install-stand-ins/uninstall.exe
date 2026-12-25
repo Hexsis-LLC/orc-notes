@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# A stand-in for the uninstaller.
+echo "uninstall.exe $*" >>"$STAND_IN_DIR/calls"
+[ "${STAND_IN_FAULT:-}" = uninstall-leaves-files ] || rm -rf "${LOCALAPPDATA:?}/Orc Notes"
+[ "${STAND_IN_FAULT:-}" != uninstall-deletes-data ] || rm -rf "${APPDATA:?}/com.hexsis.orcnotes"

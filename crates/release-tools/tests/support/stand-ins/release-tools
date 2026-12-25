@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# A stand-in for release-tools, for the scripts that run the command
+# RELEASE_TOOLS names. It logs each call to $STAND_IN_DIR/calls, and refuses
+# to verify a signature when $STAND_IN_DIR/bad-signature exists.
+set -euo pipefail
+dir=${STAND_IN_DIR:?}
+printf 'release-tools %s\n' "$*" >>"$dir/calls"
+case "$1" in
+  verify-signature)
+    [ ! -e "$dir/bad-signature" ] || { echo "release-tools: the signature doesn't verify" >&2; exit 1; }
+    ;;
+  *) echo "stand-in release-tools: unexpected call: $*" >&2; exit 2 ;;
+esac

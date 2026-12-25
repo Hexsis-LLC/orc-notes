@@ -1,5 +1,5 @@
 //! scripts/release/publish-windows.sh attaches the Windows installer and its
-//! SHA256SUMS-windows-x86_64 to the release the Mac flow made for the tag,
+//! SHA256SUMS-windows-x86_64 to the release made for the tag,
 //! under the rules publish-windows.sh follows, whose steps it shares
 //! (scripts/release/attach-files.sh): only a clean, real Windows build of the
 //! tag's commit, into a public repository, never creating a release or
@@ -48,7 +48,7 @@ fn real_build() -> Sandbox {
     ))
 }
 
-/// A real build, and the Mac flow's release for the tag, in `state` (draft
+/// A real build, and the tag's release, in `state` (draft
 /// or published), holding the other platforms' files.
 fn released(state: &str) -> Sandbox {
     let sandbox = real_build();
@@ -256,13 +256,13 @@ mod given_a_clean_real_build {
         }
 
         #[test]
-        fn then_it_refuses_naming_the_macs_publish() {
+        fn then_it_refuses_naming_how_to_make_the_draft() {
             let (_, result) = act();
             assert!(
                 !result.success
                     && result
                         .stderr
-                        .contains("`scripts/release/publish-release.sh <release out dir> v0.3.0`"),
+                        .contains("`gh release create v0.3.0 --repo Hexsis-LLC/orc-notes --draft"),
                 "{}",
                 result.stderr
             );

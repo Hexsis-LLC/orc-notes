@@ -1,12 +1,13 @@
 # shellcheck shell=bash
 # Attach one platform's release files to the tag's GitHub Release: the steps
-# scripts/release/publish-linux.sh and publish-windows.sh share, which source
-# this file with their two arguments (docs/operations/release.md, ADRs 0014,
-# 0020, and 0032). It isn't run by itself.
+# scripts/release/publish-macos.sh, publish-linux.sh, and publish-windows.sh
+# share, which source this file with their two arguments
+# (docs/operations/release.md, ADRs 0013, 0014, 0020, and 0032). It isn't run
+# by itself.
 #
 # It attaches only a clean, real build of the tag's commit on GitHub, into a
-# public repository, to the release the Mac flow made for the tag. It never
-# creates a release and never replaces or deletes a file: a release holding
+# public repository, to the release made for the tag with `gh release create`.
+# It never creates a release and never replaces or deletes a file: a release holding
 # one of the files with other bytes is refused before anything is uploaded.
 # After uploading, it downloads each file and compares it byte for byte with
 # this build's. If the release already holds every file with these bytes, it
@@ -87,10 +88,11 @@ tag_commit=$(gh api "repos/$RELEASE_REPOSITORY/commits/$tag" --jq .sha 2>/dev/nu
 [ "$tag_commit" = "$commit" ] \
   || fail "the tag $tag on GitHub is at $tag_commit, but this build is of $commit; check out $tag and build again"
 
-# --- The release: the Mac flow's draft, or one published before the rule. ---
+# --- The release: the tag's draft, or one published before every release
+# --- needed every platform's files.
 
 gh release view "$tag" --repo "$RELEASE_REPOSITORY" --json isDraft --jq .isDraft >/dev/null 2>&1 \
-  || fail "$RELEASE_REPOSITORY has no release $tag; the Mac flow makes it first: run \`scripts/release/publish-release.sh <release out dir> $tag\` on the Mac, then run this again"
+  || fail "$RELEASE_REPOSITORY has no release $tag; make its draft first with \`gh release create $tag --repo $RELEASE_REPOSITORY --draft --verify-tag --title \"Orc Notes $version\" --notes-file <notes>\`, then run this again"
 assets=$(gh release view "$tag" --repo "$RELEASE_REPOSITORY" --json assets --jq '.assets[].name') \
   || fail "can't list the release $tag's files with \`gh\`; check \`gh auth status\` can reach $RELEASE_REPOSITORY"
 

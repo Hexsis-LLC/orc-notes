@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# A stand-in for Git Bash's cygpath: the tests' folders are Unix paths already.
+echo "$2"

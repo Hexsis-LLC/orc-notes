@@ -34,12 +34,17 @@ key="$scratch/dry-run.key"
 : >"$key.password"
 
 env -u TAURI_SIGNING_PRIVATE_KEY -u TAURI_SIGNING_PRIVATE_KEY_PASSWORD \
+  -u ORCNOTES_UPDATER_KEY -u ORCNOTES_UPDATER_KEY_PASSWORD \
   RELEASE_DRY_RUN=1 \
   RELEASE_OUT="$out" \
   RELEASE_PUBLIC_KEY_FILE="$key.pub" \
+  scripts/release/build-macos.sh
+env -u TAURI_SIGNING_PRIVATE_KEY -u TAURI_SIGNING_PRIVATE_KEY_PASSWORD \
+  -u ORCNOTES_UPDATER_KEY -u ORCNOTES_UPDATER_KEY_PASSWORD \
+  RELEASE_PUBLIC_KEY_FILE="$key.pub" \
   ORCNOTES_UPDATER_KEY_FILE="$key" \
   ORCNOTES_UPDATER_KEY_PASSWORD_FILE="$key.password" \
-  scripts/release/build-macos.sh
+  scripts/release/sign-macos.sh "$out"
 
 scripts/release/try-cask.sh "$out"
 echo "Dry run passed: nothing was published, and the release's files but the archive are in $out."
