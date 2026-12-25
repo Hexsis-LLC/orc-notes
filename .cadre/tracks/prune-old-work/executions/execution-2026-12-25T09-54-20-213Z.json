@@ -13,7 +13,7 @@
   "executionId": "2026-12-25T09-54-20-213Z",
   "trackId": "prune-old-work",
   "status": "in_progress",
-  "checkpoint": "T4.1:completed",
+  "checkpoint": "T4.2:completed",
   "requestedMode": "parallel",
   "effectiveMode": "parallel",
   "approvalMode": "track",
@@ -500,16 +500,42 @@
         "P1",
         "T4.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "8e01dd1d0e90c43c157de69781d9076ccf433fa4",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "At 8e01dd1d: the sync client's tests (43), the CLI's full_copies (10), contract (40), replaced (29) and 13 suites that sync, the whole desktop crate including 3 new worker tests, 1411 Vitest tests, svelte-check, ESLint, Prettier, svelte-autofixer, the old-changes and stopped-copy layout tests, Clippy with warnings denied on every crate, rustfmt and check-names all passed.",
+      "approval": "Track-mode execution; the plan for phase 4 was approved in the orchestrator's thread, which approves no digest.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The round runs in sync now and in the app's worker once it has caught up, never in an ordinary write.",
+          "A send refused with SEQ_CONFLICT whose first operation another process has since sent reads the queue again; any other conflict stands.",
+          "Settings › Sync has an Old changes row only while something holds them back; the refused state shows the retry time in the machine's own time zone."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Raw bytes of emptied text can stay in unused pages of the machine's own database even with secure_delete, so the design's 'Vacuuming after a removal: not needed' doesn't hold for phase 5's AC-007."
+        ],
+        "nextAction": "T4.3: the proof, the kill at each step, the restored services, the real 0.8.0 and the timing.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-sync-client/src/full_copies.rs",
+            "sha256": "7d63b491fc59b942305e7c7a6d8a153f3c290a0986ff15afd6f7ecb91b324bda"
+          },
+          {
+            "path": "crates/orcnotes/tests/full_copies.rs",
+            "sha256": "211ffa3cf5bd88741664e18fdb4e4c013bf16e33fcab906cd6bb4f0c38fe149c"
+          },
+          {
+            "path": "apps/desktop/src-tauri/src/sync.rs",
+            "sha256": "156a607c8da87602d17b681d12863a6593cecdb33394e2f897b909d6c0bd927f"
+          }
+        ]
+      }
     },
     "T4.3": {
       "commitGroup": "copy-proof",

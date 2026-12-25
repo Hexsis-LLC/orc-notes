@@ -45,6 +45,10 @@ pub struct Synced {
     /// How many of this machine's old changes the service dropped, which its
     /// full copies replace.
     pub dropped: u64,
+    /// Why the service refused to drop them, for the app's log; `sync status`
+    /// says it to an agent.
+    #[serde(skip)]
+    pub refused: Option<String>,
     /// The machines' names by ID, as the service last listed them, for the
     /// text.
     #[serde(skip)]
@@ -247,6 +251,7 @@ pub fn sync_now(files: &Files, timeouts: Timeouts) -> Result<Synced> {
         resent,
         copied: round.copied,
         dropped: round.dropped,
+        refused: round.refused,
         names: files
             .connection()?
             .map(|connection| {

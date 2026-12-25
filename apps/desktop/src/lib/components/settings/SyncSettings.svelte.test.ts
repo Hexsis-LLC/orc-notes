@@ -981,16 +981,20 @@ describe('Given old changes the service refused to drop', () => {
 			message: "That isn't one full copy.",
 			again_at,
 			why: "The sync service refused to drop old changes (REPLACED_MISMATCH: That isn't one full copy).",
-			way_out: `Nothing is lost; this machine tries again with a new copy after ${again_at}.`
+			way_out: `Nothing is lost. This machine tries again with a new copy after ${again_at}.`
 		})
 	);
 
 	afterEach(() => clearMocks());
 
+	it('Then it says so in plain words', () => {
+		expect(screen.getByText("The sync service couldn't drop old changes.")).toBeTruthy();
+	});
+
 	it('Then it says when this machine tries again, in the person’s own time', () => {
 		expect(
 			screen.getByText(
-				`Nothing is lost; this machine tries again with a new copy after ${localDateTime(again_at)}.`
+				`Nothing is lost. This machine tries again with a new copy after ${localDateTime(again_at)}.`
 			)
 		).toBeTruthy();
 	});

@@ -148,11 +148,17 @@
 	});
 
 	// What keeps this machine's old changes on the service, and what to do
-	// about it, with its time in this person's own time zone.
+	// about it. The service's own reason for refusing is for agents, in
+	// `orcnotes sync status` and the app's log.
 	let oldChanges = $derived(status.value?.old_changes ?? null);
+	let oldChangesWhy = $derived(
+		oldChanges?.reason === 'refused'
+			? "The sync service couldn't drop old changes."
+			: oldChanges?.why
+	);
 	let oldChangesNote = $derived(
 		oldChanges?.reason === 'refused'
-			? `Nothing is lost; this machine tries again with a new copy after ${localDateTime(oldChanges.again_at)}.`
+			? `Nothing is lost. This machine tries again with a new copy after ${localDateTime(oldChanges.again_at)}.`
 			: oldChanges?.way_out
 	);
 
@@ -436,7 +442,7 @@
 		</SettingsRow>
 		{#if oldChanges}
 			<SettingsRow label="Old changes">
-				{#snippet value()}<span>{oldChanges.why}</span>{/snippet}
+				{#snippet value()}<span>{oldChangesWhy}</span>{/snippet}
 				{#snippet note()}{oldChangesNote}{/snippet}
 			</SettingsRow>
 		{/if}

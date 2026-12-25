@@ -220,6 +220,12 @@ impl std::fmt::Debug for SyncWorker {
     }
 }
 
+/// Logs why the service kept this machine's old changes, in the service's own
+/// words, which Settings › Sync leaves out.
+pub(crate) fn log_kept_changes(why: &str) {
+    crate::applog::line(format!("sync: old changes stay on the service: {why}"));
+}
+
 impl SyncWorker {
     /// What the worker knows now.
     pub fn live(&self) -> Live {
@@ -742,7 +748,7 @@ impl SyncWorker {
             if let Some(why) = &failed
                 && round_failed.borrow().as_ref() != Some(why)
             {
-                crate::applog::line(format!("sync: old changes stay on the service: {why}"));
+                log_kept_changes(why);
             }
             round_failed.replace(failed);
         };

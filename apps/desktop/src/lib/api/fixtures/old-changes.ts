@@ -35,14 +35,14 @@ export const oldChanges: Record<string, OldChanges> = {
 		why: `${stay} box updates Orc Notes, and vm connects with Orc Notes 0.10.0 or later.`,
 		way_out: `Update box to 0.10.0 or later and connect vm, or remove any that's gone ${inItsWebUi}`
 	},
-	service: { reason: 'service', why: `${stay} the service is upgraded.`, way_out: null },
+	service: { reason: 'service', why: `${stay} it's upgraded.`, way_out: null },
 	refused: {
 		reason: 'refused',
 		code: 'REPLACED_MISMATCH',
 		message: "The operations 7043 to 7058 aren't one full copy of that workspace.",
 		again_at,
 		why: "The sync service refused to drop old changes (REPLACED_MISMATCH: The operations 7043 to 7058 aren't one full copy of that workspace).",
-		way_out: `Nothing is lost; this machine tries again with a new copy after ${again_at}.`
+		way_out: `Nothing is lost. This machine tries again with a new copy after ${again_at}.`
 	}
 };
 

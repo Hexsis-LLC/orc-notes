@@ -623,7 +623,7 @@ mod given_what_holds_old_changes_back {
     fn when_the_service_is_older_then_it_says_so() {
         assert_eq!(
             said(&HeldBack::Service),
-            "Old changes stay on the service until the service is upgraded."
+            "Old changes stay on the service until it's upgraded."
         );
     }
 
@@ -635,7 +635,7 @@ mod given_what_holds_old_changes_back {
                 message: "That isn't one full copy.".to_owned(),
                 again_at: "tomorrow".to_owned(),
             }),
-            "The sync service refused to drop old changes (REPLACED_MISMATCH: That isn't one full copy). Nothing is lost; this machine tries again with a new copy after tomorrow."
+            "The sync service refused to drop old changes (REPLACED_MISMATCH: That isn't one full copy). Nothing is lost. This machine tries again with a new copy after tomorrow."
         );
     }
 }

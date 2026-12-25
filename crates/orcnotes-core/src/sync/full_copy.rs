@@ -814,9 +814,7 @@ impl HeldBack {
                     until.join(", and ")
                 )
             }
-            HeldBack::Service => {
-                "Old changes stay on the service until the service is upgraded.".to_owned()
-            }
+            HeldBack::Service => "Old changes stay on the service until it's upgraded.".to_owned(),
             HeldBack::Refused { code, message, .. } => format!(
                 "The sync service refused to drop old changes ({code}: {}).",
                 message.trim_end_matches('.')
@@ -849,7 +847,7 @@ impl HeldBack {
             }
             HeldBack::Service => None,
             HeldBack::Refused { again_at, .. } => Some(format!(
-                "Nothing is lost; this machine tries again with a new copy after {}.",
+                "Nothing is lost. This machine tries again with a new copy after {}.",
                 again(again_at)
             )),
         }

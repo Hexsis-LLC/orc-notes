@@ -1527,6 +1527,9 @@ pub fn sync_now(state: &AppState) -> CommandResult {
     }
     let files = orcnotes_core::sync::settings::Files::in_dir(state.dir());
     let synced = orcnotes::sync_now::sync_now(&files, orcnotes_sync_client::INTERACTIVE)?;
+    if let Some(why) = &synced.refused {
+        crate::sync::log_kept_changes(why);
+    }
     state.sync().reconnect_now();
     let mut value = serde_json::to_value(&synced).map_err(orcnotes_core::Error::from)?;
     value["summary"] = Value::String(synced.summary());
