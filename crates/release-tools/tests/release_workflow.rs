@@ -108,6 +108,19 @@ mod given_the_release_workflow {
         }
     }
 
+    // Installed apps on both read one latest.json.
+    #[test]
+    fn then_both_signing_jobs_sign_the_macs_and_the_windows_update_together() {
+        for name in ["sign", "sign-dry-run"] {
+            assert!(
+                job(name).contains(
+                    "scripts/release/sign-updates.sh target/release-bundle target/release-bundle-windows\n"
+                ),
+                "{name}"
+            );
+        }
+    }
+
     #[test]
     fn then_a_job_that_names_no_permission_has_none() {
         assert!(workflow().contains("\npermissions: {}\n"));

@@ -6,7 +6,7 @@
 #
 # Needs macOS, the tools .tool-versions pins (scripts/bootstrap.sh), and both
 # Rust targets (aarch64-apple-darwin and x86_64-apple-darwin). It signs no
-# update and never needs the updater's key: scripts/release/sign-macos.sh
+# update and never needs the updater's key: scripts/release/sign-updates.sh
 # signs the archive afterwards, so the key is never near the app's build,
 # which runs its dependencies' code.
 #
@@ -16,7 +16,7 @@
 # come from a changed tree, and which publish-macos.sh refuses.
 #
 # It reads the network only to install the locked Cargo and pnpm packages,
-# and publishes nothing: publish-macos.sh attaches what it and sign-macos.sh
+# and publishes nothing: publish-macos.sh attaches what it and sign-updates.sh
 # write to RELEASE_OUT.
 set -euo pipefail
 
@@ -50,7 +50,7 @@ esac
 # The app's build runs its dependencies' code, so no key may be in reach.
 for name in TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD ORCNOTES_UPDATER_KEY ORCNOTES_UPDATER_KEY_PASSWORD; do
   [ -z "${!name:-}" ] \
-    || fail "$name is set in this shell, and the build must never see the updater's key; run \`unset $name\`, then run this again. scripts/release/sign-macos.sh signs the update after the build"
+    || fail "$name is set in this shell, and the build must never see the updater's key; run \`unset $name\`, then run this again. scripts/release/sign-updates.sh signs the update after the build"
 done
 
 # Only 1 asks for a dry run and only empty for a release: any other value
@@ -132,9 +132,9 @@ lipo -create \
 # needs the sidecar. The ad-hoc identity ("-") signs the whole bundle, which
 # Apple silicon needs to run it; it isn't a Developer ID. Tauri makes no
 # updater artifacts: this script archives the app itself below, and
-# sign-macos.sh signs the archive, so the signing key never reaches the app's
+# sign-updates.sh signs the archive, so the signing key never reaches the app's
 # build. The updater's public key and endpoint come from the same key file
-# sign-macos.sh checks the signature with.
+# sign-updates.sh checks the signature with.
 node -e '
   const [out, sidecar, keyFile, repository] = process.argv.slice(1);
   const fs = require("fs");
@@ -201,7 +201,7 @@ sha256=$(shasum -a 256 "$out/$asset" | awk '{ print $1 }')
 cargo run --quiet --locked -p release-tools -- cask \
   --template packaging/homebrew/orc-notes.rb.in --sha256 "$sha256" >"$out/orc-notes.rb"
 
-# The build record sign-macos.sh and publish-macos.sh read, and nothing
+# The build record sign-updates.sh and publish-macos.sh read, and nothing
 # attaches to the release.
 commit=$(git rev-parse HEAD)
 clean=true
@@ -212,4 +212,4 @@ printf 'platform=macos-universal\nversion=%s\ncommit=%s\nclean=%s\ndry_run=%s\n'
 rm -rf "$out/sidecar" "$out/tauri.release.conf.json"
 echo "Built $RELEASE_APP_NAME $version into ${out#"$root"/}:"
 ls -l "$out"
-echo "The update isn't signed yet: run \`scripts/release/sign-macos.sh ${out#"$root"/}\`."
+echo "The update isn't signed yet: run \`scripts/release/sign-updates.sh ${out#"$root"/}\`."

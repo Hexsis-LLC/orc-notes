@@ -11,6 +11,7 @@ use support::{Run, Sandbox, git, run, script};
 
 const INSTALLER: &str = "orc-notes_x64-setup.exe";
 const INSTALLER_SHA256: &str = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+const SIGNATURE_SHA256: &str = "1a2fc26dc7ea5a2a4748b7cb2b1ef193d96ab2c99f93092f69e63075b28d1278";
 const SUMS: &str = "SHA256SUMS-windows-x86_64";
 
 /// The commit of the checkout the scripts are in.
@@ -24,9 +25,10 @@ fn head() -> String {
 fn dry_run(commit: &str, clean: bool) -> Sandbox {
     let sandbox = Sandbox::new();
     sandbox.answer(&format!("out/{INSTALLER}"), "test");
+    sandbox.answer(&format!("out/{INSTALLER}.sig"), "signature");
     sandbox.answer(
         &format!("out/{SUMS}"),
-        &format!("{INSTALLER_SHA256}  {INSTALLER}\n"),
+        &format!("{INSTALLER_SHA256}  {INSTALLER}\n{SIGNATURE_SHA256}  {INSTALLER}.sig\n"),
     );
     sandbox.answer(
         "out/build-info",

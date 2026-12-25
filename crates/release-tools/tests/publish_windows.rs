@@ -1,10 +1,10 @@
-//! scripts/release/publish-windows.sh attaches the Windows installer and its
-//! SHA256SUMS-windows-x86_64 to the release made for the tag,
+//! scripts/release/publish-windows.sh attaches the Windows installer, its
+//! update signature, and its SHA256SUMS-windows-x86_64 to the release made for the tag,
 //! under the rules publish-windows.sh follows, whose steps it shares
 //! (scripts/release/attach-files.sh): only a clean, real Windows build of the
 //! tag's commit, into a public repository, never creating a release or
 //! replacing or deleting a file, each upload checked byte for byte
-//! (windows-release FR-013, AC-005). A stand-in `gh` answers; nothing reaches
+//! (windows-release FR-013, AC-005; windows-updater FR-007). A stand-in `gh` answers; nothing reaches
 //! GitHub.
 
 mod support;
@@ -13,20 +13,25 @@ use support::{Run, Sandbox, run, script};
 
 const COMMIT: &str = "1111111111111111111111111111111111111111";
 const INSTALLER: &str = "orc-notes_x64-setup.exe";
+const SIGNATURE: &str = "orc-notes_x64-setup.exe.sig";
 const SUMS: &str = "SHA256SUMS-windows-x86_64";
 /// The files the Mac's and the Linux flow put on the release.
 const OTHER_FILES: &str = "Orc.Notes_0.3.0_universal.app.tar.gz\nOrc.Notes_0.3.0_universal.app.tar.gz.sig\nlatest.json\nSHA256SUMS\nSHA256SUMS-linux-x86_64\n";
 /// The installer's bytes in these tests, and their SHA-256 digest.
 const INSTALLER_BYTES: &str = "windows installer";
 const INSTALLER_SHA256: &str = "ba44ab11d72e5f252946168d931404e49652190eeb702ab97e65b275abd78ab3";
+/// The signature's.
+const SIGNATURE_BYTES: &str = "signature";
+const SIGNATURE_SHA256: &str = "1a2fc26dc7ea5a2a4748b7cb2b1ef193d96ab2c99f93092f69e63075b28d1278";
 
 fn sums_text() -> String {
-    format!("{INSTALLER_SHA256}  {INSTALLER}\n")
+    format!("{INSTALLER_SHA256}  {INSTALLER}\n{SIGNATURE_SHA256}  {SIGNATURE}\n")
 }
 
-/// Puts both Windows files on the release, with this build's bytes.
+/// Puts every Windows file on the release, with this build's bytes.
 fn holding_all(sandbox: &Sandbox) {
     holding(sandbox, INSTALLER, INSTALLER_BYTES);
+    holding(sandbox, SIGNATURE, SIGNATURE_BYTES);
     holding(sandbox, SUMS, &sums_text());
 }
 
@@ -35,6 +40,7 @@ fn holding_all(sandbox: &Sandbox) {
 fn built(record: &str) -> Sandbox {
     let sandbox = Sandbox::new();
     sandbox.answer(&format!("out/{INSTALLER}"), INSTALLER_BYTES);
+    sandbox.answer(&format!("out/{SIGNATURE}"), SIGNATURE_BYTES);
     sandbox.answer(&format!("out/{SUMS}"), &sums_text());
     sandbox.answer("out/build-info", record);
     sandbox.answer("repos/Hexsis-LLC__orc-notes", "PUBLIC\n");
@@ -141,7 +147,10 @@ mod given_a_folder_without_a_build_record {
         std::fs::remove_file(sandbox.path().join("out/build-info")).unwrap();
         let result = publish(&sandbox, "v0.3.0");
         assert!(
-            !result.success && result.stderr.contains("`scripts/release/build-windows.sh`"),
+            !result.success
+                && result
+                    .stderr
+                    .contains("`scripts/release/build-windows.sh && "),
             "{}",
             result.stderr
         );
@@ -159,11 +168,29 @@ mod given_a_linux_build {
         sandbox.answer("release-state", "draft");
         let result = publish(&sandbox, "v0.3.0");
         assert!(
-            !result.success && result.stderr.contains("`scripts/release/build-windows.sh`"),
+            !result.success
+                && result
+                    .stderr
+                    .contains("`scripts/release/build-windows.sh && "),
             "{}",
             result.stderr
         );
     }
+}
+
+// Without its signature, no installed app could update to it.
+#[test]
+fn given_an_unsigned_build_when_publishing_then_it_refuses_naming_sign_updates() {
+    let sandbox = released("draft");
+    std::fs::remove_file(sandbox.path().join(format!("out/{SIGNATURE}"))).unwrap();
+    let result = publish(&sandbox, "v0.3.0");
+    assert!(
+        !result.success
+            && result.stderr.contains("scripts/release/sign-updates.sh")
+            && !uploaded(&sandbox),
+        "{}",
+        result.stderr
+    );
 }
 
 mod given_an_installer_its_sums_dont_list {
@@ -289,7 +316,7 @@ mod given_the_macs_draft {
         }
 
         #[test]
-        fn then_it_uploads_exactly_the_two_windows_files() {
+        fn then_it_uploads_exactly_the_three_windows_files() {
             let (sandbox, result) = act();
             assert!(result.success, "{}", result.stderr);
             let mut names: Vec<String> = uploads(&sandbox)
@@ -297,7 +324,7 @@ mod given_the_macs_draft {
                 .flat_map(|call| uploaded_names(call))
                 .collect();
             names.sort_unstable();
-            assert_eq!(names, [SUMS, INSTALLER]);
+            assert_eq!(names, [SUMS, INSTALLER, SIGNATURE]);
         }
 
         #[test]
@@ -335,7 +362,7 @@ mod given_the_macs_draft {
                 .skip_while(|line| !line.starts_with("gh release upload"))
                 .filter(|line| line.starts_with("gh release download"))
                 .collect();
-            for name in [INSTALLER, SUMS] {
+            for name in [INSTALLER, SIGNATURE, SUMS] {
                 assert!(
                     after_upload
                         .iter()
@@ -362,7 +389,7 @@ mod given_the_macs_draft {
     }
 
     #[test]
-    fn when_it_already_holds_both_files_with_these_bytes_then_it_succeeds_uploading_nothing() {
+    fn when_it_already_holds_every_file_with_these_bytes_then_it_succeeds_uploading_nothing() {
         let sandbox = released("draft");
         holding_all(&sandbox);
         let result = publish(&sandbox, "v0.3.0");
@@ -370,7 +397,7 @@ mod given_the_macs_draft {
     }
 
     #[test]
-    fn when_it_already_holds_the_installer_with_these_bytes_then_it_uploads_only_its_sums() {
+    fn when_it_already_holds_the_installer_with_these_bytes_then_it_uploads_only_the_others() {
         let sandbox = released("draft");
         holding(&sandbox, INSTALLER, INSTALLER_BYTES);
         let result = publish(&sandbox, "v0.3.0");
@@ -379,7 +406,7 @@ mod given_the_macs_draft {
             .iter()
             .flat_map(|call| uploaded_names(call))
             .collect();
-        assert_eq!(names, vec![SUMS]);
+        assert_eq!(names, vec![SIGNATURE, SUMS]);
     }
 
     mod when_it_holds_an_installer_with_other_bytes {
@@ -452,7 +479,7 @@ mod given_a_release_whose_installer_cant_be_downloaded {
     }
 }
 
-// After an upload, both files are on the release, so a download back that
+// After an upload, the files are on the release, so a download back that
 // fails mustn't say nothing changed (review #62).
 #[test]
 fn given_uploads_that_cant_be_downloaded_back_when_publishing_then_it_says_they_were_uploaded() {
@@ -506,7 +533,7 @@ mod given_the_published_release {
     use super::*;
 
     #[test]
-    fn when_publishing_then_it_uploads_the_two_windows_files() {
+    fn when_publishing_then_it_uploads_the_three_windows_files() {
         let sandbox = released("published");
         let result = publish(&sandbox, "v0.3.0");
         assert!(result.success, "{}", result.stderr);
@@ -515,11 +542,11 @@ mod given_the_published_release {
             .flat_map(|call| uploaded_names(call))
             .collect();
         names.sort_unstable();
-        assert_eq!(names, [SUMS, INSTALLER]);
+        assert_eq!(names, [SUMS, INSTALLER, SIGNATURE]);
     }
 
     #[test]
-    fn when_it_already_holds_both_files_with_these_bytes_then_it_succeeds_uploading_nothing() {
+    fn when_it_already_holds_every_file_with_these_bytes_then_it_succeeds_uploading_nothing() {
         let sandbox = released("published");
         holding_all(&sandbox);
         let result = publish(&sandbox, "v0.3.0");

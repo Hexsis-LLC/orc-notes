@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# A stand-in for cargo in build-macos.sh's and sign-macos.sh's tests: it
+# A stand-in for cargo in build-macos.sh's and sign-updates.sh's tests: it
 # builds nothing, and answers the release-tools subcommands with fixed output.
-# `verify-signature` fails when $STAND_IN_DIR/bad-signature exists.
+# `verify-signature` fails for a file whose path has the text in
+# $STAND_IN_DIR/bad-signature, and `manifest` prints its arguments as JSON.
 set -euo pipefail
 case "$1" in
   metadata)
@@ -21,10 +22,10 @@ case "$1" in
     case " $* " in
       *" -- version "*) echo 0.3.0 ;;
       *" -- verify-signature "*)
-        [ ! -e "$STAND_IN_DIR/bad-signature" ] || { echo "the signature doesn't verify" >&2; exit 1; }
+        [ ! -e "$STAND_IN_DIR/bad-signature" ] || [[ $* != *"$(cat "$STAND_IN_DIR/bad-signature")"* ]] || { echo "the signature doesn't verify" >&2; exit 1; }
         echo "signed by the app's update key"
         ;;
-      *" -- manifest "*) echo '{}' ;;
+      *" -- manifest "*) printf '{"arguments": "%s"}\n' "$*" ;;
       *" -- cask "*) printf 'cask "orc-notes" do\n  version "0.3.0"\n  sha256 "x"\nend\n' ;;
       *) echo "stand-in cargo: unexpected run: $*" >&2; exit 2 ;;
     esac

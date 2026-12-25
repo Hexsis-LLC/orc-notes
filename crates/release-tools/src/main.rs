@@ -34,6 +34,13 @@ enum Command {
         /// The archive's .sig file.
         #[arg(long)]
         signature_file: PathBuf,
+        /// The https URL of the Windows installer. Only a dry run leaves it
+        /// out.
+        #[arg(long, requires = "windows_signature_file")]
+        windows_url: Option<String>,
+        /// The Windows installer's .sig file.
+        #[arg(long, requires = "windows_url")]
+        windows_signature_file: Option<PathBuf>,
         /// A file holding the release notes.
         #[arg(long)]
         notes_file: PathBuf,
@@ -193,17 +200,28 @@ fn run(command: Command) -> Result<String, String> {
         Command::Manifest {
             url,
             signature_file,
+            windows_url,
+            windows_signature_file,
             notes_file,
             pub_date,
         } => {
             let signature = read_text(&signature_file)?;
+            let windows_signature = windows_signature_file
+                .map(|file| read_text(&file))
+                .transpose()?;
             let notes = read_text(&notes_file)?;
             manifest::render(&manifest::Release {
                 version: WORKSPACE_VERSION,
                 notes: notes.trim_end(),
                 pub_date: &pub_date,
-                url: &url,
-                signature: &signature,
+                macos: manifest::Update {
+                    url: &url,
+                    signature: &signature,
+                },
+                windows: windows_url
+                    .as_deref()
+                    .zip(windows_signature.as_deref())
+                    .map(|(url, signature)| manifest::Update { url, signature }),
             })
             .map_err(|error| error.to_string())
         }
