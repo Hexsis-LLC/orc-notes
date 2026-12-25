@@ -6,7 +6,7 @@
 mod support;
 
 use orcnotes_core::Store;
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use support::sync_service::SyncService;
 use support::{Env, noted, noted_json};
@@ -31,6 +31,14 @@ fn outbox(env: &Env) -> Vec<Value> {
         .iter()
         .map(|envelope| serde_json::to_value(envelope).unwrap())
         .collect()
+}
+
+/// Makes the session `name` stale: idle for 15 days.
+fn age(env: &Env, name: &str) {
+    env.sql(&format!(
+        "UPDATE sessions SET last_activity_at = '{}' WHERE name = '{name}'",
+        orcnotes_core::clock::seconds_ago(15 * 86_400)
+    ));
 }
 
 fn last(env: &Env) -> Value {
@@ -277,7 +285,7 @@ mod given_a_connected_machine {
     }
 
     #[test]
-    fn when_a_session_is_kept_then_it_records_it() {
+    fn when_a_session_is_kept_under_a_rule_then_it_records_it() {
         let connected = connected();
         connected.run(&[S1, "s1", "workspace", "set", "--idle-after", "3d"]);
         connected.start_s2();
@@ -290,6 +298,77 @@ mod given_a_connected_machine {
 
         assert_eq!(last(&connected.env)["kind"], "session.keep");
     }
+
+    /// Older machines have no default, so they would find it isn't stale and
+    /// stop their copies (review round 1 of #373, H1).
+    #[test]
+    fn when_a_session_is_kept_without_a_rule_then_it_records_nothing() {
+        let connected = connected();
+        connected.start_s2();
+        age(&connected.env, "s2");
+        let before = outbox(&connected.env).len();
+
+        connected.run(&["session", "keep", "s2", "--reason", "In use."]);
+
+        assert_eq!(outbox(&connected.env).len(), before);
+    }
+
+    #[test]
+    fn when_several_are_kept_without_a_rule_then_it_records_nothing() {
+        let connected = connected();
+        connected.start_s2();
+        connected.run(&["session", "start", "s3", "--harness", "claude-code"]);
+        for name in ["s2", "s3"] {
+            age(&connected.env, name);
+        }
+        let before = outbox(&connected.env).len();
+
+        connected.run(&["session", "keep", "s2", "s3", "--reason", "In use."]);
+
+        assert_eq!(outbox(&connected.env).len(), before);
+    }
+
+    /// Older machines refuse to keep a closed session, so none is asked to.
+    #[test]
+    fn when_a_closed_session_is_kept_then_it_records_nothing() {
+        let connected = connected();
+        connected.start_s2();
+        connected.close_s2();
+        age(&connected.env, "s2");
+        let before = outbox(&connected.env).len();
+
+        connected.run(&["session", "keep", "s2", "--reason", "For the audit."]);
+
+        assert_eq!(outbox(&connected.env).len(), before);
+    }
+
+    #[test]
+    fn when_open_and_closed_sessions_are_kept_together_under_a_rule_then_it_records_the_open_ones_alone()
+     {
+        let connected = connected();
+        connected.run(&[S1, "s1", "workspace", "set", "--idle-after", "3d"]);
+        connected.start_s2();
+        for name in ["s3", "s4"] {
+            connected.run(&["session", "start", name, "--harness", "claude-code"]);
+        }
+        connected.close_s2();
+        for name in ["s2", "s3", "s4"] {
+            age(&connected.env, name);
+        }
+        let before = outbox(&connected.env).len();
+
+        connected.run(&["session", "keep", "s3", "s2", "s4", "--reason", "In use."]);
+
+        let kept: Vec<Value> = outbox(&connected.env)[before..]
+            .iter()
+            .map(|op| json!([op["kind"], op["body"]["target"]["was"]]))
+            .collect();
+        assert_eq!(
+            kept,
+            [json!(["session.keep", "s3"]), json!(["session.keep", "s4"])]
+        );
+    }
+
     records!(
         when_a_workspace_setting_changes_then_it_records_it,
         "workspace.set",
@@ -1759,7 +1838,15 @@ mod given_a_connected_machine {
         let connected = connected();
         connected.start_s2();
         connected.close_s2();
-        connected.run(&["session", "delete", "s2", "--reason", "Unused."]);
+        connected.run(&[
+            "session",
+            "delete",
+            "s2",
+            "--user-said",
+            "Yes, delete it.",
+            "--reason",
+            "Unused.",
+        ]);
 
         connected.run(&["session", "restore", "s2", "--reason", "Needed."]);
 
@@ -1772,9 +1859,68 @@ mod given_a_connected_machine {
         connected.start_s2();
         connected.close_s2();
 
-        connected.run(&["session", "delete", "s2", "--reason", "Unused."]);
+        connected.run(&[
+            "session",
+            "delete",
+            "s2",
+            "--user-said",
+            "Yes, delete it.",
+            "--reason",
+            "Unused.",
+        ]);
 
         assert_eq!(last(&connected.env)["kind"], "session.delete");
+    }
+
+    mod when_a_session_is_deleted_with_the_users_words {
+        use super::*;
+
+        fn act() -> Value {
+            let connected = connected();
+            connected.start_s2();
+            connected.close_s2();
+            connected.run(&[
+                "session",
+                "delete",
+                "s2",
+                "--user-said",
+                "Yes, delete it.",
+                "--reason",
+                "Unused.",
+            ]);
+            last(&connected.env)
+        }
+
+        #[test]
+        fn then_its_reason_holds_the_words() {
+            assert_eq!(
+                act()["body"]["reason"],
+                "Unused. (the user said: \"Yes, delete it.\")"
+            );
+        }
+
+        /// The body release 0.8.0 reads, pinned whole: one more field would
+        /// be one it doesn't know.
+        #[test]
+        fn then_its_body_has_the_fields_release_0_8_0_reads() {
+            let operation = act();
+            let mut fields: Vec<&String> = operation["body"].as_object().unwrap().keys().collect();
+            fields.sort();
+            assert_eq!(
+                fields,
+                [
+                    "carry_out",
+                    "effects",
+                    "expect",
+                    "new",
+                    "reason",
+                    "session",
+                    "target",
+                    "v",
+                    "writer"
+                ]
+            );
+        }
     }
 
     #[test]

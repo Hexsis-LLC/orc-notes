@@ -22,8 +22,9 @@ pub struct Workspace {
     pub repo_root: Option<String>,
     pub created_at: String,
     pub last_activity_at: Option<String>,
-    /// Its idle-after staleness rule: an open session idle longer than this
-    /// is stale (spec FR-041). Shown as a duration such as `3d`, or null.
+    /// Its idle-after staleness rule: a session idle longer than this is
+    /// stale (spec FR-041). Shown as a duration such as `3d`, or null, when
+    /// the default applies ([`crate::staleness::IdleAfter`]).
     pub idle_after: Option<StalenessRule>,
 }
 
@@ -90,8 +91,9 @@ fn idle_after_unchanged(workspace: &Workspace, rule: Option<StalenessRule>) -> S
             workspace.name
         ),
         None => format!(
-            "the workspace '{}' has no idle-after rule to clear; nothing changed",
-            workspace.name
+            "the workspace '{}' has no idle-after rule to clear, so the default, {}, already applies; nothing changed",
+            workspace.name,
+            StalenessRule::DEFAULT_IDLE_AFTER
         ),
     }
 }

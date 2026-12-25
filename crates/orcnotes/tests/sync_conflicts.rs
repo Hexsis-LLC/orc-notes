@@ -1388,7 +1388,18 @@ mod given_the_pc_started_a_session_the_mac_had_started_by_that_name {
             let machines = two_sessions_of_one_name();
 
             assert_eq!(
-                code(&machines, &["session", "delete", "both", "--reason", WHY]),
+                code(
+                    &machines,
+                    &[
+                        "session",
+                        "delete",
+                        "both",
+                        "--user-said",
+                        "Yes, delete it.",
+                        "--reason",
+                        WHY
+                    ]
+                ),
                 "SYNC_CONFLICT_PENDING"
             );
         }
@@ -1681,9 +1692,15 @@ mod given_the_pc_started_a_session_the_mac_had_started_by_that_name {
             machines.mac.run(&["session", "close", "both"]);
             machines.mac.ack_pending("both");
             machines.mac.ok(&["session", "close", "both"]);
-            machines
-                .mac
-                .ok(&["session", "delete", "both", "--reason", WHY]);
+            machines.mac.ok(&[
+                "session",
+                "delete",
+                "both",
+                "--user-said",
+                "Yes, delete it.",
+                "--reason",
+                WHY,
+            ]);
             machines.sync_all();
             let id = id_of(&machines);
 

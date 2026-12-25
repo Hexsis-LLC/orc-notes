@@ -9429,7 +9429,18 @@ mod write_kinds {
                 (PcAlone, &["session", "start", "p2", "--harness", "codex"]),
                 (PcBare, &["session", "close", "p2"])
             ],
-            on_s2: &[(PcBare, &["session", "delete", "p2", "--reason", "On s2."])],
+            on_s2: &[(
+                PcBare,
+                &[
+                    "session",
+                    "delete",
+                    "p2",
+                    "--user-said",
+                    "Yes, delete it.",
+                    "--reason",
+                    "On s2."
+                ]
+            )],
             clash: NONE,
             holds: "SELECT deleted_at IS NOT NULL FROM sessions WHERE name = 'p2'",
             written: "1",
@@ -9445,7 +9456,18 @@ mod write_kinds {
             prepare: &[
                 (PcAlone, &["session", "start", "p2", "--harness", "codex"]),
                 (PcBare, &["session", "close", "p2"]),
-                (PcBare, &["session", "delete", "p2", "--reason", "On s2."]),
+                (
+                    PcBare,
+                    &[
+                        "session",
+                        "delete",
+                        "p2",
+                        "--user-said",
+                        "Yes, delete it.",
+                        "--reason",
+                        "On s2."
+                    ]
+                ),
             ],
             on_s2: &[(PcBare, &["session", "restore", "p2", "--reason", "On s2."])],
             clash: NONE,

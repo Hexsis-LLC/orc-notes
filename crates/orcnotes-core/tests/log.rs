@@ -238,7 +238,15 @@ mod given_two_sessions_with_log_lines {
         let (mut test, workspace) = two_logs();
         support::ack_all(&mut test, "s2");
         support::close_session(&mut test, "s2").unwrap();
-        test.write(|tx| session::delete(tx, &workspace, "s2", &support::reason_of("tidying up")));
+        test.write(|tx| {
+            session::delete(
+                tx,
+                &workspace,
+                "s2",
+                &support::reason_of("tidying up"),
+                Some(&support::words("Yes, delete it.")),
+            )
+        });
 
         let page = test.read(|tx| log::list(tx, &workspace, &LogFilter::default()));
 

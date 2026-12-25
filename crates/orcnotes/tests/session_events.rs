@@ -52,6 +52,35 @@ mod given_a_closed_session {
         assert_eq!(run.code, 2);
     }
 
+    #[test]
+    fn when_it_is_deleted_without_the_users_words_then_it_says_to_ask_them_first() {
+        let env = setup_closed();
+
+        let run = env.run(&["session", "delete", "s1", "--reason", "obsolete"]);
+
+        assert_eq!(
+            run.stderr.lines().next().unwrap(),
+            "error: only the user decides to delete a session, so ask them first whether to delete 's1'; only if they say yes, run `orcnotes session delete s1 --user-said \"<their words>\" --reason <text>`"
+        );
+    }
+
+    #[test]
+    fn when_it_is_deleted_with_blank_words_then_it_is_refused_as_invalid_input() {
+        let env = setup_closed();
+
+        let refused = env.json(&[
+            "session",
+            "delete",
+            "s1",
+            "--user-said",
+            " ",
+            "--reason",
+            "obsolete",
+        ]);
+
+        assert_eq!(refused["error"]["code"], "INVALID_INPUT");
+    }
+
     mod when_it_is_reopened_with_a_reason {
         use super::*;
 
@@ -90,7 +119,15 @@ mod given_a_closed_and_deleted_session {
     #[test]
     fn when_it_is_restored_without_a_reason_then_it_is_a_usage_error() {
         let env = setup_closed();
-        env.ok(&["session", "delete", "s1", "--reason", "done with it"]);
+        env.ok(&[
+            "session",
+            "delete",
+            "s1",
+            "--user-said",
+            "Yes, delete it.",
+            "--reason",
+            "done with it",
+        ]);
 
         let run = env.run(&["session", "restore", "s1"]);
 

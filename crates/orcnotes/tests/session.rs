@@ -257,7 +257,15 @@ mod given_a_started_session {
             let env = Env::with_session();
             env.ack_close("s1");
             env.ok(&["session", "close", "s1"]);
-            env.ok(&["session", "delete", "s1", "--reason", "tidying up"]);
+            env.ok(&[
+                "session",
+                "delete",
+                "s1",
+                "--user-said",
+                "Yes, delete it.",
+                "--reason",
+                "tidying up",
+            ]);
             let listed = env.json(&["session", "list", "--all"]);
             (env, listed)
         }
@@ -284,8 +292,16 @@ mod given_a_started_session {
         let env = Env::with_session();
 
         assert_eq!(
-            env.run(&["session", "delete", "s1", "--reason", "tidying up"])
-                .code,
+            env.run(&[
+                "session",
+                "delete",
+                "s1",
+                "--user-said",
+                "Yes, delete it.",
+                "--reason",
+                "tidying up"
+            ])
+            .code,
             1
         );
     }
@@ -301,7 +317,15 @@ mod given_a_deleted_session_a1 {
         env.ack_pending("a1");
         env.ack_close("a1");
         env.ok(&["session", "close", "a1"]);
-        env.ok(&["session", "delete", "a1", "--reason", "tidying up"]);
+        env.ok(&[
+            "session",
+            "delete",
+            "a1",
+            "--user-said",
+            "Yes, delete it.",
+            "--reason",
+            "tidying up",
+        ]);
         env
     }
 
@@ -480,10 +504,20 @@ mod given_two_deleted_sessions_named_a1 {
         ]);
         let message = refused["error"]["message"].as_str().unwrap();
         assert!(
-            message.contains("orcnotes session delete a1 --reason <text>"),
+            message.contains(
+                "orcnotes session delete a1 --user-said \"<their words>\" --reason <text>"
+            ),
             "{message}"
         );
-        env.ok(&["session", "delete", "a1", "--reason", "swap"]);
+        env.ok(&[
+            "session",
+            "delete",
+            "a1",
+            "--user-said",
+            "Yes, delete it.",
+            "--reason",
+            "swap",
+        ]);
 
         let restored = env.json(&[
             "session",
