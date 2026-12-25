@@ -16,10 +16,12 @@
 	/**
 	 * `name` is the workspace's key; `machine` names its machine while other
 	 * machines' are listed too: another machine's name, or This machine.
+	 * `parts` are the keys a shared workspace opens at, one per machine.
 	 */
 	type SidebarWorkspace = {
 		name: string;
 		label?: string;
+		parts?: string[];
 		machine?: string | null;
 		count?: number | null;
 	};
@@ -112,11 +114,10 @@
 		<nav class="nav" aria-label="Workspaces">
 			{#each workspaces as workspace (workspace.name)}
 				{@const href = resolve('/w/[workspace]', { workspace: workspace.name })}
-				<a
-					class={['item', { on: current(href) }]}
-					{href}
-					aria-current={current(href) ? 'page' : undefined}
-				>
+				{@const on = (workspace.parts ?? [workspace.name]).some((key) =>
+					current(resolve('/w/[workspace]', { workspace: key }))
+				)}
+				<a class={['item', { on }]} {href} aria-current={on ? 'page' : undefined}>
 					<Icon name="folder" />
 					<span class="label">{workspace.label ?? workspace.name}</span>
 					{#if workspace.machine}<span class="machine">{workspace.machine}</span>{/if}

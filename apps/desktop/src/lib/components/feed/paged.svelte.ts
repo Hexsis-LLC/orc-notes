@@ -1,6 +1,6 @@
 import { ApiError, live } from '$lib/api';
 
-type Page<T> = { items: T[]; next: number | null };
+type Page<T, C> = { items: T[]; next: C | null };
 
 /**
  * A feed read in pages of 100 (FR-011, FR-031). The first page is a live
@@ -9,16 +9,17 @@ type Page<T> = { items: T[]; next: number | null };
  * feed's subject changes, the first page is dropped too, so another
  * subject's items never show under this one's heading.
  */
-export function pagedFeed<T>(options: {
+export function pagedFeed<T, C = number>(options: {
 	/** Changes when the feed's filter changes; older pages reset with it. */
 	key: () => string;
 	/** What the feed is of, such as a session; the first page resets with it. */
 	subject: () => string;
-	load: (before?: number) => Promise<Page<T>>;
+	/** Reads the page before a cursor, or the newest. */
+	load: (before?: C) => Promise<Page<T, C>>;
 	id: (item: T) => string | number;
 }) {
 	const first = live(() => options.load(), { key: options.subject });
-	let older = $state.raw<{ key: string; items: T[]; next: number | null | undefined }>({
+	let older = $state.raw<{ key: string; items: T[]; next: C | null | undefined }>({
 		key: '',
 		items: [],
 		next: undefined

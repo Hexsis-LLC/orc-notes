@@ -49,6 +49,30 @@ export function toVisible(path: string): string {
 	return `/m/${machine}/w/${name}${rest ?? ''}`;
 }
 
+/**
+ * The key of the workspace an item is in. An item of a shared workspace's
+ * joined list names its own machine's (sync-service FR-064); any other is
+ * in the workspace the list was read for, `key`. With its ID it makes the
+ * one key that's an item's own, since machines repeat short IDs.
+ */
+export function itemKey(
+	key: string,
+	item: { workspace?: string; read_only?: boolean; machine?: { id: string } | null }
+): string {
+	const { workspace, read_only, machine } = item;
+	return workspace === undefined ? key : keyFor({ workspace, read_only, machine });
+}
+
+/**
+ * How a shared workspace's views tell an item from another machine's with the
+ * same short ID: its ID alone in the open workspace, `key`, and its
+ * workspace's key and its ID in another machine's.
+ */
+export function localId(key: string, item: Parameters<typeof itemKey>[1], id: string): string {
+	const its = itemKey(key, item);
+	return its === key ? id : `${its}/${id}`;
+}
+
 /** A card's or group's key: another machine's names its machine. */
 export function keyFor(item: {
 	name?: string;

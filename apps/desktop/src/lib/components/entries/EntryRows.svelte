@@ -7,8 +7,10 @@
 	import { resolve } from '$lib/nav/route';
 	import type { EntrySummary } from '$lib/api';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
+	import { itemKey } from '$lib/nav/machine';
 	import { placeKey } from '$lib/nav/places';
 	import CopyLink from '../CopyLink.svelte';
+	import MachineMark from '../MachineMark.svelte';
 	import { levelOf } from '$lib/nav/lineage';
 	import RollupMarks from './RollupMarks.svelte';
 	import StatusGlyph from '../StatusGlyph.svelte';
@@ -21,16 +23,21 @@
 	}: {
 		workspace: string;
 		entries: EntrySummary[];
-		/** Each entry's human-note lead, shown under its title (the Waiting on you band). */
+		/** Each entry's human-note lead by its place key, shown under its title (the Waiting on you band). */
 		leads?: Record<string, string>;
 	} = $props();
 </script>
 
 <ol class="rows">
-	{#each entries as entry (entry.id)}
+	{#each entries as entry (placeKey(itemKey(workspace, entry), entry.id))}
+		{@const its = itemKey(workspace, entry)}
+		{@const place = placeKey(its, entry.id)}
 		<li
-			class={['row', { lead: leads[entry.id] !== undefined, deleted: entry.deleted }]}
-			data-place={placeKey(workspace, entry.id)}
+			class={[
+				'row',
+				{ lead: leads[place] !== undefined, deleted: entry.deleted, theirs: its !== workspace }
+			]}
+			data-place={place}
 			data-place-label={`${entry.id}, ${entry.title}`}
 		>
 			<span class="id">{entry.id}</span>
@@ -38,7 +45,7 @@
 				<span class="line">
 					<a
 						class="title"
-						href={resolve('/w/[workspace]/entry/[entry]', { workspace, entry: entry.id })}
+						href={resolve('/w/[workspace]/entry/[entry]', { workspace: its, entry: entry.id })}
 					>
 						{entry.title}
 					</a>
@@ -48,7 +55,7 @@
 						<!-- eslint-disable svelte/no-navigation-without-resolve -->
 						<a
 							class="parent"
-							href={levelOf(workspace, entry.parent, entry.id, 'list')}
+							href={levelOf(its, entry.parent, entry.id, 'list')}
 							title={`Show what's inside ${entry.parent}`}
 						>
 							in {entry.parent}
@@ -60,16 +67,22 @@
 						<span class="inside">
 							<RollupMarks
 								rollup={entry.rollup}
-								{workspace}
+								workspace={its}
 								entry={entry.id}
-								insideHref={levelOf(workspace, entry.id, entry.id, 'list')}
+								insideHref={levelOf(its, entry.id, entry.id, 'list')}
 							/>
 						</span>
 					{/if}
+					{#if leads[place] === undefined}<MachineMark item={entry} />{/if}
 					{#if entry.needs_human}<span class="you">Needs you</span>{/if}
 					{#if entry.deleted}<span class="mark">Deleted</span>{/if}
 				</span>
-				{#if leads[entry.id]}<span class="leadline">{leads[entry.id]}</span>{/if}
+				{#if leads[place]}
+					<span class="leadline">
+						<MachineMark item={entry} />{#if its !== workspace}&nbsp;·{/if}
+						{leads[place]}
+					</span>
+				{/if}
 			</span>
 			<span class="status"><StatusGlyph state={glyphFor(entry)} /><span>{entry.status}</span></span>
 			<span class="clip wide">{entry.workflow}</span>
@@ -79,7 +92,7 @@
 				<CopyLink
 					compact
 					label={`Copy link to ${entry.id}`}
-					target={{ kind: 'entry', workspace, entry: entry.id }}
+					target={{ kind: 'entry', workspace: its, entry: entry.id }}
 				/>
 			</span>
 		</li>
@@ -164,6 +177,11 @@
 		flex: none;
 		display: inline-flex;
 	}
+	/* Whose a row is stays whole; the title gives way to it. */
+	.line :global(.machine) {
+		flex: none;
+		max-width: 60%;
+	}
 	.parent {
 		position: relative;
 		z-index: 1;
@@ -243,6 +261,14 @@
 				'. status age .';
 			row-gap: var(--space-1);
 			padding-block: var(--space-2);
+		}
+		/* Another machine's row says whose it is under its title. */
+		.theirs:not(.lead) .line {
+			flex-wrap: wrap;
+		}
+		.theirs:not(.lead) .title {
+			flex: 0 1 auto;
+			max-width: 100%;
 		}
 		.id {
 			grid-area: id;

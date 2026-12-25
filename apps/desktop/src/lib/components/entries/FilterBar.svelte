@@ -9,18 +9,25 @@
 	import type { Snippet } from 'svelte';
 	import type { Filter, Group, Session, Workflow } from '$lib/api';
 	import { filterToSearch } from '$lib/nav/filter';
+	import { itemKey, localId } from '$lib/nav/machine';
 	import Icon from '../Icon.svelte';
 	import { groupLabels, groupOrder } from './state';
 
 	let {
 		filter,
 		path,
+		workspace = '',
+		pathOf = () => path,
 		sessions,
 		workflows,
 		end
 	}: {
 		filter: Filter;
 		path: string;
+		/** The open workspace's key. */
+		workspace?: string;
+		/** The view's route in another machine's workspace, by its key, whose session may be chosen. */
+		pathOf?: (workspace: string) => string;
 		sessions: Session[];
 		workflows: Workflow[];
 		/** Replaces the done and deleted toggles, as the map does. */
@@ -32,10 +39,24 @@
 		return [...new Set(chosen.flatMap((w) => w.statuses.map((s) => s.name)))];
 	});
 
-	function apply(next: Filter) {
+	/** A session's option: a shared workspace's machines may repeat a name (sync-service FR-064). */
+	const optionOf = (session: Session) => localId(workspace, session, session.name);
+	/** Whose a session is, in a shared workspace. */
+	const on = (session: Session) =>
+		session.workspace !== undefined && session.machine ? ` on ${session.machine.name}` : '';
+
+	function apply(next: Filter, at = path) {
 		// path is the current view's resolved route; the search is the filter model's.
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
-		void goto(path + filterToSearch(next), { replaceState: true, keepFocus: true, noScroll: true });
+		void goto(at + filterToSearch(next), { replaceState: true, keepFocus: true, noScroll: true });
+	}
+
+	/** Another machine's session shows in its own workspace, which has no parent chosen here. */
+	function choose(option: string) {
+		const session = sessions.find((s) => optionOf(s) === option);
+		const its = session ? itemKey(workspace, session) : workspace;
+		if (its === workspace) set('session', session?.name);
+		else apply({ ...filter, session: session?.name, parent: undefined }, pathOf(its));
 	}
 
 	function set<K extends keyof Filter>(key: K, value: Filter[K] | undefined) {
@@ -57,11 +78,11 @@
 	<label class={['sel', { set: filter.session }]}>
 		<span class="k">Session</span>
 		<span class="v">{filter.session ?? 'Any'}</span>
-		<select value={filter.session ?? ''} onchange={(e) => set('session', e.currentTarget.value)}>
+		<select value={filter.session ?? ''} onchange={(e) => choose(e.currentTarget.value)}>
 			<option value="">Any</option>
-			{#each sessions as session (session.name)}
-				<option value={session.name}>
-					{session.name}{session.state === 'closed' ? ' (closed)' : ''}
+			{#each sessions as session (optionOf(session))}
+				<option value={optionOf(session)}>
+					{session.name}{on(session)}{session.state === 'closed' ? ' (closed)' : ''}
 				</option>
 			{/each}
 		</select>
