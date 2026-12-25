@@ -545,7 +545,8 @@ pub struct ListedSession {
     pub stale: bool,
     /// Why it was kept, when this machine alone knows of the keep and it
     /// still counts: a closed one's until it is reopened, an open one's until
-    /// it is active again or the workspace has a rule. A recorded keep is among the session's events.
+    /// it is active again or the workspace has a rule. A recorded keep is
+    /// among the session's events.
     pub kept: Option<String>,
     /// Whether the default judged it, since the workspace has no rule.
     #[serde(skip)]
