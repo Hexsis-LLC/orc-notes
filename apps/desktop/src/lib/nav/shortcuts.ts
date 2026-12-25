@@ -8,7 +8,7 @@ import type { Platform } from '$lib/api/types';
  * Settings, Ctrl+W closes the window, Ctrl+Q quits, and Alt+Left and
  * Alt+Right go back and forward too (release-arch-linux FR-008). Windows
  * takes Linux's, and F5 refreshes too, as Windows apps do (windows-release
- * FR-008).
+ * FR-008), as does every other key WebView2 would reload the page on.
  */
 export type Shortcut =
 	'open-reference' | 'copy-link' | 'refresh' | 'back' | 'forward' | 'settings' | 'close' | 'quit';
@@ -17,13 +17,17 @@ type Press = Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shi
 
 /** Names the app shortcut a key press is on `platform`, or null for any other key. */
 export function shortcutFor(event: Press, platform: Platform = currentPlatform()): Shortcut | null {
-	if (platform === 'windows' && event.key === 'F5' && !held(event)) return 'refresh';
+	if (platform === 'windows' && reloadsWebView2(event)) return 'refresh';
 	return usesCtrl(platform) ? ctrlShortcut(event) : macShortcut(event);
 }
 
-/** Whether any modifier is held. */
-function held(event: Press): boolean {
-	return event.metaKey || event.ctrlKey || event.altKey || event.shiftKey;
+/**
+ * Whether WebView2 would reload the page: F5, with Ctrl or Shift or neither,
+ * and Ctrl+R, with Shift or without. The webview never reloads (FR-027).
+ */
+function reloadsWebView2(event: Press): boolean {
+	if (event.metaKey || event.altKey) return false;
+	return event.key === 'F5' || (event.ctrlKey && event.key.toLowerCase() === 'r');
 }
 
 function macShortcut(event: Press): Shortcut | null {

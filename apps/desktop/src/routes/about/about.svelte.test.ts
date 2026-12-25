@@ -1100,6 +1100,24 @@ describe('Given Settings on Windows with the CLI on PATH', () => {
 	});
 });
 
+describe('Given Settings on Windows with no CLI', () => {
+	beforeEach(async () => {
+		setPlatform('windows');
+		backend({ found: false, version: null, path: null, on_path: false }, skill(true, '0.2.0'));
+		await show();
+	});
+
+	afterEach(() => {
+		setPlatform('macos');
+		clearMocks();
+	});
+
+	it("Then the CLI's row says it's neither on PATH nor beside the app", () => {
+		const row = screen.getByText('orcnotes CLI').parentElement!.textContent!.replace(/\s+/g, ' ');
+		expect(row).toMatch(/Not found on your PATH or beside the app/);
+	});
+});
+
 /** Settings' Check now, whatever it says while it works. */
 function checkNow(): HTMLButtonElement {
 	return screen.getByRole('button', { name: /^(Check now|Checking…)$/ }) as HTMLButtonElement;

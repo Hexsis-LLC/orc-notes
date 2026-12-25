@@ -87,6 +87,10 @@ describe('Given the app shortcuts on Linux', () => {
 		expect(linux(']', { ctrlKey: true })).toBe('forward');
 	});
 
+	it('When Ctrl+Shift+R is pressed, then it is no shortcut', () => {
+		expect(linux('R', { ctrlKey: true, shiftKey: true })).toBeNull();
+	});
+
 	it('When Super+L is pressed, then it is no shortcut', () => {
 		expect(linux('l', { metaKey: true })).toBeNull();
 	});
@@ -118,6 +122,15 @@ describe('Given the app shortcuts on Windows', () => {
 
 	it('When F5 is pressed, then it refreshes the data', () => {
 		expect(windows('F5')).toBe('refresh');
+	});
+
+	// WebView2 reloads the page on these too, past its cache (FR-027).
+	it.each([
+		['Ctrl+F5', 'F5', { ctrlKey: true }],
+		['Shift+F5', 'F5', { shiftKey: true }],
+		['Ctrl+Shift+R', 'R', { ctrlKey: true, shiftKey: true }]
+	])('When %s is pressed, then it refreshes the data', (_, key, modifiers) => {
+		expect(windows(key, modifiers)).toBe('refresh');
 	});
 
 	it('When the Windows key and L are pressed, then it is no shortcut', () => {
