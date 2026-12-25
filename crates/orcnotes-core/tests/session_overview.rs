@@ -387,7 +387,14 @@ mod given_no_such_session {
         close_session(&mut test, "lead").unwrap();
         let workspace = test.workspace.clone();
         test.write(|tx| {
-            session::delete(tx, &workspace, "lead", &support::reason("gone")).map(|_| ())
+            session::delete(
+                tx,
+                &workspace,
+                "lead",
+                &support::reason("gone"),
+                Some(&support::words("Yes, delete it.")),
+            )
+            .map(|_| ())
         });
 
         let error = test

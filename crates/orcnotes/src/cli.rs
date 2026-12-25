@@ -765,12 +765,12 @@ pub enum WorkspaceCommand {
             ])
     ))]
     Set {
-        /// Its sessions' staleness rule: an open session idle longer than
+        /// Its sessions' staleness rule: a session idle longer than
         /// this, such as 3d, is stale, and holds starting and resuming
         /// sessions until it is closed or kept.
         #[arg(long, value_name = "DURATION", conflicts_with = "clear_idle_after")]
         idle_after: Option<String>,
-        /// Clear the idle-after rule.
+        /// Clear the idle-after rule, back to the default, 14d.
         #[arg(long)]
         clear_idle_after: bool,
         /// How many log lines may name an entry after its next step last
@@ -913,12 +913,16 @@ pub enum SessionCommand {
         #[arg(long)]
         reason: String,
     },
-    /// Delete a closed session, hiding it and its entries.
+    /// Delete a closed session, hiding it and its entries. Only the user
+    /// decides that: ask them first.
     Delete {
         name: String,
         /// Why it is deleted, kept on its events.
         #[arg(long)]
         reason: String,
+        /// The user's words that asked for it, kept with the reason.
+        #[arg(long, value_name = "WORDS")]
+        user_said: Option<String>,
     },
     /// Restore a deleted session.
     Restore {
@@ -931,10 +935,13 @@ pub enum SessionCommand {
         #[arg(long)]
         reason: String,
     },
-    /// Keep a stale session open on purpose, restarting its idle clock.
+    /// Keep stale sessions on purpose: all of them or, when any can't be
+    /// kept, none. An open one's idle time starts again; a closed one isn't
+    /// stale again unless it's reopened.
     Keep {
-        name: String,
-        /// Why it stays open, kept on its events.
+        #[arg(required = true, value_name = "NAME")]
+        names: Vec<String>,
+        /// Why they are kept.
         #[arg(long)]
         reason: String,
     },

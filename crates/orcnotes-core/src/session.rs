@@ -6,7 +6,8 @@
 use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
 use crate::instruction::{self, Moment};
-use crate::types::{Reason, validate_name};
+use crate::renamed::shell_word;
+use crate::types::{Reason, UserSaid, validate_name};
 use crate::workspace::Workspace;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
@@ -700,13 +701,30 @@ pub fn reopen(
     started(conn, workspace, session.id)
 }
 
+/// The command that deletes the session `name`, a shell word, as advice gives
+/// it. Whatever gives it says to ask the user first (prune-old-work FR-012).
+pub(crate) fn delete_advice(name: &str) -> String {
+    format!("`orcnotes session delete {name} --user-said \"<their words>\" --reason <text>`")
+}
+
+/// The reason a deleted session's event keeps: `reason`, then the user's
+/// words. They go in one text, so the operation is the one older machines
+/// read (prune-old-work FR-012, NFR-003).
+pub fn deleted_reason(reason: &str, user_said: &str) -> String {
+    format!("{reason} (the user said: \"{user_said}\")")
+}
+
 /// Deletes a closed session, hiding it and its entries until restored, and
-/// keeps the reason on its `deleted` event.
+/// keeps the reason with the user's words on its `deleted` event. An agent
+/// deletes a session only with those words, so it's refused without them,
+/// except on a replay, whose reason already holds them (prune-old-work
+/// FR-012, NFR-005).
 pub fn delete(
     conn: &Connection,
     workspace: &Workspace,
     name: &str,
     reason: &Reason,
+    user_said: Option<&UserSaid>,
 ) -> Result<Session> {
     let session = find(conn, workspace, name)?;
     if session.state != SessionState::Closed {
@@ -715,17 +733,25 @@ pub fn delete(
             format!("the session '{name}' is open; close it before you delete it"),
         ));
     }
+    let reason = match user_said {
+        Some(words) => deleted_reason(reason.as_str(), words.as_str()),
+        None if crate::sync::scope::replaying() => reason.as_str().to_owned(),
+        None => {
+            return Err(Error::new(
+                ErrorCode::InvalidInput,
+                format!(
+                    "only the user decides to delete a session, so ask them first whether to delete '{name}'; only if they say yes, run {}",
+                    delete_advice(&shell_word(name))
+                ),
+            )
+            .with_details(json!({"session": session.name})));
+        }
+    };
     conn.execute(
         "UPDATE sessions SET deleted_at = ?2 WHERE id = ?1",
         params![session.id, clock::now()],
     )?;
-    record_event(
-        conn,
-        session.id,
-        EventKind::Deleted,
-        Some(reason.as_str()),
-        None,
-    )?;
+    record_event(conn, session.id, EventKind::Deleted, Some(&reason), None)?;
     get(conn, session.id)
 }
 
@@ -773,9 +799,10 @@ pub fn restore(
             return Err(Error::new(
                 ErrorCode::InvalidInput,
                 format!(
-                    "{} deleted sessions are named '{name}', deleted at {}; pick one with `orcnotes session restore {name} --deleted-at <time> --reason <text>`, passing one of those times",
+                    "{} deleted sessions are named '{name}', deleted at {}; pick one with `orcnotes session restore {} --deleted-at <time> --reason <text>`, passing one of those times",
                     candidates.len(),
-                    deletion_times(&candidates)
+                    deletion_times(&candidates),
+                    shell_word(name)
                 ),
             )
             .with_details(json!({"session": name, "deleted": candidates})));
@@ -784,10 +811,13 @@ pub fn restore(
     };
     if let Some(other) = find_ignoring_case(conn, workspace, name)? {
         let other = other.name;
+        let quoted = shell_word(&other);
         return Err(Error::new(
             ErrorCode::SessionExists,
             format!(
-                "another session named '{other}' exists, and names are unique regardless of case; to restore this one, run `orcnotes session close {other}` if it is open and `orcnotes session delete {other} --reason <text>`, then `orcnotes session restore {name} --deleted-at {} --reason <text>`",
+                "another session named '{other}' exists, and names are unique regardless of case; to restore this one, ask the user whether to delete that one; if so, run `orcnotes session close {quoted}` if it is open and {}, then `orcnotes session restore {} --deleted-at {} --reason <text>`",
+                delete_advice(&quoted),
+                shell_word(name),
                 chosen.deleted_at
             ),
         )
@@ -878,7 +908,8 @@ fn shared_name_advice(name: &str, candidates: &[DeletedSession]) -> String {
         if tied == 1 {
             commands.push(format!(
                 "`orcnotes session restore {} --deleted-at {} --reason <text>`",
-                candidate.name, candidate.deleted_at
+                shell_word(&candidate.name),
+                candidate.deleted_at
             ));
         } else {
             ties.push(format!(
@@ -975,10 +1006,12 @@ fn deleted_not_found(conn: &Connection, workspace: &Workspace, name: &str) -> Er
     }
 }
 
-/// Keeps a stale session open on purpose: records a `kept` event with the
-/// reason, which restarts its idle clock without counting a write (spec
-/// FR-041). A closed session isn't stale, so keeping it is refused with
-/// `SESSION_CLOSED`, and a session that isn't stale with `NO_CHANGE`.
+/// Keeps a stale session on purpose, with why, without counting a write. An
+/// open one's idle time restarts (spec FR-041); a closed one isn't stale
+/// again unless it's reopened (prune-old-work FR-011). It records a `kept`
+/// event, unless the keep stays on this machine
+/// ([`crate::staleness::keep_stays_here`]). A session that isn't stale is
+/// refused with `NO_CHANGE`.
 pub fn keep(
     conn: &Connection,
     workspace: &Workspace,
@@ -986,13 +1019,11 @@ pub fn keep(
     reason: &Reason,
 ) -> Result<Session> {
     let session = find(conn, workspace, name)?;
-    if session.state == SessionState::Closed {
+    let replaying = crate::sync::scope::replaying();
+    if session.state == SessionState::Closed && replaying {
         return Err(Error::new(
             ErrorCode::SessionClosed,
-            format!(
-                "the session '{}' is closed, so it can't be stale and there's nothing to keep",
-                session.name
-            ),
+            format!("the session '{}' is closed", session.name),
         ));
     }
     let stale = crate::staleness::stale_sessions(conn, workspace, None)?;
@@ -1006,13 +1037,20 @@ pub fn keep(
         )
         .with_details(json!({"session": session.name})));
     }
-    record_event(
-        conn,
-        session.id,
-        EventKind::Kept,
-        Some(reason.as_str()),
-        None,
-    )?;
+    if !replaying && crate::staleness::keep_stays_here(conn, workspace.id, &session.name)? {
+        crate::staleness::keep_here(conn, &session, reason)?;
+    } else {
+        if !replaying {
+            crate::staleness::forget_keep_here(conn, &session)?;
+        }
+        record_event(
+            conn,
+            session.id,
+            EventKind::Kept,
+            Some(reason.as_str()),
+            None,
+        )?;
+    }
     get(conn, session.id)
 }
 

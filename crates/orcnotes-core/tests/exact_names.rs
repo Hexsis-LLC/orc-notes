@@ -171,7 +171,15 @@ mod given_a_deleted_session_s2 {
         start_session(&mut test, "s2");
         ack_all(&mut test, "s2");
         support::close_session(&mut test, "s2").unwrap();
-        test.write(|tx| session::delete(tx, &workspace, "s2", &reason("tidying up")));
+        test.write(|tx| {
+            session::delete(
+                tx,
+                &workspace,
+                "s2",
+                &reason("tidying up"),
+                Some(&support::words("Yes, delete it.")),
+            )
+        });
 
         let error =
             test.write_err(|tx| session::restore(tx, &workspace, "S2", None, &reason("back")));

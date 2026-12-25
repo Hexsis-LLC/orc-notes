@@ -1956,7 +1956,7 @@ pub(crate) fn ensure_reopened_not_under_finished(
                     reopen_advice(finished)
                 ),
                 Some(session) => format!(
-                    "{rule}; {finished} belongs to the deleted session '{}', so to reopen it first, {}, reopen it with {}, then {child}; or remove {child} from {finished} with {unlink}; if you restored '{}', then hide it again with {}",
+                    "{rule}; {finished} belongs to the deleted session '{}', so to reopen it first, {}, reopen it with {}, then {child}; or remove {child} from {finished} with {unlink}; if you restored '{}', then ask the user whether to hide it again, and if so run {}",
                     session.name,
                     take_over_advice(session, finished, acting),
                     reopen_advice(finished),
@@ -2009,7 +2009,7 @@ pub(crate) fn ensure_reopened_not_under_finished(
                     reopen_advice(finished)
                 ),
                 Some(session) => format!(
-                    "{rule}; {finished} belongs to the deleted session '{}', so {}, then reopen it first with {} or remove the link with {unlink}, then reopen {blocker}, then hide '{}' again with {}",
+                    "{rule}; {finished} belongs to the deleted session '{}', so {}, then reopen it first with {} or remove the link with {unlink}, then reopen {blocker}, then ask the user whether to hide '{}' again, and if so run {}",
                     session.name,
                     take_over_advice(session, finished, acting),
                     reopen_advice(finished),
@@ -2065,13 +2065,14 @@ impl DeletedSession {
     /// The command that restores it, picking it by its deletion time when
     /// another deleted session shares its name.
     pub(crate) fn restore_command(&self) -> String {
+        let name = crate::renamed::shell_word(&self.name);
         if self.shared {
             format!(
-                "`orcnotes session restore {} --deleted-at {} --reason <text>`",
-                self.name, self.deleted_at
+                "`orcnotes session restore {name} --deleted-at {} --reason <text>`",
+                self.deleted_at
             )
         } else {
-            format!("`orcnotes session restore {} --reason <text>`", self.name)
+            format!("`orcnotes session restore {name} --reason <text>`")
         }
     }
 
@@ -2079,7 +2080,7 @@ impl DeletedSession {
     /// following the advice doesn't undo another session's delete. It is
     /// restored closed, so it can be deleted at once.
     pub(crate) fn delete_command(&self) -> String {
-        format!("`orcnotes session delete {} --reason <text>`", self.name)
+        crate::session::delete_advice(&crate::renamed::shell_word(&self.name))
     }
 
     /// Its item in a refusal's `details.deleted_sessions`.
@@ -2134,8 +2135,9 @@ fn deleted_sessions_advice(deleted: &[(String, DeletedSession)], acting: &str) -
         })
         .collect();
     format!(
-        "; for each entry of a deleted session ({}), first restore its session and take the entry over with `orcnotes entry move <entry> --to-session {acting} --reason <text>`, then hide each session again with `orcnotes session delete <session> --reason <text>`",
-        listed.join("; ")
+        "; for each entry of a deleted session ({}), first restore its session and take the entry over with `orcnotes entry move <entry> --to-session {acting} --reason <text>`, then ask the user whether to hide each session again, and if so run {}",
+        listed.join("; "),
+        crate::session::delete_advice("<session>")
     )
 }
 
@@ -3882,7 +3884,7 @@ fn ensure_deletable(
         }
         let message = match (children.as_slice(), deleted.as_slice()) {
             ([(child, _, _)], [(_, session)]) => format!(
-                "{id} has the live child {child}; {child} belongs to the deleted session '{}', so {}, then delete it with `orcnotes entry delete {child} --reason <text>` or remove it from {id} with `orcnotes entry unlink {child} --part-of {id} --reason <text>`, then hide '{}' again with {}",
+                "{id} has the live child {child}; {child} belongs to the deleted session '{}', so {}, then delete it with `orcnotes entry delete {child} --reason <text>` or remove it from {id} with `orcnotes entry unlink {child} --part-of {id} --reason <text>`, then ask the user whether to hide '{}' again, and if so run {}",
                 session.name,
                 take_over_advice(session, child, &acting.name),
                 session.name,
