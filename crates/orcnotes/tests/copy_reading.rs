@@ -213,22 +213,60 @@ mod given_operations_naming_an_instruction_the_copy_holds_only_later {
 
 /// The service drops nothing a workspace's copy needs before the copy, so
 /// an instruction of the workspace's own that its copy lacks is a fault.
-#[test]
-fn given_a_copy_without_an_instruction_of_the_workspace_when_a_session_acknowledges_it_then_the_copy_stops()
- {
-    let mac = Mac::connected();
-    let scope = ["--layer", "workspace", "--cadence", "start"];
-    mac.env
-        .write(&[&["instructions", "add", RULE][..], &scope].concat());
-    mac.env
-        .ok(&["session", "start", "s2", "--harness", "claude-code"]);
-    mac.env.ack_pending("s2");
-    let mut ops = mac.ops(EARLY);
-    ops.retain(|op| op.envelope.operation.kind() != "instructions.add");
+mod given_a_copy_without_an_instruction_of_the_workspace {
+    use super::*;
 
-    let applied = Reader::new().apply(&ops);
+    /// What a session under the instruction recorded, without its making.
+    fn setup() -> Vec<Relayed> {
+        let mac = Mac::connected();
+        let scope = ["--layer", "workspace", "--cadence", "start"];
+        mac.env
+            .write(&[&["instructions", "add", RULE][..], &scope].concat());
+        mac.env
+            .ok(&["session", "start", "s2", "--harness", "claude-code"]);
+        mac.env.ack_pending("s2");
+        let mut ops = mac.ops(EARLY);
+        ops.retain(|op| op.envelope.operation.kind() != "instructions.add");
+        ops
+    }
 
-    assert_eq!(applied.stopped.len(), 1, "{:?}", applied.stopped);
+    /// Where the copy stops, and where the last operation of `kind` is.
+    fn stop_and_last(ops: &[Relayed], kind: &str) -> (Vec<i64>, Vec<i64>) {
+        let stopped = Reader::new().apply(ops).stopped;
+        let last = ops
+            .iter()
+            .rfind(|op| op.envelope.operation.kind() == kind)
+            .map(|op| op.seq);
+        let stopped = stopped.iter().map(|stop| stop.seq).collect();
+        (stopped, last.into_iter().collect())
+    }
+
+    #[test]
+    fn when_a_session_starts_under_it_then_the_copy_stops_there() {
+        let (stopped, start) = stop_and_last(&setup(), "session.start");
+        assert_eq!(stopped, start);
+    }
+
+    #[test]
+    fn when_a_session_acknowledges_it_then_the_copy_stops_there() {
+        let mut ops = setup();
+        // Without the hold, so the acknowledgement is the first to name it.
+        for op in &mut ops {
+            let mut envelope = serde_json::to_value(&op.envelope).unwrap();
+            if envelope["kind"] == "session.start" {
+                envelope["body"]["effects"]["pending"] = serde_json::json!([]);
+                op.envelope = serde_json::from_value(envelope).unwrap();
+            }
+        }
+        let own = |op: &Relayed| {
+            let body = serde_json::to_value(&op.envelope).unwrap()["body"].clone();
+            let named = body["instructions"].as_array().cloned();
+            named.is_some_and(|named| named.iter().any(|it| it["was"] == "i21"))
+        };
+        ops.retain(|op| op.envelope.operation.kind() != "instructions.ack" || own(op));
+        let (stopped, ack) = stop_and_last(&ops, "instructions.ack");
+        assert_eq!(stopped, ack);
+    }
 }
 
 /// A workspace's full copy carries no pending global instruction, so a

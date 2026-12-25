@@ -2034,8 +2034,11 @@ enum Naming {
 /// FR-004). The service may have dropped the operation that made a global,
 /// harness, or machine one, for a newer machine share that comes later, and
 /// a workspace's full copy carries none of those that is pending. A
-/// workspace's own instruction is always in its copy, so one that's lacking
-/// is a fault, and the operation is left to stop at it. So, for the others:
+/// workspace's own instruction is always in its copy, so an operation of a
+/// workspace that names one the copy lacks is a fault, and is left to stop
+/// at it. One that names no workspace may name one too, raised or carried
+/// out in its session, and the service keeps it when a full copy of the
+/// workspace, which comes later, replaces the making. So, for the others:
 ///
 /// - a hold on one the copy lacks isn't raised;
 /// - one carried out or acknowledged that isn't pending here is left out,
@@ -2069,19 +2072,22 @@ fn without_unheld_instructions(store: &Store, envelope: &Envelope) -> Result<Nam
     let mut value = serde_json::to_value(envelope)?;
     let written = value.clone();
     let body = &mut value["body"];
+    // Whether the copy may lack the instruction `reference` names.
+    let may_lack =
+        |reference: &serde_json::Value| envelope.workspace.is_none() || machine_level(reference);
     // The list `key` of the body without what `sql` finds nothing for, each
     // with its place in it.
     let left_out = |body: &serde_json::Value, key: &str, sql: &str| -> Result<Vec<usize>> {
         let mut out = Vec::new();
         for (index, reference) in body[key].as_array().into_iter().flatten().enumerate() {
-            if machine_level(reference) && !is(sql, reference)? {
+            if may_lack(reference) && !is(sql, reference)? {
                 out.push(index);
             }
         }
         Ok(out)
     };
     if body["instruction"].is_object()
-        && machine_level(&body["instruction"])
+        && may_lack(&body["instruction"])
         && !is(HELD, &body["instruction"])?
     {
         return Ok(Naming::Nothing);
@@ -2089,7 +2095,7 @@ fn without_unheld_instructions(store: &Store, envelope: &Envelope) -> Result<Nam
     let pending = body["effects"]["pending"].take();
     let mut held = Vec::new();
     for hold in pending.as_array().into_iter().flatten() {
-        if !machine_level(&hold["instruction"]) || is(HELD, &hold["instruction"])? {
+        if !may_lack(&hold["instruction"]) || is(HELD, &hold["instruction"])? {
             held.push(hold.clone());
         }
     }

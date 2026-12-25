@@ -395,6 +395,73 @@ fn given_a_settlement_that_added_a_global_instruction_when_it_goes_then_a_new_ma
     assert_same(&new.work_of(&mac), &mac.work());
 }
 
+/// A session's global change names no workspace, so a workspace's copy
+/// doesn't replace it, but it can raise or carry out an instruction of the
+/// session's workspace, whose making the copy does replace.
+mod given_a_global_change_made_under_an_instruction_of_the_workspace {
+    use super::*;
+
+    /// A reader that had read up to the session, the instruction and what
+    /// `change` does after it, then a full copy and a drop without the
+    /// machine share.
+    fn act(change: impl Fn(&Env, &str)) -> (Machine, Machine, Value) {
+        let service = SyncService::start();
+        let mac = Machine::working(&service, "mac");
+        let reader = Machine::reading(&service, "box");
+        mac.sync();
+        reader.sync();
+        let scope = ["--layer", "workspace", "--cadence", "every:1"];
+        let add = ["instructions", "add", "Say what changed."];
+        let added = mac.env.write(&[&add[..], &scope].concat());
+        change(
+            &mac.env,
+            added["data"]["instruction"]["id"].as_str().unwrap(),
+        );
+        let mut asked = full_copy::record(&mac.env);
+        mac.sync();
+        asked.as_object_mut().unwrap().remove("machine");
+        assert!(full_copy::ask(&mac.env, &asked) > 0);
+        let synced = reader.env.json(&["sync", "now"]);
+        (mac, reader, synced["data"]["stopped"].clone())
+    }
+
+    const GLOBAL: [&str; 4] = ["--layer", "global", "--cadence", "every:900"];
+
+    fn raise_it(env: &Env, _: &str) {
+        env.write(&[&["instructions", "add", "Quote it."][..], &GLOBAL].concat());
+    }
+
+    fn carry_it_out(env: &Env, id: &str) {
+        env.write(&["log", "add", "Raises it."]);
+        let add = ["instructions", "add", "Quote it.", "--for", id];
+        env.write(&[&add[..], &GLOBAL].concat());
+    }
+
+    #[test]
+    fn when_the_change_raised_it_then_no_copy_stops() {
+        let (_mac, _reader, stopped) = act(raise_it);
+        assert_eq!(stopped, json!([]));
+    }
+
+    #[test]
+    fn when_the_change_raised_it_then_the_reader_ends_with_the_same_work() {
+        let (mac, reader, _) = act(raise_it);
+        assert_same(&reader.work_of(&mac), &mac.work());
+    }
+
+    #[test]
+    fn when_the_change_carried_it_out_then_no_copy_stops() {
+        let (_mac, _reader, stopped) = act(carry_it_out);
+        assert_eq!(stopped, json!([]));
+    }
+
+    #[test]
+    fn when_the_change_carried_it_out_then_the_reader_ends_with_the_same_work() {
+        let (mac, reader, _) = act(carry_it_out);
+        assert_same(&reader.work_of(&mac), &mac.work());
+    }
+}
+
 /// Made-up orders of everything three machines do around drops: the mac and
 /// the pc work and drop, the box only reads, and each may be offline, have
 /// stopped anywhere, or be removed and added again. The mac's and the pc's
@@ -429,6 +496,9 @@ mod given_any_order_of_writes_syncs_copies_and_drops {
         for _ in 0..STEPS {
             fleet.step();
         }
+        for writer in 0..WRITERS {
+            fleet.start_under_instructions(writer);
+        }
         println!("seed {seed}: {}", fleet.did.join(", "));
         for _ in 0..2 {
             for machine in &fleet.machines {
@@ -439,11 +509,12 @@ mod given_any_order_of_writes_syncs_copies_and_drops {
         let new = Machine::reading(&fleet.service, "new");
         new.sync();
         fleet.machines.push(new);
-        for reader in &fleet.machines {
+        fleet.read.push(Vec::new());
+        for (reader, read) in fleet.machines.iter().zip(&fleet.read) {
             for writer in &fleet.machines[..WRITERS] {
                 if reader.uid != writer.uid {
                     assert_same(&reader.work_of(writer), &writer.work());
-                    assert_holds_acks(&fleet.service, &reader.copy_of(writer), writer);
+                    assert_same_holds(&fleet.service, reader, read, writer);
                 }
             }
         }
@@ -464,8 +535,18 @@ mod given_any_order_of_writes_syncs_copies_and_drops {
         service: SyncService,
         machines: Vec<Machine>,
         made: [Made; WRITERS],
+        /// Where each machine had read to after each step, since it was last
+        /// added.
+        read: Vec<Vec<Read>>,
         random: u64,
         did: Vec<String>,
+    }
+
+    /// How far a machine had read, and each instruction its copies held then,
+    /// by the machine the copy is of and the instruction's global ID.
+    struct Read {
+        cursor: i64,
+        held: BTreeSet<(String, String)>,
     }
 
     /// What a writer did that its next steps go by.
@@ -475,11 +556,18 @@ mod given_any_order_of_writes_syncs_copies_and_drops {
         entries: [String; 5],
         /// The last copy it recorded, asked about or not.
         asked: Option<Value>,
+        /// Whether a session of each workspace changed something global
+        /// since the last copy recorded, and before it but after the last
+        /// one an ask named.
+        global: [bool; 2],
+        global_replaced: [bool; 2],
         /// How many friction policies it set.
         policies: usize,
         /// The standing instructions it added, one global and one of the
         /// workspace's own at a time.
         instructions: Vec<String>,
+        /// The sessions it left with every start instruction pending.
+        waiting: Vec<String>,
         /// Whether the entry it moves is under way, and the one it deletes
         /// is deleted.
         doing: bool,
@@ -503,11 +591,21 @@ mod given_any_order_of_writes_syncs_copies_and_drops {
             }
             let made = [&mac, &pc].map(|machine| Made {
                 entries: ENTRIES.map(|title| add_entry(&machine.env, title)),
+                global: [true; 2],
                 ..Default::default()
             });
-            for (machine, made) in [&mac, &pc].into_iter().zip(&made) {
+            for ((machine, name), made) in [&mac, &pc].into_iter().zip(NAMES).zip(&made) {
                 let drop = ["entry", "status", &made.entries[1], "dropped"];
                 machine.env.write(&[&drop[..], &WHY].concat());
+                let add = ["instructions", "add", "Say where.", "--cadence", "start"];
+                for layer in [
+                    ["machine", "--machine", name],
+                    ["harness", "--harness", "codex"],
+                ] {
+                    machine
+                        .env
+                        .write(&[&add[..], &["--layer"], &layer].concat());
+                }
                 machine.sync();
             }
             linked(&pc.env);
@@ -528,6 +626,7 @@ mod given_any_order_of_writes_syncs_copies_and_drops {
                 service,
                 machines: vec![mac, pc, reader],
                 made,
+                read: NAMES.iter().map(|_| Vec::new()).collect(),
                 random: seed,
                 did: Vec::new(),
             }
@@ -544,7 +643,7 @@ mod given_any_order_of_writes_syncs_copies_and_drops {
         }
 
         fn step(&mut self) {
-            let action = self.pick(20);
+            let action = self.pick(22);
             let any = self.pick(NAMES.len());
             let writer = self.pick(WRITERS);
             let what = match action {
@@ -565,8 +664,10 @@ mod given_any_order_of_writes_syncs_copies_and_drops {
                 14 | 15 => self.ask(writer),
                 16 | 17 => self.ask_while_another_syncs(writer),
                 18 => self.ask_wrongly(writer),
+                19 | 20 => self.instruct_and_ask(writer),
                 _ => {
                     self.machines[any].remove_and_add_again(&self.service, NAMES[any]);
+                    self.read[any].clear();
                     if any < WRITERS {
                         self.made[any].asked = None;
                     }
@@ -574,14 +675,44 @@ mod given_any_order_of_writes_syncs_copies_and_drops {
                 }
             };
             self.did.push(what);
+            for (machine, read) in self.machines.iter().zip(&mut self.read) {
+                read.push(read_by(machine));
+            }
         }
 
         fn write(&mut self, writer: usize) -> String {
-            let change = self.pick(14);
+            let change = self.pick(15);
+            self.change(writer, change)
+        }
+
+        /// Adds instructions of both layers, each made under the last, and
+        /// asks for the workspaces alone, so the making of a workspace's own
+        /// goes and a global one's stays.
+        fn instruct_and_ask(&mut self, writer: usize) -> String {
+            for _ in 0..3 {
+                self.change(writer, 4);
+            }
+            self.record(writer);
+            let asking = self.asking(writer, 2);
+            let answer = asking.send(&self.machines[writer].env);
+            format!("{} adds instructions, asks and {answer}", NAMES[writer])
+        }
+
+        fn change(&mut self, writer: usize, change: usize) -> String {
             let text = format!("Change {}.", self.random);
             let env = &self.machines[writer].env;
             let made = &mut self.made[writer];
-            env.ack_pending("s1");
+            made.global[0] |= matches!(change, 3..=6);
+            made.global[1] |= change == 9;
+            if change != 4 {
+                env.ack_pending("s1");
+            }
+            if matches!(change, 5 | 6) {
+                // One that's pending can't be changed.
+                for session in made.waiting.drain(..) {
+                    env.ack_pending(&session);
+                }
+            }
             match change {
                 0 => {
                     env.write(&["log", "add", &text, "--entry", "e1"]);
@@ -600,9 +731,14 @@ mod given_any_order_of_writes_syncs_copies_and_drops {
                     env.write(&[&policy[..], &["--scope", "global"], &SAID].concat());
                 }
                 4 => {
-                    let layer = ["global", "workspace"][made.instructions.len() % 2];
-                    let how = ["--layer", layer, "--cadence", "start"];
-                    let added = env.write(&[&["instructions", "add", &text][..], &how].concat());
+                    let (layer, cadence) = [("global", "start"), ("workspace", "every:1")]
+                        [made.instructions.len() % 2];
+                    let how = ["--layer", layer, "--cadence", cadence];
+                    // It carries out what is pending, a workspace's own too.
+                    let pending = pending_in(env, "s1");
+                    let carried = pending.iter().flat_map(|id| ["--for", id.as_str()]);
+                    let add = ["instructions", "add", &text].into_iter().chain(how);
+                    let added = env.write(&add.chain(carried).collect::<Vec<_>>());
                     let id = added["data"]["instruction"]["id"].as_str().unwrap();
                     made.instructions.push(id.to_owned());
                 }
@@ -636,13 +772,27 @@ mod given_any_order_of_writes_syncs_copies_and_drops {
                     in_folder(env, &folder, &log);
                 }
                 10 => settle_again(env, &format!("shell:{}", self.random)),
+                14 => self.start_under_instructions(writer),
                 _ => work_in_a_session_of_its_own(env, &format!("n{}", self.random), change),
             }
             format!("{} makes change {change}", NAMES[writer])
         }
 
+        /// Starts a session and leaves what it starts under pending.
+        fn start_under_instructions(&mut self, writer: usize) {
+            let waiting = &mut self.made[writer].waiting;
+            let name = format!("w{}-{}", self.random, waiting.len());
+            let start = ["session", "start", &name, "--harness", "codex"];
+            self.machines[writer].env.ok(&start);
+            waiting.push(name);
+        }
+
         fn record(&mut self, writer: usize) {
-            self.made[writer].asked = Some(full_copy::record(&self.machines[writer].env));
+            let made = &mut self.made[writer];
+            made.asked = Some(full_copy::record(&self.machines[writer].env));
+            for (replaced, global) in made.global_replaced.iter_mut().zip(&mut made.global) {
+                *replaced |= std::mem::take(global);
+            }
         }
 
         /// What to ask for the writer's last copy, sent; it records one when
@@ -656,11 +806,15 @@ mod given_any_order_of_writes_syncs_copies_and_drops {
             self.made[writer].asked.clone().unwrap()
         }
 
-        /// [`Fleet::sent_copy`], sometimes without one of the workspaces or
-        /// the machine share.
-        fn asking(&mut self, writer: usize) -> Asking {
+        /// [`Fleet::sent_copy`], without one of the workspaces for 0 and 1,
+        /// and without the machine share for 2. An ask that names the share
+        /// names every workspace whose sessions changed something global, as
+        /// ADR 0017 asks: the change may have raised what a later one there
+        /// carries out.
+        fn asking(&mut self, writer: usize, left_out: usize) -> Asking {
             let mut asked = self.sent_copy(writer);
-            let left_out = self.pick(5);
+            let replaced = &mut self.made[writer].global_replaced;
+            let changed_global = left_out < 2 && replaced[left_out];
             match left_out {
                 0 | 1 => {
                     asked["copies"].as_array_mut().unwrap().remove(left_out);
@@ -670,6 +824,11 @@ mod given_any_order_of_writes_syncs_copies_and_drops {
                 }
                 _ => {}
             }
+            if changed_global {
+                asked.as_object_mut().unwrap().remove("machine");
+            } else if left_out != 2 {
+                *replaced = [false; 2];
+            }
             Asking {
                 asked,
                 whole: left_out > 2,
@@ -677,13 +836,15 @@ mod given_any_order_of_writes_syncs_copies_and_drops {
         }
 
         fn ask(&mut self, writer: usize) -> String {
-            let asking = self.asking(writer);
+            let left_out = self.pick(5);
+            let asking = self.asking(writer, left_out);
             let answer = asking.send(&self.machines[writer].env);
             format!("{} asks and {answer}", NAMES[writer])
         }
 
         fn ask_while_another_syncs(&mut self, writer: usize) -> String {
-            let asking = self.asking(writer);
+            let left_out = self.pick(5);
+            let asking = self.asking(writer, left_out);
             let other = &self.machines[(writer + 1) % NAMES.len()];
             go_online(&other.env);
             let answer = std::thread::scope(|threads| {
@@ -737,18 +898,14 @@ mod given_any_order_of_writes_syncs_copies_and_drops {
     fn work_in_a_session_of_its_own(env: &Env, name: &str, change: usize) {
         let acting = |args: &[&str]| {
             env.ok(&[&["--session", name][..], args].concat());
+            // Each write raises an `every:1` instruction.
+            env.ack_pending(name);
         };
         env.ok(&["session", "start", name, "--harness", "codex"]);
-        let pending = env.json(&["--session", name, "instructions", "pending"]);
-        let ids: Vec<&str> = pending["data"]["pending_instructions"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|pending| pending["id"].as_str().unwrap())
-            .collect();
+        let ids = pending_in(env, name);
         if change == 12 {
             let mut log = vec!["log", "add", "Under them.", "--no-promise"];
-            for id in ids {
+            for id in &ids {
                 log.extend(["--for", id]);
             }
             return acting(&log);
@@ -763,20 +920,54 @@ mod given_any_order_of_writes_syncs_copies_and_drops {
             env.ok(&["session", "close", name]);
             return;
         }
-        acting(&["session", "check", "--missing", &ids.join(",")]);
+        // Without its machine's own: a copy stops at a check that names one,
+        // with or without a drop.
+        let own = "SELECT 'i' || number FROM instructions WHERE scope_machine IS NOT NULL";
+        let own = texts_in(&env.data, own);
+        let missing = ids.iter().filter(|id| !own.contains(id));
+        let missing: Vec<&str> = missing.map(String::as_str).collect();
+        acting(&["session", "check", "--missing", &missing.join(",")]);
         let retro = ["retro", "record", "--summary", "It held."];
-        let last = ["--instruction", ids[ids.len() - 1]];
+        let last = ["--instruction", &ids[ids.len() - 1]];
         acting(&[&retro[..], &last].concat());
     }
 
-    /// Checks that the copy in `dir` holds each acknowledgement an operation
-    /// of `writer` made after its workspace's last full copy, of a hold
-    /// raised after it too. A copy leaves out the earlier ones of a global
-    /// instruction, and one of an instruction another machine made can't be
-    /// placed once that machine's share replaced its making (ADR 0017).
-    fn assert_holds_acks(service: &SyncService, dir: &Path, writer: &Machine) {
-        let mut pending = BTreeSet::new();
-        let mut acked = BTreeSet::new();
+    /// The instructions pending in the session `name`, by ID.
+    fn pending_in(env: &Env, name: &str) -> Vec<String> {
+        let pending = env.json(&["--session", name, "instructions", "pending"]);
+        let pending = pending["data"]["pending_instructions"].as_array().unwrap();
+        let ids = pending.iter().map(|it| it["id"].as_str().unwrap());
+        ids.map(str::to_owned).collect()
+    }
+
+    fn read_by(machine: &Machine) -> Read {
+        let mut held = BTreeSet::new();
+        let copies = std::fs::read_dir(machine.env.data.join("sync/machines"));
+        for copy in copies.into_iter().flatten() {
+            let copy = copy.unwrap();
+            let of = copy.file_name().into_string().unwrap();
+            if copy.path().join("orcnotes.db").exists() {
+                let gids = texts_in(&copy.path(), "SELECT gid FROM instructions");
+                held.extend(gids.into_iter().map(|gid| (of.clone(), gid)));
+            }
+        }
+        let cursor = "SELECT value FROM sync_state WHERE key = 'cursor'";
+        let cursor = texts_in(&machine.env.data, cursor);
+        Read {
+            cursor: cursor.first().map_or(0, |cursor| cursor.parse().unwrap()),
+            held,
+        }
+    }
+
+    /// Checks that `reader`'s copy of `writer` holds every instruction that
+    /// an operation after its workspace's last full copy raised, as the
+    /// writer does: still pending, or acknowledged; and that nothing else is
+    /// pending there. A full copy leaves out the earlier ones of a global
+    /// instruction, and one of an instruction the reader couldn't hold yet
+    /// isn't raised (ADR 0017).
+    fn assert_same_holds(service: &SyncService, reader: &Machine, read: &[Read], writer: &Machine) {
+        let mut pending: BTreeMap<(String, String), i64> = BTreeMap::new();
+        let mut acked = BTreeMap::new();
         let store = orcnotes_core::Store::open(&writer.env.data).unwrap();
         let workspaces: BTreeMap<String, String> = store
             .connection()
@@ -788,14 +979,15 @@ mod given_any_order_of_writes_syncs_copies_and_drops {
             .unwrap()
             .collect::<rusqlite::Result<_>>()
             .unwrap();
+        let numbered = numbers(service);
         for sent in writer.recorded() {
             let body = &sent["body"];
             if sent["kind"] == "workspace.snapshot" || body["workspace_name"].is_string() {
                 let elsewhere = |(session, _): &(String, String)| {
                     Some(workspaces[session].as_str()) != sent["workspace"].as_str()
                 };
-                pending.retain(elsewhere);
-                acked.retain(elsewhere);
+                pending.retain(|hold, _| elsewhere(hold));
+                acked.retain(|hold, _| elsewhere(hold));
                 continue;
             }
             let gid = |named: &Value| named["gid"].as_str().unwrap().to_owned();
@@ -806,27 +998,95 @@ mod given_any_order_of_writes_syncs_copies_and_drops {
             }
             for instruction in &done {
                 let hold = (gid(&body["session"]), gid(instruction));
-                if pending.remove(&hold) {
-                    acked.insert(hold);
+                if let Some(seq) = pending.remove(&hold) {
+                    acked.insert(hold, seq);
                 }
             }
+            // One the service dropped is before a full copy.
+            let seq = numbered.get(sent["op"].as_str().unwrap());
             for raised in named(&body["effects"]["pending"]) {
-                pending.insert((gid(&raised["session"]), gid(&raised["instruction"])));
+                let hold = (gid(&raised["session"]), gid(&raised["instruction"]));
+                pending.insert(hold, seq.copied().unwrap_or(0));
             }
         }
-        let (held, written) = (acks_in(dir), acks_in(&writer.env.data));
-        for hold in &acked {
-            let own = "SELECT EXISTS (SELECT 1 FROM instructions
-                                       WHERE gid = ?1 AND owner_machine IS NULL)";
-            let conn = store.connection();
-            let own: bool = conn.query_row(own, [&hold.1], |row| row.get(0)).unwrap();
-            if !own && !makes_instruction(service, &hold.1) {
-                continue;
+        let could_hold = |gid: &str, seq: i64| {
+            let own = "SELECT gid FROM instructions WHERE owner_machine IS NULL";
+            let own = |machine: &Machine| {
+                let own = texts_in(&machine.env.data, own);
+                own.iter().any(|own| own == gid)
+            };
+            let had_read = read.iter().rfind(|read| read.cursor < seq);
+            own(writer)
+                || own(reader)
+                || makes_instruction(service, gid)
+                || had_read.is_some_and(|read| {
+                    let mut held = read.held.iter().filter(|(_, held)| held == gid);
+                    held.any(|(of, _)| copies::copy_dir(&reader.env.data, of).exists())
+                })
+        };
+        let dir = reader.copy_of(writer);
+        let (held, written) = (acks_in(&dir), acks_in(&writer.env.data));
+        for (hold, seq) in &acked {
+            if could_hold(&hold.1, *seq) {
+                let found = held.get(hold).and_then(|acks| acks.last());
+                assert_eq!(found, written[hold].last(), "{hold:?} in {}", dir.display());
             }
-            let last = written[hold].last();
-            let found = held.get(hold).and_then(|acks| acks.last());
-            assert_eq!(found, last, "{hold:?} in {}", dir.display());
         }
+        let (held, written) = (pending_rows(&dir), pending_rows(&writer.env.data));
+        for (hold, seq) in &pending {
+            // Removing its instruction clears one too.
+            if written.contains_key(hold) && could_hold(&hold.1, *seq) {
+                let at = dir.display();
+                assert_eq!(held.get(hold), written.get(hold), "{hold:?} in {at}");
+            }
+        }
+        // A machine clears the holds of a removed machine's instructions
+        // itself, and records nothing.
+        let cleared = "SELECT gid FROM instructions WHERE owner_machine IS NOT NULL
+            AND EXISTS (SELECT 1 FROM sync_state WHERE key LIKE 'unlisted_owner:%')";
+        let cleared = texts_in(&writer.env.data, cleared);
+        for hold in held.keys().filter(|hold| !cleared.contains(&hold.1)) {
+            assert!(written.contains_key(hold), "only a copy holds {hold:?}");
+        }
+    }
+
+    /// The number the service gave each operation it holds, by its ID.
+    fn numbers(service: &SyncService) -> BTreeMap<String, i64> {
+        rusqlite::Connection::open(service.database())
+            .unwrap()
+            .prepare("SELECT op, seq FROM operations")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
+    /// The instructions pending in the database in `dir`, by the global IDs
+    /// of their session and their instruction.
+    fn pending_rows(dir: &Path) -> BTreeMap<(String, String), String> {
+        let store = orcnotes_core::Store::open(dir).unwrap();
+        store
+            .connection()
+            .prepare(
+                "SELECT s.gid, i.gid, json_array(p.moment, p.write_count, p.due_at)
+                   FROM pending_instructions p
+                   JOIN sessions s ON s.id = p.session_id
+                   JOIN instructions i ON i.id = p.instruction_id",
+            )
+            .unwrap()
+            .query_map([], |row| Ok(((row.get(0)?, row.get(1)?), row.get(2)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
+    /// The first column of what `sql` finds in the database in `dir`.
+    fn texts_in(dir: &Path, sql: &str) -> Vec<String> {
+        let store = orcnotes_core::Store::open(dir).unwrap();
+        let mut found = store.connection().prepare(sql).unwrap();
+        let rows = found.query_map([], |row| row.get(0)).unwrap();
+        rows.collect::<rusqlite::Result<_>>().unwrap()
     }
 
     /// Whether the service still has the operation that made the instruction
@@ -924,6 +1184,7 @@ fn settle_with_an_instruction(env: &Env) {
 /// The rest of [`settle_with_a_global_instruction`], for each `key`.
 fn settle_again(env: &Env, key: &str) {
     env.write(&["friction", "add", "shell", "--key", key]);
+    env.ack_pending("s1");
     let settle = ["friction", "settle", key, "--outcome", "instruction"];
     let rule = ["--add-instruction", "Quote it.", "--layer", "global"];
     env.write(&[&settle[..], &rule, &["--cadence", "every:900"]].concat());
