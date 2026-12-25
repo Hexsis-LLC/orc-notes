@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 2,
+  "trackId": "windows-updater",
+  "title": "Update Orc Notes from the app on Windows",
+  "type": "feature",
+  "status": "planned",
+  "checkpoint": "ready",
+  "revision": 1,
+  "dependencies": [],
+  "commits": {
+    "spec": "op:track-3e6dc8d568d49315a11aeeccc6cfd18e",
+    "plan": "op:track-3e6dc8d568d49315a11aeeccc6cfd18e",
+    "design": null,
+    "dependencyContext": "op:track-3e6dc8d568d49315a11aeeccc6cfd18e"
+  },
+  "artifactProgress": [],
+  "operation": null,
+  "lastExecution": null,
+  "reviewCycles": [],
+  "history": [
+    {
+      "action": "track",
+      "commit": "op:track-3e6dc8d568d49315a11aeeccc6cfd18e"
+    }
+  ],
+  "design": {
+    "required": false,
+    "rationale": "The orchestrator asked for the design in the spec. The change follows the macOS updater and the Windows installer already on main, and the spec's Approach section covers the interfaces, the failure handling, and the rejected choices.",
+    "revision": 0
+  }
+}

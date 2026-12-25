@@ -21,6 +21,7 @@ Generated from track-local `state.json` files by the Cadre MCP server.
 | `tracking-health` Tracking health | feature | completed | 3 |
 | `wake-triggers-deadlines` Wake triggers, deadlines, and the waiting view | feature | completed | 2 |
 | `windows-release` Release Orc Notes for Windows | feature | ready_for_review | 2 |
+| `windows-updater` Update Orc Notes from the app on Windows | feature | planned | 1 |
 | `workspace-delete` Let a person delete a workspace | feature | completed | 18 |
 | `workspace-locations` Show where each workspace lives, on every machine | feature | in_progress | 3 |
 | `workspace-rename` Let agents rename a workspace | feature | completed | 5 |
