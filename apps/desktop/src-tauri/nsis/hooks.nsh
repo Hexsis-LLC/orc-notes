@@ -1,6 +1,11 @@
 ; What Orc Notes adds to Tauri's Windows installer and uninstaller
 ; (windows-updater FR-004, ADR 0032).
 ;
+; The installer puts its folder on the person's own PATH, and the uninstaller
+; takes it out. The app does both (src/user_path.rs), because NSIS cuts a long
+; PATH short: nothing here may read or write PATH. A PATH that can't be edited
+; stays as it was, and never stops an install.
+;
 ; Windows won't overwrite or delete a program while it runs, and an agent can
 ; have orcnotes.exe running at any moment. It does let a running program be
 ; renamed. So, before anything is written or deleted, both programs move aside
@@ -17,6 +22,9 @@ Var MovedApp
 Var MoveTries
 ; The program that can't be moved, or empty.
 Var HeldFile
+
+; What the app's step on PATH ended with.
+Var PathResult
 
 ; How many times a move is tried, half a second apart: 30 seconds.
 !define MOVE_TRIES 60
@@ -95,11 +103,27 @@ Var HeldFile
   ClearErrors
 !macroend
 
+; Runs `program`, the app, for the step on PATH that `flag` names. When it
+; changed PATH, tells the programs that are running, so that a terminal
+; opened next has it.
+!macro ORCNOTES_PATH program flag
+  ClearErrors
+  ExecWait '"${program}" ${flag}' $PathResult
+  ${If} ${Errors}
+  ${OrIf} $PathResult = 2
+    DetailPrint "PATH couldn't be changed, so it stays as it was."
+  ${ElseIf} $PathResult = 0
+    SendMessage ${HWND_BROADCAST} ${WM_SETTINGCHANGE} 0 "STR:Environment" /TIMEOUT=5000
+  ${EndIf}
+  ClearErrors
+!macroend
+
 !macro NSIS_HOOK_PREINSTALL
   !insertmacro ORCNOTES_MOVE_ASIDE "installed"
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
+  !insertmacro ORCNOTES_PATH "$INSTDIR\${MAINBINARYNAME}.exe" "--add-to-path"
   !insertmacro ORCNOTES_DELETE_MOVED
 !macroend
 
@@ -107,5 +131,9 @@ Var HeldFile
 ; the person chooses otherwise, so it holds to the same rule.
 !macro NSIS_HOOK_PREUNINSTALL
   !insertmacro ORCNOTES_MOVE_ASIDE "uninstalled"
+  ${If} $UpdateMode <> 1
+  ${AndIf} $MovedApp != ""
+    !insertmacro ORCNOTES_PATH "$MovedApp" "--remove-from-path"
+  ${EndIf}
   !insertmacro ORCNOTES_DELETE_MOVED
 !macroend

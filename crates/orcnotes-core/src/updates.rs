@@ -117,8 +117,8 @@ pub const RPM_URL: &str = latest_download!("orc-notes.x86_64.rpm");
 /// The newest release's Windows installer.
 pub const INSTALLER_URL: &str = latest_download!("orc-notes_x64-setup.exe");
 
-/// The folder the Windows installer puts the app and the CLI in, as the user
-/// adds it to Path. The installer doesn't add it.
+/// The folder the Windows installer puts the app and the CLI in, and adds to
+/// the user's Path, written as the user can enter it there themselves.
 pub const WINDOWS_FOLDER: &str = "%LOCALAPPDATA%\\Orc Notes";
 
 /// The commands that install the newest `.deb`: download it into a new
@@ -336,19 +336,23 @@ pub fn install_advice(delivery: Delivery) -> String {
         }
         Delivery::PackageManager => linux_install_advice(linux_family()),
         Delivery::Installer => format!(
-            "ask the user to download {}'s installer, {INSTALLER_URL}, and run it, then to {}",
+            "ask the user to download {}'s installer, {INSTALLER_URL}, and run it, which puts `{}` on their Path, then to {START_AGAIN}",
             crate::names::PRODUCT,
-            add_to_path_advice(WINDOWS_FOLDER)
+            crate::names::CLI
         ),
     }
 }
 
-/// How a user puts `folder` on Path on Windows, through Windows' own dialog,
-/// and has their agent see it: a program keeps the Path it started with. Only
-/// the user can follow it.
+/// How a user has their agent see a Path that changed on Windows: a program
+/// keeps the Path it started with.
+pub const START_AGAIN: &str = "open a new terminal and start the agent again from it";
+
+/// How a user puts `folder` on Path on Windows themselves, through Windows'
+/// own dialog, where the installer couldn't or they took it out. Only the
+/// user can follow it.
 pub fn add_to_path_advice(folder: &str) -> String {
     format!(
-        "open \"Edit environment variables for your account\" from the Start menu, select Path in the upper list, click Edit, click New, enter `{folder}`, and click OK in both windows; then open a new terminal and start the agent again from it"
+        "open \"Edit environment variables for your account\" from the Start menu, select Path in the upper list, click Edit, click New, enter `{folder}`, and click OK in both windows; then {START_AGAIN}"
     )
 }
 
@@ -1201,9 +1205,9 @@ mod install_advice {
             }
 
             #[test]
-            fn then_it_says_how_to_add_the_folder_to_path() {
+            fn then_it_says_to_start_the_agent_again_from_a_new_terminal() {
                 assert!(
-                    act().contains(&add_to_path_advice("%LOCALAPPDATA%\\Orc Notes")),
+                    act().contains("open a new terminal and start the agent again from it"),
                     "{}",
                     act()
                 );

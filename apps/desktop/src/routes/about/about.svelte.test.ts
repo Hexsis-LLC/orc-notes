@@ -1006,8 +1006,8 @@ describe('Given Settings on Linux', () => {
 	});
 });
 
-// On Windows closing the window quits, and the installer adds nothing to PATH
-// (windows-release FR-009, FR-011).
+// On Windows closing the window quits, and Settings gives the steps for PATH
+// when the installer's folder is missing there (windows-release FR-009, FR-011).
 describe('Given Settings on Windows with the CLI only beside the app', () => {
 	const folder = 'C:\\Users\\sam\\AppData\\Local\\Orc Notes';
 
@@ -1035,7 +1035,12 @@ describe('Given Settings on Windows with the CLI only beside the app', () => {
 
 	it("Then the CLI's row says agents can't run it", () => {
 		const row = screen.getByText('orcnotes CLI').parentElement!.textContent!.replace(/\s+/g, ' ');
-		expect(row).toMatch(/isn't on your PATH, so agents can't run orcnotes/);
+		expect(row).toMatch(/isn't on your PATH, where .* agents can't run orcnotes/);
+	});
+
+	it("Then the CLI's row says to start the agent again from a new terminal", () => {
+		const row = screen.getByText('orcnotes CLI').parentElement!.textContent!.replace(/\s+/g, ' ');
+		expect(row).toMatch(/Then start your agent again from a new terminal/);
 	});
 
 	it('Then the data folder shows in Explorer', () => {

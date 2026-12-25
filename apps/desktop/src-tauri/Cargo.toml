@@ -67,6 +67,9 @@ glib = "~0.22.11"
 [target.'cfg(windows)'.dependencies]
 # One running app on Windows too, where a link starts the app again.
 tauri-plugin-single-instance = { version = "~2.5.5", features = ["deep-link"] }
+# Reads and edits the person's PATH (src/user_path.rs, ADR 0032). MIT or
+# Apache-2.0, from Microsoft; the deep-link plugin already depends on it.
+windows-registry = "0.6.1"
 
 [dev-dependencies]
 # The sync worker's tests start the phase 1 service in process

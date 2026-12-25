@@ -212,16 +212,18 @@ You need Windows 10 or 11 on x86_64.
 ### Install
 
 1. Download the newest release's [orc-notes_x64-setup.exe](https://github.com/Hexsis-LLC/orc-notes/releases/latest/download/orc-notes_x64-setup.exe) and run it. It isn't signed yet, so your browser may ask whether to keep it, and Windows may say "Windows protected your PC": click **More info**, then **Run anyway**. The release's `SHA256SUMS-windows-x86_64` gives its SHA-256, which `Get-FileHash orc-notes_x64-setup.exe` in PowerShell prints.
-2. Add the CLI's folder to your `PATH`, which the installer doesn't do. Open **Edit environment variables for your account** from the Start menu, select **Path** in the upper list, click **Edit**, click **New**, enter `%LOCALAPPDATA%\Orc Notes`, and click **OK** in both windows.
-3. Open a new terminal and run `orcnotes --version`. A terminal or an agent that was open before keeps the old `PATH`, so start your agent again from a new one.
+2. Open a new terminal and run `orcnotes --version`. A terminal or an agent that was open before keeps the old `PATH`, so start your agent again from a new one.
 
 The installer asks for no administrator. It installs, for you alone:
 
 - the app and the CLI (`orcnotes.exe`), in `%LOCALAPPDATA%\Orc Notes`;
+- that folder, on your own `PATH`, unless it's there already; nothing else in your `PATH` changes;
 - **Orc Notes** in the Start menu and on the desktop;
 - the app as what opens `orcnotes://` links.
 
-The app keeps its data in `%APPDATA%\com.hexsis.orcnotes`. Until the folder is on your `PATH`, `orcnotes` refuses with `NOT_INSTALLED_CLI` and gives these steps, and Settings' Versions group gives them too.
+The app keeps its data in `%APPDATA%\com.hexsis.orcnotes`.
+
+**If a new terminal doesn't find `orcnotes`,** the folder is missing from your `PATH`: the installer couldn't change it, or you installed 0.8.0, whose installer doesn't. Open **Edit environment variables for your account** from the Start menu, select **Path** in the upper list, click **Edit**, click **New**, enter `%LOCALAPPDATA%\Orc Notes`, and click **OK** in both windows. Then open a new terminal. Settings' Versions group gives these steps too while the folder is missing, and so does `orcnotes`, run by its full path, when it refuses with `NOT_INSTALLED_CLI`.
 
 ### The window
 
@@ -241,7 +243,7 @@ You don't need to stop your agents for that: a command that's running carries on
 
 ### Remove
 
-Remove **Orc Notes** in Windows' **Settings > Apps > Installed apps**. Leave **Delete the application data** unticked: ticking it deletes `%APPDATA%\com.hexsis.orcnotes`, which holds every workspace, for good. Then take `%LOCALAPPDATA%\Orc Notes` out of your `PATH`. Copies of the skill that the CLI installed stay; run `orcnotes skills remove` before you uninstall to remove them.
+Remove **Orc Notes** in Windows' **Settings > Apps > Installed apps**. Leave **Delete the application data** unticked: ticking it deletes `%APPDATA%\com.hexsis.orcnotes`, which holds every workspace, for good. The uninstaller also takes `%LOCALAPPDATA%\Orc Notes` out of your `PATH`; 0.8.0's doesn't. Copies of the skill that the CLI installed stay; run `orcnotes skills remove` before you uninstall to remove them.
 
 ## Install the skill
 

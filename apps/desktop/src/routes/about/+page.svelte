@@ -292,7 +292,7 @@
 			: 'Orc Notes updates with your system.'
 	);
 
-	/** The CLI's folder on Windows, which the person adds to Path themselves. */
+	/** The CLI's folder on Windows, which the person can add to Path themselves. */
 	function folderOf(path: string): string {
 		return path.replace(/[\\/][^\\/]*$/, '');
 	}
@@ -465,11 +465,11 @@
 						{#if v.cli.path}<span class="path">{v.cli.path}</span>{/if}
 						{#if v.cli.path && v.cli.on_path === false}
 							<span class="message">
-								This folder isn't on your <code>PATH</code>, so agents can't run
-								<code>orcnotes</code>. Open "Edit environment variables for your account" from the
-								Start menu, select Path, click Edit, then New, and enter
-								<span class="path">{folderOf(v.cli.path)}</span>. Then reopen Orc Notes and your
-								agent's terminal.
+								This folder isn't on your <code>PATH</code>, where the installer puts it, so agents
+								can't run <code>orcnotes</code>. To add it, open "Edit environment variables for
+								your account" from the Start menu, select Path, click Edit, then New, and enter
+								<span class="path">{folderOf(v.cli.path)}</span>. Then start your agent again from a
+								new terminal.
 							</span>
 						{/if}
 					{/snippet}
