@@ -38,9 +38,9 @@ pub enum Delivery {
     /// The system package manager installs it, the app and the CLI
     /// together: Linux, where the app has no updater and checks for nothing.
     PackageManager,
-    /// The user downloads the newest installer and runs it over the installed
-    /// copy, which updates the app and the CLI together: Windows, where the
-    /// app has no updater and checks for nothing (windows-release FR-004).
+    /// The app's updater downloads the newest installer, which updates the
+    /// app and the CLI together: Windows, where the user runs the same
+    /// installer themselves the first time (windows-updater FR-001).
     Installer,
 }
 
@@ -49,9 +49,8 @@ impl Delivery {
     /// come this way; `None` where its updater does both.
     pub const fn no_updater_reason(self) -> Option<&'static str> {
         match self {
-            Delivery::AppUpdater => None,
+            Delivery::AppUpdater | Delivery::Installer => None,
             Delivery::PackageManager => Some(PACKAGE_MANAGER_REASON),
-            Delivery::Installer => Some(INSTALLER_REASON),
         }
     }
 }
@@ -364,9 +363,9 @@ pub fn linux_install_advice(family: LinuxFamily) -> String {
 
 /// How a user gets the newest Orc Notes, the app and the CLI together, where
 /// `delivery` brings each release, for a message's advice: `orcnotes update`,
-/// or the Homebrew cask where Orc Notes isn't installed, or the Linux
-/// package's commands for this system's family, which install its newest
-/// release, or the newest Windows installer.
+/// or the Homebrew cask or the Windows installer where Orc Notes isn't
+/// installed, or the Linux package's commands for this system's family, which
+/// install its newest release.
 pub fn newest_release_advice(delivery: Delivery) -> String {
     match delivery {
         Delivery::AppUpdater => format!(
@@ -376,7 +375,10 @@ pub fn newest_release_advice(delivery: Delivery) -> String {
         ),
         Delivery::PackageManager => linux_newest_release_advice(linux_family()),
         Delivery::Installer => format!(
-            "ask the user to download the newest installer, {INSTALLER_URL}, and run it over the installed copy, which updates the app and the CLI together and keeps their data"
+            "update {} with `{} update`, or, where it isn't installed, {}",
+            crate::names::PRODUCT,
+            crate::names::CLI,
+            install_advice(delivery)
         ),
     }
 }
@@ -401,10 +403,6 @@ fn other_system_advice(commands: &str) -> String {
 /// Why a build whose system package manager delivers updates checks for none.
 pub const PACKAGE_MANAGER_REASON: &str =
     "Orc Notes updates with your system's package manager, so the app checks for nothing.";
-
-/// Why a build updated by running the newest installer checks for none.
-pub const INSTALLER_REASON: &str =
-    "Orc Notes doesn't check for updates on Windows: running the newest installer updates it.";
 
 /// The GitHub repository whose releases carry each bundle: the app, the CLI,
 /// and the skill at one version.
@@ -748,8 +746,6 @@ pub struct Status {
     /// The commands that update the package, where the system package
     /// manager delivers updates; empty otherwise.
     pub package_update_commands: &'static [&'static str],
-    /// The newest installer, where running it is what updates Orc Notes.
-    pub installer_url: Option<&'static str>,
     /// Why nothing will be checked or installed, when nothing will: the
     /// build can't update, or the person turned update checks off.
     pub reason: Option<&'static str>,
@@ -790,7 +786,6 @@ pub fn status_on(
             Delivery::PackageManager => family.update_commands(),
             Delivery::AppUpdater | Delivery::Installer => &[],
         },
-        installer_url: (delivery == Delivery::Installer).then_some(INSTALLER_URL),
         reason: if no_updater.is_some() {
             no_updater
         } else if !ENABLED {
@@ -1229,19 +1224,17 @@ mod install_advice {
             }
 
             #[test]
-            fn then_it_says_to_run_the_newest_installer_over_the_installed_copy() {
-                assert!(
-                    act().contains(
-                        "https://github.com/Hexsis-LLC/orc-notes/releases/latest/download/orc-notes_x64-setup.exe, and run it over the installed copy"
-                    ),
-                    "{}",
-                    act()
-                );
+            fn then_it_names_orcnotes_update() {
+                assert!(act().contains("`orcnotes update`"), "{}", act());
             }
 
             #[test]
-            fn then_it_says_the_users_data_is_kept() {
-                assert!(act().contains("keeps their data"), "{}", act());
+            fn then_it_gives_the_installer_where_orc_notes_isnt_installed() {
+                assert!(
+                    act().contains(&install_advice(Delivery::Installer)),
+                    "{}",
+                    act()
+                );
             }
 
             #[test]
@@ -1635,8 +1628,8 @@ mod delivery {
     }
 }
 
-// Where the user runs the newest installer to update, nothing is checked and
-// the status gives the installer (windows-release FR-004).
+// Where the app's updater runs the newest installer, it checks and updates as
+// macOS's does (windows-updater FR-001).
 #[cfg(test)]
 mod installer {
     use super::*;
@@ -1673,16 +1666,16 @@ mod installer {
         }
 
         #[test]
-        fn then_no_source_is_asked() {
-            assert_eq!(act().1, 0);
+        fn then_the_source_is_asked_once() {
+            assert_eq!(act().1, 1);
         }
 
         #[test]
-        fn then_it_is_disabled_with_the_installers_reason() {
+        fn then_it_finds_the_newer_release() {
             assert_eq!(
                 act().0,
-                Check::Disabled {
-                    reason: INSTALLER_REASON
+                Check::Checked {
+                    availability: availability("0.3.0", Some("99.0.0"))
                 }
             );
         }
@@ -1697,17 +1690,9 @@ mod installer {
         }
 
         #[test]
-        fn then_the_app_cannot_update_itself_and_says_why() {
+        fn then_the_app_can_update_itself() {
             let status = act();
-            assert_eq!(
-                (status.enabled, status.reason),
-                (false, Some(INSTALLER_REASON))
-            );
-        }
-
-        #[test]
-        fn then_it_gives_the_newest_installer() {
-            assert_eq!(act().installer_url, Some(INSTALLER_URL));
+            assert_eq!((status.enabled, status.reason), (true, None));
         }
 
         #[test]
