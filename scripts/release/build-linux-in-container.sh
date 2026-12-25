@@ -48,10 +48,13 @@ pass=()
 for name in RELEASE_OUT RELEASE_DRY_RUN TRY_LINUX_IMAGES; do
   [ -z "${!name+set}" ] || pass+=(--env "$name")
 done
+# pnpm would put its store in the checkout, the mount it installs into, and
+# the build would then be recorded as one of a changed tree.
 docker run --rm --user "$(id -u):$(id -g)" --group-add "$(stat -c %g "$socket")" \
   --volume "$root:$root" --volume "$asdf_data:$asdf_data" --volume "$work:$work" \
   --volume "$socket:/var/run/docker.sock" --workdir "$root" \
   --env "HOME=$work/home" --env "TMPDIR=$work/tmp" --env "ASDF_DATA_DIR=$asdf_data" \
+  --env "pnpm_config_store_dir=$work/pnpm-store" \
   --env "PATH=$asdf_data/shims:$(dirname "$asdf"):/usr/local/bin:/usr/bin" \
   ${pass[@]+"${pass[@]}"} \
   orc-notes-linux-build scripts/release/build-linux.sh

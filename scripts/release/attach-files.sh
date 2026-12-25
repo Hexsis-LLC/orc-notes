@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # Attach one platform's release files to the tag's GitHub Release: the steps
 # scripts/release/publish-macos.sh, publish-linux.sh, and publish-windows.sh
-# share, which source this file with their two arguments
+# share, which source this file with their arguments
 # (docs/operations/release.md, ADRs 0013, 0014, 0020, and 0032). It isn't run
 # by itself.
 #
@@ -12,6 +12,11 @@
 # After uploading, it downloads each file and compares it byte for byte with
 # this build's. If the release already holds every file with these bytes, it
 # changes nothing and succeeds, so it can be rerun.
+#
+# With --check as the third argument it makes every check it can without the
+# tag's release, and stops before it reads one, changing nothing. The release
+# workflow's dry run uses it. Only there may the build be a dry run's, and its
+# commit is compared with this checkout's in place of the tag's on GitHub.
 #
 # The script that sources it sets:
 #   attach_script     its own name, without .sh, for messages
@@ -30,8 +35,14 @@ fail() {
   exit 1
 }
 
-usage="usage: $attach_script.sh <release out dir> <tag>"
-[ $# -eq 2 ] || fail "$usage"
+usage="usage: $attach_script.sh <release out dir> <tag> [--check]"
+[ $# -eq 2 ] || [ $# -eq 3 ] || fail "$usage"
+check=false
+case "${3:-}" in
+  "") ;;
+  --check) check=true ;;
+  *) fail "unknown option $3; $usage" ;;
+esac
 out=$1
 tag=$2
 [ -d "$out" ] || fail "$out isn't a folder; $usage"
@@ -48,7 +59,7 @@ field() {
   || fail "$out isn't a $attach_system build; build the $attach_system release with \`$attach_build\` on the tag's commit"
 version=$(field version)
 commit=$(field commit)
-[ "$(field dry_run)" = false ] \
+[ "$(field dry_run)" = false ] || $check \
   || fail "$out is a dry run's build, which is never published; build the release with \`$attach_build\` without RELEASE_DRY_RUN"
 [ "$(field clean)" = true ] \
   || fail "$out was built from a tree with uncommitted changes; commit or discard them, check out the tag, and build again"
@@ -83,6 +94,13 @@ visibility=$(gh repo view "$RELEASE_REPOSITORY" --json visibility --jq .visibili
   || fail "can't read $RELEASE_REPOSITORY with \`gh\`; check \`gh auth status\` can reach it"
 [ "$visibility" = PUBLIC ] \
   || fail "$RELEASE_REPOSITORY is private, so nobody could download the release; it must be made public first (docs/operations/release.md#before-the-first-release)"
+if $check; then
+  head=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse HEAD)
+  [ "$commit" = "$head" ] \
+    || fail "$out is a build of $commit, but this checkout is at $head; build again with \`$attach_build\`"
+  echo "Checked $out: a release would attach ${names[*]}. Nothing was changed."
+  exit 0
+fi
 tag_commit=$(gh api "repos/$RELEASE_REPOSITORY/commits/$tag" --jq .sha 2>/dev/null) \
   || fail "the tag $tag isn't on GitHub; push it with \`git push origin $tag\`, then run this again"
 [ "$tag_commit" = "$commit" ] \

@@ -1,0 +1,409 @@
+{
+  "schemaVersion": 1,
+  "quickId": "release-workflow-checks",
+  "title": "Stop the release workflow before approval when a build can't be attached",
+  "intent": "Address PR #344's review: keep the Linux container build's tree clean, fail a build in the workflow that changes its tree, run the attach checks in the dry run, refuse to sign a changed or a dry run's build with the real key, and catch any spelling of a secret outside the signing job.",
+  "outcome": "The Linux container build keeps pnpm's store outside the checkout; in it, the store made every Linux build one of a changed tree, which the attach step would have refused after an owner approved. Each platform's build job now fails, printing git status, when its build changed the checkout, in a dry run too. The dry run's signing job runs the three publish scripts with the new --check, which makes every check that needs no tag or draft. sign-macos.sh refuses a release build of a changed tree, and a dry run's build with the key the app embeds, before it reads the owner's key files. The workflow's test finds the word secrets, in any case, in any expression outside the signing job.",
+  "acceptance": [
+    "A dry run on GitHub's runners records clean=true for macOS, Linux, and Windows.",
+    "A build job fails and prints git status --porcelain when its build changed the checkout, in a dry run too.",
+    "The dry run makes the attach scripts' checks of the build, its files, and the repository, and changes nothing.",
+    "sign-macos.sh refuses a changed tree's release build, and a dry run's build with the committed public key, before it reads a key file.",
+    "No expression outside the signing job can name the secrets, however it is spelled."
+  ],
+  "affectedPaths": [
+    ".github/workflows/release.yml",
+    "crates/release-tools/tests/attach_check.rs",
+    "crates/release-tools/tests/release_containers.rs",
+    "crates/release-tools/tests/release_workflow.rs",
+    "crates/release-tools/tests/require_clean_build.rs",
+    "crates/release-tools/tests/sign_macos.rs",
+    "docs/operations/release.md",
+    "scripts/release/attach-files.sh",
+    "scripts/release/build-linux-in-container.sh",
+    "scripts/release/publish-linux.sh",
+    "scripts/release/publish-macos.sh",
+    "scripts/release/publish-windows.sh",
+    "scripts/release/require-clean-build.sh",
+    "scripts/release/sign-macos.sh"
+  ],
+  "verification": [
+    {
+      "check": "git status --porcelain after the unfixed Linux container build, on GitHub's runner",
+      "result": "passed",
+      "evidence": "https://github.com/Hexsis-LLC/orc-notes/actions/runs/51721181792: it prints only ?? .pnpm-store/, so there is no second cause."
+    },
+    {
+      "check": "A dry run of this change on GitHub's runners, from the trial branch ci-release-trial, which differs only in its push trigger",
+      "result": "passed",
+      "evidence": "https://github.com/Hexsis-LLC/orc-notes/actions/runs/51721504913: all three build records in the artifacts say clean=true, and the attach checks passed. macOS 18m26s, Linux 17m57s, Windows 13m00s, sign (dry run) 23s. Main was merged after it, which changed no release script, workflow, or build setting; the files of this change are the same bytes."
+    },
+    {
+      "check": "publish-linux.sh, publish-windows.sh, and publish-macos.sh on that run's artifacts, with only dry_run changed to false and a stand-in gh",
+      "result": "passed",
+      "evidence": "Each passed every check, the upload, and the comparison after it, all against the stand-in; nothing reached GitHub. The Mac's copy was first signed with a throwaway key, as the dry run does."
+    },
+    {
+      "check": "The release-tools tests attach_check, publish_linux, publish_macos, publish_windows, release_containers, release_workflow, require_clean_build, and sign_macos, on macOS",
+      "result": "passed",
+      "evidence": "110 passed, 0 failed. The Linux-only container tests also passed here with their platform gate lifted for one run and a stand-in stat, and the new one failed without the fix."
+    },
+    {
+      "check": "cargo clippy --locked -p release-tools --all-targets -- -D warnings, cargo fmt --all --check, pnpm lint:docs, and scripts/check-names.sh",
+      "result": "passed",
+      "evidence": "All clean."
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "e39c72a55d872c6b44af15d7d525cf84736b8d6dc1eb288889ea01811aab4daa"
+    },
+    {
+      "path": ".cadre/patterns/actionable-refusals.md",
+      "sha256": "4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"
+    },
+    {
+      "path": ".cadre/patterns/core-invariant-guards.md",
+      "sha256": "1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "a4b270f582052015fc33fba26a7e6afd211183400cec5e923882b9d580a9c4dc"
+    },
+    {
+      "path": ".cadre/patterns/scope-guards-to-the-change.md",
+      "sha256": "cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "bc2fde63512c8c86c1e124bcd31e338663abad90cbbd41ca52f30eda72a360b8"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "69c02486a9333698465765d213f7d261f2e4d44ba6e332cb2db38587299ce102"
+    },
+    {
+      "path": ".cadre/quick/release-scripts-for-ci.json",
+      "sha256": "7ee2baae49c365770383cfc3c07af982262717d26f45c3c0401ba490a7981555"
+    },
+    {
+      "path": ".cadre/quick/release-workflow.json",
+      "sha256": "dc4539e898627c157ad4b17c2fa1a88614f2fdcebc781206af54e1182b6884eb"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "4d7a1c48748c7e97182318d7d03c9cf5d2f780aa39866632844387cf9a6f5cc0"
+    },
+    {
+      "path": ".cadre/tracks/agent-friction/state.json",
+      "sha256": "b2fa23ad00a743916bbd5f8299d27189f3167f8ad13fd00fdc7ff6bf9125b9e4"
+    },
+    {
+      "path": ".cadre/tracks/close-to-menu-bar/executions/execution-2026-12-11T19-34-24-567Z.json",
+      "sha256": "e0f7847aa51993b16913882c342e8cd4ed5b6b719b905720bce46cdcc2e19813"
+    },
+    {
+      "path": ".cadre/tracks/close-to-menu-bar/plan.md",
+      "sha256": "c987549c39986e9f455eda763812afd538bc7f40576466e7d164880697fc24cc"
+    },
+    {
+      "path": ".cadre/tracks/close-to-menu-bar/spec.md",
+      "sha256": "46ef219f4230ed60241ead81f2ef21cf326cca30161fad09a81cc8a344f13073"
+    },
+    {
+      "path": ".cadre/tracks/close-to-menu-bar/state.json",
+      "sha256": "fab3f3d91773cbb132a50962de9f4f08435f8256256b92e7829ac6c8fefdf878"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/state.json",
+      "sha256": "9441d7ee3f25706d09872bc0710c7e037cbe70eac9dbfe8f87bd376cdb5a90f6"
+    },
+    {
+      "path": ".cadre/tracks/harness-agent-skills/plan.md",
+      "sha256": "9298d36f76b3f1c948ede21f6f94662db367e2bed3f964a7982d7898feb9d72f"
+    },
+    {
+      "path": ".cadre/tracks/harness-agent-skills/spec.md",
+      "sha256": "bd77cc7afd61b62a31062fad6aa9faa1999cb053e08c5eafc0f5511dbc3663f9"
+    },
+    {
+      "path": ".cadre/tracks/harness-agent-skills/state.json",
+      "sha256": "58c32964ad0610b458583f3e327c66e1c7a50f2ca78c3354c18fc6261136b4fa"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/state.json",
+      "sha256": "89e3d9bfcc06c3d6545ab18562066b338241b7f2037f00caa758d07c67189b6f"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/state.json",
+      "sha256": "7d63f566d6927d07dec94d506a3b7de75280c22fc6d1afaca2a53a220aa74590"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/executions/execution-2026-12-02T12-33-35-318Z.json",
+      "sha256": "a38de0cc4c6c0ca43c9f0e5b18354569518eead4b00e20eac4e0da760b7d09d5"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/plan.md",
+      "sha256": "0b7412f0a7feb1f2ff3e414841a7c97bb39083e70c77e0aec8ee369593a3e81f"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/spec.md",
+      "sha256": "6892b17ad3923683922564554ab855da1b964cf154dc809d37de4766f085a20e"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/state.json",
+      "sha256": "eb2cb3c19d2a5472f589612279de76bdb17706d075615fc52734ae77dd59a2e7"
+    },
+    {
+      "path": ".cadre/tracks/session-overview-harness/state.json",
+      "sha256": "70eb5d102a673ea0fed685d0e70ba2012ecfd44e1f2997cfaa0e0ff262526649"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/executions/execution-2026-12-22T10-20-41-577Z.json",
+      "sha256": "9a5283fbc30bfed4042e4fdf9acf19fd3c8c6319d266b520aa798bf683e4a647"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/plan.md",
+      "sha256": "42d80abb2ad6f70b58260d246ec3e7195a1d7712eb8d671b422f89f53420a58f"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/spec.md",
+      "sha256": "770994891b42a2c300ee802af1269252c28636c48dafbea47c73e0ceb6d205ae"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/state.json",
+      "sha256": "bc2bccbd82ba1b3c44d7ab49cc06c982df56dac6baa5b99d8c493f0ad546b58d"
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/state.json",
+      "sha256": "d44e099c6a1313787b52249b60e1563c98d7371e6a9a277eceffe31c0e9dc0b7"
+    },
+    {
+      "path": ".cadre/tracks/wake-triggers-deadlines/state.json",
+      "sha256": "c92df944a21437ec0d6e2509e5100f2c36ed6212472ee2fda1ed9256ab318179"
+    },
+    {
+      "path": ".cadre/tracks/windows-release/executions/execution-2026-12-25T02-39-20-948Z.json",
+      "sha256": "85fc18279921441baaae3845e9db166b04b091cc4d80a19fea24d5d4a8f745fa"
+    },
+    {
+      "path": ".cadre/tracks/windows-release/plan.md",
+      "sha256": "badfa065b9559a0df4caac84f6ec8fff0f3c523b664fd59a32f44439ba326b95"
+    },
+    {
+      "path": ".cadre/tracks/windows-release/spec.md",
+      "sha256": "363c51f6822d58540bb976003a70ade0714f144d615afd979f5cf8591d7fd575"
+    },
+    {
+      "path": ".cadre/tracks/windows-release/state.json",
+      "sha256": "8a2951d4e291df80a1b0f29126e805e5474b61beec7baffcdca3de8de5a9c7ec"
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/state.json",
+      "sha256": "2b655a9ba1ae186035db35aebc05ed82fd298e91346fcbc2de6da1dab7df31a8"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/executions/execution-2026-12-04T13-49-51-750Z.json",
+      "sha256": "b97908f9cec7b860c573668a0e38d0c751d162065042be7cce72f6ae0f50012f"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/plan.md",
+      "sha256": "3423d413a8dbef03bf26009dec0a676bd42a6c4c41642e783f6f28ce6dee346f"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/spec.md",
+      "sha256": "47f2e57a80c09fa1215cfee5c6ba03810f629ce6cf1362c084ad43fcaa0adf8c"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/state.json",
+      "sha256": "14ea422e5a400dbbe631686e51feb7457a78ab05974b6e35a5aec531e24baf1e"
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/state.json",
+      "sha256": "e5383f10605f7c3926990b2f4a2ca1e3734b089cbfcbe5fb4fd9d1207be12f88"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [],
+  "relatedQuickIds": [
+    "release-scripts-for-ci",
+    "release-workflow"
+  ],
+  "operation": "op:quick-baaf2eacec5992c8fc58a2dcddbab21c",
+  "product": {
+    "baseCommit": "ae500304de652b697eecc9664afc4d2e559623c1",
+    "verificationDigest": "5c55045de2164dd27312dc93a81cfed6c815f98e80571c77aee3bc84a88168b2",
+    "changes": [
+      {
+        "path": ".github/workflows/release.yml",
+        "before": {
+          "mode": "100644",
+          "sha256": "408e1d2825f16c78d2d8d34e62f86342a46f61f46bd262fd85eb3d113e67cf97"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "c91043d2c98766aa1d00528af0c1f75a3bf3229324ac704c6b7287e819712043"
+        }
+      },
+      {
+        "path": "crates/release-tools/tests/attach_check.rs",
+        "before": null,
+        "after": {
+          "mode": "100644",
+          "sha256": "7a54e5f87b76fde9ea361bdc636b63bae9bb72823039b752a72befa382572e1b"
+        }
+      },
+      {
+        "path": "crates/release-tools/tests/release_containers.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "4faebd497faf5858b79ce01cd8b92b50879c5b177cce8e9dff439599f64e54d7"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "86d88ffc099b75231a687254a41a6a0247ee04d9baee4cc5b33c9652413d480c"
+        }
+      },
+      {
+        "path": "crates/release-tools/tests/release_workflow.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "7cb394c1703e421077ff1fafa45256b09ec8531821a55ceae89d8256fe5baa93"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "c20838e87796cee0c7947d0002979298852452d885e8d2441d7255e58a7f87a6"
+        }
+      },
+      {
+        "path": "crates/release-tools/tests/require_clean_build.rs",
+        "before": null,
+        "after": {
+          "mode": "100644",
+          "sha256": "3e32f1477ed8cb44a1a0c5d147f948802b9775f80f40b7c74e06eb342889ec83"
+        }
+      },
+      {
+        "path": "crates/release-tools/tests/sign_macos.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "bf93064ba8cfc0f3ebed549707192624fca3069bb89512fdbaa98393264ff581"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "84734c4c90c0217beae95147977db2a54ec399e79a843b25b1a4584e843599b6"
+        }
+      },
+      {
+        "path": "docs/operations/release.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "7dcf9b86eb9e123195e1fe2d898d0ecdeca1bc1f2ac1404b2c4e5bb7afb48826"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "e9734f9ae14acfc1e51f1cfd156c9d06e425002c4d7caea5db48da00d5f127c0"
+        }
+      },
+      {
+        "path": "scripts/release/attach-files.sh",
+        "before": {
+          "mode": "100644",
+          "sha256": "d8d0e913d83b8fa6b3e590baea195d08be2aa32ec4d09f7090faa35f7eb54f11"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "4d1e881f87e7c7ee50a74bc0e9af1d134d861ec89d095b2a96be5fa938628638"
+        }
+      },
+      {
+        "path": "scripts/release/build-linux-in-container.sh",
+        "before": {
+          "mode": "100755",
+          "sha256": "573ee681577ca42987e6cf5795673760a8bbe4df23a5028561ca089676bcc893"
+        },
+        "after": {
+          "mode": "100755",
+          "sha256": "1908e9233fa0e2390aebeddec997f666cbd24ce67098772cca23b5afbf49b486"
+        }
+      },
+      {
+        "path": "scripts/release/publish-linux.sh",
+        "before": {
+          "mode": "100755",
+          "sha256": "246f94e75b8cb75d2a8a06256d2badc97467ed5f39bf8f44cb90e46e11b2dc47"
+        },
+        "after": {
+          "mode": "100755",
+          "sha256": "711db51b80cb58aeb602037262c885c5471db8ca779e37aa0dcae1b8ef0af96d"
+        }
+      },
+      {
+        "path": "scripts/release/publish-macos.sh",
+        "before": {
+          "mode": "100755",
+          "sha256": "a24f1801465bc0d745a5d1f7749807dbc9f0e9801f36515190ea1d36226c0482"
+        },
+        "after": {
+          "mode": "100755",
+          "sha256": "d80ad6cd15e71522f9d71226e3e0b265ff99bde0d7bb8c261e88a19a442187a9"
+        }
+      },
+      {
+        "path": "scripts/release/publish-windows.sh",
+        "before": {
+          "mode": "100755",
+          "sha256": "83b76fa7cf50a31c455d05f58bf5d4545c5181f8f4895ba1341fe1dce860f100"
+        },
+        "after": {
+          "mode": "100755",
+          "sha256": "861fc3e0ac43b3d25956a1164f6f849f6872c59bc659e9cb9a2df4012473f56b"
+        }
+      },
+      {
+        "path": "scripts/release/require-clean-build.sh",
+        "before": null,
+        "after": {
+          "mode": "100755",
+          "sha256": "a6c6a4e232ea3e010c1cfc5253cec8af00db277715029b69663ccd8ff1d1c6eb"
+        }
+      },
+      {
+        "path": "scripts/release/sign-macos.sh",
+        "before": {
+          "mode": "100755",
+          "sha256": "c708f3849478d2bc8077d40aaf39d9ed42aef2691f4c93e2e6bf08d019a9df9c"
+        },
+        "after": {
+          "mode": "100755",
+          "sha256": "0e4a8d815682895d8d9b880089f61aeba133ddba9589e17f1954cc1a677f321c"
+        }
+      }
+    ]
+  }
+}

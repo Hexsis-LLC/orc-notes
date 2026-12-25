@@ -132,6 +132,19 @@ mod given_a_linux_machine_with_docker {
         }
     }
 
+    // In the checkout, the store makes the build one of a changed tree, which
+    // is never attached.
+    #[test]
+    fn when_building_then_pnpms_store_is_outside_the_checkout() {
+        let got = docker_got(&[]);
+        let store = got
+            .lines()
+            .find_map(|line| line.strip_prefix("pnpm_config_store_dir="))
+            .unwrap();
+        let root = std::fs::canonicalize(support::ROOT).unwrap();
+        assert!(!std::path::Path::new(store).starts_with(root), "{store}");
+    }
+
     #[test]
     fn when_building_a_dry_run_then_the_build_is_told() {
         assert!(docker_got(&[("RELEASE_DRY_RUN", "1")]).contains("--env\nRELEASE_DRY_RUN\n"));

@@ -290,3 +290,46 @@ fn given_a_dry_runs_build_when_signing_with_a_throwaway_key_then_it_signs() {
     let result = sign(&sandbox, &[("RELEASE_PUBLIC_KEY_FILE", "throwaway.pub")]);
     assert!(result.success, "{}", result.stderr);
 }
+
+// Every installed app accepts what the updater's key signs.
+mod given_a_build_that_is_never_released {
+    use super::*;
+
+    /// The build's folder and no key file, so reading one would be refused as
+    /// missing.
+    fn sign_without_key_files(dry_run: bool, clean: bool) -> (Sandbox, Run) {
+        let sandbox = built(dry_run);
+        std::fs::remove_dir_all(sandbox.home().join(".orcnotes-release")).unwrap();
+        let record = out(&sandbox).join("build-info");
+        let text = std::fs::read_to_string(&record).unwrap();
+        std::fs::write(
+            &record,
+            text.replace("clean=true", &format!("clean={clean}")),
+        )
+        .unwrap();
+        let result = sign(&sandbox, &[]);
+        (sandbox, result)
+    }
+
+    #[test]
+    fn when_its_tree_had_changes_then_it_refuses_before_reading_the_key() {
+        let (sandbox, result) = sign_without_key_files(false, false);
+        assert!(
+            !result.success && result.stderr.contains("uncommitted changes"),
+            "{}",
+            result.stderr
+        );
+        assert!(signer(&sandbox).is_empty());
+    }
+
+    #[test]
+    fn when_it_is_a_dry_runs_and_no_other_key_is_named_then_it_refuses_before_reading_the_key() {
+        let (sandbox, result) = sign_without_key_files(true, true);
+        assert!(
+            !result.success && result.stderr.contains("is a dry run's build"),
+            "{}",
+            result.stderr
+        );
+        assert!(signer(&sandbox).is_empty());
+    }
+}

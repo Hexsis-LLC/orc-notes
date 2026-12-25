@@ -2,7 +2,7 @@
 # Attach the Windows release files to the tag's GitHub Release, with the `gh`
 # login of whoever runs it (docs/operations/release.md, ADR 0032).
 #
-#   scripts/release/publish-windows.sh <release out dir> <tag>
+#   scripts/release/publish-windows.sh <release out dir> <tag> [--check]
 #
 # It attaches only a clean, real Windows build (not a dry run) of the tag's
 # commit on GitHub, into a public repository. It adds orc-notes_x64-setup.exe

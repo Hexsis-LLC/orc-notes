@@ -23,8 +23,9 @@
 # refused, so a stray key can't sign a release.
 #
 # A release's signature must verify with the key the app embeds,
-# packaging/updater/update-key.pub. Only a dry run's build may use another,
-# named by RELEASE_PUBLIC_KEY_FILE.
+# packaging/updater/update-key.pub, and its build must come from a clean tree.
+# A dry run's build must use another key, named by RELEASE_PUBLIC_KEY_FILE.
+# Both are checked before the owner's files are read.
 #
 # RELEASE_TAURI and RELEASE_TOOLS name the Tauri CLI and the release-tools
 # command to run in place of the checkout's own, `pnpm tauri` and
@@ -42,7 +43,7 @@ fail() {
   exit 1
 }
 
-# --- The updater's key: from the workflow's secrets or the owner's files. ---
+# --- The workflow's secrets, out of the environment before anything runs. ---
 
 [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ] && [ -z "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" ] \
   || fail "TAURI_SIGNING_PRIVATE_KEY or its password is set in this shell; unset both (\`unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD\`) and name the key's file with ORCNOTES_UPDATER_KEY_FILE and ORCNOTES_UPDATER_KEY_PASSWORD_FILE instead"
@@ -54,15 +55,9 @@ if [ -n "${ORCNOTES_UPDATER_KEY+set}" ] || [ -n "${ORCNOTES_UPDATER_KEY_PASSWORD
   done
   key=$ORCNOTES_UPDATER_KEY
   password=$ORCNOTES_UPDATER_KEY_PASSWORD
+  from_files=false
 else
-  : "${ORCNOTES_UPDATER_KEY_FILE:=$HOME/.orcnotes-release/updater.key}"
-  : "${ORCNOTES_UPDATER_KEY_PASSWORD_FILE:=$HOME/.orcnotes-release/updater.key.password}"
-  [ -f "$ORCNOTES_UPDATER_KEY_FILE" ] && [ -r "$ORCNOTES_UPDATER_KEY_FILE" ] \
-    || fail "the updater's private key $ORCNOTES_UPDATER_KEY_FILE doesn't exist or can't be read; restore it from the owner's backup, or set ORCNOTES_UPDATER_KEY_FILE to where it is (docs/operations/release.md#the-updaters-key)"
-  [ -f "$ORCNOTES_UPDATER_KEY_PASSWORD_FILE" ] && [ -r "$ORCNOTES_UPDATER_KEY_PASSWORD_FILE" ] \
-    || fail "the updater key's password file $ORCNOTES_UPDATER_KEY_PASSWORD_FILE doesn't exist or can't be read; restore it from the owner's backup, or set ORCNOTES_UPDATER_KEY_PASSWORD_FILE to where it is (docs/operations/release.md#the-updaters-key)"
-  key=$(cat "$ORCNOTES_UPDATER_KEY_FILE")
-  password=$(cat "$ORCNOTES_UPDATER_KEY_PASSWORD_FILE")
+  from_files=true
 fi
 unset ORCNOTES_UPDATER_KEY ORCNOTES_UPDATER_KEY_PASSWORD
 
@@ -71,6 +66,7 @@ unset ORCNOTES_UPDATER_KEY ORCNOTES_UPDATER_KEY_PASSWORD
 [ $# -eq 1 ] || fail "usage: sign-macos.sh <release out dir>"
 [ -d "$1" ] || fail "$1 isn't a folder; build it with \`scripts/release/build-macos.sh\`"
 out=$(cd "$1" && pwd)
+started_in=$PWD
 cd "$(git rev-parse --show-toplevel)"
 record="$out/build-info"
 [ -f "$record" ] || fail "$out has no build-info, so it isn't a build; build it with \`scripts/release/build-macos.sh\`"
@@ -83,10 +79,21 @@ version=$(field version)
 asset="Orc.Notes_${version}_universal.app.tar.gz"
 [ -f "$out/$asset" ] || fail "$out/$asset is missing; build again with \`scripts/release/build-macos.sh\`"
 [ -f "$RELEASE_PUBLIC_KEY_FILE" ] || fail "the update public key $RELEASE_PUBLIC_KEY_FILE doesn't exist"
-if [ "$(field dry_run)" != true ]; then
-  cmp -s "$RELEASE_PUBLIC_KEY_FILE" "$committed_public_key" \
-    || fail "RELEASE_PUBLIC_KEY_FILE is $RELEASE_PUBLIC_KEY_FILE, not the key the app embeds, $committed_public_key; unset it, since only a dry run's build may use another key"
-fi
+# An installed app accepts whatever the real key signs, so it signs only a
+# build that may be released: never a dry run's, or one of a changed tree.
+case "$(field dry_run)" in
+  true)
+    ! cmp -s "$RELEASE_PUBLIC_KEY_FILE" "$committed_public_key" \
+      || fail "$out is a dry run's build, which the updater's key never signs; build the release with \`scripts/release/build-macos.sh\` without RELEASE_DRY_RUN, or sign with a throwaway key and name its public key with RELEASE_PUBLIC_KEY_FILE"
+    ;;
+  false)
+    [ "$(field clean)" = true ] \
+      || fail "$out was built from a tree with uncommitted changes, so it isn't signed; commit or discard them, and build again with \`scripts/release/build-macos.sh\`"
+    cmp -s "$RELEASE_PUBLIC_KEY_FILE" "$committed_public_key" \
+      || fail "RELEASE_PUBLIC_KEY_FILE is $RELEASE_PUBLIC_KEY_FILE, not the key the app embeds, $committed_public_key; unset it, since only a dry run's build may use another key"
+    ;;
+  *) fail "$record doesn't say whether it's a dry run; build again with \`scripts/release/build-macos.sh\`" ;;
+esac
 
 release_tools() {
   if [ -n "$RELEASE_TOOLS" ]; then
@@ -97,6 +104,22 @@ release_tools() {
 }
 [ "$(release_tools version)" = "$version" ] \
   || fail "$out is version $version, but this checkout is another; check out v$version, then run this again"
+
+# --- By hand, the owner's key files, read only for a build that passed. ---
+
+if $from_files; then
+  : "${ORCNOTES_UPDATER_KEY_FILE:=$HOME/.orcnotes-release/updater.key}"
+  : "${ORCNOTES_UPDATER_KEY_PASSWORD_FILE:=$HOME/.orcnotes-release/updater.key.password}"
+  # Relative to the folder this was started in.
+  [[ $ORCNOTES_UPDATER_KEY_FILE = /* ]] || ORCNOTES_UPDATER_KEY_FILE=$started_in/$ORCNOTES_UPDATER_KEY_FILE
+  [[ $ORCNOTES_UPDATER_KEY_PASSWORD_FILE = /* ]] || ORCNOTES_UPDATER_KEY_PASSWORD_FILE=$started_in/$ORCNOTES_UPDATER_KEY_PASSWORD_FILE
+  [ -f "$ORCNOTES_UPDATER_KEY_FILE" ] && [ -r "$ORCNOTES_UPDATER_KEY_FILE" ] \
+    || fail "the updater's private key $ORCNOTES_UPDATER_KEY_FILE doesn't exist or can't be read; restore it from the owner's backup, or set ORCNOTES_UPDATER_KEY_FILE to where it is (docs/operations/release.md#the-updaters-key)"
+  [ -f "$ORCNOTES_UPDATER_KEY_PASSWORD_FILE" ] && [ -r "$ORCNOTES_UPDATER_KEY_PASSWORD_FILE" ] \
+    || fail "the updater key's password file $ORCNOTES_UPDATER_KEY_PASSWORD_FILE doesn't exist or can't be read; restore it from the owner's backup, or set ORCNOTES_UPDATER_KEY_PASSWORD_FILE to where it is (docs/operations/release.md#the-updaters-key)"
+  key=$(cat "$ORCNOTES_UPDATER_KEY_FILE")
+  password=$(cat "$ORCNOTES_UPDATER_KEY_PASSWORD_FILE")
+fi
 
 # --- Sign, and check the signature before anything is written to publish. ---
 

@@ -70,12 +70,42 @@ mod given_the_release_workflow {
         assert_eq!(events, ["workflow_dispatch:"]);
     }
 
+    // However it's spelled: `secrets.NAME`, `secrets['NAME']`, or
+    // `toJSON(secrets)`. GitHub reads the word in any case.
     #[test]
-    fn then_only_the_signing_job_names_a_secret() {
-        assert_eq!(
-            workflow().matches("secrets.").count(),
-            job("sign").matches("secrets.").count()
-        );
+    fn then_no_expression_outside_the_signing_job_names_the_secrets() {
+        let others = workflow().replace(&job("sign"), "");
+        for expression in others.split("${{").skip(1) {
+            let expression = expression.split("}}").next().unwrap();
+            assert!(
+                !expression.to_lowercase().contains("secrets"),
+                "an expression outside `sign` names the secrets: {expression}"
+            );
+        }
+    }
+
+    // An owner is asked to approve only what can be attached.
+    #[test]
+    fn then_every_build_job_fails_when_its_build_changed_the_checkout() {
+        for name in ["macos", "linux", "windows"] {
+            assert!(
+                job(name).contains("run: scripts/release/require-clean-build.sh target/"),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn then_the_dry_run_checks_every_platforms_files_as_attaching_them_would() {
+        let dry_run = job("sign-dry-run");
+        for script in ["publish-macos.sh", "publish-linux.sh", "publish-windows.sh"] {
+            assert!(
+                dry_run
+                    .lines()
+                    .any(|line| line.contains(script) && line.ends_with(" --check")),
+                "{script}"
+            );
+        }
     }
 
     #[test]

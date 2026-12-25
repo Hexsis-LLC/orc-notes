@@ -117,6 +117,10 @@ jobs:
       - name: Build the app
         run: scripts/release/build-macos.sh
 
+      # An owner is never asked to approve a build that couldn't be attached.
+      - name: Check that the build left the checkout as it was
+        run: scripts/release/require-clean-build.sh target/release-bundle
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: macos
@@ -138,6 +142,9 @@ jobs:
       # check the .deb and the .rpm.
       - name: Build and check the packages
         run: scripts/release/build-linux-in-container.sh
+
+      - name: Check that the build left the checkout as it was
+        run: scripts/release/require-clean-build.sh target/release-bundle-linux
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -178,6 +185,9 @@ jobs:
 
       - name: Build the installer
         run: scripts/release/build-windows.sh
+
+      - name: Check that the build left the checkout as it was
+        run: scripts/release/require-clean-build.sh target/release-bundle-windows
 
       # Only here: the runner is thrown away afterwards, so nobody's machine
       # gets a build that isn't released.
@@ -298,6 +308,17 @@ jobs:
           ORCNOTES_UPDATER_KEY=$(cat target/throwaway.key) ORCNOTES_UPDATER_KEY_PASSWORD=throwaway \
             RELEASE_PUBLIC_KEY_FILE=target/throwaway.key.pub \
             scripts/release/sign-macos.sh target/release-bundle
+
+      # The checks `sign and attach` makes before it uploads, but for those
+      # that need the tag and its draft.
+      - name: Check every platform's files as attaching them would
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$("$RELEASE_TOOLS" version)"
+          scripts/release/publish-linux.sh target/release-bundle-linux "$tag" --check
+          scripts/release/publish-windows.sh target/release-bundle-windows "$tag" --check
+          scripts/release/publish-macos.sh target/release-bundle "$tag" --check
 
       - name: List what a release would attach
         run: ls -l target/release-bundle target/release-bundle-linux target/release-bundle-windows && cat target/release-bundle/latest.json

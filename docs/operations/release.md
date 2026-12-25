@@ -24,7 +24,8 @@ The `release.yml` workflow builds a tag's files for macOS, Linux, and Windows on
 | `scripts/release/try-windows-installer.sh`                                   | On a GitHub Actions runner only: installs that installer silently, makes a workspace and an entry with the installed CLI, installs again over it, and uninstalls it, checking the programs, the version, the `orcnotes://` links, and that the data stays. The workflow runs it on every Windows build.                                                                                                                    |
 | `scripts/release/try-linux-packages.sh`                                      | Installs the `.deb` and the `.rpm` in clean Docker containers of Debian 12 and 13, Ubuntu 22.04 and 24.04, Fedora 41 and the newest Fedora, and AlmaLinux 10, and checks each with `linux-package-check.sh`. `build-linux.sh` runs it on every build; it can also be run alone on a build's folder.                                                                                                                        |
 | `scripts/release/linux-package-check.sh`                                     | Runs inside each container: installs the package with its own package manager, checks its libraries (`ldd -r`), its desktop file, `orcnotes --version` and `orcnotes update`'s advice, installs a copy one release higher over it, and removes it, keeping the data folder.                                                                                                                                                |
-| `scripts/release/publish-macos.sh`, `publish-linux.sh`, `publish-windows.sh` | Each attaches one platform's files to the tag's draft release and checks each upload byte for byte, with the steps they share in `attach-files.sh`.                                                                                                                                                                                                                                                                        |
+| `scripts/release/require-clean-build.sh`                                     | Fails when a build changed its own checkout, and prints what changed. The workflow runs it after every platform's build.                                                                                                                                                                                                                                                                                                   |
+| `scripts/release/publish-macos.sh`, `publish-linux.sh`, `publish-windows.sh` | Each attaches one platform's files to the tag's draft release and checks each upload byte for byte, with the steps they share in `attach-files.sh`. With `--check`, each makes every check it can without the tag's release, and changes nothing.                                                                                                                                                                          |
 | `scripts/release/publish-release.sh`                                         | Checks the tag's draft, which must hold every platform's files; with `--publish`, makes it the latest release. Needs no build folder.                                                                                                                                                                                                                                                                                      |
 | `scripts/release/update-tap.sh`                                              | Shows, or with `--push` commits and pushes, the published release's cask in the tap. Needs no build folder.                                                                                                                                                                                                                                                                                                                |
 | `scripts/release/update-aur.sh`                                              | Shows the published release's PKGBUILD and `.SRCINFO`; with `--write`, copies them into `packaging/aur/orc-notes-bin/`; with `--push`, commits and pushes them to the AUR. Needs no build folder.                                                                                                                                                                                                                          |
@@ -58,7 +59,7 @@ The `release.yml` workflow builds a tag's files for macOS, Linux, and Windows on
 
 ### What the scripts refuse
 
-The workflow stops before it builds anything when it isn't started on a `v*` tag whose version is the workspace's, except for a dry run.
+The workflow stops before it builds anything when it isn't started on a `v*` tag whose version is the workspace's, except for a dry run. After each platform's build, in a dry run too, `require-clean-build.sh` fails the job when the build changed its checkout: such a build can't be attached, so nobody is asked to approve it.
 
 `build-macos.sh` stops, writing nothing to publish, when:
 
@@ -73,7 +74,8 @@ The workflow stops before it builds anything when it isn't started on a `v*` tag
 - one of the workflow's secrets is empty, which is how GitHub passes a secret that isn't there, or, by hand, the private key or its password file is missing or unreadable;
 - `TAURI_SIGNING_PRIVATE_KEY` or its password is set in the shell;
 - the folder isn't a Mac build of this checkout's version;
-- for a release: the public key isn't `packaging/updater/update-key.pub`;
+- for a release: the build came from a changed tree, or the public key isn't `packaging/updater/update-key.pub`;
+- for a dry run's build: the public key is `packaging/updater/update-key.pub`, since every installed app would accept what its key signs;
 - the signature doesn't verify with the public key, which would leave every installed app unable to update.
 
 `publish-release.sh` checks a draft with no build folder. It stops, publishing nothing, when:
@@ -176,7 +178,7 @@ gh workflow run release.yml --repo Hexsis-LLC/orc-notes --ref <branch> -f dry_ru
 gh run watch --repo Hexsis-LLC/orc-notes "$(gh run list --repo Hexsis-LLC/orc-notes --workflow release.yml --limit 1 --json databaseId --jq '.[0].databaseId')"
 ```
 
-Its builds are unmarked, so its apps can never move real data. It signs with a throwaway key made in the run, uses no environment, so it needs no approval, and attaches nothing. Its files stay with the run as artifacts, where `gh run download` fetches them.
+Its builds are unmarked, so its apps can never move real data. It signs with a throwaway key made in the run, uses no environment, so it needs no approval, and attaches nothing. Before it ends it runs the three publish scripts with `--check` on the files, which makes the checks a release makes before it reads the draft: each platform's record, a clean tree, every file and digest, a `gh` login, and a public repository. The build may be a dry run's, and its commit is compared with the run's own checkout, not the tag. The checks of the tag and the draft, the upload, and the comparison after it happen only in a release. Its files stay with the run as artifacts, where `gh run download` fetches them.
 
 ## The local dry run
 

@@ -2,7 +2,7 @@
 # Attach the Linux release files to the tag's GitHub Release, with the `gh`
 # login of whoever runs it (docs/operations/release.md, ADR 0014).
 #
-#   scripts/release/publish-linux.sh <release out dir> <tag>
+#   scripts/release/publish-linux.sh <release out dir> <tag> [--check]
 #
 # It attaches only a clean, real Linux build (not a dry run) of the tag's
 # commit on GitHub, into a public repository. It adds
