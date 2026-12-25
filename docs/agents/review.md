@@ -5,7 +5,9 @@ Review a pull request when you're asked to, and before you merge one. A separate
 1. **Standards and spec:** check the change against `AGENTS.md`, the docs it routes to, and the spec. The spec is the issue the pull request closes; when it closes none, the spec is the pull request's description.
 2. **Logic:** hunt adversarially for bugs: wrong results, unhandled edge cases and errors, races, and holes in access control, such as someone reaching data they have no access to. Trace each finding to a concrete input that breaks it.
 
-A review reads and reasons about the code. Run a test only to confirm or rule out a specific finding, and then only that test or file.
+A review reads the diff and reasons about it. Run no tests, builds, or trials: the builder and CI run the tests, and you read CI's result ([decision](../product-decisions.md#review-every-pull-request-with-a-separate-agent)). Report a fault you suspect as read, not reproduced, and name the test that would prove it.
+
+Aim to finish in under 10 minutes. Whoever asks for the review splits a large pull request between reviewers, each with its own part of the diff.
 
 When you were asked only to review, report the findings and stop there.
 
@@ -15,7 +17,8 @@ Grade each finding **High**, **Medium**, or **Low**, and give each one:
 
 - the file and line;
 - the failure scenario: the input or state, and the wrong result it causes;
-- the fix.
+- the fix;
+- for a fault in behaviour, the test that would prove it.
 
 High is a security or access-control hole, lost or leaked data, a wrong charge, or a broken main path. Medium is a real bug off the main path. Low is a small defect or a clear improvement with no wrong result yet.
 
@@ -25,7 +28,7 @@ High is a security or access-control hole, lost or leaked data, a wrong charge, 
 - **Each later round** reviews only the fix commits, against the head the last round reviewed. It checks that each fix works and breaks nothing near it. A finding outside those commits counts only when it's High.
 - **A pull request that touches sign-in, access control, money, or deleting data** gets one more full round against its base before it merges, after the rounds above come back clean.
 
-Fix every High and Medium, or reply in the pull request with why it stays, and review the fix in the next round. The review is done when a round finds no High or Medium.
+The builder fixes every High and Medium, writing and running the test that proves the fault with its fix, or replies in the pull request with why it stays. The next round reviews the fix. The review is done when a round finds no High or Medium.
 
 **Lows** are fixed before merge, in one push, with no further round: whoever merges diffs that push against the reviewed head and checks it changes only what the Lows named.
 
@@ -49,4 +52,4 @@ When another agent delegates a review to you, its brief adds only what's particu
 
    Then a blank line, then your text. The `leaving-pr-comments` skill, if you have it, writes the same note.
 
-3. **End your report** with `Review <url> of <SHA>: <n> high, <n> medium, <n> low`, then one line per finding: grade, `file:line`, the failure scenario, the fix.
+3. **End your report** with `Review <url> of <SHA>: <n> high, <n> medium, <n> low`, then one line per finding: grade, `file:line`, the failure scenario, the fix, and the test that would prove it.
