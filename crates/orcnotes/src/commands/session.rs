@@ -93,9 +93,18 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
             Ok(Output::new(to_value(&view), text))
         }
         SessionCommand::List { all } => {
-            let joined = ctx
+            let mut joined = ctx
                 .each_part(|tx, workspace| staleness::list_sessions(tx, workspace, *all))
                 .map_err(|error| no_workspace_yet(error, ctx))?;
+            // Another machine's part is read from its copy.
+            let copy = ctx.reading().is_some();
+            for read in &mut joined.reads {
+                if copy || read.other().is_some() {
+                    read.value
+                        .iter_mut()
+                        .for_each(staleness::ListedSession::read_from_copy);
+                }
+            }
             let mut rows: Vec<(String, String, Value)> = Vec::new();
             for read in &joined.reads {
                 let values = joined::marked(read.part.as_ref(), to_value(&read.value), |item| {
@@ -110,6 +119,9 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
                     let mut line = session_line(&named);
                     if listed.stale {
                         line.push_str("  stale");
+                    }
+                    if let Some(reason) = &listed.kept {
+                        line.push_str(&format!("  kept: {}", reason.replace('\n', " ")));
                     }
                     rows.push((listed.session.last_activity_at.clone(), line, value));
                 }
@@ -163,18 +175,14 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
                 ),
             ))
         }
-        SessionCommand::Keep { name, reason } => {
+        SessionCommand::Keep { names, reason } => {
             let reason = Reason::new(reason, "reason")?;
-            let kept = ctx.session_command(name, |tx, workspace| {
-                session::keep(tx, workspace, name, &reason)
-            })?;
-            Ok(simple(
-                &kept,
-                format!(
-                    "Kept the session {}: it is no longer stale, and its idle clock restarts now.",
-                    kept.name
-                ),
-            ))
+            let kept = ctx.keep_sessions(names, &reason)?;
+            let text = kept.iter().map(kept_line).collect::<Vec<_>>().join("\n");
+            Ok(match kept.as_slice() {
+                [one] => simple(one, text),
+                _ => Output::new(json!({"sessions": to_value(&kept)}), text),
+            })
         }
         SessionCommand::Check {
             have_all,
@@ -216,6 +224,18 @@ fn no_workspace_yet(error: Error, ctx: &Context) -> Error {
             root.display()
         ),
         ..error
+    }
+}
+
+fn kept_line(session: &Session) -> String {
+    let name = &session.name;
+    match session.state {
+        SessionState::Closed => {
+            format!("Kept the closed session {name}: it isn't stale again unless it's reopened.")
+        }
+        _ => format!(
+            "Kept the session {name}: it is no longer stale, and its idle clock restarts now."
+        ),
     }
 }
 

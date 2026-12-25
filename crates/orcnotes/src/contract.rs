@@ -83,7 +83,7 @@ mod tests {
         "orcnotes session reopen <name> --reason",
         "orcnotes session delete <name> --reason --user-said",
         "orcnotes session restore <name> --deleted-at --reason",
-        "orcnotes session keep <name> --reason",
+        "orcnotes session keep <names>... --reason",
         "orcnotes session check --have-all --missing --reload",
         "orcnotes instructions --harness",
         "orcnotes instructions add <text> --layer --harness --cadence",

@@ -886,6 +886,67 @@ impl Context {
         self.session_command_in(name, false, f)
     }
 
+    /// Runs `session keep` on each of `names`, in one transaction: all of
+    /// them or none. Each open one is recorded as the operation of a keep of
+    /// that session alone. A closed one is kept on this machine alone, so
+    /// nothing is recorded for it (prune-old-work FR-011).
+    pub fn keep_sessions(
+        &mut self,
+        names: &[String],
+        reason: &orcnotes_core::types::Reason,
+    ) -> Result<Vec<Session>> {
+        // One keep is recorded for the command, several here, one by one.
+        let recording = self.recording.clone().filter(|_| names.len() > 1);
+        let locator = self.locator()?;
+        let session = self.session_flag.clone();
+        let replaying = self.is_replaying();
+        let mut known = None;
+        let result = self.store_write(|tx| {
+            let workspace = workspace::find(tx, &locator)?;
+            let mut kept = Vec::new();
+            for name in names {
+                if !replaying {
+                    ensure_no_conflicting_start(tx, &workspace, name)?;
+                }
+                let found = session::find(tx, &workspace, name)?;
+                if names.len() == 1 {
+                    known = Some(found.name.clone());
+                }
+                if !replaying {
+                    ensure_no_conflict(tx, &found)?;
+                }
+                session::ensure_on_this_machine(tx, &found)?;
+                let open = found.state == session::SessionState::Open;
+                let mut drafted = None;
+                if let Some((_, prepared)) = recording.as_ref().filter(|_| open) {
+                    orcnotes_core::sync::scope::next_operation();
+                    let one = Command::Session(crate::cli::SessionCommand::Keep {
+                        names: vec![name.clone()],
+                        reason: reason.as_str().to_owned(),
+                    });
+                    let before = crate::operations::Before::capture(tx)?;
+                    drafted = Some(draft(
+                        tx,
+                        &(one, prepared.clone()),
+                        Some(&workspace),
+                        session.as_deref(),
+                        &[],
+                        before,
+                    )?);
+                }
+                kept.push(session::keep(tx, &workspace, name, reason)?);
+                if let Some(drafted) = drafted {
+                    crate::operations::record(tx, drafted)?;
+                }
+            }
+            Ok(kept)
+        });
+        if let Some(name) = known {
+            self.act_in(name);
+        }
+        result
+    }
+
     fn session_command_in<T>(
         &mut self,
         name: &str,

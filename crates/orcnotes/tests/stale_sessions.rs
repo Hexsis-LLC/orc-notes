@@ -1,11 +1,13 @@
 //! The CLI sets the workspace's idle-after rule, marks stale sessions, keeps
 //! one with a reason, and refuses starting or resuming a session while
-//! another is stale (spec FR-029, FR-033, FR-041, AC-047).
+//! another is stale (spec FR-029, FR-033, FR-041, AC-047). Without a rule, 14
+//! idle days apply, closed sessions count, and every way the refusal gives
+//! to settle them works (prune-old-work FR-010, FR-011, AC-008).
 
 mod support;
 
 use orcnotes_core::clock;
-use serde_json::Value;
+use serde_json::{Value, json};
 use support::{Env, Run};
 
 const FOUR_DAYS: i64 = 4 * 86_400;
@@ -88,12 +90,42 @@ mod given_a_workspace_with_a_session {
     }
 
     #[test]
-    fn when_the_workspace_is_shown_then_it_says_it_has_no_idle_after_rule() {
+    fn when_the_workspace_is_shown_then_it_says_the_default_applies() {
         let env = Env::with_session();
 
         let run = env.ok(&["workspace", "show"]);
 
-        assert!(run.stdout.contains("no idle-after rule"));
+        assert!(
+            run.stdout
+                .contains("sessions stale after 14d idle (the default)"),
+            "{}",
+            run.stdout
+        );
+    }
+
+    #[test]
+    fn when_the_workspace_is_shown_as_json_then_it_gives_the_default() {
+        let env = Env::with_session();
+
+        let envelope = env.json(&["workspace", "show"]);
+
+        assert_eq!(
+            envelope["data"]["idle_after"],
+            json!({"value": "14d", "default": true})
+        );
+    }
+
+    #[test]
+    fn when_a_rule_is_set_then_the_workspace_shows_it_isnt_the_default() {
+        let env = Env::with_session();
+        env.write(&["workspace", "set", "--idle-after", "3d"]);
+
+        let envelope = env.json(&["workspace", "show"]);
+
+        assert_eq!(
+            envelope["data"]["idle_after"],
+            json!({"value": "3d", "default": false})
+        );
     }
 }
 
@@ -149,7 +181,7 @@ mod given_old_idle_past_a_three_day_rule {
         let run = env.run(&["session", "start", "new", "--harness", "claude-code"]);
 
         assert!(
-            run.stderr.contains("\n  sessions: old (idle 4d)\n"),
+            run.stderr.contains("\n  old (open, idle 4d)\n"),
             "{}",
             run.stderr
         );
@@ -302,18 +334,221 @@ mod given_old_idle_past_a_three_day_rule {
     }
 }
 
-mod given_a_closed_session {
+/// The first command after an update that brings the default, in a workspace
+/// whose sessions are all old: `lead`, open, and `api` and `Release 0.9`,
+/// closed. No rule was ever set.
+mod given_old_sessions_in_a_workspace_with_no_rule {
     use super::*;
 
+    const DAY: i64 = 86_400;
+    const START: [&str; 5] = ["session", "start", "new", "--harness", "claude-code"];
+
+    fn setup() -> Env {
+        let env = Env::new();
+        env.ok(&["init"]);
+        for name in ["lead", "api", "Release 0.9"] {
+            env.ok(&["session", "start", name, "--harness", "claude-code"]);
+            env.ack_pending(name);
+        }
+        for name in ["api", "Release 0.9"] {
+            env.ack_close(name);
+            env.ok(&["session", "close", name]);
+        }
+        age_session(&env, "lead", 20 * DAY);
+        age_session(&env, "api", 40 * DAY);
+        age_session(&env, "Release 0.9", 30 * DAY);
+        env
+    }
+
+    fn starts(env: &Env) -> bool {
+        env.run(&START).code == 0
+    }
+
     #[test]
-    fn when_it_is_kept_then_it_exits_1_as_session_closed() {
-        let env = Env::with_session();
-        env.ack_close("s1");
-        env.ok(&["session", "close", "s1"]);
+    fn when_a_session_starts_then_the_refusal_lists_each_and_every_way_to_settle_it() {
+        let run = setup().run(&START);
 
-        let run = attempt(&env, &["session", "keep", "s1", "--reason", "why"]);
+        assert_eq!(
+            run.stderr,
+            "error: these 3 sessions have been idle longer than 14d, the default, so no session starts or resumes until each is settled:
+  api (closed, idle 40d)
+  'Release 0.9' (closed, idle 30d)
+  lead (open, idle 20d)
+Open: close each with `orcnotes session close <name>`, or keep it with `orcnotes session keep <name>... --reason <text>`, which restarts its idle time.
+Closed: ask the user whether to delete each, then run `orcnotes session delete <name> --user-said \"<their words>\" --reason <text>`. Keep the others, and any the user hasn't answered about yet, with `orcnotes session keep <name>... --reason <text>`: a kept closed session isn't listed here again unless it's reopened.
+Then run the command again.
+"
+        );
+    }
 
-        assert_eq!(refusal(&run), (1, "SESSION_CLOSED".to_owned()));
+    #[test]
+    fn when_a_session_starts_as_json_then_the_details_give_each_ones_state() {
+        let run = attempt(&setup(), &START);
+
+        let states: Vec<Value> = run.json()["error"]["details"]["sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|session| json!([session["name"], session["state"]]))
+            .collect();
+        assert_eq!(
+            states,
+            [
+                json!(["api", "closed"]),
+                json!(["Release 0.9", "closed"]),
+                json!(["lead", "open"]),
+            ]
+        );
+    }
+
+    #[test]
+    fn when_only_closed_ones_are_stale_then_the_refusal_doesnt_say_to_close_any() {
+        let env = setup();
+        env.ok(&["session", "keep", "lead", "--reason", "Still used."]);
+
+        let run = env.run(&START);
+
+        assert!(!run.stderr.contains("Open:"), "{}", run.stderr);
+    }
+
+    #[test]
+    fn when_only_an_open_one_is_stale_then_the_refusal_doesnt_say_to_delete_any() {
+        let env = setup();
+        env.ok(&[
+            "session",
+            "keep",
+            "api",
+            "Release 0.9",
+            "--reason",
+            "Audit.",
+        ]);
+
+        let run = env.run(&START);
+
+        assert!(!run.stderr.contains("Closed:"), "{}", run.stderr);
+    }
+
+    #[test]
+    fn when_all_are_kept_in_one_command_then_a_session_starts() {
+        let env = setup();
+
+        env.ok(&[
+            "session",
+            "keep",
+            "lead",
+            "api",
+            "Release 0.9",
+            "--reason",
+            "The user hasn't answered yet.",
+        ]);
+
+        assert!(starts(&env));
+    }
+
+    #[test]
+    fn when_the_closed_are_deleted_as_the_user_said_and_the_open_closed_then_a_session_starts() {
+        let env = setup();
+        for name in ["api", "Release 0.9"] {
+            delete(&env, name);
+        }
+        env.ack_close("lead");
+        env.ok(&["session", "close", "lead"]);
+
+        assert!(starts(&env));
+    }
+
+    #[test]
+    fn when_one_of_several_isnt_stale_then_none_is_kept() {
+        let env = setup();
+        env.ok(&["session", "keep", "lead", "--reason", "Still used."]);
+
+        let run = attempt(
+            &env,
+            &["session", "keep", "api", "lead", "--reason", "Audit."],
+        );
+
+        assert_eq!(
+            (refusal(&run).1.as_str(), listed_stale(&env)),
+            (
+                "NO_CHANGE",
+                vec!["Release 0.9".to_owned(), "api".to_owned()]
+            )
+        );
+    }
+
+    #[test]
+    fn when_several_are_kept_then_the_output_has_a_line_for_each() {
+        let env = setup();
+
+        let run = env.ok(&["session", "keep", "lead", "api", "--reason", "Audit."]);
+
+        assert_eq!(
+            run.stdout,
+            "Kept the session lead: it is no longer stale, and its idle clock restarts now.
+Kept the closed session api: it isn't stale again unless it's reopened.
+"
+        );
+    }
+
+    #[test]
+    fn when_a_closed_one_is_kept_then_the_session_list_says_why() {
+        let env = setup();
+        env.ok(&["session", "keep", "api", "--reason", "For the audit."]);
+
+        let run = env.ok(&["session", "list", "--all"]);
+
+        let api = run.stdout.lines().find(|line| line.starts_with("api "));
+        assert!(
+            api.unwrap().ends_with("  kept: For the audit."),
+            "{}",
+            run.stdout
+        );
+    }
+
+    #[test]
+    fn when_the_sessions_are_listed_then_every_one_is_still_there() {
+        let env = setup();
+        env.run(&START);
+
+        let envelope = env.json(&["session", "list", "--all"]);
+
+        assert_eq!(names(&envelope["data"]["sessions"]).len(), 3);
+    }
+
+    #[test]
+    fn when_an_open_checkpoint_holds_the_open_one_then_it_is_still_kept() {
+        let env = setup();
+        env.ok(&["--session", "lead", "checkpoint", "run"]);
+
+        let run = env.run(&["session", "keep", "lead", "--reason", "Still used."]);
+
+        assert_eq!(run.code, 0, "{}", run.stderr);
+    }
+
+    /// Deletes the closed session `name` with the refusal's command.
+    fn delete(env: &Env, name: &str) {
+        env.ok(&[
+            "session",
+            "delete",
+            name,
+            "--user-said",
+            "Yes, delete the old ones.",
+            "--reason",
+            "Obsolete.",
+        ]);
+    }
+
+    fn listed_stale(env: &Env) -> Vec<String> {
+        let envelope = env.json(&["session", "list", "--all"]);
+        let mut stale: Vec<String> = envelope["data"]["sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|session| session["stale"] == true)
+            .map(|session| session["name"].as_str().unwrap().to_owned())
+            .collect();
+        stale.sort();
+        stale
     }
 }
 

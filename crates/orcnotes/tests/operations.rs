@@ -6,7 +6,7 @@
 mod support;
 
 use orcnotes_core::Store;
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use support::sync_service::SyncService;
 use support::{Env, noted, noted_json};
@@ -31,6 +31,14 @@ fn outbox(env: &Env) -> Vec<Value> {
         .iter()
         .map(|envelope| serde_json::to_value(envelope).unwrap())
         .collect()
+}
+
+/// Makes the session `name` stale: idle for 15 days.
+fn age(env: &Env, name: &str) {
+    env.sql(&format!(
+        "UPDATE sessions SET last_activity_at = '{}' WHERE name = '{name}'",
+        orcnotes_core::clock::seconds_ago(15 * 86_400)
+    ));
 }
 
 fn last(env: &Env) -> Value {
@@ -290,6 +298,46 @@ mod given_a_connected_machine {
 
         assert_eq!(last(&connected.env)["kind"], "session.keep");
     }
+
+    /// Older machines refuse to keep a closed session, so none is asked to.
+    #[test]
+    fn when_a_closed_session_is_kept_then_it_records_nothing() {
+        let connected = connected();
+        connected.start_s2();
+        connected.close_s2();
+        age(&connected.env, "s2");
+        let before = outbox(&connected.env).len();
+
+        connected.run(&["session", "keep", "s2", "--reason", "For the audit."]);
+
+        assert_eq!(outbox(&connected.env).len(), before);
+    }
+
+    #[test]
+    fn when_open_and_closed_sessions_are_kept_together_then_it_records_the_open_ones_alone() {
+        let connected = connected();
+        connected.start_s2();
+        for name in ["s3", "s4"] {
+            connected.run(&["session", "start", name, "--harness", "claude-code"]);
+        }
+        connected.close_s2();
+        for name in ["s2", "s3", "s4"] {
+            age(&connected.env, name);
+        }
+        let before = outbox(&connected.env).len();
+
+        connected.run(&["session", "keep", "s3", "s2", "s4", "--reason", "In use."]);
+
+        let kept: Vec<Value> = outbox(&connected.env)[before..]
+            .iter()
+            .map(|op| json!([op["kind"], op["body"]["target"]["was"]]))
+            .collect();
+        assert_eq!(
+            kept,
+            [json!(["session.keep", "s3"]), json!(["session.keep", "s4"])]
+        );
+    }
+
     records!(
         when_a_workspace_setting_changes_then_it_records_it,
         "workspace.set",
@@ -1793,57 +1841,6 @@ mod given_a_connected_machine {
         assert_eq!(last(&connected.env)["kind"], "session.delete");
     }
 
-    #[test]
-    fn when_statuses_are_set_needing_the_human_then_the_notes_file_is_kept_by_entry() {
-        let connected = connected();
-        connected.run(&[
-            S1,
-            "s1",
-            "entry",
-            "status",
-            "{build}",
-            "doing",
-            "--next-step",
-            "Go.",
-            "--next-by",
-            "agent",
-        ]);
-        connected.run(&[
-            S1,
-            "s1",
-            "entry",
-            "status",
-            "{build}",
-            "waiting",
-            "--next-step",
-            "Wait.",
-            "--next-by",
-            "agent",
-        ]);
-        let notes = noted_json(&format!("{{\"{}\": \"Look.\"}}", connected.ids["build"]));
-        let path = connected.env.root.path().join("notes.json");
-        std::fs::write(&path, &notes).unwrap();
-
-        connected.run(&[
-            S1,
-            "s1",
-            "workflow",
-            "status",
-            "set",
-            "work",
-            "waiting",
-            "--needs-human",
-            "--human-notes",
-            &path.display().to_string(),
-        ]);
-
-        let operation = last(&connected.env);
-        assert_eq!(
-            operation["body"]["human_notes"]["notes"][0][1],
-            serde_json::from_str::<Value>(&notes).unwrap()[&connected.ids["build"]]
-        );
-    }
-
     mod when_a_session_is_deleted_with_the_users_words {
         use super::*;
 
@@ -1893,6 +1890,57 @@ mod given_a_connected_machine {
                 ]
             );
         }
+    }
+
+    #[test]
+    fn when_statuses_are_set_needing_the_human_then_the_notes_file_is_kept_by_entry() {
+        let connected = connected();
+        connected.run(&[
+            S1,
+            "s1",
+            "entry",
+            "status",
+            "{build}",
+            "doing",
+            "--next-step",
+            "Go.",
+            "--next-by",
+            "agent",
+        ]);
+        connected.run(&[
+            S1,
+            "s1",
+            "entry",
+            "status",
+            "{build}",
+            "waiting",
+            "--next-step",
+            "Wait.",
+            "--next-by",
+            "agent",
+        ]);
+        let notes = noted_json(&format!("{{\"{}\": \"Look.\"}}", connected.ids["build"]));
+        let path = connected.env.root.path().join("notes.json");
+        std::fs::write(&path, &notes).unwrap();
+
+        connected.run(&[
+            S1,
+            "s1",
+            "workflow",
+            "status",
+            "set",
+            "work",
+            "waiting",
+            "--needs-human",
+            "--human-notes",
+            &path.display().to_string(),
+        ]);
+
+        let operation = last(&connected.env);
+        assert_eq!(
+            operation["body"]["human_notes"]["notes"][0][1],
+            serde_json::from_str::<Value>(&notes).unwrap()[&connected.ids["build"]]
+        );
     }
 
     #[test]

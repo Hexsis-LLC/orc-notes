@@ -700,8 +700,8 @@ pub fn reopen(
     started(conn, workspace, session.id)
 }
 
-/// The command that deletes the session `name`, a shell word, as advice gives it. Whatever
-/// gives it says to ask the user first (prune-old-work FR-012).
+/// The command that deletes the session `name`, a shell word, as advice gives
+/// it. Whatever gives it says to ask the user first (prune-old-work FR-012).
 pub(crate) fn delete_advice(name: &str) -> String {
     format!("`orcnotes session delete {name} --user-said \"<their words>\" --reason <text>`")
 }
@@ -1001,10 +1001,12 @@ fn deleted_not_found(conn: &Connection, workspace: &Workspace, name: &str) -> Er
     }
 }
 
-/// Keeps a stale session open on purpose: records a `kept` event with the
-/// reason, which restarts its idle clock without counting a write (spec
-/// FR-041). A closed session isn't stale, so keeping it is refused with
-/// `SESSION_CLOSED`, and a session that isn't stale with `NO_CHANGE`.
+/// Keeps a stale session on purpose, with why, without counting a write. An
+/// open one records a `kept` event, which restarts its idle clock (spec
+/// FR-041). A closed one is marked kept on this machine alone, so it isn't
+/// stale again unless it's reopened: an older machine would refuse the event
+/// (prune-old-work FR-011). A session that isn't stale is refused with
+/// `NO_CHANGE`.
 pub fn keep(
     conn: &Connection,
     workspace: &Workspace,
@@ -1012,13 +1014,11 @@ pub fn keep(
     reason: &Reason,
 ) -> Result<Session> {
     let session = find(conn, workspace, name)?;
-    if session.state == SessionState::Closed {
+    let closed = session.state == SessionState::Closed;
+    if closed && crate::sync::scope::replaying() {
         return Err(Error::new(
             ErrorCode::SessionClosed,
-            format!(
-                "the session '{}' is closed, so it can't be stale and there's nothing to keep",
-                session.name
-            ),
+            format!("the session '{}' is closed", session.name),
         ));
     }
     let stale = crate::staleness::stale_sessions(conn, workspace, None)?;
@@ -1032,13 +1032,17 @@ pub fn keep(
         )
         .with_details(json!({"session": session.name})));
     }
-    record_event(
-        conn,
-        session.id,
-        EventKind::Kept,
-        Some(reason.as_str()),
-        None,
-    )?;
+    if closed {
+        crate::staleness::keep_closed(conn, &session, reason)?;
+    } else {
+        record_event(
+            conn,
+            session.id,
+            EventKind::Kept,
+            Some(reason.as_str()),
+            None,
+        )?;
+    }
     get(conn, session.id)
 }
 

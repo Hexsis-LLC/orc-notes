@@ -37,6 +37,10 @@ Without `ORCNOTES_DATA_DIR`, the database lives in the app-data folder ([ADR 000
 
 `FINISHED_ENTRIES_PENDING` holds a session's writes over its old finished entries. Its rule and its limits (200 entries, 7 days, 100 more) are in `orcnotes-core`'s `finished` module; only the owner changes them. `checkpoint::open` raises it, `session_work::session_write` judges it after every other hold, and the `sync_state` keys `finished_hold:` and `finished_kept:` keep it on this machine ([ADR 0006](../adr/0006-acknowledgement-model.md)).
 
+## Settle stale sessions
+
+`orcnotes-core`'s `staleness` module judges stale sessions, open and closed, and writes the `STALE_SESSIONS` refusal; `StalenessRule::DEFAULT_IDLE_AFTER` is the default, 14 days, which only the owner changes. `Context::keep_sessions` runs `session keep`: each open session is recorded as its own `session.keep`, and a closed one is recorded nowhere but in this machine's `sync_state`, because 0.8.0 refuses to keep it. So no other machine knows which closed sessions were kept, and `session list` marks none stale in another machine's copy. `session delete` keeps the user's words in the event's reason (`session::deleted_reason`), so its operation has no new field.
+
 ## Delete a workspace
 
 Only a person deletes a workspace ([decision](../product-decisions.md#let-only-a-person-delete-a-workspace), [ADR 0023](../adr/0023-let-only-a-person-delete-a-workspace.md)): with `orcnotes workspace delete <name>`, from any folder, or in the desktop app under Settings › Workspaces.

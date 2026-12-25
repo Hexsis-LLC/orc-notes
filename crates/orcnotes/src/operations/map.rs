@@ -110,6 +110,17 @@ impl Naming<'_> {
         )
     }
 
+    /// Whether the session `name` is closed; not when there's none.
+    fn is_closed(&self, name: &str) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM sessions
+                WHERE workspace_id = ?1 AND name = ?2 COLLATE NOCASE
+                  AND deleted_at IS NULL AND closed_at IS NOT NULL)",
+            params![self.workspace_id()?, name],
+            |row| row.get(0),
+        )?)
+    }
+
     fn deleted_session(&self, name: &str, deleted_at: Option<&str>) -> Result<Ref> {
         self.one(
             "SELECT gid FROM sessions WHERE workspace_id = ?1 AND name = ?2 COLLATE NOCASE
@@ -381,6 +392,13 @@ pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Ope
         return Ok(None);
     }
     let n = naming;
+    // So is each of several keeps, by `Context::keep_sessions`. A closed
+    // session is kept on this machine alone (prune-old-work FR-011).
+    if let Command::Session(SessionCommand::Keep { names, .. }) = command
+        && (names.len() != 1 || n.is_closed(&names[0])?)
+    {
+        return Ok(None);
+    }
     let operation = match command {
         Command::Init(InitArgs { empty, from, name }) => {
             Operation::WorkspaceCreate(n.body(op::WorkspaceCreate {
@@ -509,9 +527,9 @@ pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Ope
                 target: n.deleted_session(name, deleted_at.as_deref())?,
                 reason: reason.clone(),
             })?),
-            SessionCommand::Keep { name, reason } => {
+            SessionCommand::Keep { names, reason } => {
                 Operation::SessionKeep(n.body(op::SessionReason {
-                    target: n.session(name)?,
+                    target: n.session(&names[0])?,
                     reason: reason.clone(),
                 })?)
             }
@@ -1669,7 +1687,7 @@ pub fn command_of(
             reason: b.args.reason.clone(),
         }),
         Operation::SessionKeep(b) => Command::Session(SessionCommand::Keep {
-            name: n.session(&b.args.target)?,
+            names: vec![n.session(&b.args.target)?],
             reason: b.args.reason.clone(),
         }),
         Operation::SessionCheck(b) => Command::Session(SessionCommand::Check {

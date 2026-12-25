@@ -123,7 +123,7 @@ An agent's record that it has read and acted on something the CLI held its write
 _Avoid_: Confirmation, receipt
 
 **Staleness rule**:
-A rule an agent declares for when its work goes stale: a check-within rule on a **Status**, after which an **Entry** in it is overdue, or an idle-after rule on a **Workspace**, after which an open **Session** is stale. The CLI enforces it; Orc Notes has no default staleness rule.
+A rule an agent declares for when its work goes stale: a check-within rule on a **Status**, after which an **Entry** in it is overdue, or an idle-after rule on a **Workspace**, after which a **Session**, open or closed, is stale. The CLI enforces it. A session is stale after 14 idle days where the agent sets no rule; a status has no default.
 _Avoid_: Timeout, deadline, threshold
 
 ### Catching what slips
