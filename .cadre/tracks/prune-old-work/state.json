@@ -4,17 +4,20 @@
   "title": "Remove old work for good",
   "type": "feature",
   "status": "in_progress",
-  "checkpoint": "executing",
-  "revision": 1,
+  "checkpoint": "ready",
+  "revision": 2,
   "dependencies": [],
   "commits": {
-    "spec": "op:track-d572a92eb8a074e67a4c779427c06ba9",
-    "plan": "op:track-d572a92eb8a074e67a4c779427c06ba9",
-    "design": "op:track-d572a92eb8a074e67a4c779427c06ba9",
-    "dependencyContext": "op:track-d572a92eb8a074e67a4c779427c06ba9"
+    "spec": "op:revise-473f343e117fb6d7f241be482e197605",
+    "plan": "op:revise-473f343e117fb6d7f241be482e197605",
+    "design": "op:revise-473f343e117fb6d7f241be482e197605",
+    "dependencyContext": "op:revise-473f343e117fb6d7f241be482e197605"
   },
   "artifactProgress": [],
-  "operation": {
+  "operation": null,
+  "lastExecution": {
+    "executionId": "2026-12-25T09-54-20-213Z",
+    "journal": "executions/execution-2026-12-25T09-54-20-213Z.json",
     "decisionAuthority": {
       "policyVersion": 1,
       "policy": "ask",
@@ -23,35 +26,52 @@
       "authorization": "Default ask policy",
       "baseline": "0da648cc7b572e834e55d8d79c6e819d1d5cf12604f81ef3b231cf9970752ef4"
     },
-    "action": "implement",
-    "checkpoint": "approved",
-    "baseCommit": "847e38ad8d1629954d0b61d77d9bdc2fc04db91a",
-    "expectedCommit": "cadre(implement): start prune-old-work",
-    "approvedArtifacts": [
-      "executions/execution-2026-12-25T09-54-20-213Z.json",
-      "state.json"
-    ],
-    "artifactProgress": [],
-    "approvedAt": "2026-12-25T09:54:20.213Z",
-    "executionId": "2026-12-25T09-54-20-213Z",
-    "journal": "executions/execution-2026-12-25T09-54-20-213Z.json",
-    "mode": "parallel",
     "approvalMode": "track",
     "approvalPolicyVersion": 2,
-    "graphDigest": "882dddacba1162ebf8a2dd7bf27f2412d30cf88ce7d1e7e18a6335c8a9f0f863",
-    "planRevision": 1
+    "planRevision": 1,
+    "graphDigest": "882dddacba1162ebf8a2dd7bf27f2412d30cf88ce7d1e7e18a6335c8a9f0f863"
   },
-  "lastExecution": null,
   "reviewCycles": [],
   "history": [
     {
       "action": "track",
       "commit": "op:track-d572a92eb8a074e67a4c779427c06ba9"
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-473f343e117fb6d7f241be482e197605",
+      "previousExecution": {
+        "decisionAuthority": {
+          "policyVersion": 1,
+          "policy": "ask",
+          "originExecutionId": "2026-12-25T09-54-20-213Z",
+          "authorizedAt": "2026-12-25T09:54:20.213Z",
+          "authorization": "Default ask policy",
+          "baseline": "0da648cc7b572e834e55d8d79c6e819d1d5cf12604f81ef3b231cf9970752ef4"
+        },
+        "action": "implement",
+        "checkpoint": "approved",
+        "baseCommit": "847e38ad8d1629954d0b61d77d9bdc2fc04db91a",
+        "expectedCommit": "cadre(implement): start prune-old-work",
+        "approvedArtifacts": [
+          "executions/execution-2026-12-25T09-54-20-213Z.json",
+          "state.json"
+        ],
+        "artifactProgress": [],
+        "approvedAt": "2026-12-25T09:54:20.213Z",
+        "executionId": "2026-12-25T09-54-20-213Z",
+        "journal": "executions/execution-2026-12-25T09-54-20-213Z.json",
+        "mode": "parallel",
+        "approvalMode": "track",
+        "approvalPolicyVersion": 2,
+        "graphDigest": "882dddacba1162ebf8a2dd7bf27f2412d30cf88ce7d1e7e18a6335c8a9f0f863",
+        "planRevision": 1
+      }
     }
   ],
   "design": {
     "required": true,
     "rationale": "The track deletes persisted data for good, adds a request to the sync service that deploys on merge, and changes what machines on different versions send each other.",
-    "revision": 1
+    "revision": 2
   }
 }
