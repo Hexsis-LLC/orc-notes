@@ -47,7 +47,7 @@ impl Host {
     /// The CLI and its version.
     pub fn cli(&self) -> CliVersion {
         match self {
-            Host::System => versions::cli_on_login_shell(),
+            Host::System => versions::cli_here(),
             Host::Fixed { cli, .. } => cli.clone(),
         }
     }

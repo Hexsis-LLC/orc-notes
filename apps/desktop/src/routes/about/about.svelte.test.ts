@@ -8,10 +8,11 @@ import { emit } from '@tauri-apps/api/event';
 import { settle } from '$lib/testing/entries';
 import { toasts } from '$lib/nav/toasts.svelte';
 import { testPage } from '$lib/testing/page.svelte';
+import { openUrl } from '@tauri-apps/plugin-opener';
 import { setPlatform } from '$lib/platform';
 import Page from './+page.svelte';
 
-vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn() }));
+vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn(() => Promise.resolve()) }));
 
 // The page's history state, reactive as SvelteKit's: the menu's About Orc
 // Notes names the About section, and `orcnotes://app/update` the Updates
@@ -49,6 +50,7 @@ const updateStatus = (
 	enabled: true,
 	delivery: 'app_updater' as const,
 	package_update_commands: [] as string[],
+	installer_url: null as string | null,
 	reason: checkForUpdates ? null : checksOffReason,
 	settings: {
 		check_for_updates: checkForUpdates,
@@ -74,7 +76,7 @@ const skill = (installed: boolean, version: string | null): SkillStatus => ({
 });
 
 function backend(
-	cli: { found: boolean; version: string | null; path: string | null },
+	cli: { found: boolean; version: string | null; path: string | null; on_path?: boolean },
 	status: SkillStatus,
 	extra: Parameters<typeof mockBackend>[0] = {}
 ) {
@@ -1002,6 +1004,99 @@ describe('Given Settings on Linux', () => {
 
 	it('Then the data folder shows in Files', () => {
 		expect(screen.getByRole('button', { name: 'Show in Files' })).toBeTruthy();
+	});
+});
+
+// On Windows the person downloads and runs the newest installer to update,
+// closing the window quits, and the installer adds nothing to PATH
+// (windows-release FR-009 to FR-011).
+describe('Given Settings on Windows with the CLI only beside the app', () => {
+	const folder = 'C:\\Users\\sam\\AppData\\Local\\Orc Notes';
+	const installer =
+		'https://github.com/Hexsis-LLC/orc-notes/releases/latest/download/orc-notes_x64-setup.exe';
+
+	beforeEach(async () => {
+		vi.mocked(openUrl).mockClear();
+		setPlatform('windows');
+		backend(
+			{ found: true, version: '0.2.0', path: `${folder}\\orcnotes.exe`, on_path: false },
+			skill(true, '0.2.0'),
+			{
+				update_status: () => ({
+					...updateStatus(true),
+					enabled: false,
+					delivery: 'installer',
+					installer_url: installer,
+					reason: "Orc Notes doesn't check for updates on Windows."
+				})
+			}
+		);
+		await show();
+	});
+
+	afterEach(() => {
+		setPlatform('macos');
+		clearMocks();
+	});
+
+	it('Then it has no General group', () => {
+		expect(screen.queryByRole('heading', { name: 'General' })).toBeNull();
+	});
+
+	it('Then it offers no update-check switch', () => {
+		expect(screen.queryByRole('switch')).toBeNull();
+	});
+
+	it('Then it offers neither Check now nor Update app', () => {
+		expect(
+			[
+				screen.queryByRole('button', { name: 'Check now' }),
+				screen.queryByRole('button', { name: 'Update app' })
+			].filter(Boolean)
+		).toEqual([]);
+	});
+
+	it('Then it says the newest installer updates both and keeps the data', () => {
+		const row = screen.getByText('Installer').parentElement!.textContent!.replace(/\s+/g, ' ');
+		expect(row).toMatch(/updates the app and the orcnotes CLI together, and keeps your data/);
+	});
+
+	it('When Download installer is pressed, then the newest installer opens in the browser', async () => {
+		await userEvent.click(screen.getByRole('button', { name: 'Download installer' }));
+		expect(vi.mocked(openUrl).mock.calls).toEqual([[installer]]);
+	});
+
+	it("Then the CLI's row names the folder to add to Path", () => {
+		expect(screen.getByText(folder, { exact: true })).toBeTruthy();
+	});
+
+	it("Then the CLI's row says agents can't run it", () => {
+		const row = screen.getByText('orcnotes CLI').parentElement!.textContent!.replace(/\s+/g, ' ');
+		expect(row).toMatch(/isn't on your PATH, so agents can't run orcnotes/);
+	});
+
+	it('Then the data folder shows in Explorer', () => {
+		expect(screen.getByRole('button', { name: 'Show in Explorer' })).toBeTruthy();
+	});
+});
+
+describe('Given Settings on Windows with the CLI on PATH', () => {
+	beforeEach(async () => {
+		setPlatform('windows');
+		backend(
+			{ found: true, version: '0.2.0', path: 'C:\\tools\\orcnotes.exe', on_path: true },
+			skill(true, '0.2.0')
+		);
+		await show();
+	});
+
+	afterEach(() => {
+		setPlatform('macos');
+		clearMocks();
+	});
+
+	it("Then the CLI's row says nothing about adding a folder to Path", () => {
+		expect(screen.queryByText(/Edit environment variables/)).toBeNull();
 	});
 });
 

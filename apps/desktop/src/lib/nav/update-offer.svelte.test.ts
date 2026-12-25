@@ -177,6 +177,7 @@ function status(availability: Availability, install: Install = { state: 'idle' }
 		enabled: true,
 		delivery: 'app_updater',
 		package_update_commands: [],
+		installer_url: null,
 		reason: null,
 		settings: {
 			check_for_updates: true,

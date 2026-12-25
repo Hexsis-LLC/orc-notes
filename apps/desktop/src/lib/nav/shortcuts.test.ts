@@ -96,7 +96,40 @@ describe('Given the app shortcuts on Linux', () => {
 	});
 });
 
+// Windows takes Linux's shortcuts, and F5 refreshes too (windows-release
+// FR-008).
+describe('Given the app shortcuts on Windows', () => {
+	const windows = (key: string, modifiers: Partial<KeyboardEvent> = {}) =>
+		shortcutFor(press(key, modifiers), 'windows');
+
+	it.each([
+		['Ctrl+L', 'l', 'open-reference'],
+		['Ctrl+R', 'r', 'refresh'],
+		['Ctrl+,', ',', 'settings'],
+		['Ctrl+W', 'w', 'close'],
+		['Ctrl+Q', 'q', 'quit']
+	])('When %s is pressed, then it is the shortcut it is on Linux', (_, key, shortcut) => {
+		expect(windows(key, { ctrlKey: true })).toBe(shortcut);
+	});
+
+	it('When Alt+Left is pressed, then it goes back', () => {
+		expect(windows('ArrowLeft', { altKey: true })).toBe('back');
+	});
+
+	it('When F5 is pressed, then it refreshes the data', () => {
+		expect(windows('F5')).toBe('refresh');
+	});
+
+	it('When the Windows key and L are pressed, then it is no shortcut', () => {
+		expect(windows('l', { metaKey: true })).toBeNull();
+	});
+});
+
 describe('Given the app shortcuts on macOS', () => {
+	it('When F5 is pressed, then it is no shortcut', () => {
+		expect(shortcutFor(press('F5'), 'macos')).toBeNull();
+	});
+
 	it('When Ctrl+L is pressed, then it is no shortcut', () => {
 		expect(shortcutFor(press('l', { ctrlKey: true }), 'macos')).toBeNull();
 	});

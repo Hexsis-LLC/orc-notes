@@ -1,5 +1,6 @@
 //! The versions the Settings screen shows (FR-021, FR-036): the app's, the
-//! CLI's found through the login shell and whether it matches, the skill's
+//! CLI's found through the login shell, or on Windows on PATH or beside the
+//! app, and whether it matches, the skill's
 //! for each harness with its content hash and acknowledgement, per-project
 //! copies that are out of date, and the About details.
 
@@ -7,7 +8,7 @@ use crate::state::AppState;
 use orcnotes_core::skill::{self, Copy};
 use orcnotes_core::{skill_ack, updates, workspace};
 use serde::Serialize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -29,6 +30,10 @@ pub struct CliVersion {
     pub path: Option<String>,
     /// Whether it's the version the app bundles.
     pub matches: bool,
+    /// Whether PATH finds it, so agents can run it. False for one found only
+    /// beside the app on Windows, whose installer adds nothing to PATH
+    /// (windows-release FR-011).
+    pub on_path: bool,
 }
 
 impl CliVersion {
@@ -39,6 +44,21 @@ impl CliVersion {
             version: None,
             path: None,
             matches: false,
+            on_path: false,
+        }
+    }
+
+    /// The CLI at `path`, which PATH finds or not, with the version it says
+    /// it is.
+    fn at(path: String, on_path: bool) -> CliVersion {
+        let version = output_of(&path, &["--version"])
+            .and_then(|text| text.split_whitespace().last().map(str::to_owned));
+        CliVersion {
+            found: true,
+            matches: version.as_deref() == Some(orcnotes_core::VERSION),
+            version,
+            path: Some(path),
+            on_path,
         }
     }
 }
@@ -106,10 +126,7 @@ fn copy_name(copy: &Copy) -> &'static str {
 }
 
 /// The skill's status for `harness`, at `path`.
-pub fn skill_status_at(
-    harness: &str,
-    path: &std::path::Path,
-) -> orcnotes_core::Result<SkillStatus> {
+pub fn skill_status_at(harness: &str, path: &Path) -> orcnotes_core::Result<SkillStatus> {
     let status = skill::status_at(path)?;
     Ok(SkillStatus {
         harness: harness.to_owned(),
@@ -124,13 +141,20 @@ pub fn skill_status_at(
 /// Runs `program` with `args` and returns its trimmed standard output, or
 /// `None` when it fails or takes longer than [`CLI_TIMEOUT`].
 fn output_of(program: &str, args: &[&str]) -> Option<String> {
-    let mut child = Command::new(program)
+    let mut command = Command::new(program);
+    command
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        // The app has no console, so Windows would open a window for a
+        // console program's own.
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        std::os::windows::process::CommandExt::creation_flags(&mut command, CREATE_NO_WINDOW);
+    }
+    let mut child = command.spawn().ok()?;
     let started = Instant::now();
     loop {
         match child.try_wait().ok()? {
@@ -149,6 +173,49 @@ fn output_of(program: &str, args: &[&str]) -> Option<String> {
     Some(text.trim().to_owned()).filter(|text| !text.is_empty())
 }
 
+/// The CLI agents run on this machine, and its version.
+pub fn cli_here() -> CliVersion {
+    if cfg!(windows) {
+        cli_without_a_shell()
+    } else {
+        cli_on_login_shell()
+    }
+}
+
+/// The CLI on the app's own PATH or beside the app, and its version: a
+/// Windows app inherits the user's PATH, so no shell runs.
+fn cli_without_a_shell() -> CliVersion {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let app = std::env::current_exe().ok();
+    match find_cli(
+        std::env::split_paths(&path),
+        app.as_deref().and_then(Path::parent),
+        &format!(
+            "{}{}",
+            orcnotes_core::names::CLI,
+            std::env::consts::EXE_SUFFIX
+        ),
+    ) {
+        Some((found, on_path)) => CliVersion::at(found.display().to_string(), on_path),
+        None => CliVersion::not_found(),
+    }
+}
+
+/// The first file called `name` in PATH's `folders`, or else the one in
+/// `beside`, the app's folder, and whether PATH finds it.
+pub fn find_cli(
+    folders: impl IntoIterator<Item = PathBuf>,
+    beside: Option<&Path>,
+    name: &str,
+) -> Option<(PathBuf, bool)> {
+    folders
+        .into_iter()
+        .filter(|folder| folder.is_absolute())
+        .map(|folder| (folder.join(name), true))
+        .chain(beside.map(|folder| (folder.join(name), false)))
+        .find(|(file, _)| file.is_file())
+}
+
 /// The CLI on the login shell's `PATH`, which a GUI app doesn't inherit,
 /// and its version.
 pub fn cli_on_login_shell() -> CliVersion {
@@ -159,16 +226,7 @@ pub fn cli_on_login_shell() -> CliVersion {
     let path = output_of(&shell, &["-l", "-c", "command -v orcnotes"])
         .and_then(|found| found.lines().last().map(str::to_owned))
         .filter(|found| PathBuf::from(found).is_absolute());
-    let version = path.as_deref().and_then(|found| {
-        output_of(found, &["--version"])
-            .and_then(|text| text.split_whitespace().last().map(str::to_owned))
-    });
-    CliVersion {
-        found: path.is_some(),
-        matches: version.as_deref() == Some(orcnotes_core::VERSION),
-        version,
-        path,
-    }
+    path.map_or_else(CliVersion::not_found, |found| CliVersion::at(found, true))
 }
 
 /// The per-project copies of the skill in each workspace's repository that

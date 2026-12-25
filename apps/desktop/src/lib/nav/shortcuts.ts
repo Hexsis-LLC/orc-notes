@@ -1,4 +1,4 @@
-import { currentPlatform } from '$lib/platform';
+import { currentPlatform, usesCtrl } from '$lib/platform';
 import type { Platform } from '$lib/api/types';
 
 /**
@@ -6,7 +6,9 @@ import type { Platform } from '$lib/api/types';
  * Cmd+] for back and forward; the app menu takes Settings and Quit. On
  * Linux, which has no app menu, Ctrl takes Cmd's place, Ctrl+, opens
  * Settings, Ctrl+W closes the window, Ctrl+Q quits, and Alt+Left and
- * Alt+Right go back and forward too (release-arch-linux FR-008).
+ * Alt+Right go back and forward too (release-arch-linux FR-008). Windows
+ * takes Linux's, and F5 refreshes too, as Windows apps do (windows-release
+ * FR-008).
  */
 export type Shortcut =
 	'open-reference' | 'copy-link' | 'refresh' | 'back' | 'forward' | 'settings' | 'close' | 'quit';
@@ -15,7 +17,13 @@ type Press = Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shi
 
 /** Names the app shortcut a key press is on `platform`, or null for any other key. */
 export function shortcutFor(event: Press, platform: Platform = currentPlatform()): Shortcut | null {
-	return platform === 'linux' ? linuxShortcut(event) : macShortcut(event);
+	if (platform === 'windows' && event.key === 'F5' && !held(event)) return 'refresh';
+	return usesCtrl(platform) ? ctrlShortcut(event) : macShortcut(event);
+}
+
+/** Whether any modifier is held. */
+function held(event: Press): boolean {
+	return event.metaKey || event.ctrlKey || event.altKey || event.shiftKey;
 }
 
 function macShortcut(event: Press): Shortcut | null {
@@ -23,7 +31,7 @@ function macShortcut(event: Press): Shortcut | null {
 	return commandKey(event);
 }
 
-function linuxShortcut(event: Press): Shortcut | null {
+function ctrlShortcut(event: Press): Shortcut | null {
 	if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
 		if (event.key === 'ArrowLeft') return 'back';
 		if (event.key === 'ArrowRight') return 'forward';

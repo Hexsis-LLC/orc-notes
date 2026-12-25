@@ -22,7 +22,8 @@ import type {
 	SessionOverview,
 	SetupOptions,
 	SkillStatus,
-	Version
+	Version,
+	UpdateDelivery
 } from '../types';
 import setupPrompts from './setup-prompts.json';
 import {
@@ -62,11 +63,14 @@ const updateSettings = {
 /**
  * The platform the fixtures report: macOS, as the app is built for first,
  * unless a test asks for Linux, where the system package manager updates the
- * app (release-arch-linux FR-007).
+ * app (release-arch-linux FR-007), or Windows, where its installer does and
+ * adds nothing to PATH (windows-release FR-010, FR-011).
  */
-let fixturePlatform: 'macos' | 'linux' = 'macos';
+type FixturePlatform = 'macos' | 'linux' | 'windows';
 
-export function setFixturePlatform(platform: 'macos' | 'linux'): void {
+let fixturePlatform: FixturePlatform = 'macos';
+
+export function setFixturePlatform(platform: FixturePlatform): void {
 	fixturePlatform = platform;
 }
 
@@ -304,10 +308,29 @@ const linuxUpdates = {
 	reason: "Orc Notes updates with your system's package manager, so the app checks for nothing."
 };
 
+const windowsUpdates = {
+	enabled: false,
+	delivery: 'installer' as const,
+	installer_url:
+		'https://github.com/Hexsis-LLC/orc-notes/releases/latest/download/orc-notes_x64-setup.exe',
+	reason: "Orc Notes doesn't check for updates on Windows: running the newest installer updates it."
+};
+
+/** The CLI on PATH, or on Windows beside the app, as its installer leaves it. */
+const fixtureCli = () => ({
+	found: true,
+	version: APP_VERSION,
+	matches: true,
+	...(fixturePlatform === 'windows'
+		? { path: 'C:\\Users\\sam\\AppData\\Local\\Orc Notes\\orcnotes.exe', on_path: false }
+		: { path: '~/.local/bin/orcnotes', on_path: true })
+});
+
 const updateStatus = () => ({
 	enabled: true,
-	delivery: 'app_updater' as 'app_updater' | 'package_manager',
+	delivery: 'app_updater' as UpdateDelivery,
 	package_update_commands: [] as string[],
+	installer_url: null as string | null,
 	reason: updateSettings.check_for_updates
 		? null
 		: 'Update checks are off. Turn on Check for updates automatically, or run `orcnotes update checks on`.',
@@ -321,7 +344,8 @@ const updateStatus = () => ({
 	repository: 'Hexsis-LLC/orc-notes',
 	install: { state: 'idle' as const },
 	checking: false,
-	...(fixturePlatform === 'linux' ? linuxUpdates : {})
+	...(fixturePlatform === 'linux' ? linuxUpdates : {}),
+	...(fixturePlatform === 'windows' ? windowsUpdates : {})
 });
 
 class Refusal {
@@ -1151,7 +1175,7 @@ const handlers: Record<string, (args: Args) => unknown> = {
 	},
 	app_versions: () => ({
 		app: { version: APP_VERSION },
-		cli: { found: true, version: APP_VERSION, path: '~/.local/bin/orcnotes', matches: true },
+		cli: fixtureCli(),
 		skills: [{ ...skill }],
 		skill: { version: APP_VERSION, content: SKILL_HASH, acknowledged: skill.copy === 'current' },
 		project_copies: [

@@ -71,6 +71,11 @@ mod given_windows {
     use super::*;
 
     #[test]
+    fn then_the_platform_is_windows() {
+        assert_eq!(commands::platform()["platform"], "windows");
+    }
+
+    #[test]
     fn then_no_app_menu_is_built() {
         let built = menu::APP_MENU;
         assert!(!built);

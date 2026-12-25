@@ -640,6 +640,101 @@ mod given_linux {
     }
 }
 
+// On Windows the person runs the newest installer to update: nothing is
+// checked, so no release source is ever asked (windows-release FR-004).
+#[cfg(windows)]
+mod given_windows {
+    use super::*;
+
+    mod when_check_now_is_asked_for {
+        use super::*;
+
+        fn act() -> (String, usize) {
+            let seeded = support::seeded();
+            let source = Counting {
+                asked: Cell::new(0),
+            };
+            let error = commands::check_for_updates_with(&seeded.state, &source).unwrap_err();
+            (error.code, source.asked.get())
+        }
+
+        #[test]
+        fn then_it_is_refused_with_updates_from_installer() {
+            assert_eq!(act().0, "UPDATES_FROM_INSTALLER");
+        }
+
+        #[test]
+        fn then_no_release_is_asked_for() {
+            assert_eq!(act().1, 0);
+        }
+    }
+
+    #[test]
+    fn when_the_automatic_check_runs_then_no_release_is_asked_for() {
+        let seeded = support::seeded();
+        let source = Counting {
+            asked: Cell::new(0),
+        };
+        commands::automatic_check_with(&seeded.state, &source, time::OffsetDateTime::now_utc())
+            .unwrap();
+        assert_eq!(source.asked.get(), 0);
+    }
+
+    #[test]
+    fn when_the_update_check_switch_is_set_then_no_settings_file_is_written() {
+        let seeded = support::seeded();
+        let _ = commands::set_update_check(&seeded.state, false);
+        assert!(!updates::settings_path(seeded.state.dir()).exists());
+    }
+}
+
+// Every update action the app refuses goes through this one guard, readable
+// on any platform. Only the person can run an installer, so its link is
+// pinned, not run (windows-release FR-004, FR-005).
+mod given_an_update_action {
+    use super::*;
+    use orcnotes_core::updates::Delivery;
+    use orcnotes_desktop::updater::refuse_without_updater;
+
+    mod when_the_windows_installer_delivers_updates {
+        use super::*;
+
+        fn act() -> orcnotes_desktop::error::CommandError {
+            refuse_without_updater(Delivery::Installer).unwrap_err()
+        }
+
+        #[test]
+        fn then_it_is_refused_with_updates_from_installer() {
+            assert_eq!(act().code, "UPDATES_FROM_INSTALLER");
+        }
+
+        #[test]
+        fn then_the_details_give_the_newest_installer() {
+            assert_eq!(
+                act().details,
+                Some(json!({
+                    "download": "https://github.com/Hexsis-LLC/orc-notes/releases/latest/download/orc-notes_x64-setup.exe"
+                }))
+            );
+        }
+    }
+
+    #[test]
+    fn when_the_package_manager_delivers_updates_then_it_is_refused_with_its_code() {
+        assert_eq!(
+            refuse_without_updater(Delivery::PackageManager)
+                .unwrap_err()
+                .code,
+            "UPDATES_FROM_PACKAGE_MANAGER"
+        );
+    }
+
+    #[test]
+    fn when_the_apps_updater_delivers_updates_then_it_goes_ahead() {
+        assert!(refuse_without_updater(Delivery::AppUpdater).is_ok());
+    }
+}
+
 // On a Debian or Fedora system the app's update refusals give the `.deb`'s or
 // the `.rpm`'s commands, which Settings shows (release-deb-rpm FR-007,
 // AC-007). Only the person can run them, so they're pinned, not run.
