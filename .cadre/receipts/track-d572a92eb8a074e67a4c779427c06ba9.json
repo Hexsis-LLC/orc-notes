@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "operationId": "track-d572a92eb8a074e67a4c779427c06ba9",
+  "kind": "track",
+  "status": "completed",
+  "approvalDigest": "d1a55d6e2ab66d3af05f364c2f54c543d9e02d798826ba52fcbb92c3648d41b3",
+  "baseCommit": "f2405227fbff3f81ddd0b6dfa2a2745dc68ac4b6",
+  "artifacts": [
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "b4f7179c74928c7ece2cbffdd95ae5609f5453431864cdbdabdb165a599872a8"
+    },
+    {
+      "path": ".cadre/tracks/prune-old-work/dependency-context.json",
+      "sha256": "c5675a990e595a5ba7165fad3376a47037a7b9753f5aa82943278197e9f803d1"
+    },
+    {
+      "path": ".cadre/tracks/prune-old-work/design.md",
+      "sha256": "7b6ad40e8190165a3f7eb3a23ad414f28906376efc8fce16ad8afdbbf77e753f"
+    },
+    {
+      "path": ".cadre/tracks/prune-old-work/learning.md",
+      "sha256": "839ee2b69348c8721dea2616c49cfc8f631a29c04147d3dec33c840acb3e0c9d"
+    },
+    {
+      "path": ".cadre/tracks/prune-old-work/plan.md",
+      "sha256": "fd98aa7c347051fd9d688f79e34b5d58999b4478c978649b41797ec1ad441cd6"
+    },
+    {
+      "path": ".cadre/tracks/prune-old-work/spec.md",
+      "sha256": "923736911a6290f35c7e9ebbdc5bb3ff6ec7ca35920c207d0e18f878e980b94e"
+    },
+    {
+      "path": ".cadre/tracks/prune-old-work/state.json",
+      "sha256": "8c035f8768da5fca2c4a48263c10e968bcd62126e77a0e08c8609738a7c1d2c9"
+    }
+  ]
+}

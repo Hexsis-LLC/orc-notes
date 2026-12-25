@@ -651,6 +651,92 @@ mod given_the_macs_entry_sent_in_parts_is_of_a_kind_no_build_here_knows {
     }
 }
 
+/// The machine stopped at the mac's line on this service leaves it for
+/// another, which holds no such line, and comes back to it.
+mod given_the_pc_stopped_at_the_macs_line_moves_to_another_service {
+    use super::*;
+
+    const THERE: &str = "The pc's line on the other service.";
+
+    /// The pc stops at the mac's line, moves to another service, where the
+    /// box reads it too, and logs a line there. Returns the machines, the
+    /// mac's line as it wrote it, its operation, and the other service.
+    fn moved() -> (Machines, String, String, SyncService) {
+        let (machines, written, op, _) = act(Unreadable::Kind);
+        let other = SyncService::start();
+        for (env, name) in [(&machines.pc, "pc"), (&machines.bx, "box")] {
+            env.run(&["sync", "now"]);
+            pause(env);
+            let (_, token) = other.add_machine(name);
+            connect(env, &other, &token);
+        }
+        write_in(&machines.pc, "p1", &["log", "add", THERE]);
+        (machines, written, op, other)
+    }
+
+    /// The pc comes back to the first service as the machine it was there.
+    fn come_back(machines: &Machines, pc: &str) {
+        pause(&machines.pc);
+        let token = machines.service.new_token(pc);
+        connect(&machines.pc, &machines.service, &token);
+    }
+
+    fn pause(env: &Env) {
+        env.ok(&["sync", "disconnect", "--reason", "It moves."]);
+    }
+
+    #[test]
+    fn when_it_syncs_there_then_it_syncs() {
+        let (machines, _, _, _other) = moved();
+
+        let synced = envelope(&machines.pc, &["sync", "now"]);
+
+        assert_eq!(synced["ok"], true, "{synced}");
+    }
+
+    #[test]
+    fn when_it_writes_there_then_the_boxs_copy_holds_its_line() {
+        let (machines, _, _, _other) = moved();
+        machines.pc.ok(&["sync", "now"]);
+
+        machines.bx.ok(&["sync", "now"]);
+
+        let read = ["--machine", "pc", "--workspace", "repo", "log"];
+        assert_eq!(texts(&envelope(&machines.bx, &read)), [THERE]);
+    }
+
+    #[test]
+    fn when_it_comes_back_then_its_sync_is_refused_as_sync_update_required_again() {
+        let (machines, _, _, _other) = moved();
+        come_back(&machines, &machine_on(&machines, "pc"));
+
+        let synced = envelope(&machines.pc, &["sync", "now"]);
+
+        assert_eq!(synced["error"]["code"], "SYNC_UPDATE_REQUIRED", "{synced}");
+    }
+
+    #[test]
+    fn when_it_comes_back_and_is_updated_then_its_sync_now_holds_both_lines() {
+        let (machines, written, op, _other) = moved();
+        come_back(&machines, &machine_on(&machines, "pc"));
+        update(&machines, &written, &op);
+
+        machines.pc.ok(&["sync", "now"]);
+
+        assert_eq!(log_texts(&machines.pc), [UNREADABLE, AFTER]);
+    }
+
+    /// The ID the first service gave the machine `name`.
+    fn machine_on(machines: &Machines, name: &str) -> String {
+        rusqlite::Connection::open(machines.service.database())
+            .unwrap()
+            .query_row("SELECT uid FROM machines WHERE name = ?1", [name], |row| {
+                row.get(0)
+            })
+            .unwrap()
+    }
+}
+
 /// Review round 1 of PR #240, L2: the pc's line, at the service, is of a
 /// kind no build here knows and names no workspace, so it would apply into
 /// the box's copy of the pc; the mac's line after it would apply into the
