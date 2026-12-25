@@ -229,7 +229,7 @@ mod given_the_old_cli_installed_under_asdfs_rust {
         let asdf = env.root.path().join("asdf");
         let shims = asdf.join("shims");
         write_executable(&shims.join(legacy::CLI));
-        let rust = asdf.join("installs/rust/1.99.0");
+        let rust = asdf.join("installs").join("rust").join("1.99.0");
         write_executable(&rust.join("bin").join(legacy::CLI));
         let mut command = env.command(&env.repo);
         command.env("ASDF_DATA_DIR", &asdf).env(

@@ -4,6 +4,10 @@
 //! scripts/release/attach-files.sh, are tested in publish_linux.rs; these
 //! tests cover what's the Mac's own. A stand-in `gh` answers; nothing reaches
 //! GitHub.
+//!
+//! Not on Windows: the release workflow runs the script on Ubuntu, and a person
+//! on a Mac or on Linux.
+#![cfg(not(windows))]
 
 mod support;
 

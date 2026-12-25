@@ -286,6 +286,9 @@ mod given_a_writer_that_renames_or_deletes_its_workspace_on_another_service {
         );
     }
 
+    // Only a person at a terminal deletes a workspace, and the tests' terminal
+    // is Unix's.
+    #[cfg(unix)]
     #[test]
     #[ignore = "red, as on main: the delete never reaches the first service; see #270"]
     fn when_a_deleted_one_comes_back_then_the_reader_no_longer_lists_it() {
