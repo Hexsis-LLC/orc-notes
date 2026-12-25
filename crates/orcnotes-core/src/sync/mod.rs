@@ -7,6 +7,7 @@
 //! crate, which the CLI and the app share.
 
 pub mod delete;
+pub mod full_copy;
 pub mod group;
 pub mod identity;
 pub mod locate;

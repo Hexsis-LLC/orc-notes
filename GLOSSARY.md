@@ -189,7 +189,7 @@ The program the owner hosts, `orcnotes-sync`, that numbers, stores, and passes o
 _Avoid_: Server (alone), cloud, backend, relay
 
 **Operation**:
-One CLI write, recorded by what it means, such as "add entry e71 titled …", which a **Machine** sends to the **Sync service** and every other machine replays through the same rules; or one of the shares connecting records, a **Workspace snapshot** or a **Machine share**.
+One CLI write, recorded by what it means, such as "add entry e71 titled …", which a **Machine** sends to the **Sync service** and every other machine replays through the same rules; or a **Full copy**.
 _Avoid_: Event, change set, patch, message
 
 **Slot**:
@@ -200,16 +200,20 @@ _Avoid_: Machine number, index
 The ID every synced row has beside its short ID or name, the same on every **Machine**, which **Operations** name rows by. It's a UUID version 7.
 _Avoid_: UUID (alone), remote ID, sync ID
 
+**Full copy**:
+A **Workspace snapshot** or a **Machine share**: a **Machine**'s work as it stands, in one **Operation**. Connecting records them, and a machine records new ones once a workspace has 2,000 of its changes since the last. The **Sync service** then drops the machine's earlier operations they replace, and a machine that joins reads the full copies in their place.
+_Avoid_: Backup, compaction
+
 **Workspace snapshot**:
-The **Operation** connecting records for each workspace a **Machine** already has, carrying its rows and their history, so the operations that follow have a starting point on the owner's other machines: once per **Sync service**, and again after a fresh connect, as when the machine left sync or went to another service and back. A newer one replaces the workspace in each **Read-only copy**.
+The **Operation** connecting records for each workspace a **Machine** already has, carrying its rows and their history, so the operations that follow have a starting point on the owner's other machines: once per **Sync service**, and again after a fresh connect, as when the machine left sync or went to another service and back. A machine records a new one as a **Full copy** after many changes. A newer one replaces the workspace in each **Read-only copy**.
 _Avoid_: Snapshot (alone), dump, export
 
 **Machine share**:
-The **Operation** connecting records, once per **Sync service** and again after a fresh connect, carrying a **Machine**'s own global, harness, and machine instructions and global friction policies. The other machines keep its instructions and apply them as each one's scope says; its friction policies apply only on the machine that shared them.
+The **Operation** connecting records, once per **Sync service** and again after a fresh connect, and a machine records with each round of **Full copies**, carrying a **Machine**'s own global, harness, and machine instructions and global friction policies. The other machines keep its instructions and apply them as each one's scope says; its friction policies apply only on the machine that shared them.
 _Avoid_: Machine snapshot (outside code), global sync
 
 **Outbox**:
-The **Operations** a **Machine** has recorded, kept in its database: those not yet sent to the **Sync service**, and those sent, which it keeps. A paused machine keeps adding to it, to send when it connects again to the same service; a machine that left sync, after the admin removed it, adds nothing, and a fresh connect drops what's unsent, since its snapshots carry it. Deleting a shared **Workspace** turns its rows there into **Erased operations**.
+The **Operations** a **Machine** has recorded, kept in its database: those not yet sent to the **Sync service**, and those sent. It keeps those too, until the service has dropped them for a newer **Full copy**: then it empties them, keeping their IDs and sequence numbers for 30 days. A paused machine keeps adding to it, to send when it connects again to the same service; a machine that left sync, after the admin removed it, adds nothing, and a fresh connect drops what's unsent, since its snapshots carry it. Deleting a shared **Workspace** turns its rows there into **Erased operations**.
 _Avoid_: Queue (alone), pending changes
 
 **Read-only copy**:

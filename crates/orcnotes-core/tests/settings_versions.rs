@@ -28,6 +28,7 @@ fn written_without_versions(dir: &std::path::Path) -> Files {
                 connected_at: "2026-12-16T10:00:00.000Z".to_owned(),
                 removed_at: None,
                 machines_seq: Some(4),
+                drops_replaced: None,
             }),
             last_disconnect: None,
         })

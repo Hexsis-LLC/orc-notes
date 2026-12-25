@@ -37,14 +37,9 @@ pub struct Incoming {
     pub workspace_name: Option<String>,
 }
 
-/// The kinds a full copy never replaces, so the service keeps each one a
-/// machine sent, however old (prune-old-work FR-002). A workspace's delete is
-/// its tombstone, and a machine's share carries no machine that
-/// `orcnotes machine add` named, which a later next step may run on: a copy
-/// that never met the name stops at it. Every other kind is replaced: a
-/// workspace's by the workspace's copy, one naming no workspace by the
-/// machine's share.
-pub const ALWAYS_KEPT: [&str; 2] = ["workspace.delete", "machine.add"];
+/// The kinds a full copy never replaces, which the machine that sent them
+/// keeps too (prune-old-work FR-002).
+pub use orcnotes_core::sync::full_copy::ALWAYS_KEPT;
 
 /// The kinds that name a workspace and may change something its copy leaves
 /// out, which only the machine's share carries: settling friction may add a

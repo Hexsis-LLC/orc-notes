@@ -5,6 +5,7 @@
 
 pub mod full_copy;
 pub mod linked;
+pub mod machines;
 pub mod sync_service;
 #[cfg(unix)]
 pub mod terminal;

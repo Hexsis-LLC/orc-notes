@@ -33,7 +33,17 @@ fn history() -> &'static History {
     HISTORY.get_or_init(record)
 }
 
-fn id_of(env: &Env) -> String {
+/// What the machines of the history hold once each has done its part, still
+/// connected.
+pub struct Made {
+    pub service: SyncService,
+    receiver: Env,
+    pub mac: Env,
+    pub pc: Env,
+    pub omarchy: Env,
+}
+
+pub fn id_of(env: &Env) -> String {
     let files = Files::in_dir(&env.data);
     files.connection().unwrap().unwrap().machine.id
 }
@@ -47,6 +57,27 @@ fn id_of(env: &Env) -> String {
 /// `gone` deletes one before `box` can hold it, and `omarchy` sends a line
 /// no copy can apply, with work before and after it.
 fn record() -> History {
+    let made = make(true);
+    // The service gives omarchy's second line under a session it never had.
+    made.service.execute(
+        "UPDATE operations
+            SET envelope = json_set(envelope, '$.body.session.gid',
+                                    '0193a1b2-0000-7000-8000-0000000000ee')
+          WHERE kind = 'log.add' AND envelope LIKE '%\"Broken.\"%'",
+    );
+    let relayed = relayed(&made.service);
+    let receiver_id = id_of(&made.receiver);
+    History {
+        service: made.service,
+        receiver: made.receiver,
+        receiver_id,
+        relayed,
+    }
+}
+
+/// Every write of the history, each as its machine made it, with the mac's
+/// full copy partway or without.
+pub fn make(copy_partway: bool) -> Made {
     let service = SyncService::start();
     let receiver = working(&service, "box", None);
 
@@ -111,7 +142,7 @@ fn record() -> History {
     );
     mac.ok(&["sync", "now"]);
     what_only_the_mac_may_do(&mac, &pc);
-    what_a_full_copy_left_pending(&mac);
+    what_a_full_copy_left_pending(&mac, copy_partway);
 
     let spare = working(&service, "spare", None);
     let long = "A long rule. ".repeat(600 * 1024 / 13);
@@ -154,21 +185,12 @@ fn record() -> History {
         ],
     );
     mac.ok(&["sync", "now"]);
-
-    // The service gives omarchy's second line under a session it never had.
-    service.execute(
-        "UPDATE operations
-            SET envelope = json_set(envelope, '$.body.session.gid',
-                                    '0193a1b2-0000-7000-8000-0000000000ee')
-          WHERE kind = 'log.add' AND envelope LIKE '%\"Broken.\"%'",
-    );
-    let relayed = relayed(&service);
-    let receiver_id = id_of(&receiver);
-    History {
+    Made {
         service,
         receiver,
-        receiver_id,
-        relayed,
+        mac,
+        pc,
+        omarchy,
     }
 }
 
@@ -218,7 +240,7 @@ fn what_only_the_mac_may_do(mac: &Env, pc: &Env) {
 /// the copy skips the acknowledgement of each other one that a later write
 /// names (#316). Whatever records an ID for a row that a copy may skip
 /// belongs here.
-fn what_a_full_copy_left_pending(mac: &Env) {
+fn what_a_full_copy_left_pending(mac: &Env, copy: bool) {
     let start = |name: &str| {
         ok(mac, &["session", "start", name, "--harness", "claude-code"]);
     };
@@ -236,7 +258,9 @@ fn what_a_full_copy_left_pending(mac: &Env) {
     let ids = pending("carries");
     let left_out = ids.iter().filter(|id| id.ends_with('0')).count();
     assert!(left_out >= 3 && left_out < ids.len(), "{ids:?}");
-    full_copy::record(mac);
+    if copy {
+        full_copy::record(mac);
+    }
 
     let line = ["log", "add", "Under them.", "--no-promise"];
     let carried = ids.iter().flat_map(|id| ["--for", id.as_str()]);

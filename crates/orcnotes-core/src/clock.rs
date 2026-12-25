@@ -42,6 +42,14 @@ pub fn seconds_ago(seconds: i64) -> String {
     format(instant() - Duration::seconds(seconds))
 }
 
+/// The time `seconds` after the stored time `at`, as stored text, or `None`
+/// when `at` isn't a stored time.
+pub fn later(at: &str, seconds: i64) -> Option<String> {
+    OffsetDateTime::parse(at, &Rfc3339)
+        .ok()
+        .map(|at| format(at + Duration::seconds(seconds)))
+}
+
 /// Parses an RFC 3339 time, in any offset, into stored text.
 pub fn parse_rfc3339(text: &str) -> Result<String> {
     OffsetDateTime::parse(text, &Rfc3339)

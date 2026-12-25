@@ -1,18 +1,19 @@
 //! The service's drop, end to end (prune-old-work FR-001 to FR-004, AC-001,
 //! AC-003): a machine records a full copy of its work and asks its service
 //! to drop what the copy replaces, and every other machine, wherever it had
-//! read to, still ends with the same work. No command asks yet, so the
-//! tests do, through `support::full_copy`.
+//! read to, still ends with the same work. Most tests ask at a moment of
+//! their own, through `support::full_copy`; the others let the machine run its
+//! round.
 
 mod support;
 
 use orcnotes::copies;
-use orcnotes_core::sync::{group, snapshot};
-use orcnotes_core::workspace;
+use orcnotes_core::sync::full_copy::READERS_SINCE;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use support::linked::{connect_with, go_offline, go_online, linked};
+use support::linked::{go_offline, go_online, linked};
+use support::machines::{Machine, RARELY, assert_same, reports};
 use support::sync_service::SyncService;
 use support::{Env, full_copy};
 
@@ -375,6 +376,40 @@ fn given_workspaces_made_from_another_when_all_their_changes_go_then_a_new_machi
     assert_same(&new.work_of(&mac), &mac.work());
 }
 
+/// An entry's next step and a checkpoint keep how far the log was, which may
+/// be a line of another workspace, and that one's copy may come first.
+#[test]
+fn given_work_that_followed_another_workspaces_log_line_when_that_ones_copy_comes_then_no_copy_stops()
+ {
+    let service = SyncService::start();
+    let mac = Machine::working(&service, "mac");
+    let second = second_workspace(&mac.env, &["init"]);
+    start_in(&mac.env, &second, "s1");
+    mac.sync();
+    let reader = Machine::reading(&service, "box");
+    // So `repo`'s lines come back under other row numbers.
+    let acting = ["--session", "s1"];
+    let first = ["log", "add", "A line of `second`.", "--no-promise"];
+    in_folder(&mac.env, &second, &[&acting[..], &first].concat());
+    let settle = ["checkpoint", "settle", "c1.1", "--outcome", "none"];
+    in_folder(&mac.env, &second, &[&acting[..], &settle].concat());
+    mac.env.write(&["log", "add", "A line of `repo`."]);
+    let place = ["--workflow", "work", "--status", "todo"];
+    let add = ["--session", "s1", "entry", "add", "Follow it"];
+    let next = ["--next-step", "Read it.", "--next-by", "agent"];
+    in_folder(&mac.env, &second, &[&add[..], &place, &next].concat());
+    mac.sync();
+    reader.sync();
+    // Its round copies only `repo`.
+    mac.have_a_round_due(&service);
+    reports(&service, READERS_SINCE);
+    mac.sync();
+
+    let synced = reader.env.json(&["sync", "now"]);
+
+    assert_eq!(synced["data"]["stopped"], json!([]));
+}
+
 /// Settling friction adds a global instruction under its workspace's label.
 #[test]
 fn given_a_settlement_that_added_a_global_instruction_when_it_goes_then_a_new_machine_ends_with_the_same_work()
@@ -487,9 +522,37 @@ mod given_any_order_of_writes_syncs_copies_and_drops {
         run(4);
     }
 
+    /// The machines' own rounds, some of them killed, in place of copies the
+    /// test records and asks about.
+    #[test]
+    fn when_the_machines_run_their_own_rounds_then_each_ends_with_the_others_work_order_1() {
+        run_with_rounds(1);
+    }
+
+    #[test]
+    fn when_the_machines_run_their_own_rounds_then_each_ends_with_the_others_work_order_2() {
+        run_with_rounds(2);
+    }
+
     fn run(seed: u64) {
+        run_fleet(Fleet::new(seed), seed, STEPS);
+    }
+
+    /// Fewer steps, since each round has 2,000 changes.
+    fn run_with_rounds(seed: u64) {
         let mut fleet = Fleet::new(seed);
-        for _ in 0..STEPS {
+        fleet.own_rounds = true;
+        // Whatever each reports, as this build isn't numbered so yet.
+        fleet.service.execute(&format!(
+            "CREATE TRIGGER newer AFTER UPDATE OF version ON machines
+             BEGIN UPDATE machines SET version = '{READERS_SINCE}' WHERE id = NEW.id; END;
+             UPDATE machines SET version = '{READERS_SINCE}';"
+        ));
+        run_fleet(fleet, seed, STEPS / 2);
+    }
+
+    fn run_fleet(mut fleet: Fleet, seed: u64, steps: usize) {
+        for _ in 0..steps {
             fleet.step();
         }
         for writer in 0..WRITERS {
@@ -536,6 +599,8 @@ mod given_any_order_of_writes_syncs_copies_and_drops {
         read: Vec<Vec<Read>>,
         random: u64,
         did: Vec<String>,
+        /// Whether each drop comes of a machine's own round of full copies.
+        own_rounds: bool,
     }
 
     /// How far a machine had read, and each instruction its copies held then,
@@ -625,6 +690,7 @@ mod given_any_order_of_writes_syncs_copies_and_drops {
                 read: NAMES.iter().map(|_| Vec::new()).collect(),
                 random: seed,
                 did: Vec::new(),
+                own_rounds: false,
             }
         }
 
@@ -653,6 +719,7 @@ mod given_any_order_of_writes_syncs_copies_and_drops {
                     go_offline(&self.machines[any].env);
                     format!("{} goes offline", NAMES[any])
                 }
+                13..=20 if self.own_rounds => self.round(writer),
                 13 => {
                     self.record(writer);
                     format!("{} records a copy", NAMES[writer])
@@ -781,6 +848,41 @@ mod given_any_order_of_writes_syncs_copies_and_drops {
             let start = ["session", "start", &name, "--harness", "codex"];
             self.machines[writer].env.ok(&start);
             waiting.push(name);
+        }
+
+        /// The writer's own round, with every other machine on a release that
+        /// reads its copies: let finish, as another syncs, or killed, to go
+        /// on with its next sync.
+        fn round(&mut self, writer: usize) -> String {
+            let how = self.pick(6);
+            let machine = &self.machines[writer];
+            go_online(&machine.env);
+            // The change that is made again and again.
+            machine.env.ack_pending("s1");
+            machine.env.write(&["log", "add", "Before a round."]);
+            machine.sync();
+            machine.a_day_later();
+            machine.have_a_round_due(&self.service);
+            let points = ["round:recorded", "round:sent", "round:dropped"];
+            if let Some(point) = points.get(how) {
+                machine.end_at(point);
+                return format!("{}'s round ends at {point}", NAMES[writer]);
+            }
+            let other = &self.machines[(writer + 1) % NAMES.len()];
+            let synced = std::thread::scope(|threads| {
+                if how == 3 {
+                    go_online(&other.env);
+                    threads.spawn(|| other.sync());
+                }
+                machine.sync()
+            });
+            let dropped = &synced["data"]["dropped"];
+            assert!(
+                dropped.as_i64() >= Some(2_000),
+                "{synced} after {:?}",
+                self.did
+            );
+            format!("{}'s round has {dropped} dropped", NAMES[writer])
         }
 
         fn record(&mut self, writer: usize) {
@@ -1181,362 +1283,4 @@ fn settle_again(env: &Env, key: &str) {
     let settle = ["friction", "settle", key, "--outcome", "instruction"];
     let rule = ["--add-instruction", "Quote it.", "--layer", "global"];
     env.write(&[&settle[..], &rule, &["--cadence", "every:900"]].concat());
-}
-
-/// Has no checkpoint, context check, or drift interrupt a workspace.
-const RARELY: [&str; 10] = [
-    "workspace",
-    "set",
-    "--checkpoint-every",
-    "1000000",
-    "--drift-after",
-    "1000000",
-    "--context-check-every",
-    "1000000",
-    "--user-said",
-    "Rarely.",
-];
-
-/// A connected machine.
-struct Machine {
-    env: Env,
-    uid: String,
-}
-
-impl Machine {
-    /// One with a workspace `repo`, its session `s1` and the entry `e1`,
-    /// that no checkpoint, context check, or drift interrupts.
-    fn working(service: &SyncService, name: &str) -> Machine {
-        let env = Env::with_session();
-        env.write(&RARELY);
-        let add = [
-            "entry",
-            "add",
-            "Ship it",
-            "--workflow",
-            "work",
-            "--status",
-            "todo",
-        ];
-        env.write(&add);
-        Machine::connected(service, name, env)
-    }
-
-    /// One that only reads the others' work.
-    fn reading(service: &SyncService, name: &str) -> Machine {
-        Machine::connected(service, name, Env::new())
-    }
-
-    fn connected(service: &SyncService, name: &str, mut env: Env) -> Machine {
-        let (uid, token) = service.add_machine(name);
-        connect_with(&env, service, &token);
-        // Settling a new session's first checkpoint for it records nothing.
-        env.settle_first_checkpoints = false;
-        Machine { env, uid }
-    }
-
-    /// Sends and receives everything, and stops no copy.
-    fn sync(&self) -> Value {
-        let synced = self.env.json(&["sync", "now"]);
-        assert_eq!(synced["data"]["stopped"], json!([]), "{synced}");
-        synced
-    }
-
-    /// Records a full copy of its work, sends it, and asks the service to
-    /// drop what it replaces: what it asked, and how many operations went.
-    fn replace_its_changes(&self) -> (Value, i64) {
-        let asked = full_copy::record(&self.env);
-        self.sync();
-        let dropped = full_copy::ask(&self.env, &asked);
-        (asked, dropped)
-    }
-
-    /// The admin removes it and adds it again under `name`, so it connects
-    /// afresh under a new identity.
-    fn remove_and_add_again(&mut self, service: &SyncService, name: &str) {
-        service.remove(&self.uid);
-        self.add_again(service, name);
-    }
-
-    /// The rest of [`Machine::remove_and_add_again`], once it's removed.
-    fn add_again(&mut self, service: &SyncService, name: &str) {
-        go_online(&self.env);
-        self.env.ok(&["sync", "status"]);
-        self.env
-            .ok(&["sync", "disconnect", "--reason", "Removed from sync."]);
-        let (uid, token) = service.add_machine(name);
-        connect_with(&self.env, service, &token);
-        self.uid = uid;
-    }
-
-    /// Makes `count` changes with the CLI's own commands, in this process,
-    /// so thousands take seconds. They wait to be sent.
-    fn make_changes(&self, count: usize) {
-        use clap::Parser;
-        use orcnotes_core::sync::settings::{Files, writer};
-        let mut store = orcnotes_core::Store::open(&self.env.data).unwrap();
-        store.set_writer(writer(&Files::in_dir(&self.env.data)).unwrap());
-        let quick = "PRAGMA synchronous = OFF";
-        store.connection().execute_batch(quick).unwrap();
-        for change in 0..count {
-            let text = format!("Made-up change {change}: the parser drops a quote.");
-            let args = match change % 5 {
-                0 => vec!["entry", "edit", "e1", "--title", &text],
-                1 => vec![
-                    "entry",
-                    "next",
-                    "e1",
-                    "--next-step",
-                    &text,
-                    "--next-by",
-                    "agent",
-                ],
-                _ => vec!["log", "add", &text],
-            };
-            let all = [&["orcnotes", "--session", "s1"][..], &args].concat();
-            let mut cli = orcnotes::cli::Cli::parse_from(all);
-            let mut ctx = orcnotes::context::Context::new(&cli, String::new())
-                .with_store(store)
-                .with_cwd(self.env.repo.clone());
-            let prepared = orcnotes::operations::prepare(&mut cli.command).unwrap();
-            ctx.record_as(cli.command.clone(), prepared);
-            if let Err(failure) = orcnotes::commands::run(&cli.command, &mut ctx) {
-                panic!("change {change}: {}", failure.error.message);
-            }
-            store = ctx.into_store();
-        }
-    }
-
-    /// Makes `count` changes at once: one line logged with the CLI, then
-    /// the same again with its own IDs and text, as `log add` leaves it.
-    fn repeat_a_line(&self, count: usize) {
-        self.env.write(&["log", "add", "A line of its own."]);
-        let new_gid = orcnotes_core::sync::scope::new_gid;
-        let mut store = orcnotes_core::Store::open(&self.env.data).unwrap();
-        store
-            .write(|tx| {
-                let last: String = tx.query_row(
-                    "SELECT envelope FROM sync_outbox ORDER BY machine_seq DESC LIMIT 1",
-                    [],
-                    |row| row.get(0),
-                )?;
-                let mut line: Value = serde_json::from_str(&last)?;
-                let repeated = line["op"].as_str().unwrap().to_owned();
-                let logged = line["body"]["new"]["gids"][0].as_str().unwrap().to_owned();
-                let machine_seq = line["machine_seq"].as_i64().unwrap();
-                for seq in (machine_seq + 1..).take(count - 1) {
-                    let (op, gid) = (new_gid(), new_gid());
-                    let text = format!("Made-up change {seq}: the parser drops a quote.");
-                    line["op"] = json!(op);
-                    line["machine_seq"] = json!(seq);
-                    line["body"]["text"] = json!(text);
-                    line["body"]["new"]["gids"][0] = json!(gid);
-                    tx.prepare_cached(
-                        "INSERT INTO log_lines (session_id, text, written_at, gid, applied_at)
-                         SELECT session_id, ?2, written_at, ?3, applied_at
-                           FROM log_lines WHERE gid = ?1",
-                    )?
-                    .execute([&logged, &text, &gid])?;
-                    tx.prepare_cached(
-                        "INSERT INTO sync_outbox
-                             (op, machine, machine_seq, workspace, kind, envelope, recorded_at)
-                         SELECT ?2, machine, ?3, workspace, kind, ?4, recorded_at
-                           FROM sync_outbox WHERE op = ?1",
-                    )?
-                    .execute(rusqlite::params![
-                        repeated,
-                        op,
-                        seq,
-                        line.to_string()
-                    ])?;
-                }
-                let made = i64::try_from(count - 1).unwrap();
-                tx.execute(
-                    "UPDATE sessions SET write_count = write_count + ?1 WHERE name = 's1'",
-                    [made],
-                )?;
-                tx.execute(
-                    "UPDATE sync_state SET value = ?1 WHERE key LIKE 'machine_seq:%'",
-                    [(machine_seq + made).to_string()],
-                )?;
-                Ok(())
-            })
-            .unwrap();
-    }
-
-    /// Puts everything unsent in the service's database, as sending it in
-    /// pages leaves it, since thousands of operations take a minute to send
-    /// in a debug build.
-    fn hand_over(&self, service: &SyncService) {
-        let outbox = self.env.data.join("orcnotes.db");
-        service.execute(&format!(
-            "ATTACH '{}' AS sender;
-             INSERT INTO operations
-               (op, machine_id, machine_seq, workspace, kind, envelope, size, received_at)
-             SELECT op, (SELECT id FROM machines WHERE uid = machine), machine_seq, workspace,
-                    kind, envelope, length(CAST(envelope AS BLOB)), recorded_at
-               FROM sender.sync_outbox WHERE sent_at IS NULL ORDER BY machine_seq;
-             UPDATE sender.sync_outbox SET sent_at = recorded_at,
-                    seq = (SELECT o.seq FROM main.operations o WHERE o.op = sync_outbox.op)
-              WHERE sent_at IS NULL;
-             DETACH sender;",
-            outbox.display()
-        ));
-    }
-
-    /// Every operation it recorded under the identity it has now, in order.
-    fn recorded(&self) -> Vec<Value> {
-        let store = orcnotes_core::Store::open(&self.env.data).unwrap();
-        let sql = "SELECT envelope FROM sync_outbox WHERE machine = ?1 ORDER BY machine_seq";
-        let mut recorded = store.connection().prepare(sql).unwrap();
-        let recorded = recorded.query_map([&self.uid], |row| row.get::<_, String>(0));
-        recorded
-            .unwrap()
-            .map(|envelope| serde_json::from_str(&envelope.unwrap()).unwrap())
-            .collect()
-    }
-
-    fn work(&self) -> Work {
-        work_in(&self.env.data)
-    }
-
-    /// The other machine's work, as this one's copy holds it.
-    fn work_of(&self, other: &Machine) -> Work {
-        work_in(&self.copy_of(other))
-    }
-
-    fn copy_of(&self, other: &Machine) -> PathBuf {
-        copies::copy_dir(&self.env.data, &other.uid)
-    }
-}
-
-/// Every row a machine's work is made of, by its workspace, or `machine`
-/// for what belongs to none, and its table.
-type Work = BTreeMap<(String, String), Vec<String>>;
-
-/// The work in the database in `dir`: what its full copies carry, with each
-/// row named by its place in its table, since two databases number the same
-/// rows differently, and without when each arrived; and where each workspace
-/// lives and what it's linked to, which follow a copy.
-fn work_in(dir: &Path) -> Work {
-    let store = orcnotes_core::Store::open(dir).unwrap();
-    let conn = store.connection();
-    let own: Vec<(i64, String, String)> = conn
-        .prepare("SELECT id, gid, name FROM workspaces ORDER BY gid")
-        .unwrap()
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
-        .unwrap()
-        .collect::<rusqlite::Result<_>>()
-        .unwrap();
-    let mut work = Work::new();
-    for (id, gid, name) in own {
-        let tables = snapshot::take(conn, id).unwrap().tables;
-        add_tables(conn, &gid, &tables, &mut work);
-        let place = workspace::find_by_name(conn, &name).unwrap();
-        let place = workspace::location(conn, &place).unwrap();
-        let of = |what: &str| (gid.clone(), what.to_owned());
-        work.insert(of("location"), vec![format!("{place:?}")]);
-        let group = group::read(conn, &gid).unwrap();
-        work.insert(of("group"), vec![format!("{group:?}")]);
-    }
-    let share = snapshot::take_machine(conn).unwrap().tables;
-    add_tables(conn, "machine", &share, &mut work);
-    work
-}
-
-fn add_tables(
-    conn: &rusqlite::Connection,
-    of: &str,
-    tables: &[orcnotes_core::sync::operation::SnapshotTable],
-    work: &mut Work,
-) {
-    let places: BTreeMap<&str, BTreeMap<i64, String>> = tables
-        .iter()
-        .filter_map(|table| {
-            let id = table.columns.iter().position(|column| column == "id")?;
-            // A machine share leaves a row the copy holds where it is, so
-            // only its global ID names it in both.
-            let gid = table.columns.iter().position(|column| column == "gid");
-            let gid = gid.filter(|_| of == "machine");
-            let ids = table.rows.iter().enumerate();
-            let ids = ids.map(|(place, row)| {
-                let name = gid.and_then(|gid| row[gid].as_str());
-                let name = name.map_or(place.to_string(), str::to_owned);
-                (row[id].as_i64().unwrap(), name)
-            });
-            Some((table.table.as_str(), ids.collect()))
-        })
-        .collect();
-    for table in tables {
-        let mut names: BTreeMap<String, String> = conn
-            .prepare("SELECT \"from\", \"table\" FROM pragma_foreign_key_list(?1)")
-            .unwrap()
-            .query_map([&table.table], |row| Ok((row.get(0)?, row.get(1)?)))
-            .unwrap()
-            .collect::<rusqlite::Result<_>>()
-            .unwrap();
-        names.insert("id".to_owned(), table.table.clone());
-        let rows = table.rows.iter().map(|row| {
-            let columns = table.columns.iter().zip(row);
-            columns
-                .filter(|(column, _)| !column.ends_with("applied_at"))
-                // A machine share brings no operation of its rows.
-                .filter(|(column, _)| {
-                    of != "machine" || !["id", "op", "written_on"].contains(&column.as_str())
-                })
-                // When a machine's database first met another connected one.
-                .filter(|(column, _)| (&*table.table, column.as_str()) != ("machines", "added_at"))
-                .map(|(column, value)| {
-                    let place = names
-                        .get(column)
-                        .and_then(|target| places.get(target.as_str()))
-                        .zip(value.as_i64())
-                        .and_then(|(places, id)| places.get(&id));
-                    match place {
-                        Some(place) => format!("{column}=#{place}"),
-                        None => format!("{column}={}", without_rows(value)),
-                    }
-                })
-                .collect::<Vec<_>>()
-                .join(" ")
-        });
-        let mut rows: Vec<String> = rows.collect();
-        if of == "machine" {
-            rows.sort();
-        }
-        work.insert((of.to_owned(), table.table.clone()), rows);
-    }
-}
-
-/// A column's `value` without what names rows by their numbers in the
-/// writer's own database, which only the writer reads: how far each session
-/// was when a rule was added, and the log lines an acknowledgement's
-/// evidence quotes.
-fn without_rows(value: &Value) -> Value {
-    let details = value.as_str().filter(|text| text.starts_with('{'));
-    let Some(Ok(mut details)) = details.map(serde_json::from_str::<Value>) else {
-        return value.clone();
-    };
-    details["session_write_counts"].take();
-    for line in details["log_lines"].as_array_mut().into_iter().flatten() {
-        line["row"].take();
-    }
-    details
-}
-
-/// `held` is the work `written` is, showing the first rows that differ when
-/// it isn't.
-fn assert_same(held: &Work, written: &Work) {
-    let places: Vec<_> = held.keys().collect();
-    assert_eq!(places, written.keys().collect::<Vec<_>>());
-    for (table, rows) in written {
-        let differs = rows
-            .iter()
-            .map(Some)
-            .chain(std::iter::repeat(None))
-            .zip(held[table].iter().map(Some).chain(std::iter::repeat(None)))
-            .take(rows.len().max(held[table].len()))
-            .find(|(written, held)| written != held);
-        assert_eq!(differs, None, "{table:?}: (written, held)");
-    }
 }

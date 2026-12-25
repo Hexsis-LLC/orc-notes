@@ -85,6 +85,42 @@ mod given_a_machine_restored_from_a_backup_taken_before_it_added_an_entry {
     }
 }
 
+/// The service was restored from a backup so old that this machine has since
+/// deleted what it emptied after a full copy, which the backup lacks too.
+#[test]
+fn given_a_service_that_lacks_what_no_machine_holds_when_it_syncs_now_then_the_refusal_names_the_way_back()
+ {
+    let service = SyncService::start();
+    let (_, token) = service.add_machine("mac");
+    let mac = Env::with_session();
+    connect(&mac, &service, &token);
+    mac.ok(&["sync", "now"]);
+    let backup = service.last_seq();
+    mac.write(&["log", "add", "One no machine holds."]);
+    mac.sql(
+        "DELETE FROM sync_outbox WHERE machine_seq = (SELECT MAX(machine_seq) FROM sync_outbox)",
+    );
+    mac.write(&["log", "add", "One it still holds."]);
+    service.lose_operations_after(backup);
+
+    let refused = mac.json(&["sync", "now"]);
+
+    assert_eq!(refused["error"]["details"]["service_code"], "SEQ_GAP");
+    let message = refused["error"]["message"].as_str().unwrap_or_default();
+    let way_back = [
+        "remove this machine in the sync service's web UI and add it again",
+        "`orcnotes sync status`",
+        &format!(
+            "`orcnotes sync connect {} --token <connect-token>`",
+            service.url()
+        ),
+    ];
+    assert!(
+        way_back.iter().all(|step| message.contains(step)),
+        "{refused}"
+    );
+}
+
 /// Issue #280: the restored database holds nothing of an operation the
 /// service holds in parts.
 #[test]

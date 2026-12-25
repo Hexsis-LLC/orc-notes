@@ -27,6 +27,7 @@
 	import SettingsRow from '$lib/components/settings/SettingsRow.svelte';
 	import { unsentDetails, unsentParts, type UnsentPart } from '$lib/components/settings/unsent';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
+	import { localDateTime } from '$lib/format/time';
 	import { toasts } from '$lib/nav/toasts.svelte';
 
 	const status = live(() => api.syncStatus());
@@ -146,6 +147,21 @@
 		return { ...stop, name };
 	});
 
+	// What keeps this machine's old changes on the service, and what to do
+	// about it. The service's own reason for refusing is for agents, in
+	// `orcnotes sync status` and the app's log.
+	let oldChanges = $derived(status.value?.old_changes ?? null);
+	let oldChangesWhy = $derived(
+		oldChanges?.reason === 'refused'
+			? "The sync service couldn't drop old changes."
+			: oldChanges?.why
+	);
+	let oldChangesNote = $derived(
+		oldChanges?.reason === 'refused' && oldChanges.again_at
+			? `Nothing is lost. This machine tries again with a new copy after ${localDateTime(oldChanges.again_at)}.`
+			: oldChanges?.way_out
+	);
+
 	function streamText(stream: SyncStream): string {
 		switch (stream.state) {
 			case 'live':
@@ -224,6 +240,10 @@
 		if (result.rebuilt)
 			parts.push(
 				"The sync service had lost what this machine had seen, so it fetched the other machines' work again."
+			);
+		if (result.dropped > 0)
+			parts.push(
+				`The sync service dropped ${result.dropped} old ${result.dropped === 1 ? 'change' : 'changes'} that this machine's full copy replaces.`
 			);
 		if (result.waiting > 0)
 			parts.push(
@@ -420,6 +440,12 @@
 				{/if}
 			{/snippet}
 		</SettingsRow>
+		{#if oldChanges}
+			<SettingsRow label="Old changes">
+				{#snippet value()}<span>{oldChangesWhy}</span>{/snippet}
+				{#snippet note()}{oldChangesNote}{/snippet}
+			</SettingsRow>
+		{/if}
 		{#if stopped.length > 0}
 			<SettingsRow label="Copies stopped">
 				{#snippet value()}

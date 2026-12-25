@@ -80,6 +80,7 @@ mod given_a_machine_whose_sync_json_names_a_connection {
                     connected_at: "t".to_owned(),
                     removed_at: None,
                     machines_seq: None,
+                    drops_replaced: None,
                 }),
                 last_disconnect: None,
             })

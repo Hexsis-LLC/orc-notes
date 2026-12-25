@@ -8,8 +8,8 @@ mod support;
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use support::Env;
 use support::sync_service::SyncService;
@@ -72,9 +72,9 @@ fn point_at(env: &Env, url: &str) {
 }
 
 /// A listener in front of `service` that passes on the first `limit`
-/// connections it takes and holds every later one open, never answering.
-/// Returns its URL, the limit, which a test may raise, and how many
-/// connections it took.
+/// requests it takes, over however many connections, and never answers a later
+/// one. Returns its URL, the limit, which a test may raise, and how many
+/// requests it took.
 fn answers_at_most(
     service: &SyncService,
     limit: usize,
@@ -86,19 +86,102 @@ fn answers_at_most(
     let taken = Arc::new(AtomicUsize::new(0));
     let (allowed, count) = (Arc::clone(&limit), Arc::clone(&taken));
     std::thread::spawn(move || {
-        let mut held = Vec::new();
-        for stream in listener.incoming().flatten() {
-            let n = count.fetch_add(1, Ordering::SeqCst);
-            if n >= allowed.load(Ordering::SeqCst) {
-                held.push(stream);
-                continue;
-            }
-            let server = TcpStream::connect(&upstream).unwrap();
-            pipe(stream.try_clone().unwrap(), server.try_clone().unwrap());
-            pipe(server, stream);
+        for mut stream in listener.incoming().flatten() {
+            let mut server = TcpStream::connect(&upstream).unwrap();
+            pipe(server.try_clone().unwrap(), stream.try_clone().unwrap());
+            let (allowed, count) = (Arc::clone(&allowed), Arc::clone(&count));
+            std::thread::spawn(move || {
+                let mut buffer = [0; 16 * 1024];
+                let mut held = false;
+                while let Ok(n) = stream.read(&mut buffer) {
+                    // The client sends each request's head in one write.
+                    if buffer[..n].windows(11).any(|text| text == b" HTTP/1.1\r\n") {
+                        held =
+                            count.fetch_add(1, Ordering::SeqCst) >= allowed.load(Ordering::SeqCst);
+                    }
+                    if n == 0 || !held && server.write_all(&buffer[..n]).is_err() {
+                        break;
+                    }
+                }
+                let _ = server.shutdown(std::net::Shutdown::Write);
+            });
         }
     });
     (url, limit, taken)
+}
+
+/// A listener in front of `service` on a line too slow for a large answer:
+/// it carries the first `bytes` of each and never the rest. Returns its URL.
+fn carries_at_most(service: &SyncService, bytes: u64) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let upstream = service.url().trim_start_matches("http://").to_owned();
+    std::thread::spawn(move || {
+        let mut held = Vec::new();
+        for mut stream in listener.incoming().flatten() {
+            let server = TcpStream::connect(&upstream).unwrap();
+            pipe(stream.try_clone().unwrap(), server.try_clone().unwrap());
+            held.push(std::thread::spawn(move || {
+                let _ = std::io::copy(&mut server.take(bytes), &mut stream);
+                stream
+            }));
+        }
+    });
+    url
+}
+
+/// A listener in front of `service` on a line that is slow to respond: each
+/// new connection takes `delay` before it carries anything. Returns its URL.
+fn connects_after(service: &SyncService, delay: Duration) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let upstream = service.url().trim_start_matches("http://").to_owned();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let upstream = upstream.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(delay);
+                let server = TcpStream::connect(upstream).unwrap();
+                pipe(stream.try_clone().unwrap(), server.try_clone().unwrap());
+                pipe(server, stream);
+            });
+        }
+    });
+    url
+}
+
+/// A listener in front of `service` that passes each request on `delay` after
+/// it came, over however many connections. Returns its URL, and what it was
+/// asked: each request's first line.
+fn answers_after(service: &SyncService, delay: Duration) -> (String, Arc<Mutex<Vec<String>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let asking = Arc::clone(&asked);
+    let upstream = service.url().trim_start_matches("http://").to_owned();
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let mut server = TcpStream::connect(&upstream).unwrap();
+            pipe(server.try_clone().unwrap(), stream.try_clone().unwrap());
+            let asked = Arc::clone(&asking);
+            std::thread::spawn(move || {
+                let mut buffer = [0; 16 * 1024];
+                while let Ok(n) = stream.read(&mut buffer) {
+                    // The client sends each request's head in one write.
+                    let text = String::from_utf8_lossy(&buffer[..n]);
+                    if let Some((line, _)) = text.split_once(" HTTP/1.1\r\n") {
+                        asked.lock().unwrap().push(line.to_owned());
+                        std::thread::sleep(delay);
+                    }
+                    if n == 0 || server.write_all(&buffer[..n]).is_err() {
+                        break;
+                    }
+                }
+                let _ = server.shutdown(std::net::Shutdown::Write);
+            });
+        }
+    });
+    (url, asked)
 }
 
 /// Copies what `from` reads into `to`, on a thread of its own.
@@ -115,7 +198,7 @@ fn pipe(mut from: TcpStream, mut to: TcpStream) {
 }
 
 /// Adds `n` operations of the box's own at the service, after everything
-/// it has seen: one more than a catch-up's page of 500 makes two pages.
+/// it has seen: one more than the largest page holds.
 /// Each copies the service's smallest operation, so a page is served well
 /// within the command's 1.5 seconds even in a debug build; copies of
 /// the first, a whole workspace's share, made a page take most of them.
@@ -188,7 +271,7 @@ mod given_the_macs_line_is_of_a_kind_no_build_here_knows {
     }
 }
 
-/// 501 of the box's own operations at the service, two pages, and a service
+/// 501 of the box's own operations at the service, several pages, and a service
 /// that answers the first page's requests and nothing after.
 mod given_a_service_that_stops_answering_after_the_first_page {
     use super::*;
@@ -209,7 +292,7 @@ mod given_a_service_that_stops_answering_after_the_first_page {
 
         bx.ok(&["--machine", "mac", "--workspace", "repo", "log"]);
 
-        assert_eq!(cursor(&bx), before + 500);
+        assert_eq!(cursor(&bx), before + 4);
     }
 
     #[test]
@@ -221,6 +304,70 @@ mod given_a_service_that_stops_answering_after_the_first_page {
         bx.ok(&["--machine", "mac", "--workspace", "repo", "log"]);
 
         assert_eq!(cursor(&bx), service.last_seq());
+    }
+}
+
+/// 501 of the box's own operations at the service, on a line that never
+/// carries a whole page of them, as one with the parts of full copies
+/// (prune-old-work NFR-004).
+mod given_a_line_too_slow_for_a_whole_page {
+    use super::*;
+
+    #[test]
+    fn when_the_box_reads_then_it_keeps_what_the_line_carried() {
+        let (service, _mac, bx) = setup();
+        let before = cursor(&bx);
+        add_own_operations(&service, &bx, 501);
+        point_at(&bx, &carries_at_most(&service, 40_000));
+
+        bx.ok(&["--machine", "mac", "--workspace", "repo", "log"]);
+
+        assert!(cursor(&bx) > before);
+    }
+}
+
+/// 300 of the box's own operations at the service, on a line whose
+/// connections each take as long as one over TLS at a 90 ms round trip.
+mod given_a_line_slow_to_connect {
+    use super::*;
+
+    #[test]
+    fn when_the_box_reads_then_it_fetches_more_than_a_few_small_pages() {
+        let (service, _mac, bx) = setup();
+        let before = cursor(&bx);
+        add_own_operations(&service, &bx, 300);
+        point_at(&bx, &connects_after(&service, Duration::from_millis(270)));
+
+        bx.ok(&["--machine", "mac", "--workspace", "repo", "log"]);
+
+        let fetched = cursor(&bx) - before;
+        assert!(fetched > 80, "{fetched}");
+    }
+}
+
+/// 300 of the box's own operations at the service, on a line where every
+/// answer takes long to begin, and then arrives at once.
+mod given_a_line_slow_to_answer {
+    use super::*;
+
+    /// The box starts at cursor 0, so its first request is its first page, of
+    /// 4, and its third comes well within its 1.5 seconds. If the wait for an
+    /// answer kept the pages from growing, they'd stay at 16.
+    #[test]
+    fn when_the_box_reads_then_its_pages_grow_past_16() {
+        let (service, _mac, bx) = setup();
+        add_own_operations(&service, &bx, 300);
+        bx.sql("DELETE FROM sync_state WHERE key IN ('cursor', 'cursor_op')");
+        let (url, asked) = answers_after(&service, Duration::from_millis(270));
+        point_at(&bx, &url);
+
+        bx.ok(&["--machine", "mac", "--workspace", "repo", "log"]);
+
+        let asked = asked.lock().unwrap();
+        assert!(
+            asked.iter().any(|line| line.ends_with("limit=64")),
+            "{asked:?}"
+        );
     }
 }
 

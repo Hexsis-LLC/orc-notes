@@ -220,6 +220,12 @@ impl std::fmt::Debug for SyncWorker {
     }
 }
 
+/// Logs why the service kept this machine's old changes, in the service's own
+/// words, which Settings › Sync leaves out.
+pub(crate) fn log_kept_changes(why: &str) {
+    crate::applog::line(format!("sync: old changes stay on the service: {why}"));
+}
+
 impl SyncWorker {
     /// What the worker knows now.
     pub fn live(&self) -> Live {
@@ -559,16 +565,20 @@ impl SyncWorker {
     /// Takes in what the service's `hello` says: sends again what the
     /// service lost, as after a restore from a backup (review round 2), and
     /// keeps its list of machines, for the CLI too (review round 2 of
-    /// PR #142, M1).
+    /// PR #142, M1). `sent_before` is what this machine had sent before it
+    /// asked for that `hello`.
     fn take_hello(
         &self,
         files: &Files,
         connection: &Connection,
         hello: Hello,
+        sent_before: i64,
         on_change: &dyn Fn(),
     ) {
         let lost = match hello.machine.machine_seq {
-            Some(service_seq) => orcnotes_sync_client::send::resend_lost(files, service_seq),
+            Some(service_seq) => {
+                orcnotes_sync_client::send::resend_lost(files, service_seq, sent_before)
+            }
             // A service before it said, such as 0.4.0.
             None => Ok(0),
         };
@@ -582,12 +592,11 @@ impl SyncWorker {
                 error.message
             )),
         }
-        if let Err(error) = orcnotes_sync_client::connection::save_machines(
+        if let Err(error) = orcnotes_sync_client::connection::save_hello(
             files,
             &connection.service.id,
             &connection.machine.id,
-            &hello.machines,
-            Some(hello.service.last_seq),
+            &hello,
         ) {
             crate::applog::line(format!(
                 "sync: couldn't save the machines the service listed: {}",
@@ -665,6 +674,46 @@ impl SyncWorker {
                 }
             }
         };
+        // Once this stream has applied everything the service held at its
+        // hello, this machine sends a full copy when one is due and has the
+        // old changes it replaces dropped, as `sync now` does (prune-old-work
+        // FR-005). A failure is logged once for each reason.
+        let round_failed: std::cell::RefCell<Option<String>> = std::cell::RefCell::new(None);
+        let run_round = |hello_seq: Option<i64>| {
+            if !hello_seq.is_some_and(|seq| copies::cursor(dir).is_ok_and(|cursor| cursor >= seq)) {
+                return;
+            }
+            let failed = match orcnotes_sync_client::full_copies::run(
+                &files,
+                orcnotes_sync_client::INTERACTIVE,
+            ) {
+                Ok(round) => {
+                    if round.copied > 0 {
+                        crate::applog::line(format!(
+                            "sync: sent a full copy of {} workspaces",
+                            round.copied
+                        ));
+                    }
+                    if round.dropped > 0 {
+                        crate::applog::line(format!(
+                            "sync: the service dropped {} old changes a full copy replaces",
+                            round.dropped
+                        ));
+                    }
+                    if round.copied > 0 || round.dropped > 0 || round.refused.is_some() {
+                        on_change();
+                    }
+                    round.refused.or(round.stopped)
+                }
+                Err(error) => Some(error.message),
+            };
+            if let Some(why) = &failed
+                && round_failed.borrow().as_ref() != Some(why)
+            {
+                log_kept_changes(why);
+            }
+            round_failed.replace(failed);
+        };
         // Held while it catches up and while live; another app's lock is
         // left alone.
         let _lock = live_lock(dir);
@@ -672,8 +721,10 @@ impl SyncWorker {
         // names each machine whose work the catch-up brings, and what the
         // service lost is sent again, as `sync now` does. The stream's hello
         // does both again.
+        let highest_sent = || orcnotes_sync_client::send::highest_sent(&files).unwrap_or(0);
+        let sent_before = highest_sent();
         match client.hello(token) {
-            Ok(hello) => self.take_hello(&files, connection, hello, on_change),
+            Ok(hello) => self.take_hello(&files, connection, hello, sent_before, on_change),
             Err(failure) => crate::applog::line(format!(
                 "sync: couldn't read the machines the service lists before catching up: {failure}"
             )),
@@ -730,6 +781,7 @@ impl SyncWorker {
             }
         }
         let cursor = copies::cursor(dir).unwrap_or(0);
+        let sent_before = highest_sent();
         let mut events = match stream::open_after(
             url,
             token,
@@ -753,6 +805,8 @@ impl SyncWorker {
         // operations after it: a list of machines from a service that gives
         // no seq of its own was read no earlier (review of PR #142, M1).
         let mut stream_seq: Option<i64> = None;
+        // The last operation the service held at this stream's hello.
+        let mut hello_seq: Option<i64> = None;
         loop {
             if self.generation() != seen {
                 return Ended::SettingsChanged;
@@ -770,21 +824,24 @@ impl SyncWorker {
                 Ok(Some(Item::KeepAlive)) => {
                     send_queued();
                     report();
+                    run_round(hello_seq);
                 }
                 Ok(Some(Item::Event(event))) => match event.event.as_str() {
                     "hello" => {
                         proven = true;
                         if let Ok(hello) = serde_json::from_str::<Hello>(&event.data) {
                             stream_seq = stream_seq.max(Some(hello.service.last_seq));
+                            hello_seq = Some(hello.service.last_seq);
                             // A copy an earlier version stopped starts again,
                             // as after an update, without a Sync now, on a
                             // thread of its own so the stream and sends go on
                             // (issue #114, review of PR #129).
                             self.restart_stopped_copies(dir);
-                            self.take_hello(&files, connection, hello, on_change);
+                            self.take_hello(&files, connection, hello, sent_before, on_change);
                         }
                         send_queued();
                         report();
+                        run_round(hello_seq);
                     }
                     // Read and applied as a catch-up's page is, so at an
                     // operation this build can't read the machine stops,

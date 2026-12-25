@@ -14,6 +14,8 @@
 use crate::operations;
 use orcnotes_core::sync::operation::{Envelope, Operation};
 use orcnotes_core::{Result, Store};
+pub use orcnotes_sync_client::in_a_test::ENDED_IN_A_TEST;
+use orcnotes_sync_client::in_a_test::end_here_in_a_test;
 use orcnotes_sync_client::pages::Pages;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -529,34 +531,6 @@ fn apply_page(
     }
     Ok((applied, ops.len()))
 }
-
-/// Ends the process at `point`, with nothing closed or cleaned up, as a kill
-/// does, when `ORCNOTES_TEST_END_AT` names it: how the tests end one in the
-/// middle of a page. At the point `ORCNOTES_TEST_WAIT_AT` names it creates
-/// the file `ORCNOTES_TEST_WAIT_FILE` names instead, and goes on once the
-/// test deletes it. Only a debug build, as the tests run, reads them.
-fn end_here_in_a_test(point: &str) {
-    #[cfg(debug_assertions)]
-    {
-        let named = |name| std::env::var(name).is_ok_and(|at| at == point);
-        if named("ORCNOTES_TEST_END_AT") {
-            std::process::exit(ENDED_IN_A_TEST);
-        }
-        if named("ORCNOTES_TEST_WAIT_AT")
-            && let Some(file) = std::env::var_os("ORCNOTES_TEST_WAIT_FILE").map(PathBuf::from)
-        {
-            let _ = std::fs::write(&file, "");
-            while file.exists() {
-                std::thread::sleep(std::time::Duration::from_millis(5));
-            }
-        }
-    }
-    let _ = point;
-}
-
-/// The exit code of a process [`end_here_in_a_test`] ended.
-#[doc(hidden)]
-pub const ENDED_IN_A_TEST: i32 = 86;
 
 /// Moves this machine's cursor to `last`, unless it's already past it,
 /// naming its operation.
@@ -2402,11 +2376,10 @@ impl Limits<'_> {
         self,
         url: &orcnotes_sync_client::ServiceUrl,
     ) -> Option<orcnotes_sync_client::Client> {
-        let timeouts = match self {
-            Limits::Fixed(timeouts) => Some(timeouts),
-            Limits::Budget(budget) => budget.timeouts(),
-        }?;
-        Some(orcnotes_sync_client::Client::new(url, timeouts))
+        match self {
+            Limits::Fixed(timeouts) => Some(orcnotes_sync_client::Client::new(url, timeouts)),
+            Limits::Budget(budget) => budget.client(url),
+        }
     }
 }
 
@@ -2500,7 +2473,10 @@ fn catch_up_within(
     caught.rebuilt = ensure_cursor_current(data, &client, token).map_err(failed(false))?;
     answered |= seen != 0;
     let mut tried = Vec::new();
-    let mut pages = Pages::default();
+    let mut pages = match limits {
+        Limits::Fixed(_) => Pages::default(),
+        Limits::Budget(_) => Pages::in_a_command(),
+    };
     loop {
         let Some(client) = limits.client(url) else {
             caught.cursor = cursor(data)?;

@@ -132,6 +132,35 @@ impl SyncService {
             .unwrap();
     }
 
+    /// Backs the service's database up to `file`, as its nightly backup does.
+    pub fn back_up(&self, file: &std::path::Path) {
+        self.execute(&format!("VACUUM INTO '{}'", file.display()));
+    }
+
+    /// Puts back what the service's database held when it was backed up to
+    /// `file`: every row of every table.
+    pub fn restore(&self, file: &std::path::Path) {
+        let backup = rusqlite::Connection::open(file).unwrap();
+        let tables: Vec<String> = backup
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        let put_back = tables.iter().map(|table| {
+            format!(
+                "DELETE FROM main.{table}; INSERT INTO main.{table} SELECT * FROM backup.{table};"
+            )
+        });
+        self.execute(&format!(
+            "PRAGMA foreign_keys = OFF; ATTACH '{}' AS backup; BEGIN; {} COMMIT;
+             DETACH backup; PRAGMA foreign_keys = ON;",
+            file.display(),
+            put_back.collect::<String>()
+        ));
+    }
+
     /// Runs `sql` on the service's database, as a test that injects
     /// operations does.
     pub fn execute(&self, sql: &str) {

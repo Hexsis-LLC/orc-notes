@@ -160,7 +160,7 @@ pub fn settle_backlog(tx: &Connection, backlog: &Backlog) -> Result<()> {
                   WHERE key LIKE 'machine_seq:%'",
                 [],
             )?;
-            Ok(())
+            crate::sync::full_copy::count_afresh(tx)
         }
     }
 }
@@ -177,31 +177,28 @@ pub fn all(tx: &Connection) -> Result<Vec<crate::sync::operation::Envelope>> {
 /// parts to send is put back together from them, since its row under `op`
 /// then holds only its first part (review of PR #210, H).
 pub fn whole(conn: &Connection, op: &str) -> Result<crate::sync::operation::Envelope> {
-    use crate::sync::operation::{Envelope, Operation};
-    let text: String = conn.query_row(
-        "SELECT envelope FROM sync_outbox WHERE op = ?1",
+    crate::sync::operation::Envelope::from_json(&whole_text(conn, op)?)
+}
+
+/// [`whole`] as the JSON recorded, whichever release wrote its body.
+pub(crate) fn whole_text(conn: &Connection, op: &str) -> Result<String> {
+    let (kind, text): (String, String) = conn.query_row(
+        "SELECT kind, envelope FROM sync_outbox WHERE op = ?1",
         [op],
-        |row| row.get(0),
+        |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
-    let envelope = Envelope::from_json(&text)?;
-    if !matches!(envelope.operation, Operation::OperationPart(_)) {
-        return Ok(envelope);
+    if kind != "operation.part" {
+        return Ok(text);
     }
     let mut stmt = conn.prepare(
-        "SELECT envelope FROM sync_outbox
+        "SELECT json_extract(envelope, '$.body.text') FROM sync_outbox
           WHERE kind = 'operation.part' AND json_extract(envelope, '$.body.of') = ?1
           ORDER BY machine_seq",
     )?;
     let parts = stmt
         .query_map([op], |row| row.get::<_, String>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    let mut whole = String::new();
-    for text in parts {
-        if let Operation::OperationPart(body) = Envelope::from_json(&text)?.operation {
-            whole.push_str(&body.args.text);
-        }
-    }
-    Envelope::from_json(&whole)
+    Ok(parts.concat())
 }
 
 /// An operation waiting to be sent: its ID and its envelope as recorded.
@@ -226,6 +223,15 @@ pub fn unsent(conn: &Connection, machine: &str, limit: usize) -> Result<Vec<Unse
         })?
         .collect::<rusqlite::Result<_>>()?;
     Ok(rows)
+}
+
+/// Whether the operation `op` is marked sent.
+pub fn is_sent(conn: &Connection, op: &str) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sync_outbox WHERE op = ?1 AND sent_at IS NOT NULL)",
+        [op],
+        |row| row.get(0),
+    )?)
 }
 
 /// How many operations wait to be sent, read outside a write.
@@ -470,14 +476,34 @@ pub(crate) fn chunks(text: &str, limit: usize) -> Vec<String> {
     pieces
 }
 
+/// The highest `machine_seq` of the machine `machine`'s sent operations, 0
+/// when none is.
+pub fn highest_sent(conn: &Connection, machine: &str) -> Result<i64> {
+    Ok(conn.query_row(
+        "SELECT IFNULL(MAX(machine_seq), 0) FROM sync_outbox
+          WHERE machine = ?1 AND sent_at IS NOT NULL",
+        [machine],
+        |row| row.get(0),
+    )?)
+}
+
 /// Marks the machine `machine`'s operations from `machine_seq` `from` on
 /// unsent again, so they're sent again: the service lost them, as when it
 /// was restored from an earlier backup, and answered that it expects `from`
 /// next (review B M2 of PR #101). Returns how many it marked.
 pub fn resend_from(tx: &Connection, machine: &str, from: i64) -> Result<usize> {
-    Ok(tx.execute(
+    resend_between(tx, machine, from, i64::MAX)
+}
+
+/// [`resend_from`], up to the `machine_seq` `last`.
+pub fn resend_between(tx: &Connection, machine: &str, from: i64, last: i64) -> Result<usize> {
+    let marked = tx.execute(
         "UPDATE sync_outbox SET sent_at = NULL, seq = NULL
-          WHERE machine = ?1 AND machine_seq >= ?2 AND sent_at IS NOT NULL",
-        rusqlite::params![machine, from],
-    )?)
+          WHERE machine = ?1 AND machine_seq BETWEEN ?2 AND ?3 AND sent_at IS NOT NULL",
+        rusqlite::params![machine, from, last],
+    )?;
+    if marked > 0 {
+        crate::sync::full_copy::unconfirm(tx, machine)?;
+    }
+    Ok(marked)
 }

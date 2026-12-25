@@ -8,6 +8,9 @@ mod support;
 
 // Deleting a workspace, which the history has, needs a terminal.
 #[cfg(unix)]
+#[path = "replay/full_copy.rs"]
+mod full_copy;
+#[cfg(unix)]
 #[path = "replay/pages.rs"]
 mod pages;
 

@@ -38,6 +38,16 @@ pub struct Synced {
     /// How many of this machine's sent operations it marked to send again,
     /// because the service no longer held them.
     pub resent: usize,
+    /// How many workspaces it sent a full copy of, because of their many
+    /// changes since the last one (prune-old-work FR-005).
+    pub copied: usize,
+    /// How many of this machine's old changes the service dropped, which its
+    /// full copies replace.
+    pub dropped: u64,
+    /// Why the service refused to drop them, for the app's log; `sync status`
+    /// says it to an agent.
+    #[serde(skip)]
+    pub refused: Option<String>,
     /// The machines' names by ID, as the service last listed them, for the
     /// text.
     #[serde(skip)]
@@ -70,6 +80,17 @@ impl Synced {
                 " {} {} still {verb} to be sent.",
                 self.waiting,
                 operations(self.waiting)
+            ));
+        }
+        if self.dropped > 0 {
+            let changes = if self.dropped == 1 {
+                "change"
+            } else {
+                "changes"
+            };
+            text.push_str(&format!(
+                " The sync service dropped {} old {changes} that this machine's full copy replaces.",
+                self.dropped
             ));
         }
         for stopped in &self.stopped {
@@ -158,13 +179,28 @@ pub fn sync_now(files: &Files, timeouts: Timeouts) -> Result<Synced> {
     // operation, so one this version can read or apply goes on.
     copies::restart_stopped(files, timeouts)?;
     let queued = waiting(files)?;
-    let caught = copies::catch_up(files, timeouts)?;
+    let mut caught = copies::catch_up(files, timeouts)?;
     if let Some(stop) = &caught.update_required {
         return Err(update_required(files, stop));
     }
+    // A round the service refuses or doesn't answer fails nothing here: the
+    // next run goes on with it, and `sync status` says what holds it back.
+    let round = orcnotes_sync_client::full_copies::run(files, timeouts)?;
+    // The copies it just sent come back, as every operation does. Taken now,
+    // they don't use up the next command's 1.5 seconds; if this fails, the
+    // next commands and syncs go on with it.
+    if round.sent > 0
+        && let Ok(again) = copies::catch_up(files, timeouts)
+    {
+        caught.received += again.received;
+        caught.applied += again.applied;
+        caught.cursor = again.cursor;
+        caught.rebuilt |= again.rebuilt;
+        caught.ignored.extend(again.ignored);
+    }
     let waiting = waiting(files)?;
     Ok(Synced {
-        sent: waiting_before.saturating_sub(queued),
+        sent: waiting_before.saturating_sub(queued) + round.sent,
         received: caught.received,
         applied: caught.applied,
         waiting,
@@ -176,6 +212,9 @@ pub fn sync_now(files: &Files, timeouts: Timeouts) -> Result<Synced> {
         ignored: caught.ignored,
         rebuilt: caught.rebuilt,
         resent,
+        copied: round.copied,
+        dropped: round.dropped,
+        refused: round.refused,
         names: files
             .connection()?
             .map(|connection| {
@@ -265,6 +304,11 @@ pub(crate) fn refusal(files: &Files, url: &str, failure: Failure, waiting: Optio
             ),
         ),
         Failure::Refused { code, message, .. } if send::permanent(&failure) => {
+            let back = |except: &str| {
+                format!(
+                    "ask the user to remove this machine in the sync service's web UI and add it again. Then run `orcnotes sync status`, which notices the removal, and `orcnotes sync connect {url} --token <connect-token>` with the new token: that shares its workspaces again as they are here{except}, and the other machines keep what it had sent before, read-only."
+                )
+            };
             let fix = match code.as_str() {
                 "UNSUPPORTED_OPERATION" | "UNKNOWN_KIND" | "INVALID_OPERATION" => format!(
                     "the service is older than this machine's Orc Notes {}: upgrade the sync service to it or later (docs/operations/sync-service.md, Upgrade), then run `orcnotes sync now`",
@@ -272,7 +316,12 @@ pub(crate) fn refusal(files: &Files, url: &str, failure: Failure, waiting: Optio
                 ),
                 "WORKSPACE_ON_OTHER_MACHINE" => "the service holds another machine as the first sender of the workspace this machine deleted, so it won't erase it there; ask the user what to do, since only they settle it until sync decides who owns a workspace".to_owned(),
                 "SEQ_CONFLICT" => format!(
-                    "if this machine's database was restored from an earlier backup, so it lacks changes it already sent, ask the user to remove this machine in the sync service's web UI and add it again. Then run `orcnotes sync status`, which notices the removal, and `orcnotes sync connect {url} --token <connect-token>` with the new token: that shares its workspaces again as they are here, except any deleted after the backup, and the other machines keep what it had sent before, read-only. If nothing was restored, run `orcnotes sync status`, and report it with that output at https://github.com/Hexsis-LLC/orc-notes/issues"
+                    "if this machine's database was restored from an earlier backup, so it lacks changes it already sent, {} If nothing was restored, run `orcnotes sync status`, and report it with that output at https://github.com/Hexsis-LLC/orc-notes/issues",
+                    back(", except any deleted after the backup")
+                ),
+                "SEQ_GAP" => format!(
+                    "if the sync service was restored from an old backup, which lacks changes this machine no longer holds, {} If nothing was restored, run `orcnotes sync status`, and report it with that output at https://github.com/Hexsis-LLC/orc-notes/issues",
+                    back("")
                 ),
                 _ => "this machine and the service disagree about what it sent; run `orcnotes sync status`, and report it with that output at https://github.com/Hexsis-LLC/orc-notes/issues".to_owned(),
             };

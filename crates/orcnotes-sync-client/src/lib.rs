@@ -10,6 +10,8 @@
 
 mod budget;
 pub mod connection;
+pub mod full_copies;
+pub mod in_a_test;
 pub mod pages;
 pub mod send;
 pub mod stream;
@@ -18,6 +20,8 @@ pub use budget::Budget;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::Duration;
+use ureq::RequestBuilder;
+use ureq::typestate::{WithBody, WithoutBody};
 
 /// The header every request carries this machine's clock in, so the
 /// service can warn when it's off (sync-service FR-018).
@@ -217,6 +221,17 @@ pub struct Hello {
     pub service: ServiceView,
     pub machine: ThisMachine,
     pub machines: Vec<MachineView>,
+    /// Whether the service drops the changes a full copy replaces
+    /// (`POST /v1/replaced`); an older one doesn't say.
+    #[serde(default)]
+    pub drops_replaced: bool,
+}
+
+/// `POST /v1/replaced`'s answer.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Dropped {
+    /// How many operations it dropped.
+    pub dropped: u64,
 }
 
 /// `GET /v1/ops`'s answer: the operations, each as JSON, and the service.
@@ -250,6 +265,7 @@ struct ErrorFields {
 }
 
 /// A client for one service.
+#[derive(Debug)]
 pub struct Client {
     url: ServiceUrl,
     timeouts: Timeouts,
@@ -270,12 +286,38 @@ impl Client {
         &self.url
     }
 
+    /// This client with other time limits. The two share the connection the
+    /// last request left open, so the next one doesn't wait to connect.
+    fn within(&self, timeouts: Timeouts) -> Client {
+        Client {
+            url: self.url.clone(),
+            timeouts,
+            agent: self.agent.clone(),
+        }
+    }
+
+    fn get(&self, path: &str) -> RequestBuilder<WithoutBody> {
+        self.limit(self.agent.get(self.url.join(path)))
+    }
+
+    fn post(&self, path: &str) -> RequestBuilder<WithBody> {
+        self.limit(self.agent.post(self.url.join(path)))
+    }
+
+    fn limit<Any>(&self, request: RequestBuilder<Any>) -> RequestBuilder<Any> {
+        request
+            .config()
+            .timeout_global(Some(self.timeouts.whole))
+            .timeout_connect(Some(self.timeouts.connect))
+            .build()
+    }
+
     /// `POST /v1/connect`: swaps a one-time connect token for this
     /// machine's own token.
     pub fn connect(&self, connect_token: &str) -> Result<Connected, Failure> {
-        self.send(|agent| {
-            agent
-                .post(self.url.join("/v1/connect"))
+        self.send(|client| {
+            client
+                .post("/v1/connect")
                 .header("authorization", format!("Bearer {connect_token}"))
                 .header("orcnotes-version", orcnotes_core::VERSION)
                 .header(TIME_HEADER, orcnotes_core::clock::system_now())
@@ -285,9 +327,9 @@ impl Client {
 
     /// `GET /v1/hello` with this machine's token.
     pub fn hello(&self, machine_token: &str) -> Result<Hello, Failure> {
-        self.send(|agent| {
-            agent
-                .get(self.url.join("/v1/hello"))
+        self.send(|client| {
+            client
+                .get("/v1/hello")
                 .header("authorization", format!("Bearer {machine_token}"))
                 .header("orcnotes-version", orcnotes_core::VERSION)
                 .header(TIME_HEADER, orcnotes_core::clock::system_now())
@@ -298,9 +340,9 @@ impl Client {
     /// `POST /v1/cursor`: the last `seq` this machine applied.
     pub fn report_cursor(&self, machine_token: &str, seq: i64) -> Result<(), Failure> {
         let body = format!("{{\"seq\":{seq}}}");
-        self.send::<serde_json::Value>(|agent| {
-            agent
-                .post(self.url.join("/v1/cursor"))
+        self.send::<serde_json::Value>(|client| {
+            client
+                .post("/v1/cursor")
                 .header("authorization", format!("Bearer {machine_token}"))
                 .header("orcnotes-version", orcnotes_core::VERSION)
                 .header(TIME_HEADER, orcnotes_core::clock::system_now())
@@ -308,6 +350,25 @@ impl Client {
                 .send(body.as_str())
         })
         .map(|_| ())
+    }
+
+    /// `POST /v1/replaced`: asks the service to drop the operations of this
+    /// machine's that the full copies in `ask` replace.
+    pub fn drop_replaced(
+        &self,
+        machine_token: &str,
+        ask: &orcnotes_core::sync::full_copy::Ask,
+    ) -> Result<Dropped, Failure> {
+        let body = serde_json::to_string(ask).map_err(|why| Failure::Invalid(why.to_string()))?;
+        self.send(|client| {
+            client
+                .post("/v1/replaced")
+                .header("authorization", format!("Bearer {machine_token}"))
+                .header("orcnotes-version", orcnotes_core::VERSION)
+                .header(TIME_HEADER, orcnotes_core::clock::system_now())
+                .header("content-type", "application/json")
+                .send(body.as_str())
+        })
     }
 
     /// `GET /v1/ops?after=N`: up to 500 operations after the `seq` `after`,
@@ -329,18 +390,15 @@ impl Client {
     /// [`Client::catch_up_at_most`], saying how large the answer was, or that
     /// it was cut off as too large or too slow.
     fn ops_after(&self, machine_token: &str, after: i64, limit: usize) -> Result<Relayed, Cut> {
-        let (caught, bytes) = self.request(|agent| {
-            agent
-                .get(
-                    self.url
-                        .join(&format!("/v1/ops?after={after}&limit={limit}")),
-                )
+        let (caught, arrived) = self.request(|client| {
+            client
+                .get(&format!("/v1/ops?after={after}&limit={limit}"))
                 .header("authorization", format!("Bearer {machine_token}"))
                 .header("orcnotes-version", orcnotes_core::VERSION)
                 .header(TIME_HEADER, orcnotes_core::clock::system_now())
                 .call()
         })?;
-        Ok(Relayed { caught, bytes })
+        Ok(Relayed { caught, arrived })
     }
 
     /// Sends a request, and sends it once more at once when a proxy answers
@@ -350,18 +408,18 @@ impl Client {
     /// left, and isn't sent when too little is left (review of PR #208, M1).
     fn send<T: serde::de::DeserializeOwned>(
         &self,
-        request: impl Fn(&ureq::Agent) -> Result<ureq::http::Response<ureq::Body>, ureq::Error>,
+        request: impl Fn(&Client) -> Result<ureq::http::Response<ureq::Body>, ureq::Error>,
     ) -> Result<T, Failure> {
         Ok(self.request(request)?.0)
     }
 
-    /// [`Client::send`], with how many bytes the answer took.
+    /// [`Client::send`], with how the answer arrived.
     fn request<T: serde::de::DeserializeOwned>(
         &self,
-        request: impl Fn(&ureq::Agent) -> Result<ureq::http::Response<ureq::Body>, ureq::Error>,
-    ) -> Result<(T, usize), Cut> {
+        request: impl Fn(&Client) -> Result<ureq::http::Response<ureq::Body>, ureq::Error>,
+    ) -> Result<(T, Arrived), Cut> {
         let started = std::time::Instant::now();
-        let response = request(&self.agent).map_err(unreachable)?;
+        let response = request(self).map_err(unreachable)?;
         if response.status().as_u16() != 502 {
             return read(response, false);
         }
@@ -369,15 +427,28 @@ impl Client {
         if left < Budget::SMALLEST {
             return read(response, false);
         }
-        let again = agent(Some(left), self.timeouts.connect.min(left), None);
+        let again = Client::new(
+            &self.url,
+            Timeouts {
+                whole: left,
+                connect: self.timeouts.connect.min(left),
+            },
+        );
         read(request(&again).map_err(unreachable)?, true)
     }
 }
 
-/// A page of operations as the service gave it, and how many bytes it took.
+/// A page of operations as the service gave it, and how it arrived.
 struct Relayed {
     caught: CaughtUp,
+    arrived: Arrived,
+}
+
+/// How large an answer was, and how long it took to arrive and be read once it
+/// had begun: without connecting, and without the wait for it to begin.
+struct Arrived {
     bytes: usize,
+    took: Duration,
 }
 
 /// Why an answer wasn't read, saying when asking for less may help.
@@ -404,11 +475,12 @@ impl From<Cut> for Failure {
 }
 
 /// Reads an answer of at most [`ANSWER_BYTES`]: its JSON on success, with
-/// how many bytes it took, or the service's error.
+/// how it arrived, or the service's error.
 fn read<T: serde::de::DeserializeOwned>(
     response: ureq::http::Response<ureq::Body>,
     retried: bool,
-) -> Result<(T, usize), Cut> {
+) -> Result<(T, Arrived), Cut> {
+    let began = std::time::Instant::now();
     let status = response.status().as_u16();
     let text = response
         .into_body()
@@ -423,7 +495,10 @@ fn read<T: serde::de::DeserializeOwned>(
     if (200..300).contains(&status) {
         let bytes = text.len();
         return serde_json::from_str(&text)
-            .map(|answer| (answer, bytes))
+            .map(|answer| {
+                let took = began.elapsed();
+                (answer, Arrived { bytes, took })
+            })
             .map_err(|error| Failure::Invalid(error.to_string()).into());
     }
     Err(Cut::Failed(

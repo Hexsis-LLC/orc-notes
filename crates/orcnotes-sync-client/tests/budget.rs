@@ -3,7 +3,9 @@
 //! it, counts against 1.5 seconds timed from its first network step, with
 //! reading the outbox and recording a failure inside it.
 
-use orcnotes_core::sync::settings::{Connection, Files, Machine, Service, Settings};
+mod support;
+
+use orcnotes_core::sync::settings::Files;
 use orcnotes_sync_client::Budget;
 use orcnotes_sync_client::send::{self, State};
 use std::io::{Read, Write};
@@ -11,6 +13,7 @@ use std::net::TcpListener;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
+use support::{connected_in, read_request, respond};
 
 /// A listener on loopback that takes every connection and never answers,
 /// as a service that hangs does: its address, and how many connections it
@@ -95,33 +98,6 @@ fn hold_the_database(dir: &std::path::Path, how_long: Duration) -> std::thread::
     holder
 }
 
-/// A request as the service reads it: its first line and its body.
-fn read_request(stream: &mut std::net::TcpStream) -> (String, String) {
-    let mut seen = Vec::new();
-    let mut byte = [0u8; 1];
-    while !seen.ends_with(b"\r\n\r\n") {
-        if stream.read(&mut byte).unwrap_or(0) == 0 {
-            break;
-        }
-        seen.push(byte[0]);
-    }
-    let head = String::from_utf8_lossy(&seen).into_owned();
-    let length = head
-        .lines()
-        .find_map(|line| {
-            let (name, value) = line.split_once(':')?;
-            name.eq_ignore_ascii_case("content-length")
-                .then(|| value.trim().parse::<usize>().ok())?
-        })
-        .unwrap_or(0);
-    let mut body = vec![0u8; length];
-    let _ = stream.read_exact(&mut body);
-    (
-        head.lines().next().unwrap_or_default().to_owned(),
-        String::from_utf8_lossy(&body).into_owned(),
-    )
-}
-
 /// The service's answer to a send whose `body` holds operations named
 /// `op-<n>`: each gets the seq `<n>`, the same on every repeat, as the
 /// service gives a repeat the seq it first gave.
@@ -139,16 +115,6 @@ fn accepted(body: &str) -> String {
         })
         .collect();
     serde_json::json!({ "ops": ops }).to_string()
-}
-
-fn respond(stream: &mut std::net::TcpStream, status: &str, body: &str) {
-    let _ = stream.write_all(
-        format!(
-            "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-            body.len()
-        )
-        .as_bytes(),
-    );
 }
 
 /// A listener on loopback that, at its first request, has another process
@@ -211,49 +177,6 @@ fn connected_to(url: &str) -> (tempfile::TempDir, Files) {
     let dir = tempfile::tempdir().unwrap();
     let files = connected_in(dir.path(), url);
     (dir, files)
-}
-
-/// The data folder `dir` connected to `url`, with one operation queued to
-/// send.
-fn connected_in(dir: &std::path::Path, url: &str) -> Files {
-    let files = Files::in_dir(dir);
-    let machine = Machine {
-        id: "0190a0b0-0000-7000-8000-000000000001".to_owned(),
-        name: "mac".to_owned(),
-        slot: 1,
-        version: None,
-    };
-    files
-        .write(&Settings {
-            connection: Some(Connection {
-                service: Service {
-                    url: url.to_owned(),
-                    id: "service".to_owned(),
-                },
-                machine: machine.clone(),
-                machines: vec![machine.clone()],
-                connected_at: "2026-12-12T00:00:00.000Z".to_owned(),
-                removed_at: None,
-                machines_seq: None,
-            }),
-            last_disconnect: None,
-        })
-        .unwrap();
-    files
-        .write_token("a-machine-token-made-for-this-test")
-        .unwrap();
-    let mut store = orcnotes_core::Store::open(dir).unwrap();
-    store
-        .write(|tx| {
-            tx.execute(
-                "INSERT INTO sync_outbox (op, machine, machine_seq, workspace, kind, envelope, recorded_at)
-                 VALUES ('op-1', ?1, 1, NULL, 'machine.add', '{\"op\":\"op-1\"}', '2026-12-12T00:00:00.000Z')",
-                [&machine.id],
-            )?;
-            Ok(())
-        })
-        .unwrap();
-    files
 }
 
 mod given_a_service_that_never_answers {
