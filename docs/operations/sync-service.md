@@ -194,10 +194,10 @@ Point Coolify or Dokploy at the new release tag ([which version](#which-version-
 
 Whether you restore a backup depends on whether the service's database schema changed since. In [Upgrade](#upgrade), check every release after the one you go back to, up to the one you run:
 
-- **Any of them changed the schema**: the service took a backup before it upgraded to the first that did, `orcnotes-sync-<date>T<time>Z-before-v<old version>.db`. [Restore that backup](#restore-a-backup), and deploy the older tag where the steps say to start the service. Going from 0.7.0 back to 0.5.1 needs this, since 0.6.0 changed the schema.
+- **Any of them changed the schema**: the service took a backup before it upgraded to the first that did, `/data/backups/orcnotes-sync-<date>T<time>Z-before-v<old version>.db`, where `<old version>` is the database schema's version, not the release's. 0.5.0 and 0.5.1 wrote it beside the database instead, as `/data/orcnotes-sync.db.backup-v1-<time>`. [Restore that backup](#restore-a-backup), and deploy the older tag where the steps say to start the service. Going from 0.7.0 back to 0.5.1 needs this, since 0.6.0 changed the schema.
 - **None did**, as from 0.7.0 back to 0.6.0: the service took no backup. Redeploy the older tag, and restore nothing: an older backup would bring back tokens you've revoked since.
 
-That backup ages out with the nightly ones: the service deletes it once `ORCNOTES_SYNC_BACKUP_KEEP` newer ones exist, 7 by default. To keep the way back longer, [copy it off the server](#copy-the-backups-off-the-server).
+A backup in `/data/backups/` ages out with the nightly ones: the service deletes it once `ORCNOTES_SYNC_BACKUP_KEEP` newer ones exist, 7 by default. It never deletes the one 0.5.0 or 0.5.1 wrote beside the database. To keep the way back longer, [copy it off the server](#copy-the-backups-off-the-server).
 
 ## When it won't start
 
