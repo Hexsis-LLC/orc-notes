@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
-# A stand-in for PowerShell, for the check's three scripts: one sets the
-# person's PATH, one reads it back as its type and its text, and one says
-# which orcnotes a new terminal finds. The stand-in registry is a file.
+# A stand-in for PowerShell, for the check's four scripts: one says which
+# account this is, a GitHub runner's unless $STAND_IN_ACCOUNT names another,
+# one sets the person's PATH, one reads it back as its type and its text, and
+# one says which orcnotes a new terminal finds. The stand-in registry is a
+# file.
 stored=$STAND_IN_DIR/path
 folder=$LOCALAPPDATA/"Orc Notes"
 case "$*" in
+  *UserName*) printf '%s\r\n' "${STAND_IN_ACCOUNT-runneradmin}" ;;
   *SetValue*) printf '%s\n%s\n' "$TRY_KIND" "$TRY_PATH" >"$stored" ;;
   *DoNotExpandEnvironmentNames*) sed 's/$/\r/' "$stored" ;;
   *Get-Command*)

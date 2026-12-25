@@ -2,9 +2,14 @@
 //! installer, the CLI it installs, its uninstaller, Windows' `reg`, and
 //! PowerShell, and with temporary folders for `%LOCALAPPDATA%` and
 //! `%APPDATA%`:
-//! - it runs nowhere but on a GitHub Actions runner;
+//! - it runs nowhere but on one of GitHub's own Actions runners;
 //! - each thing the installer, an update over it, or the uninstaller can get
 //!   wrong fails it.
+//!
+//! Not on Windows: there Git Bash finds only the first of the two folders of
+//! stand-ins that `check` puts on `PATH`, so the real `pwsh` would run,
+//! which can replace the PATH of the person running the tests.
+#![cfg(not(windows))]
 
 mod support;
 
@@ -174,6 +179,36 @@ mod given_a_github_actions_runner {
             &[("STAND_IN_FAULT", "uninstall-deletes-data")],
         );
         assert_failed(&result, "the uninstall deleted the data");
+    }
+}
+
+/// Such as a test that sets `GITHUB_ACTIONS` there and misses its stand-ins.
+mod given_a_persons_pc_that_says_its_a_runner {
+    use super::*;
+
+    fn act() -> (Sandbox, Run) {
+        let sandbox = Sandbox::new();
+        let result = check(&sandbox, &[("STAND_IN_ACCOUNT", "someone")]);
+        (sandbox, result)
+    }
+
+    #[test]
+    fn then_it_refuses_naming_the_account_and_the_dry_run_to_start_instead() {
+        let (_sandbox, result) = act();
+        assert_failed(&result, "the account here is \"someone\"");
+        assert_failed(&result, "-f dry_run=true");
+    }
+
+    #[test]
+    fn then_it_leaves_path_alone() {
+        let (sandbox, _result) = act();
+        assert!(!sandbox.path().join("path").exists());
+    }
+
+    #[test]
+    fn then_it_runs_no_installer() {
+        let (sandbox, _result) = act();
+        assert_eq!(sandbox.calls(), "");
     }
 }
 
