@@ -4,6 +4,14 @@ status: accepted
 
 # Stream from the sync service with Server-Sent Events and send with HTTPS POST
 
+> Amended on 2026-12-25: a machine may ask the service to drop the changes its newer full copy replaces, and `hello` says whether the service can ([ADR 0017](0017-sync-service-stores-and-relays.md) has the rules).
+>
+> - `POST /v1/replaced` takes `{"copies": [{"workspace": ID, "first": N, "last": N}], "machine": {"first": N, "last": N}}`, where each range is the asking machine's own `machine_seq` numbers of one full copy, in as many parts as it was sent, and `machine` is its machine share. Either may be left out. It answers `{"dropped": N, "service": …}`. A repeat drops nothing more, so asking again is safe. An ask that names neither is refused with 400 `INVALID_REQUEST`, a range that isn't one whole copy with 409 `REPLACED_MISMATCH`, and one that leaves out a copy or a share it needs with 409 `REPLACED_NEEDS_COPY` or `REPLACED_NEEDS_SHARE`.
+> - `hello` gains `drops_replaced: true`. A machine asks only a service that says so. Earlier clients ignore the field.
+> - A machine reads on as before: it asks for what comes after its cursor and needs no number to follow the last, so a dropped operation just isn't there. Because the service may have dropped the operation that added an instruction, for a machine share that comes later, a copy now applies an operation that names a global, harness, or machine instruction it doesn't hold without that instruction, instead of stopping. An operation that names no workspace, such as adding a global instruction, applies without a workspace's own instruction too: its session may have raised or carried one out, and the workspace's newer full copy comes later. An operation of a workspace still stops at that workspace's own instruction it lacks, which no drop explains. A newer full copy keeps when each change it holds first arrived here, and removes the parts of a copy that never finished.
+>
+> No released machine asks yet: that is phase 4 of the `prune-old-work` track.
+
 > Amended on 2026-12-25: a machine catches up in pages, and saves each page in one go.
 >
 > - **The app catches up before it opens the stream.** It asks for the service's `hello`, so it can name the machines whose work arrives, then for `GET /v1/ops?after=` pages of 500, as `sync now` does, and then opens the stream after its cursor. It reports its position once a page. Live, it reports at once for the first five operations of a burst and then at most once a second, so its reports stay well under the service's limit of 20 requests a second and leave the rest for this machine's own writes, which it sends between pages.

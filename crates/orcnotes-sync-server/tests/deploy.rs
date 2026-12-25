@@ -79,4 +79,12 @@ mod given_the_dockerfile {
 
         assert!(unpinned.is_empty(), "{unpinned:?}");
     }
+
+    /// Writing the database afresh needs room for a temporary copy, which
+    /// belongs on the volume the operator watches.
+    #[test]
+    fn then_sqlite_keeps_its_temporary_files_on_the_data_volume() {
+        let sets = |line: &str| line.trim().trim_end_matches(" \\") == "SQLITE_TMPDIR=/data";
+        assert!(DOCKERFILE.lines().any(sets));
+    }
 }

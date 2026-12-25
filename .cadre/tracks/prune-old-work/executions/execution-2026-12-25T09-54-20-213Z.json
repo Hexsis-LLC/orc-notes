@@ -1,0 +1,688 @@
+{
+  "decisionAuthority": {
+    "policyVersion": 1,
+    "policy": "ask",
+    "originExecutionId": "2026-12-25T09-54-20-213Z",
+    "authorizedAt": "2026-12-25T09:54:20.213Z",
+    "authorization": "Default ask policy",
+    "baseline": "0da648cc7b572e834e55d8d79c6e819d1d5cf12604f81ef3b231cf9970752ef4"
+  },
+  "decisions": [],
+  "executionContract": "cohesive-v1",
+  "schemaVersion": 1,
+  "executionId": "2026-12-25T09-54-20-213Z",
+  "trackId": "prune-old-work",
+  "status": "in_progress",
+  "checkpoint": "P1:completed",
+  "requestedMode": "parallel",
+  "effectiveMode": "parallel",
+  "approvalMode": "track",
+  "approvalPolicyVersion": 2,
+  "maxWorkers": 3,
+  "planRevision": 1,
+  "planCommit": "1b50431bb60d6e2f21addd1fb01757495340b521",
+  "planSource": ".cadre/tracks/prune-old-work/plan.md",
+  "graphDigest": "882dddacba1162ebf8a2dd7bf27f2412d30cf88ce7d1e7e18a6335c8a9f0f863",
+  "baseCommit": "847e38ad8d1629954d0b61d77d9bdc2fc04db91a",
+  "startedAt": "2026-12-25T09:54:20.213Z",
+  "completedAt": null,
+  "headCommit": null,
+  "nodes": {
+    "P1": {
+      "id": "P1",
+      "kind": "phase",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "d15bbfb00ab7325ca2673f9e7ae4bdae855431ad",
+      "mergeCommit": "d15bbfb00ab7325ca2673f9e7ae4bdae855431ad",
+      "verification": "T1.1 to T1.3 delivered in 9b199a12, ff7393f3 and a6281645, and verified by T1.4 at this commit, which has main 94571a50 merged.",
+      "approval": "Track approval mode, which verifies each phase without a human pause, started by the orchestrator's message in T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116.",
+      "blocker": null
+    },
+    "T1.1": {
+      "commitGroup": "service-drop",
+      "id": "T1.1",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "9b199a12e431d55f67e4bdcb23e13211aaf56f3b",
+      "mergeCommit": null,
+      "verification": "cargo test -p orcnotes-sync-server: every suite passes, tests/replaced.rs 52 of 52; clippy -D warnings and fmt clean; scripts/check-names.sh exit 0. Measured once in a release build: dropping 15,000 made-up changes in a 34 MB database took 0.18 to 0.19 s, a push and a pull that came 20 ms into it waited and succeeded, and a search of the files' bytes found none of the dropped text.",
+      "approval": "Track approval mode, started by the orchestrator's message in T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The service always keeps `machine.add`, beside `workspace.delete` (an addition to FR-002, agreed by the orchestrator in T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116 on 2026-12-25): the machine share doesn't carry a name-only machine, and another machine's copy stops at the next `--runs-on` naming it. tests/replaced.rs places every kind of operation on one side.",
+          "The service runs VACUUM after a drop that removed something, outside the drop's transaction and before the write-ahead log is truncated (an addition to the design, agreed in the same message): secure_delete alone left dropped text readable in the main database file. A failure is logged and the drop stands.",
+          "A range must also be of the kinds a full copy is sent as (`workspace.snapshot` or `machine.snapshot`, and `operation.part`), by label.",
+          "An erased operation also keeps the place of a workspace's first operation when dropping it would make another machine the workspace's first sender, who alone may rename or delete it."
+        ],
+        "failedApproaches": [
+          "secure_delete with a truncated write-ahead log, as a workspace delete does: a raw search still found dropped text in the main file, where SQLite had moved rows between pages."
+        ],
+        "openQuestions": [
+          "A change to a global instruction or friction policy also counts a write, and may open a checkpoint or acknowledge an instruction, in the session that made it. The machine share doesn't carry that; only the session's workspace copy does. Phase 4 should name the machine share only when every workspace whose sessions made such a change since has a newer full copy too.",
+          "A machine's own database has the same gap in phase 5: secure_delete alone can leave removed text readable. The raw-byte tests in crates/orcnotes-sync-server/tests/replaced.rs (in_the_files) are the way to see it.",
+          "A workspace delete on the service has the same gap; it goes to issue #366."
+        ],
+        "nextAction": "Build T1.2: reading an operation that names an instruction not held, arrival times across a replaced workspace, and leftover parts.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-sync-server/src/store.rs",
+            "sha256": "1b3ef04ba15d904d47fbc78c5cce2a4c27dc0baf9ffd9d39f5d08cd3367116f8"
+          },
+          {
+            "path": "crates/orcnotes-sync-server/src/ops.rs",
+            "sha256": "a92b0585bfb0ec921e988b54cff654d9a21ca5b7bf869bf7f9d2dfb0de07ac04"
+          },
+          {
+            "path": "crates/orcnotes-sync-server/src/api.rs",
+            "sha256": "350ef8f42b1c5388ecb3f37c8d387ef0b9e1c7c7914070d3bf702a918f9286f7"
+          },
+          {
+            "path": "crates/orcnotes-sync-server/tests/replaced.rs",
+            "sha256": "ed5852cef95721dddd21cd5ae46da2f63ab984a48e29b19fe8dd61436e18179c"
+          }
+        ]
+      }
+    },
+    "T1.2": {
+      "commitGroup": "copy-reading",
+      "id": "T1.2",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "ff7393f36825e8e98386c5eed83bab7a58359398",
+      "mergeCommit": null,
+      "verification": "cargo test, one binary at a time: tests/copy_reading.rs 17 of 17; the 70 test binaries of the orcnotes crate that read copies, sync or instructions, and its unit tests, all pass with 0 failures; orcnotes-core's unit tests and snapshot_apply, snapshot_migrate, machine_share, outbox, workspace_delete, schema_14, schema_15, instruction_slots and read_only pass. After the last edit (boxing one enum variant for clippy) copy_reading, copies and late_copy were run again and pass. clippy -D warnings clean for orcnotes and orcnotes-core, the sharing feature still compiles, fmt and scripts/check-names.sh clean.",
+      "approval": "Track approval mode, started by the orchestrator's message in T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "A write that carries out a global instruction still pending when its workspace's full copy was taken applies in the copy without that acknowledgement: the full copy carries no pending global instruction, and the copy used to stop there. The design didn't mention this case.",
+          "A context check's answer that names only instructions the copy doesn't hold, and an edit or removal of one it doesn't hold, apply as nothing; the machine share that comes later holds the instruction's final state.",
+          "A full copy's changes keep the time each first arrived, matched by the change's global ID, or by its owner's global ID and its own time where a history row has none.",
+          "Parts of an operation that never finished go when a newer full copy applies, only while each workspace has one writer: with sharing, another machine's parts may wait there too."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Rows a copy replaces, and leftover parts it deletes, aren't overwritten securely in a copy's own database: phase 5's matter, with the machine's own database."
+        ],
+        "nextAction": "T1.3: prove the drop end to end in crates/orcnotes/tests/replaced.rs and write the ADR 0016 and 0017 notes.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/copies.rs",
+            "sha256": "82ffc61f56c9aa748c1e9bd7807787b95292236f6858aceae866cb89023b5de1"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/snapshot.rs",
+            "sha256": "fd7294e2482e4df529191e66dc3ec2328dff92d9dde6adc02dca5c2627e51caf"
+          },
+          {
+            "path": "crates/orcnotes/tests/copy_reading.rs",
+            "sha256": "6a909d7c55d15d1504ee51a9a9074a1db95bae1267b1e5f123e7a8717a2d8544"
+          },
+          {
+            "path": "crates/orcnotes/tests/support/full_copy.rs",
+            "sha256": "d1307b46b27af0fdf59352fb1ab649d3291fe67264705654848d4690b533fda4"
+          }
+        ]
+      }
+    },
+    "T1.3": {
+      "commitGroup": "drop-proof",
+      "id": "T1.3",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1",
+        "T1.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "a6281645d69c9b7347dcd57ca8994781aca94733",
+      "mergeCommit": null,
+      "verification": "cargo test -p orcnotes --test replaced: 19 of 19 in 28 s. 15,000 changes dropped: a new machine and one that stopped partway end with the writer's work, and the new one receives under 100 operations. With a few changes: one that had read everything, one with its own unsent changes, an ask repeated, an ask with a wrong range, the writer or a reader removed and added again. Four made-up orders of 40 steps each, and 56 more seeds run once, 55 of which ended equal; the other was a counter bug in the test's generator, since corrected, and that seed wasn't run again. clippy, fmt, scripts/check-names.sh and the docs' format check clean; every relative link and anchor in the touched docs resolves.",
+      "approval": "Track approval mode, started by the orchestrator's message in T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The end-to-end tests record the full copy and send the ask themselves (tests/support/full_copy.rs), since no command does until phase 4.",
+          "Filing the issues under Left out was skipped as the orchestrator asked, since #366 holds them; workspace delete's readable-text gap was added there."
+        ],
+        "failedApproaches": [
+          "Making 15,000 changes through the CLI's commands and sending them in pages took nearly two minutes in a debug build; the test repeats one recorded line in one transaction and hands the operations to the service's database, as large_pages.rs does."
+        ],
+        "openQuestions": [
+          "Phase 4 must name the machine share only when every workspace whose sessions changed a global instruction or friction policy since has a newer full copy too, and must name only a share its own version recorded.",
+          "Phase 5: a machine's own database can keep removed text readable under secure_delete alone, as the service's did; crates/orcnotes-sync-server/tests/replaced.rs (in_the_files) shows how to see it.",
+          "Sending a long backlog gets slower the longer the outbox is, since each page counts and scans it all: 14,000 operations took about a minute in a debug build."
+        ],
+        "nextAction": "T1.4: verify phase 1 headless, with real 0.6.0, 0.7.0 and 0.8.0 builds.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/tests/replaced.rs",
+            "sha256": "012b4f2fd5fa9db069f510b7e07bdef40d113493ca1f1caa10be76b05adc0ac5"
+          },
+          {
+            "path": "docs/adr/0016-sync-transport.md",
+            "sha256": "3ab0b6daa37de101f4af83a22e0cd4516cf8627cb13957dd98fc6881ac609b8e"
+          },
+          {
+            "path": "docs/adr/0017-sync-service-stores-and-relays.md",
+            "sha256": "b705b7b315cac03b4e3516b9bce41683ea01a2350deb2401466776c420fd8f6b"
+          }
+        ]
+      }
+    },
+    "T1.4": {
+      "id": "T1.4",
+      "kind": "manual-verification",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1",
+        "T1.2",
+        "T1.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "d15bbfb00ab7325ca2673f9e7ae4bdae855431ad",
+      "mergeCommit": null,
+      "verification": "Headless, by the agent, in temporary folders, with main 94571a50 merged. On the merged code: every orcnotes-sync-server suite; orcnotes' copies_replay, replay, restored_backup, unlinked_moves, update_required, waiting, copy_reading, replaced, copies, late_copy, workspace_delete_round_trip and receive_delete; orcnotes-core's snapshot_apply and machine_share; all pass with 0 failures. clippy -D warnings for the three crates, fmt and scripts/check-names.sh clean. AC-001 holds in tests/replaced.rs. AC-002's service half, run once before the merge with the CLIs of the 0.6.0, 0.7.0 and 0.8.0 GitHub releases against this branch's service: three machines of each version, one partway, one up to date and one new, got the same results with and without a drop of 22 operations; 0.7.0 and 0.8.0 ended with the writer's work, and 0.6.0 stops at the newer schema either way. Not covered here: AC-002's client half (phase 4), the old desktop apps' live stream, and a side by side run against the service as it was before this change.",
+      "approval": "Track approval mode, which verifies each phase without a human pause, started by the orchestrator's message in T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116.",
+      "blocker": null
+    },
+    "P2": {
+      "id": "P2",
+      "kind": "phase",
+      "phaseId": "P2",
+      "dependencies": [],
+      "status": "running",
+      "workerId": "lane-b",
+      "workerHistory": [
+        "lane-b"
+      ],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T2.1": {
+      "commitGroup": "delete-many",
+      "id": "T2.1",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T2.2": {
+      "commitGroup": "finished-hold",
+      "id": "T2.2",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "T2.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T2.3": {
+      "id": "T2.3",
+      "kind": "manual-verification",
+      "phaseId": "P2",
+      "dependencies": [
+        "T2.1",
+        "T2.2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P3": {
+      "id": "P3",
+      "kind": "phase",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.1": {
+      "commitGroup": "stale-default",
+      "id": "T3.1",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.2": {
+      "commitGroup": "delete-user-said",
+      "id": "T3.2",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.3": {
+      "id": "T3.3",
+      "kind": "manual-verification",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.1",
+        "T3.2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P4": {
+      "id": "P4",
+      "kind": "phase",
+      "phaseId": "P4",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T4.1": {
+      "commitGroup": "copy-core",
+      "id": "T4.1",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T4.2": {
+      "commitGroup": "copy-send",
+      "id": "T4.2",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P1",
+        "T4.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T4.3": {
+      "commitGroup": "copy-proof",
+      "id": "T4.3",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P1",
+        "T4.2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T4.4": {
+      "id": "T4.4",
+      "kind": "manual-verification",
+      "phaseId": "P4",
+      "dependencies": [
+        "P1",
+        "T4.1",
+        "T4.2",
+        "T4.3"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P5": {
+      "id": "P5",
+      "kind": "phase",
+      "phaseId": "P5",
+      "dependencies": [
+        "P3",
+        "P4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T5.1": {
+      "commitGroup": "remove-core",
+      "id": "T5.1",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P3",
+        "P4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T5.2": {
+      "commitGroup": "remove-log",
+      "id": "T5.2",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P3",
+        "P4",
+        "T5.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T5.3": {
+      "commitGroup": "remove-everywhere",
+      "id": "T5.3",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P3",
+        "P4",
+        "T5.1",
+        "T5.2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T5.4": {
+      "commitGroup": "remove-proof",
+      "id": "T5.4",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P3",
+        "P4",
+        "T5.3"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T5.5": {
+      "id": "T5.5",
+      "kind": "manual-verification",
+      "phaseId": "P5",
+      "dependencies": [
+        "P3",
+        "P4",
+        "T5.1",
+        "T5.2",
+        "T5.3",
+        "T5.4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P6": {
+      "id": "P6",
+      "kind": "phase",
+      "phaseId": "P6",
+      "dependencies": [],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T6.1": {
+      "commitGroup": "backups",
+      "id": "T6.1",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T6.2": {
+      "id": "T6.2",
+      "kind": "manual-verification",
+      "phaseId": "P6",
+      "dependencies": [
+        "T6.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P7": {
+      "id": "P7",
+      "kind": "phase",
+      "phaseId": "P7",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T7.1": {
+      "id": "T7.1",
+      "kind": "manual-verification",
+      "phaseId": "P7",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    }
+  }
+}
