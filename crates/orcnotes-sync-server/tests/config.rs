@@ -325,6 +325,8 @@ mod given_a_running_service {
             Command::new(env!("CARGO_BIN_EXE_orcnotes-sync"))
                 .arg("healthcheck")
                 .env_clear()
+                // Windows opens no socket for a program without it.
+                .envs(std::env::var_os("SystemRoot").map(|root| ("SystemRoot", root)))
                 .env("ORCNOTES_SYNC_PORT", port)
                 .env("ORCNOTES_SYNC_BIND", "127.0.0.1")
                 .status()
@@ -358,6 +360,8 @@ mod given_nothing_listening {
         let status = Command::new(env!("CARGO_BIN_EXE_orcnotes-sync"))
             .arg("healthcheck")
             .env_clear()
+            // Windows opens no socket for a program without it.
+            .envs(std::env::var_os("SystemRoot").map(|root| ("SystemRoot", root)))
             .env("ORCNOTES_SYNC_PORT", port.to_string())
             .status()
             .expect("the binary runs");

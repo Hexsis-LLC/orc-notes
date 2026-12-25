@@ -5,6 +5,10 @@
 //! owner's files, never from a key left in the shell; only the signer gets
 //! them, and nothing prints them. Stand-ins for `cargo` and `pnpm` sign and
 //! verify.
+//!
+//! Not on Windows: the release workflow runs the script on Ubuntu, and a person
+//! on a Mac or on Linux.
+#![cfg(not(windows))]
 
 mod support;
 

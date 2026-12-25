@@ -3,6 +3,10 @@
 //! release workflow's dry run passes it, so a build that a release would
 //! refuse to attach fails there, before an owner approves one. A stand-in
 //! `gh` answers; nothing reaches GitHub.
+//!
+//! Not on Windows: the release workflow runs the script on Ubuntu, and a person
+//! on a Mac or on Linux.
+#![cfg(not(windows))]
 
 mod support;
 

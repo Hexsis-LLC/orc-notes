@@ -702,6 +702,8 @@ Changed on 2026-12-04: running `task check` on a Mac before each push is no long
 
 Changed on 2026-12-25: "Releases still don't use CI" no longer holds. A second workflow, `.github/workflows/release.yml`, builds each release, and unlike this one it has secrets, in one job an owner approves. `check.yml` itself still has none and builds nothing people install ([decision](#build-each-release-in-github-actions-approved-by-an-owner)).
 
+Changed on 2026-12-25: "The check runs on Linux only" no longer holds. It also runs the core's, the CLI's, and the sync client's Rust tests on Windows, on GitHub's `windows-2025` runners, and `task check` needs them ([issue #352](https://github.com/Hexsis-LLC/orc-notes/issues/352)). That replaces "a CI job that runs the tests on Windows" under Left for later in [Release Orc Notes for Windows](#release-orc-notes-for-windows-alongside-macos-and-linux).
+
 ## Make the desktop app responsive down to phone width
 
 Accepted on 2026-12-01. An agent testing 0.3.1 on the owner's Omarchy laptop found the app's views overlapping and clipping at every width below full screen, and the owner had seen the poor responsiveness too. Asked for a minimum window width and a narrow layout for the home view, the owner said, relayed by the orchestrator: "Can't we just do some responsive design and let it go down to a mobile width?" and "Just build a responsive layout."
@@ -898,6 +900,8 @@ So:
 `task check` still runs every check locally when someone wants a full run. CI checks Linux only, so code that builds only on macOS is checked before merge by the affected tests run on a Mac. This narrows [Run task check in CI on every pull request](#run-task-check-in-ci-on-every-pull-request), which kept a full `task check` on a Mac before every push.
 
 Changed on 2026-12-25: CI builds and tests nothing on Windows, so an agent on a Windows machine builds and tests a change to the Windows code before it merges ([decision](#release-orc-notes-for-windows-alongside-macos-and-linux)).
+
+Changed on 2026-12-25: CI also runs the core's, the CLI's, and the sync client's Rust tests on Windows, and `task check` needs them. An agent on a Windows machine still builds and tests a Windows change those jobs don't cover before it merges, such as one to the desktop app, the installer and its `hooks.nsh`, or the release scripts.
 
 ## Let agents rename a workspace
 

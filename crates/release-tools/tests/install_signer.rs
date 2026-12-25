@@ -2,6 +2,10 @@
 //! workflow's signing job, only when each package is the one
 //! apps/desktop/pnpm-lock.yaml pins. A folder stands in for the npm registry;
 //! nothing reaches the network.
+//!
+//! Not on Windows: the release workflow runs the script on Ubuntu, and a person
+//! on a Mac or on Linux.
+#![cfg(not(windows))]
 
 mod support;
 

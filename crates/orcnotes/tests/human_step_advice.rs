@@ -242,7 +242,8 @@ mod given_e1_done_with_a_transition_from_done_to_needs_human {
 fn run_command(env: &Env, command: &str) -> Run {
     let note = env.outside().join("note.md");
     std::fs::write(&note, noted("Approve it.")).unwrap();
-    let command = command.replace("<path>", note.to_str().unwrap());
+    // Quoted, as a shell takes the backslashes out of a bare Windows path.
+    let command = command.replace("<path>", &format!("'{}'", note.display()));
     let words = shell_words(&command);
     let args: Vec<&str> = words.iter().skip(1).map(String::as_str).collect();
     env.run(&args)

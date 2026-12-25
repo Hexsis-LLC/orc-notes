@@ -5,6 +5,10 @@
 //! release, never replaces or deletes a file, and checks each upload byte
 //! for byte (release-arch-linux FR-014, NFR-005, AC-011; release-deb-rpm
 //! FR-009, AC-008). A stand-in `gh` answers; nothing reaches GitHub.
+//!
+//! Not on Windows: the release workflow runs the script on Ubuntu, and a person
+//! on a Mac or on Linux.
+#![cfg(not(windows))]
 
 mod support;
 

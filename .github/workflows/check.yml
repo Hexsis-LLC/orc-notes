@@ -1,18 +1,22 @@
-# Runs `task check` on every pull request and on each push to main, on
-# GitHub's hosted Ubuntu 24.04 runners: this repository is public, and the
-# owner's self-hosted runners take only private repositories, so a fork's
-# pull request never reaches the owner's machines. It's the full check: agents
-# run only the affected checks before a push, and a pull request merges only
-# when this is green at its head. It checks Linux only. It builds nothing
-# people install: release.yml builds releases (docs/operations/release.md).
+# Runs `task check`, and the core's, the CLI's, and the sync client's Rust
+# tests on Windows, on every pull request and on each push to main, on GitHub's
+# hosted Ubuntu 24.04 and Windows Server 2025 runners: this repository is
+# public, and the owner's self-hosted runners take only private repositories,
+# so a fork's pull request never reaches the owner's machines. It's the full
+# check: agents run only the affected checks before a push, and a pull request
+# merges only when this is green at its head. It checks nothing on macOS, and
+# on Windows only those tests. It builds nothing people install: release.yml
+# builds releases (docs/operations/release.md).
 #
-# `task check` runs four Taskfile tasks, and each job below runs one or two of
-# them, so CI and a local `task check` run the same commands:
+# `task check` runs four Taskfile tasks, and each of the first three jobs below
+# runs one or two of them, so CI and a local `task check` run the same commands:
 #
 # - check:app, the front end's checks, tests, and build;
 # - check:lint and check:desktop, which both build the desktop app's crate;
 # - check:rust, the Rust tests of every other crate, in four shares that run
 #   side by side;
+# - Windows, scripts/test-windows.sh, in five shares: `task check` doesn't run
+#   on Windows;
 # - task check, which passes only when every other job passed. "CI's task
 #   check is green" means this job is green.
 #
@@ -190,9 +194,82 @@ jobs:
           path: target
           key: ${{ steps.target.outputs.cache-primary-key }}
 
+  windows:
+    name: Windows (${{ matrix.share }}/${{ strategy.job-total }})
+    runs-on: windows-2025
+    timeout-minutes: 45
+    strategy:
+      # Every share runs to the end, so one run reports every failing test.
+      fail-fast: false
+      matrix:
+        # The shares of the tests, each a job of its own.
+        # scripts/test-windows.sh splits them, so adding a share here is all it
+        # takes.
+        share: [1, 2, 3, 4, 5]
+    defaults:
+      run:
+        # Git Bash.
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # asdf doesn't run on Windows, so the runner's own rustup installs the
+      # Rust .tool-versions pins. Temporary files go to the drive the checkout
+      # is on, where the tests, which write many small files, run faster.
+      - name: Install the pinned Rust
+        run: |
+          rustup toolchain install "$(awk '$1 == "rust" { print $2 }' .tool-versions)" --profile minimal --no-self-update
+          echo "TMP=$RUNNER_TEMP" >>"$GITHUB_ENV"
+          echo "TEMP=$RUNNER_TEMP" >>"$GITHUB_ENV"
+
+      - name: Cache Cargo's downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: cargo-home-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-home-${{ runner.os }}-
+
+      # The dependencies of the crates it tests, built for their tests. Every
+      # share builds the same, so they share one cache, and only the first
+      # share saves it.
+      - name: Restore Cargo's build
+        id: target
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target
+          key: cargo-target-tests-${{ runner.os }}-${{ runner.arch }}-debug-${{ env.CARGO_PROFILE_DEV_DEBUG }}-${{ hashFiles('.tool-versions', 'rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-target-tests-${{ runner.os }}-${{ runner.arch }}-debug-${{ env.CARGO_PROFILE_DEV_DEBUG }}-${{ hashFiles('.tool-versions', 'rust-toolchain.toml') }}-
+
+      - name: scripts/test-windows.sh ${{ matrix.share }}/${{ strategy.job-total }}
+        run: scripts/test-windows.sh ${{ matrix.share }}/${{ strategy.job-total }}
+
+      # These could open a person's real database if the CLI's refusal broke,
+      # so they're ignored everywhere but here, on a machine that's thrown away.
+      # The same crates as the shares, so nothing is built twice.
+      - name: The tests that run only on GitHub's runners
+        if: matrix.share == 2
+        run: scripts/test-windows.sh -p orcnotes-core -p orcnotes -p orcnotes-sync-client --test not_installed_windows -- --ignored
+
+      # Keeps only the dependencies, which a later run can reuse.
+      - name: Remove the workspace's crates from Cargo's build
+        if: matrix.share == 1 && steps.target.outputs.cache-hit != 'true'
+        run: ./scripts/trim-cargo-target.sh
+
+      - name: Save Cargo's build
+        if: matrix.share == 1 && steps.target.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target
+          key: ${{ steps.target.outputs.cache-primary-key }}
+
   check:
     name: task check
-    needs: [app, lint-desktop, rust]
+    needs: [app, lint-desktop, rust, windows]
     # Runs even when a job it needs failed or was cancelled, so this job
     # fails then, and never reads as skipped.
     if: always()
@@ -204,9 +281,10 @@ jobs:
           APP: ${{ needs.app.result }}
           LINT_DESKTOP: ${{ needs.lint-desktop.result }}
           RUST: ${{ needs.rust.result }}
+          WINDOWS: ${{ needs.windows.result }}
         run: |
           failed=0
-          for job in "check:app=$APP" "check:lint and check:desktop=$LINT_DESKTOP" "check:rust=$RUST"; do
+          for job in "check:app=$APP" "check:lint and check:desktop=$LINT_DESKTOP" "check:rust=$RUST" "Windows=$WINDOWS"; do
             echo "${job%=*}: ${job##*=}"
             [ "${job##*=}" = success ] || failed=1
           done
