@@ -5,10 +5,10 @@
 //! five machines, wherever a page ends and wherever the process is killed.
 
 use super::{ok, work};
-use crate::support::Env;
-use crate::support::linked::{SAID, connect, link, working};
+use crate::support::linked::{SAID, connect, go_offline, go_online, link, working};
 use crate::support::sync_service::SyncService;
 use crate::support::terminal::{Stdout, run_at_terminal};
+use crate::support::{Env, full_copy};
 use orcnotes::copies::{self, ENDED_IN_A_TEST, Page};
 use orcnotes_core::sync::settings::Files;
 use serde_json::Value;
@@ -40,7 +40,9 @@ fn id_of(env: &Env) -> String {
 
 /// `box` has a workspace of its own. Then `mac` does a day of work with
 /// every kind of write, `pc` links its workspace to the mac's and adopts an
-/// entry from it, each of them reads the other's global instructions,
+/// entry from it, each of them reads the other's global instructions, the
+/// mac does what no machine but it would be let do and goes on after a full
+/// copy of its work,
 /// `spare` sends an instruction in parts and deletes the workspace it shared,
 /// `gone` deletes one before `box` can hold it, and `omarchy` sends a line
 /// no copy can apply, with work before and after it.
@@ -108,6 +110,8 @@ fn record() -> History {
         ],
     );
     mac.ok(&["sync", "now"]);
+    what_only_the_mac_may_do(&mac, &pc);
+    what_a_full_copy_left_pending(&mac);
 
     let spare = working(&service, "spare", None);
     let long = "A long rule. ".repeat(600 * 1024 / 13);
@@ -127,7 +131,11 @@ fn record() -> History {
     spare.ok(&["sync", "now"]);
 
     let omarchy = Env::with_session();
-    global_instruction(&omarchy, "Omarchy's rule.");
+    let rule = global_instruction(&omarchy, "Omarchy's rule.");
+    omarchy.ack_pending("s1");
+    // In its full copy, which can't carry the rule (#376).
+    let retro = ["retro", "record", "--summary", "It held."];
+    omarchy.write(&[&retro[..], &["--instruction", &rule]].concat());
     connect(&omarchy, &service, "omarchy");
     the_rest_of_the_kinds(&omarchy);
     for line in ["Before.", "Broken.", "After."] {
@@ -162,6 +170,83 @@ fn record() -> History {
         receiver_id,
         relayed,
     }
+}
+
+/// What the mac's own checks accept, and the same checks would refuse on any
+/// other machine, or later: a copy takes each as the mac did it (ADR 0019).
+/// Whatever asks about the machine it runs on belongs here.
+fn what_only_the_mac_may_do(mac: &Env, pc: &Env) {
+    let after = |args: &[&str]| ok(mac, &[&["--session", "after"], args].concat());
+    let add = |env: &Env, scope: &[&str]| {
+        let add = ["--session", "after", "instructions", "add", "Say where."];
+        let added = ok(env, &[&add[..], &["--cadence", "start"], scope].concat());
+        let id = added["data"]["instruction"]["id"].as_str().unwrap();
+        id.to_owned()
+    };
+    let act_on = |id: &str| {
+        after(&["session", "check", "--missing", id]);
+        mac.ack_pending("after");
+        let retro = ["retro", "record", "--summary", "It held."];
+        after(&[&retro[..], &["--instruction", id]].concat());
+    };
+    after(&["checkpoint", "settle", "c1.1", "--outcome", "none"]);
+    act_on(&add(mac, &["--layer", "machine", "--machine", "mac"]));
+    let claude = ["--layer", "harness", "--harness", "claude-code"];
+    act_on(&add(mac, &[&claude[..], &["--machine", "mac"]].concat()));
+
+    // The pc removes its instruction before the mac has heard.
+    let theirs = add(pc, &["--layer", "global"]);
+    pc.ok(&["sync", "now"]);
+    mac.ok(&["sync", "now"]);
+    go_offline(mac);
+    let why = ["--reason", "Old."];
+    let remove = ["--session", "after", "instructions", "remove", &theirs];
+    ok(pc, &[&remove[..], &why].concat());
+    pc.ok(&["sync", "now"]);
+    act_on(&theirs);
+    go_online(mac);
+
+    // In a copy, each workspace is another machine's.
+    let folder = mac.root.path().join("second");
+    std::fs::create_dir_all(folder.join(".git")).unwrap();
+    let made = mac.run_with(&folder, &["init", "--from", "repo"], &[]);
+    assert_eq!(made.code, 0, "{made:?}");
+    mac.ok(&["sync", "now"]);
+}
+
+/// A full copy carries no pending instruction but the workspace's own, so
+/// the copy skips the acknowledgement of each other one that a later write
+/// names (#316). Whatever records an ID for a row that a copy may skip
+/// belongs here.
+fn what_a_full_copy_left_pending(mac: &Env) {
+    let start = |name: &str| {
+        ok(mac, &["session", "start", name, "--harness", "claude-code"]);
+    };
+    let pending = |name: &str| -> Vec<String> {
+        let listed = mac.json(&["--session", name, "instructions", "pending"]);
+        let listed = listed["data"]["pending_instructions"].as_array().unwrap();
+        let ids = listed.iter().map(|it| it["id"].as_str().unwrap());
+        ids.map(str::to_owned).collect()
+    };
+    for name in ["carries", "acknowledges"] {
+        start(name);
+    }
+    // The global one, the one for claude-code and the one for the mac, from
+    // [`what_only_the_mac_may_do`] and before, and the workspace's own.
+    let ids = pending("carries");
+    let left_out = ids.iter().filter(|id| id.ends_with('0')).count();
+    assert!(left_out >= 3 && left_out < ids.len(), "{ids:?}");
+    full_copy::record(mac);
+
+    let line = ["log", "add", "Under them.", "--no-promise"];
+    let carried = ids.iter().flat_map(|id| ["--for", id.as_str()]);
+    let line = ["--session", "carries"].into_iter().chain(line);
+    ok(mac, &line.chain(carried).collect::<Vec<_>>());
+    let ids = pending("acknowledges");
+    let ack = ["--session", "acknowledges", "instructions", "ack"];
+    let ids = ids.iter().map(String::as_str);
+    ok(mac, &ack.into_iter().chain(ids).collect::<Vec<_>>());
+    mac.ok(&["sync", "now"]);
 }
 
 /// The writes [`work`] leaves out.

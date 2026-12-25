@@ -2062,8 +2062,6 @@ fn without_unheld_instructions(store: &Store, envelope: &Envelope) -> Result<Nam
         )?)
     };
     const HELD: &str = "SELECT 1 FROM instructions WHERE gid = :gid AND :session IS :session";
-    const STANDING: &str = "SELECT 1 FROM instructions
-          WHERE gid = :gid AND removed_at IS NULL AND :session IS :session";
     const PENDING: &str = "SELECT 1 FROM pending_instructions p
            JOIN sessions s ON s.id = p.session_id
            JOIN instructions i ON i.id = p.instruction_id
@@ -2105,7 +2103,7 @@ fn without_unheld_instructions(store: &Store, envelope: &Envelope) -> Result<Nam
     let acknowledges = envelope.operation.kind() == "instructions.ack";
     let lists = [
         ("carry_out", PENDING, true),
-        ("missing", STANDING, false),
+        ("missing", HELD, false),
         if acknowledges {
             ("instructions", PENDING, true)
         } else {

@@ -821,7 +821,9 @@ pub struct NewLinks {
 /// Records a retro of the acting session covering the window [`report`]
 /// reads now, with its summary and links (FR-053): each instruction must
 /// apply to the session, each entry belong to it, and each issue be an
-/// `https://` URL; nothing may be named twice.
+/// `https://` URL; nothing may be named twice. Whether an instruction applies
+/// is for the writing machine to say, so a copy links the ones it holds,
+/// removed or not (#374).
 pub fn record(
     conn: &Connection,
     workspace: &Workspace,
@@ -869,18 +871,23 @@ pub fn record(
     let applicable = crate::instruction::applicable(conn, Some(workspace), Some(&acting.harness))?;
     let mut instruction_rows = Vec::new();
     for id in &links.instructions {
-        let found = crate::instruction::get(conn, id, Some(workspace))?;
-        if !applicable
-            .iter()
-            .any(|instruction| instruction.row_id == found.row_id)
-        {
-            return Err(Error::new(
+        crate::sync::scope::judged_by_its_writer(|| {
+            let found = crate::instruction::get(conn, id, Some(workspace))?;
+            if applicable
+                .iter()
+                .any(|instruction| instruction.row_id == found.row_id)
+            {
+                return Ok(());
+            }
+            Err(Error::new(
                 ErrorCode::InstructionNotFound,
                 format!("{id} doesn't apply to the session '{}'", acting.name),
             )
-            .with_details(json!({"instruction": id})));
-        }
-        instruction_rows.push(found.row_id);
+            .with_details(json!({"instruction": id})))
+        })?;
+        let number = crate::instruction::parse_id(id)?;
+        let named = crate::instruction::get_even_removed(conn, number, Some(workspace))?;
+        instruction_rows.push(named.row_id);
     }
     let mut entry_rows = Vec::new();
     for id in &links.entries {

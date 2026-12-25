@@ -6,6 +6,8 @@
 
 mod support;
 
+use orcnotes_core::instruction::{self, Cadence, Layer};
+use orcnotes_core::retro::{self, NewLinks};
 use orcnotes_core::sync::operation::{SnapshotTable, WorkspaceSnapshot};
 use orcnotes_core::sync::snapshot;
 use orcnotes_core::workspace::InitSource;
@@ -422,5 +424,94 @@ mod given_a_workspace_received_from_another_machine {
         let refused = test.write_err(|tx| snapshot::remove_received(tx, &own));
 
         assert_eq!(refused.code.as_str(), "STORAGE");
+    }
+}
+
+/// A workspace's full copy carries only the workspace's own instructions, so
+/// a retro's link to a global one would name nothing there (#376).
+mod given_a_retro_that_names_a_global_instruction {
+    use super::*;
+
+    /// The full copy of `theirs`, whose retro names an instruction of the
+    /// workspace, then a global one, then an issue and the entry e1.
+    fn taken() -> WorkspaceSnapshot {
+        let mut other = TestWorkspace::with_source(InitSource::Baseline);
+        other.write(|tx| Ok(tx.execute_batch("UPDATE workspaces SET name = 'theirs'")?));
+        let session = start_session(&mut other, "s1");
+        add_entry(&mut other, &session, "Theirs", "work", "todo");
+        let workspace = other.workspace.clone();
+        let (own, global) = other.write(|tx| {
+            let add = |layer, workspace| {
+                instruction::add(tx, layer, None, workspace, Cadence::Start, "Say why.", None)
+            };
+            Ok((
+                add(Layer::Workspace, Some(&workspace))?,
+                add(Layer::Global, None)?,
+            ))
+        });
+        let links = NewLinks {
+            instructions: vec![own.id, global.id],
+            issues: vec!["https://github.com/o/r/issues/1".to_owned()],
+            entries: vec!["e1".to_owned()],
+        };
+        other.write(|tx| retro::record(tx, &workspace, &session, "It held.", &links));
+        other.read(|tx| snapshot::take(tx, workspace.id))
+    }
+
+    /// The same copy as 0.4.0 to 0.9.0 send it, with the link naming nothing.
+    fn sent_before() -> WorkspaceSnapshot {
+        let mut snapshot = taken();
+        let links = table(&mut snapshot, "retro_links");
+        let (kind, instruction) = (column(links, "kind"), column(links, "instruction_id"));
+        let own = links.rows.iter().find(|row| row[kind] == "instruction");
+        let mut broken = own.unwrap().clone();
+        broken[instruction] = Value::Null;
+        broken[column(links, "id")] = Value::from(1000);
+        links.rows.push(broken);
+        snapshot
+    }
+
+    /// The kinds of the links of the one retro this machine has once it
+    /// takes `snapshot` in, in order.
+    fn links_once_received(mut snapshot: WorkspaceSnapshot) -> Vec<String> {
+        let mut test = this_machine();
+        snapshot::migrate(&mut snapshot, orcnotes_core::schema::SCHEMA_VERSION).unwrap();
+        test.write(|tx| snapshot::apply(tx, &snapshot));
+        test.read(|tx| {
+            let mut stmt = tx.prepare("SELECT kind FROM retro_links ORDER BY id")?;
+            let kinds = stmt.query_map([], |row| row.get(0))?;
+            Ok(kinds.collect::<rusqlite::Result<_>>()?)
+        })
+    }
+
+    #[test]
+    fn when_its_workspace_is_copied_then_the_copy_leaves_out_only_the_link_to_it() {
+        assert_eq!(
+            links_once_received(taken()),
+            ["instruction", "issue", "entry"]
+        );
+    }
+
+    #[test]
+    fn when_a_copy_an_earlier_version_sent_is_applied_then_only_the_link_to_it_is_left_out() {
+        assert_eq!(
+            links_once_received(sent_before()),
+            ["instruction", "issue", "entry"]
+        );
+    }
+
+    /// Nothing a release sends has one, so it's a fault, which stops a copy.
+    #[test]
+    fn when_a_copy_has_an_issue_link_without_its_url_then_it_is_refused() {
+        let mut snapshot = taken();
+        let links = table(&mut snapshot, "retro_links");
+        let (kind, url) = (column(links, "kind"), column(links, "url"));
+        let issue = links.rows.iter_mut().find(|row| row[kind] == "issue");
+        issue.unwrap()[url] = Value::Null;
+        snapshot::migrate(&mut snapshot, orcnotes_core::schema::SCHEMA_VERSION).unwrap();
+
+        let message = refusal(&mut this_machine(), &snapshot);
+
+        assert!(message.contains("CHECK constraint failed"), "{message}");
     }
 }

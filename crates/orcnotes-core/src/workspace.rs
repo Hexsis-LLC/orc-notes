@@ -859,8 +859,13 @@ pub fn find_by_name(conn: &Connection, name: &str) -> Result<Workspace> {
 /// from it names a source the other machines' copies of this one don't
 /// hold, and deleting it couldn't find the copy, since only this machine's
 /// outbox says what it copied (workspace-delete FR-010, review of #184).
-/// A name no workspace here has is left for `init` to refuse.
+/// A name no workspace here has is left for `init` to refuse. In a copy each
+/// workspace is another machine's, so only the writer judges this (#372).
 pub fn refuse_received_source(conn: &Connection, name: &str) -> Result<()> {
+    crate::sync::scope::judged_by_its_writer(|| refuse_received(conn, name))
+}
+
+fn refuse_received(conn: &Connection, name: &str) -> Result<()> {
     let received: Option<i64> = conn
         .query_row(
             "SELECT id FROM workspaces WHERE name = ?1 AND received_at IS NOT NULL",

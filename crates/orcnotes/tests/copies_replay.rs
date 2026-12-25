@@ -12,6 +12,7 @@ use orcnotes_core::sync::operation::Envelope;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use support::Env;
+use support::linked::{go_offline, go_online};
 use support::sync_service::SyncService;
 
 /// The mac's entry e1, which others wait on.
@@ -812,6 +813,207 @@ fn given_the_boxs_copy_of_the_pc_to_rebuild_when_the_mac_writes_then_its_copy_of
     assert_eq!(lines[0]["text"], "Before the box rebuilds.");
 }
 
+/// The mac refuses to copy from a workspace another machine sent it, and in
+/// the box's copy of the mac every workspace is one (#372).
+mod given_the_mac_made_a_workspace_from_another {
+    use super::*;
+
+    fn act() -> Machines {
+        let machines = Machines::synced();
+        let folder = machines.mac.root.path().join("second");
+        std::fs::create_dir_all(folder.join(".git")).unwrap();
+        let init = ["init", "--from", "repo"];
+        let run = machines.mac.run_with(&folder, &init, &[]);
+        assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+        machines.write(&["log", "add", "After the second."]);
+        machines.sync();
+        machines
+    }
+
+    #[test]
+    fn when_the_box_syncs_then_its_copy_holds_both() {
+        assert_eq!(
+            act().texts("SELECT name FROM workspaces ORDER BY id"),
+            ["repo", "second"]
+        );
+    }
+
+    #[test]
+    fn when_the_box_syncs_then_its_copy_holds_what_the_mac_wrote_after() {
+        let lines = act().on_the_box(&["log"])["log_lines"].clone();
+        assert_eq!(lines[0]["text"], "After the second.");
+    }
+}
+
+/// An instruction for the mac alone applies in the mac's sessions and in none
+/// of the box's (#374), under a harness of the mac or under them all.
+mod given_the_mac_acted_on_an_instruction_only_it_follows {
+    use super::*;
+
+    const ON_THE_MAC: [&str; 4] = ["--layer", "machine", "--machine", "mac"];
+    const ITS_CLAUDE: [&str; 6] = [
+        "--layer",
+        "harness",
+        "--harness",
+        "claude-code",
+        "--machine",
+        "mac",
+    ];
+
+    /// The mac names the instruction as `name_it` does, writes on, and the
+    /// box receives both. Returns the instruction's ID too.
+    fn act(scope: &[&str], name_it: fn(&Machines, &str)) -> (Machines, String) {
+        let machines = Machines::synced();
+        let add = ["instructions", "add", "Say where.", "--cadence", "start"];
+        let added = machines.write(&[&add[..], scope].concat());
+        let id = added["instruction"]["id"].as_str().unwrap().to_owned();
+        name_it(&machines, &id);
+        machines.write(&["log", "add", "After it."]);
+        machines.sync();
+        (machines, id)
+    }
+
+    fn assert_it_goes_on((machines, _): &(Machines, String)) {
+        let lines = machines.on_the_box(&["log"])["log_lines"].clone();
+        assert_eq!(lines[0]["text"], "After it.");
+    }
+
+    #[test]
+    fn when_a_session_check_lacked_it_then_the_boxs_copy_holds_what_the_mac_wrote_after() {
+        assert_it_goes_on(&act(&ON_THE_MAC, Machines::lacks));
+    }
+
+    #[test]
+    fn when_a_session_check_lacked_it_then_the_boxs_copy_holds_the_answer() {
+        let (machines, id) = act(&ON_THE_MAC, Machines::lacks);
+        assert_eq!(machines.lacked_on_the_box(), [json!([id]).to_string()]);
+    }
+
+    #[test]
+    fn when_a_session_check_lacked_its_claudes_then_the_boxs_copy_holds_what_the_mac_wrote_after() {
+        assert_it_goes_on(&act(&ITS_CLAUDE, Machines::lacks));
+    }
+
+    #[test]
+    fn when_a_retro_named_it_then_the_boxs_copy_holds_what_the_mac_wrote_after() {
+        assert_it_goes_on(&act(&ON_THE_MAC, Machines::learns_from));
+    }
+
+    #[test]
+    fn when_a_retro_named_it_then_the_boxs_copy_shows_it_in_the_retro() {
+        let (machines, id) = act(&ON_THE_MAC, Machines::learns_from);
+        assert_eq!(machines.learned_from_on_the_box(), json!([id]));
+    }
+
+    #[test]
+    fn when_a_retro_named_its_claudes_then_the_boxs_copy_holds_what_the_mac_wrote_after() {
+        assert_it_goes_on(&act(&ITS_CLAUDE, Machines::learns_from));
+    }
+}
+
+/// The pc removed its instruction before the mac's last word on it reached
+/// the service, and the mac, which hadn't heard, acted on it all the same.
+mod given_the_mac_acted_on_an_instruction_the_pc_had_removed {
+    use super::*;
+
+    fn act(name_it: fn(&Machines, &str)) -> (Machines, String) {
+        let machines = Machines::synced();
+        let (_, token) = machines.service.add_machine("pc");
+        let pc = Env::with_session();
+        connect(&pc, &machines.service, &token);
+        let added = pc.write(&[
+            "instructions",
+            "add",
+            "Say why.",
+            "--layer",
+            "global",
+            "--cadence",
+            "start",
+        ]);
+        let id = added["data"]["instruction"]["id"].as_str().unwrap();
+        pc.ok(&["sync", "now"]);
+        machines.sync();
+
+        go_offline(&machines.mac);
+        pc.write(&["instructions", "remove", id, "--reason", "Old."]);
+        pc.ok(&["sync", "now"]);
+        name_it(&machines, id);
+        machines.write(&["log", "add", "After it."]);
+        go_online(&machines.mac);
+        machines.sync();
+        (machines, id.to_owned())
+    }
+
+    fn assert_it_goes_on((machines, _): &(Machines, String)) {
+        let lines = machines.on_the_box(&["log"])["log_lines"].clone();
+        assert_eq!(lines[0]["text"], "After it.");
+    }
+
+    #[test]
+    fn when_a_session_check_lacked_it_then_the_boxs_copy_holds_what_the_mac_wrote_after() {
+        assert_it_goes_on(&act(Machines::lacks));
+    }
+
+    #[test]
+    fn when_a_session_check_lacked_it_then_the_boxs_copy_holds_the_answer() {
+        let (machines, id) = act(Machines::lacks);
+        assert_eq!(machines.lacked_on_the_box(), [json!([id]).to_string()]);
+    }
+
+    #[test]
+    fn when_a_session_check_lacked_it_then_nothing_is_pending_in_the_boxs_copy() {
+        let (machines, _) = act(Machines::lacks);
+        let pending = "SELECT i.text FROM pending_instructions p
+                         JOIN instructions i ON i.id = p.instruction_id";
+        assert_eq!(machines.texts(pending), Vec::<String>::new());
+    }
+
+    #[test]
+    fn when_a_retro_named_it_then_the_boxs_copy_holds_what_the_mac_wrote_after() {
+        assert_it_goes_on(&act(Machines::learns_from));
+    }
+
+    #[test]
+    fn when_a_retro_named_it_then_the_boxs_copy_shows_it_in_the_retro() {
+        let (machines, id) = act(Machines::learns_from);
+        assert_eq!(machines.learned_from_on_the_box(), json!([id]));
+    }
+}
+
+/// A full copy of a workspace can't carry a global instruction (#376).
+mod given_the_mac_recorded_a_retro_on_a_global_instruction_before_the_box_connected {
+    use super::*;
+
+    /// The mac connects afresh, so it sends full copies of all it has.
+    fn act() -> Machines {
+        let mut machines = Machines::synced();
+        let add = ["instructions", "add", "Say why.", "--cadence", "start"];
+        let added = machines.write(&[&add[..], &["--layer", "global"]].concat());
+        machines.learns_from(added["instruction"]["id"].as_str().unwrap());
+        machines.service.remove(&machines.mac_uid);
+        machines.mac.ok(&["sync", "status"]);
+        let leave = ["sync", "disconnect", "--reason", "Removed from sync."];
+        machines.mac.ok(&leave);
+        let (uid, token) = machines.service.add_machine("mac");
+        connect(&machines.mac, &machines.service, &token);
+        machines.mac_uid = uid;
+        machines.write(&["log", "add", "After it."]);
+        machines.sync();
+        machines
+    }
+
+    #[test]
+    fn when_the_box_syncs_then_its_copy_holds_the_retro() {
+        assert_eq!(act().texts("SELECT summary FROM retros"), ["It held."]);
+    }
+
+    #[test]
+    fn when_the_box_syncs_then_its_copy_holds_what_the_mac_wrote_after() {
+        let lines = act().on_the_box(&["log"])["log_lines"].clone();
+        assert_eq!(lines[0]["text"], "After it.");
+    }
+}
+
 struct Machines {
     service: SyncService,
     mac: Env,
@@ -919,6 +1121,40 @@ impl Machines {
             "--reason",
             "Shipped elsewhere.",
         ]);
+    }
+
+    /// s1 on the mac answers a context check that it no longer has
+    /// `instruction`, and reads it again.
+    fn lacks(&self, instruction: &str) {
+        self.mac.ack_pending("s1");
+        self.write(&["session", "check", "--missing", instruction]);
+        self.mac.ack_pending("s1");
+    }
+
+    /// The instructions the context checks in the box's copy lacked.
+    fn lacked_on_the_box(&self) -> Vec<String> {
+        self.texts("SELECT details -> 'missing' FROM session_events WHERE kind = 'context_checked'")
+    }
+
+    /// s1 on the mac records a retro that names `instruction`.
+    fn learns_from(&self, instruction: &str) {
+        self.mac.ack_pending("s1");
+        let retro = ["retro", "record", "--summary", "It held."];
+        self.write(&[&retro[..], &["--instruction", instruction]].concat());
+    }
+
+    /// The instructions s1's one retro names on the box.
+    fn learned_from_on_the_box(&self) -> Value {
+        let listed = self.on_the_box(&["retro", "list", "--session", "s1"]);
+        listed["retros"][0]["links"]["instructions"].clone()
+    }
+
+    /// The first column of what `sql` finds in the box's copy of the mac.
+    fn texts(&self, sql: &str) -> Vec<String> {
+        let copy = self.copy();
+        let mut found = copy.prepare(sql).unwrap();
+        let rows = found.query_map([], |row| row.get(0)).unwrap();
+        rows.collect::<rusqlite::Result<_>>().unwrap()
     }
 
     fn confirm_e1(&self) {
