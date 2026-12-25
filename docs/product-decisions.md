@@ -107,6 +107,8 @@ Changed on 2026-11-29: drift, friction, and checkpoints bring built-in defaults 
 
 Changed on 2026-12-01: asked whether the migration to schema 7 may add the baseline's new reopen transitions to existing workspaces, the owner chose "Allow, baseline-only", relayed by the orchestrator. So a `work`, `question`, or `check` workflow that still matches the baseline gains them, and a customised one is left alone; `orcnotes entry reopen` on it gives the command that adds one. This narrows "the CLI still changes no workspace's workflows or instructions" to that one migration. Orc Notes still enforces the transitions agents define: `entry reopen` moves an entry only along one ([decision](#run-retros-on-sessions-continuously-and-build-what-they-find)).
 
+Changed on 2026-12-25: sessions get a default staleness rule, 14 idle days, where the agent sets none; statuses still have none. Decided, not built yet ([decision](#treat-a-session-as-stale-after-14-idle-days-by-default)).
+
 ## Organise work into resumable orchestration sessions
 
 Accepted on 2026-11-28. Every **Entry** belongs to one **Session**, an orchestration session that any agent can resume, so one orchestrator's work is never confused with another's. A session closes only when an agent deliberately closes it, and not while it holds any **Fog items** or unfinished entries, those in a status outside the done group. Before closing, an agent moves each unfinished entry to another session or abandons it by moving it to a done-group status such as "dropped", and turns each fog item into an entry, moves it to another session, or removes it. A fog item moves with the entry it's attached to; moved to another session on its own, it goes to that session's top level or to an entry there that the agent names. Agents judge which sessions are stale; the skill tells an agent to look for them when a new agent conversation starts and to ask the user whether to clean them up. Cleaning up closes a session, which stays readable and can be reopened; deleting one is a separate command.
@@ -125,6 +127,8 @@ Changed on 2026-12-02: the hold now comes after 25 session writes or 60 minutes 
 
 Changed on 2026-12-23: a session no longer moves to another machine. An agent there continues its work in a new session, linked to the old one, with the unfinished entries as new entries under new IDs, so no queued write becomes a sync conflict ([decision](#rebuild-shared-workspaces-from-parts-each-written-by-one-machine)).
 
+Changed on 2026-12-25: a session is stale after 14 idle days unless the agent sets another rule, and the agent asks the owner before it deletes one ([decision](#treat-a-session-as-stale-after-14-idle-days-by-default)). A deleted session goes for good after 14 days ([decision](#remove-deleted-work-for-good-after-14-days)). Decided, not built yet.
+
 ## Version every change to an entry
 
 Accepted on 2026-11-28. An entry's body is Markdown that agents rewrite freely, and every change to an entry is kept as a **Version**, so agents can read any past version, compare two, and ask what changed since a point. A deleted entry is hidden, kept in history, and restorable. The history is stored in SQLite ([ADR 0001](adr/0001-sqlite-for-workspace-data-and-history.md)); agents never handle versions or storage directly.
@@ -132,6 +136,8 @@ Accepted on 2026-11-28. An entry's body is Markdown that agents rewrite freely, 
 Changed on 2026-11-29: every version can carry the reason for its change ([decision](#require-a-reason-for-every-consequential-change)), an entry can carry a versioned human note ([decision](#add-human-notes-to-entries)), and only a finished entry with no live children, unfinished dependents, or open fog can be deleted ([decision](#make-the-cli-as-strict-as-possible-for-agents)).
 
 Changed on 2026-11-30: on a connected machine, each machine rebuilds every version by replaying the operations in the sync service's order, so version numbers follow that order, and a version written before the machine has applied every earlier operation is marked not yet final. `changes --since` and `log --since` select by when this machine received a change ([plan](#build-sync-to-the-approved-plan)).
+
+Changed on 2026-12-25: a deleted entry stays hidden and restorable for 14 days, then goes for good with its versions, on every machine and the sync service. Decided, not built yet ([decision](#remove-deleted-work-for-good-after-14-days)).
 
 ## Borrow wayfinder's map and fog without its workflow
 
@@ -273,6 +279,8 @@ Changed on 2026-11-29: `ornotes session show <name>` prints the same summary as 
 
 Changed on 2026-11-29: resuming a session also shows each unfinished and waiting entry's next step, each log line's follow-ups, the open checkpoint's pending items, and the pending friction keys, and a log line can create follow-up entries in the same command ([follow-ups](#turn-promises-in-the-log-into-follow-up-entries), [checkpoints](#run-checkpoints-for-the-agent-and-settle-each-item)). The "checkpoint file" this decision rules out is a file kept beside OR Notes, not a **Checkpoint**, which OR Notes runs itself.
 
+Changed on 2026-12-25: the log is no longer append-only for good. Lines are still never edited, but a session still in use drops its old ones after 30 days ([decision](#drop-old-log-lines-and-settled-checkpoints-after-30-days)), and a deleted session's log goes with it after 14 days ([decision](#remove-deleted-work-for-good-after-14-days)). Decided, not built yet.
+
 ## Manage all project tooling with asdf
 
 Accepted on 2026-11-29. Every tool needed to work on OR Notes comes through asdf, pinned in `.tool-versions` at the repository root: the Rust toolchain, Task, and everything `Taskfile.yml` and the scripts need, including Node.js, which runs `npx skills`, and pnpm for the desktop app. A fresh machine with only asdf, Git, and basic system tools must be able to set up, build, and test the project: `scripts/bootstrap.sh` installs the pinned tools, then `task setup` and `task check` run. [setup.md](development/setup.md) lists each pinned tool and says how.
@@ -323,6 +331,8 @@ Changed on 2026-12-01: an entry given a revisit time with `--revisit` isn't over
 
 Changed on 2026-12-14: a parked entry isn't overdue, whether a revisit time or a wake trigger parks it. Once its trigger finishes, its rule counts from the latest of its last check, its passed revisit time, and when the trigger finished. A park by `entry next` or `entry status` requires `--reason` ([decision](#park-entries-until-another-entry-finishes-and-give-them-deadlines)).
 
+Changed on 2026-12-25: "Built-in thresholds stay rejected: every rule is the agent's own" has one exception: a session with no idle-after rule of its own is stale after 14 idle days. Decided, not built yet ([decision](#treat-a-session-as-stale-after-14-idle-days-by-default)).
+
 ## Require a reason for every consequential change
 
 Accepted on 2026-11-29. A status or a transition can require a reason, and the baseline requires one for every move to `dropped` and for reopening `done`. A reason is also always required to delete an entry, to remove a link, to move an entry or a fog item to another session, to reopen, delete, or restore a session, to dismiss a fog item, to remove an instruction, and for a workflow change that moves entries. Every reason is kept in history: on the entry's version, the workflow change, the session's events, the fog item's events, or the instruction's history ([issue #26](https://github.com/exaby73/or-notes/issues/26)).
@@ -332,6 +342,8 @@ Changed on 2026-11-29: restoring a deleted entry also requires a reason, kept on
 Changed on 2026-12-03: deleting a workspace takes no `--reason`, because the person's typed name is its confirmation, and nothing of the workspace is kept to hold one ([decision](#let-only-a-person-delete-a-workspace)).
 
 Changed on 2026-12-04: renaming a workspace also requires a reason, kept with the rename in the workspace's history ([decision](#let-agents-rename-a-workspace)).
+
+Changed on 2026-12-25: a reason is kept as long as what it belongs to, so the reasons of a deleted entry or session go with it, 14 days after the delete. Decided, not built yet ([decision](#remove-deleted-work-for-good-after-14-days)).
 
 ## Make every write explicit
 
@@ -511,6 +523,8 @@ Changed on 2026-12-14: a checkpoint also raises `deadline_near` from the workspa
 
 Changed on 2026-12-14: while a checkpoint is open, `log add` goes through when the line declares its promise, with `--follow-up` or `--no-promise`, and meets every other hold as before; an undeclared line stays held. Checkpoints raise no item for a line written with `--no-promise` ([decision](#take-the-recommended-options-for-agent-friction)).
 
+Changed on 2026-12-25: a session still in use drops its settled checkpoints after 30 days. Decided, not built yet ([decision](#drop-old-log-lines-and-settled-checkpoints-after-30-days)).
+
 ## Track friction and bring it to the user
 
 Accepted on 2026-11-29. The agent records each piece of **Friction** it meets with `ornotes friction add <kind> --key <key>`: a command that failed and was retried, a command far slower than expected, a warning left unaddressed, a shell-quoting error, a step of the process it had to work around, or a missing tool or flag. The key names the cause, not the instance, so repeats count together, and the kinds are a closed set that grows on purpose. When a key's occurrences in a workspace reach a threshold, 3 by default, it becomes pending and holds the session's writes with `FRICTION_PENDING` until the agent settles it as the user's **Friction policy** allows: surface it to the user with a proposal (the default), fix it or file an issue, or add an instruction for the agent itself. Dismissing it with a reason is always allowed. Only the user's words set a policy, globally or for a workspace, for one kind or every kind, or change the threshold, and the CLI records them with `--user-said`. OR Notes doesn't record the CLI's own refusals as friction, because a refused command changes nothing; that is left for a later decision. This narrows the same two lines as [Refuse writes to an entry whose next step has drifted](#refuse-writes-to-an-entry-whose-next-step-has-drifted).
@@ -673,6 +687,8 @@ Changed on 2026-12-04: a workspace's location on its machine, its repository's r
 Changed on 2026-12-12: decision 2's "merging is later" is reversed: the owner chose to build merging now, by agents with the owner's words, backed up on every machine ([decision](#merge-two-workspaces-for-one-repository-with-the-owners-words)). A checkout still joins another machine's workspace only with `orcnotes workspace link`, which now requires `--reason`, and can leave it again with `orcnotes workspace unlink` ([decision](#share-a-workspace-per-checkout-with-workspace-link)). Decision 14's measurement is done, and two-way sync follows it ([decision](#accept-syncs-measurements-and-keep-each-commands-network-time-in-one-budget)). Decision 10 narrows: the catch-up before a command and the send after it now share one 1.5 seconds, timed from the command's first network step, rather than the catch-up having 1.5 seconds of its own ([decision](#accept-syncs-measurements-and-keep-each-commands-network-time-in-one-budget), the `sync-service` spec's FR-038). Decision 19 widens: agents settle every other sync conflict, and only a conflict over the owner's words needs them, for dropping it as for applying it again: `sync settle --drop` needs fresh `--user-said` too, where decision 19 asked for the owner's words only on a redo ([decision](#let-agents-settle-sync-conflicts-except-over-the-owners-words), FR-044).
 
 Changed on 2026-12-23: the owner approved rebuilding shared workspaces from parts, each written by one machine ([decision](#rebuild-shared-workspaces-from-parts-each-written-by-one-machine)). Decision 2: two workspaces for one repository join as a group instead of merging. Decision 6: a session no longer moves; its work continues in a new session on the other machine. Decision 19: two threshold changes made apart are no conflict to settle; the later one applies and the other is shown. The rule that shared configuration syncs and is checked again on replay no longer holds for workflows, which belong to each machine and are adopted on request.
+
+Changed on 2026-12-25: decision 13, "the service keeps every operation for now", ends: the service may forget the changes a newer full copy from the same machine replaces. Decided, not built yet ([decision](#let-the-service-forget-changes-a-newer-full-copy-replaces)).
 
 ## Run task check in CI on every pull request
 
@@ -1218,6 +1234,38 @@ So, from the release after 0.8.0:
 On rare cases the owner said the same day: "don't get held up on the 1% of rare cases where things might break. We can fix that when we need to." The spec lists what is left out.
 
 This replaces "No updater" in [Release Orc Notes for Windows alongside macOS and Linux](#release-orc-notes-for-windows-alongside-macos-and-linux). Linux is unchanged: the package manager updates Orc Notes there.
+
+## Remove deleted work for good after 14 days
+
+Accepted on 2026-12-25. Asked whether deleted work may be removed for good, the owner chose the recommended "After 14 days", relayed by the orchestrator. So an entry or a session that an agent deletes stays hidden and restorable for 14 days. After that it's removed for good, on every machine and on the sync service, with its history and its reasons. Why: a deleted entry's text otherwise stays on every machine and the service, and every machine that joins has to fetch it.
+
+This narrows "A deleted entry is hidden, kept in history, and restorable" in [Version every change to an entry](#version-every-change-to-an-entry) and "Every reason is kept in history" in [Require a reason for every consequential change](#require-a-reason-for-every-consequential-change).
+
+Decided, not built yet: today a deleted entry or session is only hidden.
+
+## Let the service forget changes a newer full copy replaces
+
+Accepted on 2026-12-25. Asked whether the sync service may forget old changes that a newer full copy replaces, the owner chose the recommended "Yes", relayed by the orchestrator. So once a machine has sent a full copy of its work, the service may drop that machine's earlier changes the copy replaces, and a machine that joins fetches the copy instead of every change since the first.
+
+This changes decision 13, "The service keeps every operation for now", in [Build sync to the approved plan](#build-sync-to-the-approved-plan).
+
+Decided, not built yet: today the service keeps every operation except a deleted workspace's.
+
+## Drop old log lines and settled checkpoints after 30 days
+
+Accepted on 2026-12-25. Asked whether old log lines and settled checkpoints should go from a session still in use, the owner chose the recommended "After 30 days", relayed by the orchestrator. As the design the question came from recommended, none goes that is newer than the session's last retro, so a retro still sees every line it hasn't read.
+
+This changes the "append-only" log in [Keep the orchestrator's log in OR Notes](#keep-the-orchestrators-log-in-or-notes), and narrows [Run checkpoints for the agent and settle each item](#run-checkpoints-for-the-agent-and-settle-each-item).
+
+Decided, not built yet: today every log line and checkpoint is kept.
+
+## Treat a session as stale after 14 idle days by default
+
+Accepted on 2026-12-25. Asked when a session is stale if no agent set a rule, the owner chose the recommended "After 14 idle days", relayed by the orchestrator. A rule the agent sets with `--idle-after` still replaces the default. The agent asks the owner before it deletes a stale session.
+
+This changes "Built-in thresholds stay rejected: every rule is the agent's own" in [Enforce the staleness rules agents declare](#enforce-the-staleness-rules-agents-declare), for sessions only: a status still has no check-within rule until an agent sets one.
+
+Decided, not built yet: today a session with no rule is never stale.
 
 ## Open
 

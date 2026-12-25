@@ -563,8 +563,12 @@ export type SyncConnection = {
 export type SyncStream =
 	| { state: 'off' }
 	| { state: 'connecting' }
+	/** Saving what the service held for this machine, before the stream opens; at least one page is saved. */
+	| { state: 'catching_up' }
 	| { state: 'live'; since: string }
 	| { state: 'retrying'; why: string; retry_in_seconds: number }
+	/** Another machine's work couldn't be saved here, as on a full disk; it comes again. */
+	| { state: 'unsaved'; why: string; retry_in_seconds: number }
 	| { state: 'removed' }
 	| { state: 'token_replaced' }
 	/** Waiting for the CLI to create the database or migrate it to the app's own schema, which the app never does (issue #214). */

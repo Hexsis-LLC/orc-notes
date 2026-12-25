@@ -336,6 +336,12 @@ pub(crate) fn refusal(files: &Files, url: &str, failure: Failure, waiting: Optio
                 "the sync service at {url} didn't answer ({why}); {kept}. Check that {url}/healthz answers ok, then run `orcnotes sync now`"
             ),
         ),
+        Failure::TooLarge => Error::new(
+            ErrorCode::SyncServiceUnreachable,
+            format!(
+                "{failure}; {kept}. Check that {url} is the sync service's address and that {url}/healthz answers ok, update Orc Notes here if the service is newer, then run `orcnotes sync now`"
+            ),
+        ),
         other => Error::new(
             ErrorCode::SyncServiceUnreachable,
             format!(

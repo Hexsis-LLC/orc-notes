@@ -908,6 +908,7 @@ pub fn status_with(files: &Files, timeouts: Timeouts) -> Result<Status> {
             Err(Failure::Refused { code, .. }) if code == "TOKEN_INVALID" => Reach::TokenReplaced,
             Err(Failure::Refused { code, message, .. }) => Reach::Refused { code, message },
             Err(Failure::Invalid(why)) => Reach::Unreachable(why),
+            Err(failure @ Failure::TooLarge) => Reach::Unreachable(failure.to_string()),
         },
     };
     if current.connection.as_ref() != Some(&connection) {
