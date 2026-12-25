@@ -38,6 +38,8 @@ Changed on 2026-11-30: a third program joins the CLI and the app: the sync servi
 
 Changed on 2026-12-01: Docker also checks the Linux release's `.deb` and `.rpm` in containers on the Linux build machine, so it's no longer for the server only ([decision](#require-docker-to-build-the-deb-and-rpm)).
 
+Changed on 2026-12-25: releases are built with GitHub Actions again, by the project's own scripts; the stack is otherwise unchanged ([decision](#build-each-release-in-github-actions-approved-by-an-owner)).
+
 ## Keep agent skills up to date in every pull request
 
 Accepted on 2026-11-26. `skills-lock.json` lists the agent skills this repository uses, and `task setup` installs the latest version of each. When an update changes `skills-lock.json`, the agent commits it in the pull request it is working on, so skills never fall behind. [manage-agent-skills.md](development/manage-agent-skills.md) says how.
@@ -274,6 +276,8 @@ Changed on 2026-11-30: GitHub CLI no longer comes through asdf; each machine ins
 Changed on 2026-12-01: Docker, which the Linux release build needs, comes from outside asdf too ([decision](#require-docker-to-build-the-deb-and-rpm)).
 
 Changed on 2026-12-25: asdf doesn't run on Windows, so a machine that builds Orc Notes there installs the versions `.tool-versions` pins by hand, and `scripts/release/build-windows.sh` refuses any other version ([decision](#release-orc-notes-for-windows-alongside-macos-and-linux)).
+
+Changed on 2026-12-25: two jobs of the release workflow don't use asdf: the Windows build, where asdf doesn't run, and the signing job, which installs as little as it can. Both take each tool at the version `.tool-versions` pins ([decision](#build-each-release-in-github-actions-approved-by-an-owner)).
 
 ## Make the CLI as strict as possible for agents
 
@@ -569,6 +573,8 @@ Changed on 2026-11-30: "Only the app reaches the network: the CLI … makes no r
 
 Changed on 2026-11-30: "Ignore GitHub CI" now holds for releases only. A workflow runs `task check` on every pull request, and builds and publishes nothing ([decision](#run-task-check-in-ci-on-every-pull-request)).
 
+Changed on 2026-12-25: "Ignore GitHub CI... Upload the build from CLI releases" no longer holds for releases. A GitHub Actions workflow, started from the terminal on a release's tag, builds every platform's files and attaches them to the tag's draft release. The updater's key is also a secret of a protected `release` environment, which an owner approves once per release. Publishing, and pushing the cask, still happen from the terminal ([decision](#build-each-release-in-github-actions-approved-by-an-owner)).
+
 ## Install GitHub CLI outside asdf
 
 Accepted on 2026-11-30. The owner said: "Remove GitHub CLI from the tool versions. I think that's something that we can keep as a machine dependency, and remove it from ASDF, please. Right now, my global GH CLI does not work because ASDF is picking it up." asdf's `gh` shim, which `scripts/bootstrap.sh` put first on `PATH` through the `github-cli` plugin, shadowed the owner's own `gh` in every folder outside this repository, where it failed with "No version is set for command gh". So GitHub CLI is a machine prerequisite beside asdf and Git: `.tool-versions` no longer pins it, and each machine installs it outside asdf, from [cli.github.com](https://cli.github.com) or with its package manager. `scripts/bootstrap.sh` checks no `gh` version, and refuses when `gh` isn't on `PATH`, or when it still resolves to asdf's shim. This makes an exception to [Manage all project tooling with asdf](#manage-all-project-tooling-with-asdf); [setup.md](development/setup.md) says how.
@@ -596,6 +602,8 @@ Changed on 2026-11-30: Linux isn't Arch only any more. The same Linux build also
 Changed on 2026-12-02: a release is published only once its Linux files are attached; the Mac no longer publishes first and lets the Linux build attach afterwards ([decision](#publish-each-release-only-with-its-linux-files)).
 
 Changed on 2026-12-12: closing the window no longer always hides it to the tray icon. By default it asks whether to keep Orc Notes running in the tray or quit, and a setting in Settings › General can make either the answer. Where no bar shows the icon, closing still quits ([decision](#ask-whether-closing-the-window-keeps-orc-notes-running)).
+
+Changed on 2026-12-25: "Builds stay local" no longer holds. GitHub Actions builds the Linux files, in an Arch Linux container, and the owner's Arch machine is the fallback ([decision](#build-each-release-in-github-actions-approved-by-an-owner)).
 
 ## Sync only between the owner's own machines, opt-in
 
@@ -667,6 +675,8 @@ The check runs on Linux only, and doesn't replace running `task check` on a Mac 
 Changed on 2026-11-30: `Hexsis-LLC/orc-notes` is public, and the self-hosted runners take only private repositories, so the first run waited with no runner. Asked how CI should run for this public repository, the owner chose, relayed by the orchestrator: "GitHub-hosted for this repo (Recommended)". So the workflow runs on GitHub's hosted runners (`ubuntu-24.04`), which are free for public repositories, and a pull request from a fork never reaches the owner's machines. "Every CI job runs on that label" now holds for the owner's private repositories; `egr-ubuntu-24.04` stays private-only.
 
 Changed on 2026-12-04: running `task check` on a Mac before each push is no longer required. Before a push, run the checks the change affects; CI's `task check` is the full run, and a pull request merges only when it's green at its head ([decision](#run-the-affected-checks-before-a-push-and-let-ci-run-task-check)).
+
+Changed on 2026-12-25: "Releases still don't use CI" no longer holds. A second workflow, `.github/workflows/release.yml`, builds each release, and unlike this one it has secrets, in one job an owner approves. `check.yml` itself still has none and builds nothing people install ([decision](#build-each-release-in-github-actions-approved-by-an-owner)).
 
 ## Make the desktop app responsive down to phone width
 
@@ -752,15 +762,21 @@ Changed on 2026-12-01: asked who maintains the packages, the owner chose "Hexsis
 
 Changed on 2026-12-02: every release is published with its `.deb` and `.rpm`, so their `latest/download` advice always finds them ([decision](#publish-each-release-only-with-its-linux-files)).
 
+Changed on 2026-12-25: the Linux build the packages come from is made by GitHub Actions in an Arch Linux container, not on the owner's Arch machine ([decision](#build-each-release-in-github-actions-approved-by-an-owner)).
+
 ## Require Docker to build the .deb and .rpm
 
 Accepted on 2026-12-01. Asked whether the Linux release may need Docker to check the `.deb` and `.rpm`, the owner chose "Yes, require Docker", relayed by the orchestrator, so that every release is installed and checked on each distribution before it ships. So every Linux build, a release or a dry run, installs both packages in clean containers of each supported distribution and checks them before it writes anything to publish, and refuses to start without Docker. The Linux build machine needs Docker, usable without `sudo`, installed outside asdf like GitHub CLI. `task check` and CI still don't need Docker. The Cadre track `release-deb-rpm` carries this out ([spec](../.cadre/tracks/release-deb-rpm/spec.md), [ADR 0020](adr/0020-deb-and-rpm-packages.md)). This narrows "Docker joins the stack for the server only" in [Build OR Notes as a Tauri desktop app and a Rust CLI over SQLite](#build-or-notes-as-a-tauri-desktop-app-and-a-rust-cli-over-sqlite) and makes a second exception to [Manage all project tooling with asdf](#manage-all-project-tooling-with-asdf).
+
+Changed on 2026-12-25: the release workflow is a Linux build, so it uses Docker, which GitHub's runners have, and checks both packages as before. "CI still doesn't need Docker" now holds for `task check` only ([decision](#build-each-release-in-github-actions-approved-by-an-owner)).
 
 ## Publish each release only with its Linux files
 
 Accepted on 2026-12-02. Asked whether a release may be published from the Mac before its Linux files are attached, which would leave the `.deb`'s and the `.rpm`'s update advice (`releases/latest/download/…`) failing until they were, the owner chose "Always require Linux", relayed by the orchestrator. So `publish-release.sh --publish` publishes a release only when its draft holds the Mac's files and all four Linux files (the tarball, the `.deb`, the `.rpm`, and `SHA256SUMS-linux-x86_64`), each with the digest its checksum file gives; there is no Mac-only path, and the draft waits for the Linux build. `publish-linux.sh` can still attach to a published release, but only for releases from before this rule. The Cadre track `release-deb-rpm` carries this out ([spec](../.cadre/tracks/release-deb-rpm/spec.md), [ADR 0020](adr/0020-deb-and-rpm-packages.md)). This narrows [Release Orc Notes for Arch Linux through the AUR](#release-orc-notes-for-arch-linux-through-the-aur), whose Linux files could be attached after the Mac had published.
 
 Changed on 2026-12-25: a release is published only with its Windows files too: the draft must also hold `orc-notes_x64-setup.exe` and `SHA256SUMS-windows-x86_64`, and the installer's digest must be the one that file gives, because the Windows update advice names `releases/latest/download/orc-notes_x64-setup.exe` ([decision](#release-orc-notes-for-windows-alongside-macos-and-linux)).
+
+Changed on 2026-12-25: the release workflow attaches the Mac's, the Linux, and the Windows files together, so the draft no longer waits for the owner's Arch machine. `publish-release.sh --publish` still refuses a draft that lacks any of them, and now checks the draft itself, with no build folder ([decision](#build-each-release-in-github-actions-approved-by-an-owner)).
 
 ## Run retros on sessions continuously and build what they find
 
@@ -1134,6 +1150,21 @@ So from 0.8.0 each release also carries Orc Notes for Windows 10 and 11 on x86_6
 - **Published together.** A release waits for its Windows files as it does for its Linux files.
 
 Left for later: a CI job that runs the tests on Windows, code signing, an updater, a tray icon, and an installer that adds PATH. This widens [Ship one bundle from GitHub Releases, macOS first](#ship-one-bundle-from-github-releases-macos-first) and [Publish each release only with its Linux files](#publish-each-release-only-with-its-linux-files).
+
+## Build each release in GitHub Actions, approved by an owner
+
+Accepted on 2026-12-25. The owner said, relayed by the orchestrator: "I want you to: move all our builds into GitHub CI; make it protected; use GitHub Secrets; approval by me only, or repository owners rather. The workflow is a manual workflow that is started by a manual tag. Essentially, we can start a tag, create a tag, and then use that tag to then create the workflow or start the workflow. The workflow will add the artifacts of each of them to that release tag. […] once you push everything to main, you want to cut a release, create a tag, and you are able to: create the release, run the workflow, add the published artifacts. All of those things should be able to be done by you, and when I say by you, I mean from the terminal, from the GitHub CLI, everything. Do that."
+
+So, from 0.8.0:
+
+- `.github/workflows/release.yml` builds the macOS, Linux, and Windows files on GitHub's runners. It is started by hand, on a `v*` tag, and attaches the files to that tag's draft release. It never publishes.
+- The updater's key and its password are secrets of the protected `release` environment. The one job that uses them waits for an approval by one of the organisation's owners.
+- An agent does the rest from the terminal: the tag, the draft, starting the workflow, publishing, the cask, and the PKGBUILD. Only a person approves, on GitHub; an agent never does, even though agents use the owner's `gh` login.
+- The scripts still run by hand on the owner's machines, as the fallback.
+
+On edge cases the owner said the same day: "don't get held up on the 1% of rare cases where things might break. We can fix that when we need to."
+
+[release.md](operations/release.md) is the runbook, and [ADR 0013](adr/0013-release-pipeline.md) records the design. This replaces "Ignore GitHub CI... Upload the build from CLI releases", of 2026-11-30, in [Release Orc Notes unsigned through our own Homebrew tap](#release-orc-notes-unsigned-through-our-own-homebrew-tap), and "Builds stay local" in [Release Orc Notes for Arch Linux through the AUR](#release-orc-notes-for-arch-linux-through-the-aur). It widens [Run task check in CI on every pull request](#run-task-check-in-ci-on-every-pull-request) beyond `task check`.
 
 ## Open
 

@@ -4,6 +4,8 @@ status: accepted
 
 # Release Orc Notes for Windows as one per-user installer
 
+> Amended on 2026-12-25: GitHub Actions makes the Windows build, with the same `build-windows.sh`, on a `windows-2025` runner. The runner is thrown away afterwards, so the job also installs the installer twice, checks that the data stays, and uninstalls it (`try-windows-installer.sh`) ([decision](../product-decisions.md#build-each-release-in-github-actions-approved-by-an-owner), [ADR 0013](0013-release-pipeline.md)).
+
 On 2026-12-25 the owner decided that Orc Notes ships for Windows in the same release as macOS and Linux ([decision](../product-decisions.md#release-orc-notes-for-windows-alongside-macos-and-linux)). Installed copies and published advice depend on the installer's name, where it puts things, and how an installed copy learns of a new release, so these choices are hard to change later.
 
 ## The installer

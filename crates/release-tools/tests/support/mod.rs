@@ -73,6 +73,8 @@ impl Sandbox {
             .env("GIT_COMMITTER_EMAIL", "tester@example.com")
             .env_remove("TAURI_SIGNING_PRIVATE_KEY")
             .env_remove("TAURI_SIGNING_PRIVATE_KEY_PASSWORD")
+            .env_remove("ORCNOTES_UPDATER_KEY")
+            .env_remove("ORCNOTES_UPDATER_KEY_PASSWORD")
             .env_remove("RELEASE_DRY_RUN")
             .env_remove("HOMEBREW_CACHE");
         command

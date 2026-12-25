@@ -232,3 +232,50 @@ fn given_a_cask_from_a_rebuild_when_pushing_then_the_advice_renders_it_from_the_
         result.stderr
     );
 }
+
+// From the tag alone, with no build folder: the cask is rendered from the
+// published release's checksum file. The checkout is this repository's, at
+// the workspace's version.
+mod given_the_published_release_and_no_build_folder {
+    use super::*;
+    use release_tools::WORKSPACE_VERSION;
+
+    const DIGEST: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    fn update_from(tag: &str) -> (Sandbox, Run) {
+        let sandbox = with_tap();
+        sandbox.answer(
+            "release-sums",
+            &format!("{DIGEST}  Orc.Notes_{WORKSPACE_VERSION}_universal.app.tar.gz\n"),
+        );
+        let mut command = sandbox.command(&script("update-tap.sh"), &[tag, "--push"]);
+        command
+            .env("TAP_REMOTE", tap(&sandbox))
+            .env("RELEASE_TOOLS", env!("CARGO_BIN_EXE_release-tools"));
+        let result = run(command);
+        (sandbox, result)
+    }
+
+    #[test]
+    fn when_pushing_its_tag_then_the_tap_holds_its_version_and_published_digest() {
+        let (sandbox, result) = update_from(&format!("v{WORKSPACE_VERSION}"));
+        assert!(result.success, "{}", result.stderr);
+        let held = git(&tap(&sandbox), &["show", "main:Casks/orc-notes.rb"]);
+        assert!(
+            held.contains(&format!("version \"{WORKSPACE_VERSION}\""))
+                && held.contains(&format!("sha256 \"{DIGEST}\"")),
+            "{held}"
+        );
+    }
+
+    #[test]
+    fn when_pushing_another_versions_tag_then_it_refuses_naming_the_checkout() {
+        let (sandbox, result) = update_from("v0.0.1");
+        assert!(
+            !result.success && result.stderr.contains("check out v0.0.1"),
+            "{}",
+            result.stderr
+        );
+        assert_eq!(tap_log(&sandbox).lines().count(), 1);
+    }
+}

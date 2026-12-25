@@ -1,9 +1,15 @@
-# The setup every job of .github/workflows/check.yml shares: asdf with its
-# shims first on PATH, ahead of the runner's own Rust and Node.js, every tool
-# .tool-versions pins, and Cargo's downloads. Each piece comes from a cache
-# when it can.
+# The setup the jobs of .github/workflows/check.yml and release.yml share: asdf
+# with its shims first on PATH, ahead of the runner's own Rust and Node.js,
+# every tool .tool-versions pins, and Cargo's downloads. Each piece comes from
+# a cache when it can, except in a release's build, which turns the caches off,
+# so nothing another run saved reaches what people install.
 name: Set up the pinned tools
 description: Install asdf and every tool .tool-versions pins, and restore Cargo's downloads
+
+inputs:
+  cache:
+    description: Whether to restore and save caches, true or false
+    default: "true"
 
 outputs:
   cargo-home:
@@ -21,6 +27,7 @@ runs:
     # every pinned tool installed and on PATH. Cargo's downloads live in the
     # Rust install's folder, and are cached on their own below.
     - name: Cache the pinned tools
+      if: inputs.cache == 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
@@ -41,6 +48,7 @@ runs:
       run: echo "cargo-home=$(asdf where rust)" >>"$GITHUB_OUTPUT"
 
     - name: Cache Cargo's downloads
+      if: inputs.cache == 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |

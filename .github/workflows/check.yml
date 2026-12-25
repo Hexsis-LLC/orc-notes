@@ -3,8 +3,8 @@
 # owner's self-hosted runners take only private repositories, so a fork's
 # pull request never reaches the owner's machines. It's the full check: agents
 # run only the affected checks before a push, and a pull request merges only
-# when this is green at its head. It checks Linux only. Releases don't use CI;
-# they're built on the owner's machines (docs/operations/release.md).
+# when this is green at its head. It checks Linux only. It builds nothing
+# people install: release.yml builds releases (docs/operations/release.md).
 #
 # `task check` runs four Taskfile tasks, and each job below runs one or two of
 # them, so CI and a local `task check` run the same commands:

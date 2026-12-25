@@ -1,6 +1,6 @@
 //! scripts/release/publish-linux.sh attaches the Linux tarball, the .deb,
-//! the .rpm, and their SHA256SUMS-linux-x86_64 to the release the Mac flow
-//! made for the tag, draft or published, only for a clean, real Linux build
+//! the .rpm, and their SHA256SUMS-linux-x86_64 to the release made for the
+//! tag, draft or published, only for a clean, real Linux build
 //! of the tag's commit, into a public repository. It never creates a
 //! release, never replaces or deletes a file, and checks each upload byte
 //! for byte (release-arch-linux FR-014, NFR-005, AC-011; release-deb-rpm
@@ -294,13 +294,13 @@ mod given_a_clean_real_build {
         }
 
         #[test]
-        fn then_it_refuses_naming_the_macs_publish() {
+        fn then_it_refuses_naming_how_to_make_the_draft() {
             let (_, result) = act();
             assert!(
                 !result.success
                     && result
                         .stderr
-                        .contains("`scripts/release/publish-release.sh <release out dir> v0.3.0`"),
+                        .contains("`gh release create v0.3.0 --repo Hexsis-LLC/orc-notes --draft"),
                 "{}",
                 result.stderr
             );

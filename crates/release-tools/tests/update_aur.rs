@@ -441,7 +441,7 @@ mod given_no_release_for_the_tag {
     use super::*;
 
     #[test]
-    fn when_showing_then_it_refuses_naming_the_macs_publish() {
+    fn when_showing_then_it_refuses_naming_the_publish() {
         let sandbox = rendered();
         sandbox.answer("release-state", "none");
         let result = update(&sandbox, &[]);
@@ -616,4 +616,34 @@ fn given_a_checksum_file_that_also_lists_the_deb_and_the_rpm_when_showing_then_i
     );
     let result = update(&sandbox, &[]);
     assert!(result.success, "{}", result.stderr);
+}
+
+// From the tag alone, with no build folder: both files are rendered from the
+// published release's checksum file.
+#[test]
+fn given_the_published_release_and_no_build_folder_when_writing_its_tag_then_it_writes_its_published_digest()
+ {
+    let version = release_tools::WORKSPACE_VERSION;
+    let tarball = format!("Orc.Notes_{version}_linux_x86_64.tar.gz");
+    let sandbox = rendered();
+    std::fs::remove_dir_all(sandbox.path().join("out")).unwrap();
+    sandbox.answer("release-assets", &format!("{tarball}\n{SUMS}\n"));
+    sandbox.answer(
+        &format!("release-files/{SUMS}"),
+        &format!("{SHA256}  {tarball}\n"),
+    );
+    let mut command = sandbox.command(
+        &script("update-aur.sh"),
+        &[&format!("v{version}"), "--write"],
+    );
+    command
+        .current_dir(sandbox.path().join("repo"))
+        .env("RELEASE_TOOLS", env!("CARGO_BIN_EXE_release-tools"));
+    let result = run(command);
+    assert!(result.success, "{}", result.stderr);
+    let written = std::fs::read_to_string(package_dir(&sandbox).join("PKGBUILD")).unwrap();
+    assert_eq!(
+        written,
+        render_pkgbuild(&template("PKGBUILD.in"), version, SHA256).unwrap()
+    );
 }
