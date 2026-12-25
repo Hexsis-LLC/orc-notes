@@ -441,7 +441,8 @@ pub fn instruction_line(instruction: &Instruction) -> String {
 /// Whether a refusal's message already lists, one by one, what its details
 /// hold, so the text leaves the detail lines out rather than print each item
 /// twice: `CHECKPOINT_PENDING` gives a line per pending item and
-/// `FRICTION_PENDING` each pending key with its settle command. `--json`
+/// `FRICTION_PENDING` each pending key with its settle command, and
+/// `ENTRIES_NOT_DELETABLE` why each entry can't go. `--json`
 /// keeps the details whole.
 fn message_lists_details(code: ErrorCode) -> bool {
     matches!(
@@ -450,6 +451,7 @@ fn message_lists_details(code: ErrorCode) -> bool {
             | ErrorCode::FrictionPending
             | ErrorCode::ContextCheck
             | ErrorCode::EntryNotFound
+            | ErrorCode::EntriesNotDeletable
     )
 }
 

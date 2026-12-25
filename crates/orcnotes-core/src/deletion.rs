@@ -536,6 +536,11 @@ const REMOVE: &[&str] = &[
     "DELETE FROM sync_undo WHERE op IN (SELECT a.op FROM sync_applied a
         JOIN workspaces w ON w.gid = a.workspace WHERE w.id = ?1)",
     "DELETE FROM sync_applied WHERE workspace IN (SELECT gid FROM workspaces WHERE id = ?1)",
+    // What this machine keeps of its sessions' holds, by their global IDs
+    // (prune-old-work FR-008).
+    "DELETE FROM sync_state WHERE key IN (
+        SELECT prefix || gid FROM sessions, (SELECT 'context_left_out:' AS prefix)
+         WHERE workspace_id = ?1)",
     "DELETE FROM sessions WHERE workspace_id = ?1",
     // SQLite may give a later workspace this one's id.
     "DELETE FROM refusals WHERE workspace_id = ?1",

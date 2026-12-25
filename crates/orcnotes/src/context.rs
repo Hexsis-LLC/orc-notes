@@ -1,13 +1,13 @@
 //! What every command shares: the global flags, the store, the workspace, and
 //! the acting session for writes, which the output names.
 
-use crate::cli::Cli;
+use crate::cli::{Cli, Command, EntryCommand};
 use orcnotes_core::carry_out::{self, CarryOut};
 use orcnotes_core::checkpoint::{self, CheckpointDue};
 use orcnotes_core::detect::{self, Locator};
 use orcnotes_core::instruction::{Instruction, Moment};
 use orcnotes_core::session::{self, Session};
-use orcnotes_core::session_work::{self, WriteOptions};
+use orcnotes_core::session_work::{self, Place, WriteOptions};
 use orcnotes_core::workspace::{self, Workspace};
 use orcnotes_core::{Error, ErrorCode, Result, Store};
 use rusqlite::{Connection, OptionalExtension};
@@ -53,6 +53,37 @@ pub struct Context {
     /// Notices opening the store gave, such as instructions it moved to this
     /// machine's slot's numbers (sync-service phase 5, FR-035).
     notices: Vec<String>,
+}
+
+/// The operation the write `command` records, every row it names read now,
+/// before the write changes them, with the holds `before` it.
+fn draft(
+    tx: &Connection,
+    (command, prepared): &(Command, crate::operations::Prepared),
+    located: Option<&Workspace>,
+    session: Option<&str>,
+    carry_out: &[String],
+    before: crate::operations::Before,
+) -> Result<crate::operations::Draft> {
+    // Names resolve in this checkout's workspace, as the write's own do; the
+    // envelope names a workspace only when the write acts in one.
+    let acting = crate::operations::map::acting_workspace(tx, command, located)?;
+    let naming = crate::operations::map::Naming {
+        conn: tx,
+        workspace: located.map(|found| found.id),
+        session,
+        carry_out,
+        human_notes: prepared.human_notes.as_deref(),
+    };
+    Ok(crate::operations::Draft {
+        operation: crate::operations::map::operation_of(&naming, command),
+        workspace: match acting {
+            Some(found) => workspace::gid(tx, found)?,
+            None => None,
+        },
+        expect: crate::expect::of(tx, command, located.map(|found| found.id))?,
+        before,
+    })
 }
 
 /// What a session write whose repeat is harmless did (issue #141).
@@ -239,33 +270,14 @@ impl Context {
             };
             // The operation names every row before the write changes them.
             let draft = match (&recording, &before) {
-                (Some((command, prepared)), Some(before)) => {
-                    // Names resolve in this checkout's workspace, as the
-                    // write's own do; the envelope names a workspace only
-                    // when the write acts in one.
-                    let acting =
-                        crate::operations::map::acting_workspace(tx, command, located.as_ref())?;
-                    let naming = crate::operations::map::Naming {
-                        conn: tx,
-                        workspace: located.as_ref().map(|found| found.id),
-                        session: session.as_deref(),
-                        carry_out: &carry_out,
-                        human_notes: prepared.human_notes.as_deref(),
-                    };
-                    Some(crate::operations::Draft {
-                        operation: crate::operations::map::operation_of(&naming, command),
-                        workspace: match acting {
-                            Some(found) => workspace::gid(tx, found)?,
-                            None => None,
-                        },
-                        expect: crate::expect::of(
-                            tx,
-                            command,
-                            located.as_ref().map(|found| found.id),
-                        )?,
-                        before: before.clone(),
-                    })
-                }
+                (Some(recording), Some(before)) => Some(draft(
+                    tx,
+                    recording,
+                    located.as_ref(),
+                    session.as_deref(),
+                    &carry_out,
+                    before.clone(),
+                )?),
                 _ => None,
             };
             // A write to a linked workspace whose sync stopped here would
@@ -679,6 +691,73 @@ impl Context {
         })?;
         self.checkpoint = written.checkpoint;
         Ok((written.value, written.due))
+    }
+
+    /// Runs `entry delete` with several entries in the acting session, in
+    /// one transaction: all of them or none (prune-old-work FR-008). Each is
+    /// one session write, recorded as the operation of `entry delete` with
+    /// that entry alone, in the order they replay; what `--for` names, the
+    /// first carries out.
+    pub fn delete_entries(
+        &mut self,
+        ids: &[String],
+        reason: &orcnotes_core::types::Reason,
+    ) -> Result<Vec<orcnotes_core::entry::Entry>> {
+        use orcnotes_core::entry;
+        let recording = self.recording.clone();
+        let session = self.session_flag.clone();
+        let carry_out = self.carry_out.clone();
+        let name = self.command.clone();
+        self.in_acting_session(|tx, workspace, acting| {
+            let mut order: Vec<String> = Vec::new();
+            let mut deleted = Vec::new();
+            for index in 0..ids.len() {
+                let (place, carry_out) = match index {
+                    0 => (Place::First, carry_out.as_slice()),
+                    _ => (Place::Later, [].as_slice()),
+                };
+                if place == Place::Later {
+                    orcnotes_core::sync::scope::next_operation();
+                }
+                let before = crate::operations::Before::capture(tx)?;
+                let mut drafted = None;
+                let named: Vec<&str> = carry_out.iter().map(String::as_str).collect();
+                let written = carry_out::session_write_for(
+                    tx,
+                    workspace,
+                    acting,
+                    &WriteOptions::deleting_several(place),
+                    &CarryOut::new(&name, &named),
+                    || {
+                        // Judged once the write has met every hold.
+                        if order.is_empty() {
+                            order = entry::delete_order(tx, workspace, acting, ids)?;
+                        }
+                        let id = &order[index];
+                        if let Some((_, prepared)) = &recording {
+                            let one = Command::Entry(EntryCommand::Delete {
+                                entries: vec![id.clone()],
+                                reason: reason.as_str().to_owned(),
+                            });
+                            drafted = Some(draft(
+                                tx,
+                                &(one, prepared.clone()),
+                                Some(workspace),
+                                session.as_deref(),
+                                carry_out,
+                                before,
+                            )?);
+                        }
+                        entry::delete(tx, workspace, acting, id, reason)
+                    },
+                )?;
+                if let Some(drafted) = drafted {
+                    crate::operations::record(tx, drafted)?;
+                }
+                deleted.push(written.value);
+            }
+            Ok(deleted)
+        })
     }
 
     /// Runs `instructions ack` in the acting session, in one transaction:

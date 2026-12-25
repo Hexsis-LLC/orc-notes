@@ -542,6 +542,19 @@ fn shapes() -> Vec<(String, String)> {
             "agent",
         ]),
     );
+    // e3, finished and restored above, with another finished entry.
+    in_s2(&[
+        "entry",
+        "status",
+        &stale_id,
+        "dropped",
+        "--reason",
+        "done with",
+    ]);
+    record(
+        "entry delete (several)",
+        in_s2(&["entry", "delete", "e3", &stale_id, "--reason", "answered"]),
+    );
     record(
         "workspace set",
         in_s2(&["workspace", "set", "--idle-after", "3d"]),
@@ -1806,6 +1819,7 @@ mod given_the_error_codes {
                 "HARNESS_REQUIRED",
                 "HARNESS_EXISTS",
                 "WAKE_ON_FINISHED",
+                "ENTRIES_NOT_DELETABLE",
                 "STALE_SESSIONS",
                 "INVALID_INPUT",
                 "INVALID_REFERENCE",
@@ -2106,6 +2120,10 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     (
         "entry next (unchanged)",
         "{changed:_,entry:{blocked_by:[],body:_,checklist:[],created_at:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
+    ),
+    (
+        "entry delete (several)",
+        "{entries:[{blocked_by:[],body:_,checklist:[],created_at:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}]}",
     ),
     (
         "workspace set",

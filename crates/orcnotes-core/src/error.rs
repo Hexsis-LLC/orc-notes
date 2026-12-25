@@ -184,6 +184,9 @@ pub enum ErrorCode {
     /// A wake trigger that is already finished or deleted, so a park would
     /// wait on nothing (wake-triggers-deadlines FR-003).
     WakeOnFinished,
+    /// `entry delete` named several entries and at least one can't go, so
+    /// none did (prune-old-work FR-008).
+    EntriesNotDeletable,
     StaleSessions,
     InvalidInput,
     InvalidReference,
@@ -309,6 +312,7 @@ impl ErrorCode {
         ErrorCode::HarnessRequired,
         ErrorCode::HarnessExists,
         ErrorCode::WakeOnFinished,
+        ErrorCode::EntriesNotDeletable,
         ErrorCode::StaleSessions,
         ErrorCode::InvalidInput,
         ErrorCode::InvalidReference,
@@ -434,6 +438,7 @@ impl ErrorCode {
             ErrorCode::HarnessRequired => "HARNESS_REQUIRED",
             ErrorCode::HarnessExists => "HARNESS_EXISTS",
             ErrorCode::WakeOnFinished => "WAKE_ON_FINISHED",
+            ErrorCode::EntriesNotDeletable => "ENTRIES_NOT_DELETABLE",
             ErrorCode::StaleSessions => "STALE_SESSIONS",
             ErrorCode::InvalidInput => "INVALID_INPUT",
             ErrorCode::InvalidReference => "INVALID_REFERENCE",

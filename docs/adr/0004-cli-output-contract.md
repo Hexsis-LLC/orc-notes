@@ -109,6 +109,8 @@ status: accepted
 
 > Amended on 2026-12-25: `UPDATES_FROM_INSTALLER` is no longer a code, because the Windows app updates itself from the release after 0.8.0. `orcnotes update` and `orcnotes update checks` return there what they return on macOS ([decision](../product-decisions.md#update-orc-notes-from-the-app-on-windows), [ADR 0032](0032-windows-release.md#updates)).
 
+> Amended on 2026-12-25: `orcnotes entry delete <entry>... --reason <text>` takes several entries (prune-old-work FR-008). With one it returns `{entry}` as before; with several, `{entries}`, in the order they were deleted, each child before its parent. The code `ENTRIES_NOT_DELETABLE` is new, listed before `STALE_SESSIONS`: at least one of several can't go, so none did, and `details.entries` lists each as `{entry, code, message, details}`, with the code and details it's refused with alone. `entry list` takes `--finished-for <duration>`, which goes with neither `--overdue` nor `--deleted`.
+
 Agents parse the `ornotes` CLI's output and branch on its exit codes, so its output is a contract that follows semantic versioning. A breaking change needs the owner's approval and a major version.
 
 ## Text

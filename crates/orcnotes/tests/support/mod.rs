@@ -572,3 +572,38 @@ pub fn shell_words(command: &str) -> Vec<String> {
     }
     words
 }
+
+/// Adds `count` finished entries to `session` through the core, which
+/// counts no session write, and returns their IDs.
+pub fn finished_entries(env: &Env, session: &str, count: usize) -> Vec<String> {
+    use orcnotes_core::entry::{self, NewEntry};
+    use orcnotes_core::next_step::NextStep;
+    let mut store = orcnotes_core::Store::open(&env.data).unwrap();
+    store
+        .write(|tx| {
+            let workspace = orcnotes_core::workspace::list(tx)?.remove(0);
+            let session = orcnotes_core::session::find(tx, &workspace, session)?;
+            (0..count)
+                .map(|index| {
+                    let new = NewEntry {
+                        title: format!("Finished {index}"),
+                        workflow: "work".to_owned(),
+                        status: "doing".to_owned(),
+                        next_step: Some(NextStep::new(NEXT_STEP, "agent")?),
+                        ..Default::default()
+                    };
+                    let added = entry::add(tx, &workspace, &session, &new)?;
+                    entry::set_status_with(
+                        tx,
+                        &workspace,
+                        &session,
+                        &added.id,
+                        "done",
+                        Default::default(),
+                    )?;
+                    Ok(added.id)
+                })
+                .collect()
+        })
+        .unwrap()
+}

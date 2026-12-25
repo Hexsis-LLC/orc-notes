@@ -25,7 +25,7 @@ use orcnotes_core::reference::Target;
 use orcnotes_core::session::Session;
 use orcnotes_core::session_work::WriteOptions;
 use orcnotes_core::staleness;
-use orcnotes_core::types::{HumanNote, Reason};
+use orcnotes_core::types::{HumanNote, Reason, StalenessRule};
 use orcnotes_core::workspace::Workspace;
 use orcnotes_core::{Error, ErrorCode};
 use rusqlite::Connection;
@@ -420,8 +420,19 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             let diff = ctx.read(|tx, workspace| entry::diff(tx, workspace, id, *from, *to))?;
             Ok(diff_output(&diff))
         }
-        EntryCommand::Delete { entry: id, reason } => {
+        EntryCommand::Delete { entries, reason } => {
             let reason = Reason::new(reason, "reason")?;
+            let [id] = entries.as_slice() else {
+                let deleted = ctx.delete_entries(entries, &reason)?;
+                let lines: Vec<String> = deleted
+                    .iter()
+                    .map(|entry| changed_line("Deleted", entry))
+                    .collect();
+                return Ok(Output::new(
+                    json!({"entries": to_value(&deleted)}),
+                    lines.join("\n"),
+                ));
+            };
             let (deleted, due) = ctx
                 .session_write_with(WriteOptions::on_entry(id), |tx, workspace, session| {
                     entry::delete(tx, workspace, session, id, &reason)
@@ -843,6 +854,7 @@ pub fn filter(args: &ListArgs, session: Option<String>) -> ListFilter {
         text: args.text.clone(),
         all: args.all,
         deleted: args.deleted,
+        finished_for: None,
     }
 }
 
@@ -854,7 +866,15 @@ pub fn list(args: &EntryListArgs, ctx: &mut Context) -> CommandResult {
     if args.overdue {
         return list_overdue(&args.filter, ctx);
     }
-    let filter = filter(&args.filter, ctx.session_flag.clone());
+    let finished_for = args
+        .finished_for
+        .as_deref()
+        .map(|text| StalenessRule::parse(text, "--finished-for"))
+        .transpose()?;
+    let filter = ListFilter {
+        finished_for,
+        ..filter(&args.filter, ctx.session_flag.clone())
+    };
     let joined = ctx.each_part(|tx, workspace| {
         Ok((
             entry::list(tx, workspace, &filter)?,
@@ -1108,11 +1128,14 @@ fn with_link_note(result: CommandResult, linked: Cell<Option<String>>) -> Comman
 }
 
 fn changed(verb: &str, entry: &Entry) -> Output {
-    let text = format!(
+    Output::new(json!({"entry": to_value(entry)}), changed_line(verb, entry))
+}
+
+fn changed_line(verb: &str, entry: &Entry) -> String {
+    format!(
         "{verb} {}  [{}/{}]  {} (version {}).",
         entry.id, entry.workflow, entry.status, entry.title, entry.version
-    );
-    Output::new(json!({"entry": to_value(entry)}), text)
+    )
 }
 
 /// An entry as `entry show` prints it, with its fog items: the open ones,
