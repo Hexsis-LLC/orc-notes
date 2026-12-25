@@ -279,6 +279,15 @@ impl Store {
     /// a savepoint that a failure rolls back alone.
     fn in_transaction<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
         if self.catching_up {
+            // SQLite takes back the whole transaction itself on some
+            // failures, as when the disk is full; a savepoint would then
+            // begin, and commit, one of its own.
+            if self.conn.is_autocommit() {
+                return Err(Error::new(
+                    ErrorCode::Storage,
+                    "the catch-up's transaction is no longer open, since an earlier write in it failed",
+                ));
+            }
             self.conn.execute_batch("SAVEPOINT orcnotes_write")?;
             return match f(&self.conn) {
                 Ok(value) => {
@@ -357,6 +366,22 @@ impl Store {
             "ROLLBACK TO orcnotes_atomic; RELEASE orcnotes_atomic"
         })?;
         Ok(())
+    }
+
+    /// Commits the catch-up's transaction with the unit open in it, and goes
+    /// on in a new one of each. SQLite checks a foreign key a write put off
+    /// (`PRAGMA defer_foreign_keys`) only then: when one names nothing, this
+    /// fails, and the unit, still open, holds none of its writes.
+    pub fn commit_unit(&mut self) -> rusqlite::Result<()> {
+        let committed = self.conn.execute_batch("COMMIT");
+        if committed.is_ok() {
+            self.conn
+                .execute_batch("BEGIN IMMEDIATE; SAVEPOINT orcnotes_atomic")?;
+        } else if !self.conn.is_autocommit() {
+            self.conn
+                .execute_batch("ROLLBACK TO orcnotes_atomic; PRAGMA defer_foreign_keys = OFF")?;
+        }
+        committed
     }
 
     /// Whether a catch-up's transaction is open.

@@ -77,6 +77,7 @@ pub fn open_after(
     if response.status().as_u16() != 200 {
         return Err(read::<serde_json::Value>(response, false)
             .err()
+            .map(Failure::from)
             .unwrap_or_else(|| {
                 Failure::Invalid("the stream answered without an error".to_owned())
             }));

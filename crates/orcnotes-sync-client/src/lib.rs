@@ -10,6 +10,7 @@
 
 mod budget;
 pub mod connection;
+pub mod pages;
 pub mod send;
 pub mod stream;
 
@@ -48,6 +49,15 @@ pub const INTERACTIVE: Timeouts = Timeouts {
     connect: Duration::from_secs(5),
 };
 
+/// The most one operation takes in an answer, in bytes: the most the service
+/// stores of one, a scrubbed operation or a delete holding only that, with
+/// the `seq` and the time the service puts around it.
+const LARGEST_OPERATION: usize = orcnotes_core::sync::delete::LONE_DELETE_OVER + 256;
+
+/// The most an answer may hold, in bytes: a [`pages::SMALL_PAGE`] of the
+/// largest operations, and what the service says of itself around them.
+const ANSWER_BYTES: usize = pages::SMALL_PAGE * LARGEST_OPERATION + 64 * 1024;
+
 /// Why a request didn't get the answer it asked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Failure {
@@ -67,6 +77,8 @@ pub enum Failure {
     },
     /// The service answered with something that isn't what it sends.
     Invalid(String),
+    /// The answer was larger than any the service gives to what was asked.
+    TooLarge,
 }
 
 impl std::fmt::Display for Failure {
@@ -82,6 +94,11 @@ impl std::fmt::Display for Failure {
             Failure::Invalid(why) => {
                 write!(f, "the sync service's answer wasn't understood: {why}")
             }
+            Failure::TooLarge => write!(
+                f,
+                "the answer was over {} MiB, larger than any the sync service gives, so something else may be answering at its address, or the service may be newer than Orc Notes here",
+                ANSWER_BYTES / (1024 * 1024)
+            ),
         }
     }
 }
@@ -296,7 +313,7 @@ impl Client {
     /// `GET /v1/ops?after=N`: up to 500 operations after the `seq` `after`,
     /// as JSON, each `{seq, received_at, envelope}`.
     pub fn catch_up(&self, machine_token: &str, after: i64) -> Result<CaughtUp, Failure> {
-        self.catch_up_at_most(machine_token, after, 500)
+        self.catch_up_at_most(machine_token, after, pages::PAGE)
     }
 
     /// [`Client::catch_up`], at most `limit` of them.
@@ -306,7 +323,13 @@ impl Client {
         after: i64,
         limit: usize,
     ) -> Result<CaughtUp, Failure> {
-        self.send(|agent| {
+        Ok(self.ops_after(machine_token, after, limit)?.caught)
+    }
+
+    /// [`Client::catch_up_at_most`], saying how large the answer was, or that
+    /// it was cut off as too large or too slow.
+    fn ops_after(&self, machine_token: &str, after: i64, limit: usize) -> Result<Relayed, Cut> {
+        let (caught, bytes) = self.request(|agent| {
             agent
                 .get(
                     self.url
@@ -316,7 +339,8 @@ impl Client {
                 .header("orcnotes-version", orcnotes_core::VERSION)
                 .header(TIME_HEADER, orcnotes_core::clock::system_now())
                 .call()
-        })
+        })?;
+        Ok(Relayed { caught, bytes })
     }
 
     /// Sends a request, and sends it once more at once when a proxy answers
@@ -328,6 +352,14 @@ impl Client {
         &self,
         request: impl Fn(&ureq::Agent) -> Result<ureq::http::Response<ureq::Body>, ureq::Error>,
     ) -> Result<T, Failure> {
+        Ok(self.request(request)?.0)
+    }
+
+    /// [`Client::send`], with how many bytes the answer took.
+    fn request<T: serde::de::DeserializeOwned>(
+        &self,
+        request: impl Fn(&ureq::Agent) -> Result<ureq::http::Response<ureq::Body>, ureq::Error>,
+    ) -> Result<(T, usize), Cut> {
         let started = std::time::Instant::now();
         let response = request(&self.agent).map_err(unreachable)?;
         if response.status().as_u16() != 502 {
@@ -342,33 +374,78 @@ impl Client {
     }
 }
 
-/// Reads an answer: its JSON on success, or the service's error.
+/// A page of operations as the service gave it, and how many bytes it took.
+struct Relayed {
+    caught: CaughtUp,
+    bytes: usize,
+}
+
+/// Why an answer wasn't read, saying when asking for less may help.
+enum Cut {
+    TooLarge,
+    /// It began, but wasn't whole in time.
+    TooSlow(Failure),
+    Failed(Failure),
+}
+
+impl From<Failure> for Cut {
+    fn from(failure: Failure) -> Cut {
+        Cut::Failed(failure)
+    }
+}
+
+impl From<Cut> for Failure {
+    fn from(cut: Cut) -> Failure {
+        match cut {
+            Cut::TooLarge => Failure::TooLarge,
+            Cut::TooSlow(failure) | Cut::Failed(failure) => failure,
+        }
+    }
+}
+
+/// Reads an answer of at most [`ANSWER_BYTES`]: its JSON on success, with
+/// how many bytes it took, or the service's error.
 fn read<T: serde::de::DeserializeOwned>(
     response: ureq::http::Response<ureq::Body>,
     retried: bool,
-) -> Result<T, Failure> {
+) -> Result<(T, usize), Cut> {
     let status = response.status().as_u16();
-    let text = response.into_body().read_to_string().map_err(unreachable)?;
+    let text = response
+        .into_body()
+        .into_with_config()
+        .limit(ANSWER_BYTES as u64)
+        .read_to_string()
+        .map_err(|error| match error {
+            ureq::Error::BodyExceedsLimit(_) => Cut::TooLarge,
+            ureq::Error::Timeout(_) => Cut::TooSlow(unreachable(error)),
+            error => Cut::Failed(unreachable(error)),
+        })?;
     if (200..300).contains(&status) {
-        return serde_json::from_str(&text).map_err(|error| Failure::Invalid(error.to_string()));
+        let bytes = text.len();
+        return serde_json::from_str(&text)
+            .map(|answer| (answer, bytes))
+            .map_err(|error| Failure::Invalid(error.to_string()).into());
     }
-    Err(match serde_json::from_str::<ErrorBody>(&text) {
-        Ok(body) => Failure::Refused {
-            status,
-            code: body.error.code,
-            message: body.error.message,
-            retried,
-            details: body.error.details,
+    Err(Cut::Failed(
+        match serde_json::from_str::<ErrorBody>(&text) {
+            Ok(body) => Failure::Refused {
+                status,
+                code: body.error.code,
+                message: body.error.message,
+                retried,
+                details: body.error.details,
+            },
+            Err(_) => Failure::Refused {
+                status,
+                code: format!("HTTP_{status}"),
+                message:
+                    "the service, or a proxy in front of it, answered without an Orc Notes error"
+                        .to_owned(),
+                retried,
+                details: None,
+            },
         },
-        Err(_) => Failure::Refused {
-            status,
-            code: format!("HTTP_{status}"),
-            message: "the service, or a proxy in front of it, answered without an Orc Notes error"
-                .to_owned(),
-            retried,
-            details: None,
-        },
-    })
+    ))
 }
 
 fn unreachable(error: ureq::Error) -> Failure {

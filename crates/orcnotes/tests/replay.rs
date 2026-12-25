@@ -6,6 +6,12 @@
 
 mod support;
 
+// Deleting a workspace, which the history has, needs a terminal; and links
+// are refused where workspaces are shared.
+#[cfg(all(unix, not(feature = "sharing")))]
+#[path = "replay/pages.rs"]
+mod pages;
+
 use orcnotes_core::Store;
 use serde_json::Value;
 use support::sync_service::SyncService;

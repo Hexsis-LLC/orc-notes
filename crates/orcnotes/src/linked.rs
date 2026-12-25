@@ -1287,6 +1287,7 @@ pub(crate) fn rebuild(
     let mut own = Own::rebuilding(data, &gid);
     let mut applied = 0;
     let mut after = from;
+    let mut fetching = orcnotes_sync_client::pages::Pages::default();
     'pages: loop {
         // The rebuild has caught up once a page that ends the service's
         // operations was fetched and applied holding the `apply.lock`
@@ -1295,8 +1296,9 @@ pub(crate) fn rebuild(
         // no transaction while it waits on the network.
         own.settle()?;
         let held = (own.lock.is_some(), own.released);
-        let answer = client.catch_up(&token, after).map_err(failed)?;
-        let count = answer.ops.len();
+        let Some(answer) = fetching.next(&client, &token, after).map_err(failed)? else {
+            continue;
+        };
         for raw in &answer.ops {
             after = raw["seq"].as_i64().unwrap_or(after);
             if raw["envelope"]["workspace"].as_str() != Some(gid.as_str()) {
@@ -1347,7 +1349,7 @@ pub(crate) fn rebuild(
                 _ => {}
             }
         }
-        if count < orcnotes_sync_client::send::CATCH_UP_PAGE {
+        if answer.last {
             if held == (true, own.released) && own.lock.is_some() {
                 break;
             }
