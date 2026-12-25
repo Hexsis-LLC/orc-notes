@@ -1042,25 +1042,14 @@ CREATE TABLE harnesses (
 CREATE UNIQUE INDEX harnesses_owned ON harnesses(slug, IFNULL(owner_machine, ''));
 "#;
 
-/// Shared workspaces (sync-service phase 6, FR-043; ADRs 0027 and 0028).
+/// Four tables of the first build of shared workspaces (sync-service phase
+/// 6, FR-043; ADRs 0027 and 0028), whose code is gone: `workspace_links`,
+/// `sync_applied`, `sync_undo`, and `sync_conflicts`. Nothing writes them or
+/// uses what they hold; deleting or replacing a workspace only clears its
+/// rows. They stay until a later schema version drops them.
 ///
-/// - `workspace_links`: the machines that link each workspace, from the
-///   `workspace.link` operations in the service's order, by the machine's
-///   global ID. The machine that first shared a workspace counts as linked
-///   without a row where it's that machine's own or its copy; a machine that
-///   links it keeps a row for it with `first` set.
-/// - `sync_applied`: the log of operations applied to this database, with
-///   the service's `seq` once it's known (an own write applied at once has
-///   none until the service confirms it) and what applying it did. A
-///   version is final when its operation and every one before it are
-///   confirmed, which this log answers.
-/// - `sync_undo`: what undoes each own operation applied ahead of the
-///   service's order, so replay can rewind it.
-/// - `sync_conflicts`: each operation that no longer fits, with the short
-///   ID `sc<N>` every machine gives it, and how it was settled.
-///
-/// None of them travels in a snapshot or an operation's rows. It changes no
-/// row: a workspace from before it is linked nowhere.
+/// None of them travels in a snapshot or an operation's rows, and this step
+/// changes no row.
 const MIGRATION_11: &str = r#"
 CREATE TABLE workspace_links (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1162,9 +1151,9 @@ BEGIN UPDATE checkpoint_items SET settled_applied_at = orcnotes_applied_at() WHE
 /// FR-030, FR-031; [ADR 0029](../../../docs/adr/0029-wake-triggers-and-deadlines.md)).
 ///
 /// - `entries.wake_on_id`: the entry a parked entry waits on, a reference
-///   to `entries`, so snapshots, copies, and the undo log carry it by global
-///   ID as they carry every reference. Whether the entry is parked is
-///   derived from it and the trigger's versions, never stored.
+///   to `entries`, so snapshots and copies carry it by global ID as they
+///   carry every reference. Whether the entry is parked is derived from it
+///   and the trigger's versions, never stored.
 /// - `entries.wake_on_version`: the trigger's version the park was written
 ///   against, as this machine numbers it: the park ends at the first
 ///   version after it in a done-group status, so reopening the trigger
@@ -1277,6 +1266,6 @@ ALTER TABLE entry_versions ADD COLUMN human_note_unchanged INTEGER NOT NULL DEFA
 /// name: each new history row records them in its change's `ids`. This
 /// step adds no column; its Rust step, `after`, gives each history row from
 /// before the global IDs it can resolve unambiguously, and leaves the rest
-/// without them, which a later share's redo holds back as unsure rather
-/// than match by name ([ADR 0030](../../../docs/adr/0030-workflow-changes-name-rows-by-global-id.md)).
+/// without them
+/// ([ADR 0030](../../../docs/adr/0030-workflow-changes-name-rows-by-global-id.md)).
 const MIGRATION_15: &str = "-- Schema 15 backfills workflow_changes.change in Rust (`after`).";

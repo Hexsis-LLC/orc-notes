@@ -440,7 +440,8 @@ pub(crate) fn keep_here(conn: &Connection, session: &Session, reason: &Reason) -
 
 /// Refuses starting or resuming a session with `STALE_SESSIONS` while
 /// another session of the workspace is stale, listing each (spec FR-041).
-/// `except` is the session being resumed, which doesn't count. Called before the start or resume writes anything.
+/// `except` is the session being resumed, which doesn't count. Called before
+/// the start or resume writes anything.
 pub fn ensure_no_stale_sessions(
     conn: &Connection,
     workspace: &Workspace,

@@ -978,9 +978,8 @@ fn keep_arrivals(
 /// Replaces a workspace this database received from another machine with
 /// `snapshot`, a newer snapshot of it: in a read-only copy of another
 /// machine, a snapshot of a workspace the copy holds means that machine
-/// connected afresh (issue #84). The
-/// copy keeps when each change it held arrived. One it doesn't hold yet is
-/// applied.
+/// connected afresh (issue #84). The copy keeps when each change it held
+/// arrived. One it doesn't hold yet is applied.
 pub fn replace_received(conn: &Connection, snapshot: &WorkspaceSnapshot) -> Result<()> {
     let found: Option<(i64, Option<String>)> = match snapshot.workspace_gid() {
         Some(gid) => conn
@@ -1755,10 +1754,10 @@ fn refuse_harnesses(tables: &[crate::sync::operation::SnapshotTable], what: &str
     Ok(())
 }
 
-/// Schema 11 only adds tables no snapshot carries: the links come from
-/// `workspace.link` operations, and the applied log, the undo log, and the
-/// sync conflicts are each machine's own. A schema 10 snapshot applies as
-/// it is, linked nowhere.
+/// Schema 11 only adds the four tables of the first build of shared
+/// workspaces, which no snapshot carries. Nothing uses what they hold, and
+/// they stay until a later schema version drops them. A schema 10 snapshot
+/// applies as it is.
 fn step_10_to_11(snapshot: &mut WorkspaceSnapshot) -> Result<()> {
     let new = [
         "workspace_links",

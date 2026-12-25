@@ -2273,7 +2273,8 @@ fn rebuild_page(
 }
 
 /// Applies the operation `op`, relayed at `seq` as `raw`, into the copy
-/// `rebuild` rebuilds, when it's the copy's own machine's. Returns whether the copy takes the operations after it.
+/// `rebuild` rebuilds, when it's the copy's own machine's. Returns whether
+/// the copy takes the operations after it.
 fn rebuild_with(
     open: &mut OpenCopies,
     rebuild: &Rebuild,

@@ -482,8 +482,8 @@ fn backlog(current: &settings::Settings, now: &Connection) -> Backlog {
 /// token, which is used up: `why`, what this machine is left as, and what to
 /// do.
 fn used_up(url: &ServiceUrl, error: &Error, left: &str) -> Error {
-    // A delete still unsent needs the user's say before any new token, so the advice to make one and connect again
-    // is left out.
+    // A delete still unsent needs the user's say before any new token, so
+    // the advice to make one and connect again is left out.
     let unsent = error.code == ErrorCode::SyncDeleteUnsent;
     let again = if unsent {
         String::new()
