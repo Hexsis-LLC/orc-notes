@@ -26,9 +26,16 @@
 	const cards = live(() => api.workspaces());
 
 	function workspacesOn(machine: string) {
-		return (cards.value?.workspaces ?? []).filter(
-			(card) => card.read_only && card.machine?.id === machine
-		);
+		const its = (item: { read_only?: boolean; machine?: { id: string } | null }) =>
+			item.read_only === true && item.machine?.id === machine;
+		return (cards.value?.workspaces ?? []).flatMap((card) => {
+			// A shared workspace's card holds each machine's part (sync-service FR-064).
+			if (!card.parts) return its(card) ? [card] : [];
+			return card.parts.filter(its).map((part) => ({
+				name: part.workspace,
+				open_sessions: (card.sessions ?? []).filter(its).length
+			}));
+		});
 	}
 
 	onMount(() => {

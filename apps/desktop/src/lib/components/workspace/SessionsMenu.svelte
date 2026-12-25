@@ -9,20 +9,27 @@
 	import type { Session } from '$lib/api';
 	import { harnessName } from '$lib/format/harness.svelte';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
+	import { itemKey, localId } from '$lib/nav/machine';
 	import Icon from '../Icon.svelte';
+	import MachineMark from '../MachineMark.svelte';
 
 	let {
 		sessions,
+		workspace = '',
 		selected = null,
 		filterHref,
 		overviewHref,
 		logHref
 	}: {
 		sessions: Session[];
+		/** The open workspace's key. */
+		workspace?: string;
+		/** The chosen session's name, in the open workspace. */
 		selected?: string | null;
-		filterHref: (session: string | null) => string;
-		overviewHref: (session: string) => string;
-		logHref: (session: string) => string;
+		/** Each link takes the key of the session's own workspace too: another machine's, in a shared workspace. */
+		filterHref: (session: string | null, workspace: string) => string;
+		overviewHref: (session: string, workspace: string) => string;
+		logHref: (session: string, workspace: string) => string;
 	} = $props();
 
 	let open = $state(false);
@@ -72,19 +79,26 @@
 		<div class="panel" id="sessions-panel">
 			<ul>
 				<li>
-					<a class={['all', { on: selected === null }]} href={filterHref(null)} onclick={close}>
+					<a
+						class={['all', { on: selected === null }]}
+						href={filterHref(null, workspace)}
+						onclick={close}
+					>
 						All sessions
 					</a>
 				</li>
-				{#each shown as session (session.name)}
+				{#each shown as session (localId(workspace, session, session.name))}
+					{@const its = itemKey(workspace, session)}
+					{@const on = its === workspace && selected === session.name}
 					<li class="row">
 						<a
-							class={['name', { on: selected === session.name }]}
-							href={filterHref(session.name)}
-							aria-current={selected === session.name ? 'true' : undefined}
+							class={['name', { on }]}
+							href={filterHref(session.name, its)}
+							aria-current={on ? 'true' : undefined}
 							onclick={close}
 						>
 							<span class="title">{session.name}</span>
+							<MachineMark item={session} />
 							<span class="meta">
 								<span>{harnessName(session.harness)}</span>
 								<span><b>{session.unfinished_count}</b> unfinished</span>
@@ -95,10 +109,10 @@
 								{/if}
 							</span>
 						</a>
-						<a class="log" href={overviewHref(session.name)} onclick={close}>
+						<a class="log" href={overviewHref(session.name, its)} onclick={close}>
 							<Icon name="overview" /><span>Overview</span>
 						</a>
-						<a class="log" href={logHref(session.name)} onclick={close}>
+						<a class="log" href={logHref(session.name, its)} onclick={close}>
 							<Icon name="log" /><span>Log</span>
 						</a>
 					</li>

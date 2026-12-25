@@ -27,6 +27,19 @@
 			: page.url.searchParams.get('session')
 	);
 
+	/**
+	 * Whether the view shows a shared workspace's every machine: a session's, a
+	 * parent's, an entry's, and the instructions are one machine's (sync-service
+	 * FR-064).
+	 */
+	let joined = $derived(
+		detail.value?.parts !== undefined &&
+			(tab === 'list' || tab === 'map' || tab === 'kanban' || tab === 'activity') &&
+			!page.route.id?.startsWith('/w/[workspace]/map/') &&
+			!session &&
+			!page.url.searchParams.has('parent')
+	);
+
 	// The tabs' lineage: the workspace, then the tab (FR-038); an entry page
 	// or a session's or an entry's map sets its own. A session's Log tab
 	// names the session's log (FR-031), and its Overview tab its overview
@@ -52,7 +65,7 @@
 	});
 </script>
 
-{#if detail.value?.held_on}
+{#if detail.value?.held_on && !joined}
 	<ReadOnlyBar held={detail.value.held_on} />
 {/if}
 {#if tab && detail.value}
@@ -63,6 +76,8 @@
 		current={tab}
 		params={page.url.searchParams}
 		{session}
+		parts={joined ? detail.value.parts : undefined}
+		not_here_yet={joined ? detail.value.not_here_yet : undefined}
 	/>
 {:else if detail.error && !detail.value}
 	<p class="error">Couldn't open {name}: {detail.error.message}</p>

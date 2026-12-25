@@ -1,6 +1,7 @@
 // The map's layout model (FR-006, FR-026): pure functions over the map
 // command's result, so every rule is unit-tested apart from rendering.
-import type { Filter, FogItem, Group, MapNode, MapResult, Rollup } from '$lib/api';
+import type { Filter, FogItem, Group, MapNode, MapResult, Marks, Rollup } from '$lib/api';
+import { localId } from '$lib/nav/machine';
 
 /** A card's state, FR-006's order: the first that matches wins. */
 export type CardState = 'done' | 'you' | 'in_progress' | 'waiting' | 'ready' | 'blocked';
@@ -33,7 +34,16 @@ export const geometry = {
 } as const;
 
 export type MapCard = {
+	/**
+	 * What tells it from every other card: its ID, or, for another machine's
+	 * in a shared workspace, its workspace's key and its ID (`localId`), as
+	 * machines repeat IDs (sync-service FR-064).
+	 */
+	key: string;
+	/** Its short ID, to show. */
 	id: string;
+	/** Whose it is, in a shared workspace. */
+	whose: Marks;
 	title: string;
 	session: string;
 	status: string;
@@ -44,7 +54,7 @@ export type MapCard = {
 	y: number;
 	width: number;
 	height: number;
-	/** Its blockers on this map, drawn as arrows. */
+	/** Its blockers on this map, by key, drawn as arrows. */
 	blockedBy: string[];
 	/** Its blockers outside this map, named on the card. */
 	outside: string[];
@@ -58,9 +68,13 @@ export type MapCard = {
 };
 
 export type FogCard = {
+	/** What tells it from every other fog card, as a card's key does. */
+	key: string;
 	item: FogItem;
+	/** Whose it is, in a shared workspace. */
+	whose: Marks;
 	dismissed: boolean;
-	/** The card it sits beside, or null at the end of its lane. */
+	/** The key of the card it sits beside, or null at the end of its lane. */
 	beside: string | null;
 	lane: number;
 	x: number;
@@ -70,6 +84,10 @@ export type FogCard = {
 };
 
 export type Lane = {
+	/** What tells it from every other lane. */
+	key: string;
+	/** Whose session it is, in a shared workspace. */
+	whose: Marks;
 	/** The session, on the workspace map; null where the map has one lane. */
 	session: string | null;
 	y: number;
@@ -83,6 +101,7 @@ export type Edge = { from: string; to: string };
 
 export type MapLayout = {
 	lanes: Lane[];
+	/** By key. */
 	cards: Record<string, MapCard>;
 	/** One per "blocked by" link between two cards, blocker first. */
 	edges: Edge[];
@@ -93,8 +112,10 @@ export type MapLayout = {
 export type LayoutOptions = {
 	/** Show dismissed fog, marked dismissed (FR-026). */
 	showDismissed?: boolean;
-	/** The status group of an entry that isn't on the map, if known. */
-	groupOf?: (id: string) => Group | undefined;
+	/** The status group of an entry that isn't on the map, by its key, if known. */
+	groupOf?: (key: string) => Group | undefined;
+	/** The open workspace's key, whose entries' keys are their IDs. */
+	workspace?: string;
 };
 
 const stateRank: Record<CardState, number> = {
@@ -132,14 +153,16 @@ export function cardState(
 /** The lanes a map result holds: one per session, or one for an entry's map. */
 function lanesOf(
 	result: MapResult
-): { session: string | null; nodes: MapNode[]; fog: FogItem[] }[] {
+): { session: string | null; whose: Marks; nodes: MapNode[]; fog: FogItem[] }[] {
 	if (result.entry) {
-		return [{ session: null, nodes: result.entry.children, fog: result.entry.fog }];
+		return [{ session: null, whose: {}, nodes: result.entry.children, fog: result.entry.fog }];
 	}
-	if (result.scope === 'session') {
-		return result.sessions.map((s) => ({ session: null, nodes: s.entries, fog: s.fog }));
-	}
-	return result.sessions.map((s) => ({ session: s.session, nodes: s.entries, fog: s.fog }));
+	return result.sessions.map(({ session, entries, fog, ...whose }) => ({
+		session: result.scope === 'session' ? null : session,
+		whose,
+		nodes: entries,
+		fog
+	}));
 }
 
 /** Lays out a map: depth columns, lanes, card states, fog, and arrows. */
@@ -147,14 +170,21 @@ export function layoutMap(result: MapResult, options: LayoutOptions = {}): MapLa
 	const showDismissed = options.showDismissed ?? false;
 	const g = geometry;
 	const sources = lanesOf(result)
-		.map((lane) => ({ ...lane, fog: lane.fog.filter((f) => fogShown(f, showDismissed)) }))
+		.map((lane) => ({
+			...lane,
+			keyOf: (id: string) => localId(options.workspace ?? '', lane.whose, id),
+			fog: lane.fog.filter((f) => fogShown(f, showDismissed))
+		}))
 		.filter((lane) => lane.nodes.length > 0 || lane.fog.length > 0);
 
-	const nodes = new Map<string, { node: MapNode; lane: number }>();
-	sources.forEach((lane, index) => {
-		for (const node of lane.nodes) nodes.set(node.id, { node, lane: index });
-	});
-	const groupOf = (id: string) => nodes.get(id)?.node.status_group ?? options.groupOf?.(id);
+	// Every entry by its key, with its blockers' keys: a blocker is on the same machine.
+	const nodes = new Map<string, { node: MapNode; blockers: string[] }>();
+	for (const { nodes: held, keyOf } of sources) {
+		for (const node of held) {
+			nodes.set(keyOf(node.id), { node, blockers: node.blocked_by.map(keyOf) });
+		}
+	}
+	const groupOf = (key: string) => nodes.get(key)?.node.status_group ?? options.groupOf?.(key);
 
 	// Depth: 0 with no blocker on the map, else 1 plus its deepest blocker's.
 	const depths = new Map<string, number>();
@@ -163,7 +193,7 @@ export function layoutMap(result: MapResult, options: LayoutOptions = {}): MapLa
 		if (known !== undefined) return known;
 		if (seen.has(id)) return 0; // A cycle: break it rather than loop.
 		seen.add(id);
-		const blockers = nodes.get(id)!.node.blocked_by.filter((b) => nodes.has(b));
+		const blockers = nodes.get(id)!.blockers.filter((b) => nodes.has(b));
 		const value = blockers.length ? 1 + Math.max(...blockers.map((b) => depth(b, seen))) : 0;
 		depths.set(id, value);
 		return value;
@@ -171,7 +201,7 @@ export function layoutMap(result: MapResult, options: LayoutOptions = {}): MapLa
 	for (const id of nodes.keys()) depth(id, new Set());
 
 	const dependents = new Set(
-		[...nodes.values()].flatMap(({ node }) => node.blocked_by.filter((b) => nodes.has(b)))
+		[...nodes.values()].flatMap(({ blockers }) => blockers.filter((b) => nodes.has(b)))
 	);
 	const columns = Math.max(0, ...depths.values()) + 1;
 
@@ -179,8 +209,8 @@ export function layoutMap(result: MapResult, options: LayoutOptions = {}): MapLa
 	const fogBeside = (node: MapNode) => node.fog.filter((f) => fogShown(f, showDismissed));
 	const columnX: number[] = [0];
 	for (let c = 0; c < columns; c++) {
-		const widened = [...nodes.values()].some(
-			({ node }) => depths.get(node.id) === c && fogBeside(node).length > 0
+		const widened = [...nodes].some(
+			([key, { node }]) => depths.get(key) === c && fogBeside(node).length > 0
 		);
 		columnX.push(columnX[c] + g.cardWidth + (widened ? g.fogGap + g.fogWidth : 0) + g.columnGap);
 	}
@@ -198,31 +228,35 @@ export function layoutMap(result: MapResult, options: LayoutOptions = {}): MapLa
 		const order = new Map<string, number>();
 
 		for (let c = 0; c < columns; c++) {
-			const rank = (n: MapNode, state: CardState) =>
-				state === 'done' && dependents.has(n.id) ? -1 : stateRank[state];
+			const rank = (key: string, state: CardState) =>
+				state === 'done' && dependents.has(key) ? -1 : stateRank[state];
 			const inColumn = source.nodes
-				.filter((n) => depths.get(n.id) === c)
-				.map((n) => ({ node: n, state: cardState(n, groupOf) }))
+				.map((node) => ({ node, key: source.keyOf(node.id) }))
+				.filter(({ key }) => depths.get(key) === c)
+				.map(({ node, key }) => ({ node, key, blockers: nodes.get(key)!.blockers }))
 				.map((item) => ({
 					...item,
-					after: Math.min(Infinity, ...item.node.blocked_by.map((b) => order.get(b) ?? Infinity))
+					state: cardState({ ...item.node, blocked_by: item.blockers }, groupOf),
+					after: Math.min(Infinity, ...item.blockers.map((b) => order.get(b) ?? Infinity))
 				}))
 				.sort(
 					(a, b) =>
 						a.after - b.after ||
-						rank(a.node, a.state) - rank(b.node, b.state) ||
+						rank(a.key, a.state) - rank(b.key, b.state) ||
 						number(a.node.id) - number(b.node.id)
 				);
 
 			let cursor = laneTop;
-			for (const { node, state } of inColumn) {
-				const blockersHere = node.blocked_by.filter((b) => cards[b]?.lane === laneIndex);
+			for (const { node, key, blockers, state } of inColumn) {
+				const blockersHere = blockers.filter((b) => cards[b]?.lane === laneIndex);
 				const alignTo = Math.min(Infinity, ...blockersHere.map((b) => cards[b].y));
 				const y = Math.max(cursor, Number.isFinite(alignTo) ? alignTo : cursor);
 				const height = state === 'done' ? g.doneHeight : g.cardHeight;
 				const beside = fogBeside(node);
 				const card: MapCard = {
+					key,
 					id: node.id,
+					whose: source.whose,
 					title: node.title,
 					session: node.session,
 					status: node.status,
@@ -233,21 +267,23 @@ export function layoutMap(result: MapResult, options: LayoutOptions = {}): MapLa
 					y,
 					width: g.cardWidth,
 					height,
-					blockedBy: node.blocked_by.filter((b) => nodes.has(b)),
-					outside: node.blocked_by.filter((b) => !nodes.has(b)),
+					blockedBy: blockers.filter((b) => nodes.has(b)),
+					outside: node.blocked_by.filter((b) => !nodes.has(source.keyOf(b))),
 					children: node.children.length,
 					fog: node.fog.filter((f) => f.resolution === null).length,
 					drills: node.children.length > 0 || beside.length > 0,
 					rollup: node.rollup ?? null
 				};
-				cards[node.id] = card;
+				cards[key] = card;
 				laneCards.push(card);
-				order.set(node.id, order.size);
+				order.set(key, order.size);
 				beside.forEach((item, i) => {
 					laneFog.push({
+						key: source.keyOf(item.id),
 						item,
+						whose: source.whose,
 						dismissed: item.resolution === 'dismissed',
-						beside: node.id,
+						beside: key,
 						lane: laneIndex,
 						x: columnX[c] + g.cardWidth + g.fogGap,
 						y: y + i * (g.fogHeight + g.rowGap),
@@ -267,7 +303,9 @@ export function layoutMap(result: MapResult, options: LayoutOptions = {}): MapLa
 		source.fog.forEach((item, i) => {
 			const y = laneTop + i * (g.fogHeight + g.rowGap);
 			laneFog.push({
+				key: source.keyOf(item.id),
 				item,
+				whose: source.whose,
 				dismissed: item.resolution === 'dismissed',
 				beside: null,
 				lane: laneIndex,
@@ -281,6 +319,8 @@ export function layoutMap(result: MapResult, options: LayoutOptions = {}): MapLa
 
 		for (const item of [...laneCards, ...laneFog]) width = Math.max(width, item.x + item.width);
 		lanes.push({
+			key: source.keyOf(source.session ?? `${laneIndex}`),
+			whose: source.whose,
 			session: source.session,
 			y: top,
 			height: bottom - top,
@@ -291,12 +331,12 @@ export function layoutMap(result: MapResult, options: LayoutOptions = {}): MapLa
 	});
 
 	const edges = Object.values(cards).flatMap((card) =>
-		card.blockedBy.map((from) => ({ from, to: card.id }))
+		card.blockedBy.map((from) => ({ from, to: card.key }))
 	);
 	return { lanes, cards, edges, width, height: Math.max(0, top - g.laneGap) };
 }
 
-/** A card's whole chain: itself, everything upstream, and everything downstream. */
+/** The keys of a card's whole chain: itself, everything upstream, and everything downstream. */
 export function chainOf(layout: MapLayout, id: string): Set<string> {
 	const chain = new Set<string>([id]);
 	const walk = (start: string, next: (id: string) => string[]) => {

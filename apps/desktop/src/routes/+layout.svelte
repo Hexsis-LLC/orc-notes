@@ -97,7 +97,15 @@
 		return all.map((w) => ({
 			name: keyFor(w),
 			label: w.name,
-			machine: w.read_only ? (w.machine?.name ?? null) : othersListed ? 'This machine' : null,
+			// A shared workspace is on several machines, and open at any one's part (sync-service FR-064).
+			parts: w.parts?.map((part) => keyFor(part)),
+			machine: w.parts
+				? null
+				: w.read_only
+					? (w.machine?.name ?? null)
+					: othersListed
+						? 'This machine'
+						: null,
 			count: w.waiting_on_human
 		}));
 	});

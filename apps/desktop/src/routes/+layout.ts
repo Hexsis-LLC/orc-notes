@@ -21,6 +21,9 @@ export async function load() {
 			fixtures.setFixtureDatabase(database);
 		// A copy of another machine stopped, for the layout tests of issue #114.
 		if (params.get('sync') === 'stopped') fixtures.setFixtureSyncStopped(true);
+		// A workspace linked on two or three machines (sync-service FR-064).
+		const linked = params.get('linked');
+		if (linked === '2' || linked === '3') fixtures.setFixtureLinked(linked === '2' ? 2 : 3);
 		// A delete waiting unsent, and a delete refused, for the workspace-delete screenshots.
 		if (params.get('sync') === 'unsent') fixtures.setFixtureDeletesUnsent(true);
 		if (params.get('delete') === 'refused') fixtures.setFixtureDeleteRefused(true);

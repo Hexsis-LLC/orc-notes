@@ -41,6 +41,34 @@ for (const view of views.filter((v) => v.machine)) {
 	});
 }
 
+// A workspace linked on three machines shows every one's work in one list, each
+// item marked with its machine (sync-service FR-064), and fits everywhere too.
+const onOmarchy = '/m/0193a1b2-0000-7000-8000-00000000000b';
+for (const [name, url] of [
+	['the workspace cards', '/'],
+	['Waiting on you', '/waiting'],
+	['Settings', '/about'],
+	['the list', '/w/orc-notes/list'],
+	['Kanban', '/w/orc-notes/kanban'],
+	["one workflow's Kanban", '/w/orc-notes/kanban?workflow=work'],
+	['the map', '/w/orc-notes/map'],
+	['the activity feed', '/w/orc-notes/activity'],
+	["another machine's session", `${onOmarchy}/w/orc-notes/list?session=orchestrator`],
+	["another machine's entry", `${onOmarchy}/w/orc-notes/entry/e30`]
+]) {
+	for (const platform of platforms) {
+		test.describe(`Given a workspace linked on three machines, in ${name} on ${platform}`, () => {
+			test(`When the window is resized from ${widths[0]} to ${widths.at(-1)} px, then at no width does anything scroll the page, stick out, or overlap`, async ({
+				page
+			}) => {
+				await openView(page, url, platform, widths[0], { linked: '3' });
+
+				expect(await problemsAtEachWidth(page, widths)).toEqual({});
+			});
+		});
+	}
+}
+
 for (const database of databaseScreens) {
 	test.describe(`Given the ${database} database screen`, () => {
 		test(`When the window is resized from ${widths[0]} to ${widths.at(-1)} px, then at no width does anything scroll the page, stick out, or overlap`, async ({

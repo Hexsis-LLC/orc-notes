@@ -154,6 +154,9 @@ export const workspaces: WorkspaceCard[] = [
 /** Omarchy, whose read-only copy the fixtures hold (sync-service FR-030). */
 export const omarchyMachine = { id: omarchy.id, name: omarchy.name };
 
+/** Build box, which holds a part of the shared workspace (linked.ts). */
+export const buildBoxMachine = { id: buildBox.id, name: buildBox.name };
+
 export const sessions: Session[] = [
 	{
 		name: 'orchestrator',
@@ -243,7 +246,7 @@ export type FixtureEntry = {
 	}[];
 };
 
-const v = (
+export const v = (
 	minutes: number,
 	changed: string[],
 	body: string,
@@ -262,7 +265,7 @@ const v = (
 	title
 });
 
-const entry = (
+export const entry = (
 	e: Omit<FixtureEntry, 'session' | 'parent' | 'blocked_by' | 'related_to' | 'deleted'> &
 		Partial<FixtureEntry>
 ): FixtureEntry => ({

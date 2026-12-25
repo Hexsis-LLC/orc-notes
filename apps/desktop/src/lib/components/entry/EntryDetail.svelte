@@ -17,6 +17,7 @@
 	import { chainTo, entryLineage, workspaceCrumb, type Link } from '$lib/nav/lineage';
 	import { lastView } from '$lib/prefs/preferences.svelte';
 	import { mapPlaceHref } from '$lib/nav/map-place';
+	import { itemKey } from '$lib/nav/machine';
 	import { placeKey } from '$lib/nav/places';
 	import Icon from '../Icon.svelte';
 	import { glyphFor, groupLabels } from '../entries/state';
@@ -45,9 +46,11 @@
 				api.history(ws, id),
 				api.entries(ws, { all: true })
 			]);
-			const titles = Object.fromEntries(all.entries.map((e) => [e.id, e.title]));
+			// Its own machine's: a shared workspace's list holds every machine's (sync-service FR-064).
+			const own = all.entries.filter((e) => itemKey(ws, e) === ws);
+			const titles = Object.fromEntries(own.map((e) => [e.id, e.title]));
 			// Every entry's parent, for the lineage up from this one.
-			const links: Record<string, Link> = Object.fromEntries(all.entries.map((e) => [e.id, e]));
+			const links: Record<string, Link> = Object.fromEntries(own.map((e) => [e.id, e]));
 			links[detail.entry.id] = detail.entry;
 			const wrote = [...history.versions].reverse().find((v) => v.changed.includes('human_note'));
 			return {
@@ -75,7 +78,9 @@
 	});
 
 	let harness = $derived(
-		context?.value?.sessions.find((s) => s.name === data.value?.entry.session)?.harness ?? null
+		context?.value?.sessions.find(
+			(s) => s.name === data.value?.entry.session && itemKey(workspace, s) === workspace
+		)?.harness ?? null
 	);
 </script>
 

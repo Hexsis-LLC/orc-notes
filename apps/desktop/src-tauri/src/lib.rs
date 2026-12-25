@@ -10,6 +10,7 @@ pub mod commands;
 pub mod deep_link;
 pub mod error;
 pub mod ipc;
+pub mod joined;
 #[cfg(target_os = "macos")]
 pub mod macos;
 pub mod menu;
