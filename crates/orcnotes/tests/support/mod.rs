@@ -3,6 +3,7 @@
 //! and repository.
 #![allow(dead_code)]
 
+pub mod full_copy;
 pub mod linked;
 pub mod sync_service;
 #[cfg(unix)]
