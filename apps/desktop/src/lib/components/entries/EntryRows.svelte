@@ -74,6 +74,9 @@
 						</span>
 					{/if}
 					{#if leads[place] === undefined}<MachineMark item={entry} />{/if}
+					{#if entry.merged_into?.changed_since}
+						<span class="mark">Changed since merged</span>
+					{/if}
 					{#if entry.needs_human}<span class="you">Needs you</span>{/if}
 					{#if entry.deleted}<span class="mark">Deleted</span>{/if}
 				</span>

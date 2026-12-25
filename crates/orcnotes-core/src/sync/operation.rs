@@ -195,6 +195,10 @@ pub enum Operation {
     MoveEntries(Body<MoveEntries>),
     #[serde(rename = "entry.add")]
     EntryAdd(Body<EntryAdd>),
+    /// Other machines' entries carried on in a session here, all in one
+    /// (sync-service FR-065).
+    #[serde(rename = "entry.adopt")]
+    EntryAdopt(Body<EntryAdopt>),
     #[serde(rename = "entry.edit")]
     EntryEdit(Body<EntryEdit>),
     #[serde(rename = "entry.status")]
@@ -1064,6 +1068,15 @@ impl Operation {
                 expect: &body.expect,
                 effects: &body.effects,
             }),
+            Operation::EntryAdopt(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
             Operation::EntryEdit(body) => f(&Common {
                 v: body.v,
                 session: &body.session,
@@ -1565,6 +1578,12 @@ impl Operation {
                 body.effects = effects;
             }
             Operation::EntryAdd(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::EntryAdopt(body) => {
                 body.new = new;
                 body.writer = writer;
                 body.expect = expect;
@@ -2238,6 +2257,33 @@ pub struct EntryAdd {
     /// version 2 (wake-triggers-deadlines FR-032).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deadline: Option<String>,
+}
+
+/// Entries that carry on other machines', as [`crate::adopt`] adds them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EntryAdopt {
+    pub entries: Vec<AdoptedEntry>,
+    pub reason: String,
+}
+
+/// One entry of an [`EntryAdopt`]: its original, whose reference `was`
+/// gives, and the content it was made with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AdoptedEntry {
+    pub original: Ref,
+    pub title: String,
+    pub body: String,
+    pub workflow: Ref,
+    pub status: Ref,
+    pub human_note: Option<String>,
+    /// None for one that was finished.
+    pub next_step: Option<NextStep>,
+    pub deadline_at: Option<String>,
+    pub checklist: Vec<crate::checklist::ChecklistItem>,
+    /// Its links to others of the same operation, by their places in it.
+    pub part_of: Option<usize>,
+    pub blocked_by: Vec<usize>,
+    pub related_to: Vec<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

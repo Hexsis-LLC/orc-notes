@@ -204,6 +204,9 @@ impl Command {
                 ) => Kind::Write,
                 EntryCommand::Deadline(_) => Kind::Write,
                 EntryCommand::Add { .. }
+                | EntryCommand::Merge { .. }
+                | EntryCommand::Unmerge { .. }
+                | EntryCommand::Adopt { .. }
                 | EntryCommand::Edit { .. }
                 | EntryCommand::Status { .. }
                 | EntryCommand::Workflow { .. }
@@ -339,10 +342,13 @@ impl Command {
                 EntryCommand::Show { .. }
                 | EntryCommand::Transitions { .. }
                 | EntryCommand::History { .. }
-                | EntryCommand::Diff { .. } => uses(false),
+                | EntryCommand::Diff { .. }
+                | EntryCommand::Merge { .. }
+                | EntryCommand::Unmerge { .. } => uses(false),
                 EntryCommand::HumanNote(args) => uses(args.command.is_some()),
                 EntryCommand::Checklist(_) | EntryCommand::Deadline(_) => uses(true),
                 EntryCommand::List(_)
+                | EntryCommand::Adopt { .. }
                 | EntryCommand::Add { .. }
                 | EntryCommand::Edit { .. }
                 | EntryCommand::Status { .. }
@@ -543,10 +549,13 @@ impl Command {
                 | EntryCommand::List(_)
                 | EntryCommand::Transitions { .. }
                 | EntryCommand::History { .. }
-                | EntryCommand::Diff { .. } => takes(false),
+                | EntryCommand::Diff { .. }
+                | EntryCommand::Merge { .. }
+                | EntryCommand::Unmerge { .. } => takes(false),
                 EntryCommand::HumanNote(args) => takes(args.command.is_some()),
                 EntryCommand::Checklist(_) | EntryCommand::Deadline(_) => takes(true),
                 EntryCommand::Add { .. }
+                | EntryCommand::Adopt { .. }
                 | EntryCommand::Edit { .. }
                 | EntryCommand::Status { .. }
                 | EntryCommand::Workflow { .. }
@@ -1375,6 +1384,51 @@ pub enum EntryCommand {
         /// only with --append, not with another body or note flag.
         #[arg(long)]
         human_note_unchanged: bool,
+    },
+    /// Say that entries of a linked project are duplicates of another, so
+    /// every machine's lists show only the one that's kept. Nothing in the
+    /// entries changes. A duplicate that changes afterwards shows again.
+    Merge {
+        /// The duplicates, by ID, or by reference for another machine's.
+        #[arg(required = true, value_name = "ENTRY")]
+        entries: Vec<String>,
+        /// The entry that's kept, this machine's or another's.
+        #[arg(long, value_name = "ENTRY")]
+        into: String,
+        /// Why they're the same, kept with the merge.
+        #[arg(long)]
+        reason: String,
+    },
+    /// Take back a merge this machine made, so the entries show on their own
+    /// again.
+    Unmerge {
+        #[arg(required = true, value_name = "ENTRY")]
+        entries: Vec<String>,
+        /// Why it's taken back, kept with the merge.
+        #[arg(long)]
+        reason: String,
+    },
+    /// Bring another machine's entries of a linked project into the acting
+    /// session, as entries of this machine that carry them on: their title,
+    /// body, status, next step, checklist, human note, deadline, and the
+    /// links between them. The originals are merged into them.
+    Adopt {
+        /// The entries, by reference, or by an ID only one machine has.
+        #[arg(required = true, value_name = "ENTRY")]
+        entries: Vec<String>,
+        /// Why they're carried on here, kept in their history.
+        #[arg(long)]
+        reason: String,
+        /// The workflow for an entry whose own workflow or status this
+        /// machine's workspace doesn't have.
+        #[arg(long, requires = "status")]
+        workflow: Option<String>,
+        /// The status for such an entry.
+        #[arg(long, requires = "workflow")]
+        status: Option<String>,
+        /// What the entries are made with, once read, or replayed.
+        #[arg(skip)]
+        adopting: Vec<orcnotes_core::adopt::Adopting>,
     },
     /// Move an entry to another status.
     Status {

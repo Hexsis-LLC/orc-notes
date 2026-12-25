@@ -234,6 +234,14 @@ fn main() -> ExitCode {
     {
         failure.error = error;
     }
+    // Another machine merged one of this machine's entries: said once, after
+    // a write, which it never fails (sync-service FR-065).
+    if result.is_ok() && ctx.committed() {
+        match orcnotes::consolidate::news(&mut ctx) {
+            Ok(news) => notices.extend(news),
+            Err(error) => ctx.log(format!("merged entries: {}", error.message)),
+        }
+    }
     notices.extend(ctx.take_notices());
     if let Ok(output) = &mut result {
         if let Some(machine) = &reader {

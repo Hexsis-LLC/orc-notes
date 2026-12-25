@@ -16,6 +16,7 @@ use crate::error::{CommandError, CommandResult};
 use crate::state::AppState;
 use orcnotes::group::{Group, Groups, Part};
 use orcnotes::holders::{Copy, Holder, Holdings};
+use orcnotes::merged::Merges;
 use orcnotes_core::ErrorCode;
 use orcnotes_core::reference::Target;
 use rusqlite::Connection;
@@ -108,9 +109,76 @@ fn has_none(error: &orcnotes_core::Error) -> bool {
     )
 }
 
+/// Leaves out of the JSON list `items` each entry merged into another, which
+/// the kept entry stands for (sync-service FR-065), and gives the others
+/// what was merged into them and, when one changed since it was merged, into
+/// what.
+fn leave_out(merges: &Merges, part: &Part, items: &mut Value) {
+    if let Some(items) = items.as_array_mut() {
+        items.retain_mut(|item| {
+            let id = text(item, "id");
+            merges.describe(part, &id, item);
+            merges.kept(part, &id).is_none()
+        });
+    }
+}
+
+/// As [`leave_out`], for the cards of a map and those inside them: what's
+/// inside a card that's left out takes its place.
+fn leave_out_cards(merges: &Merges, part: &Part, cards: &mut Value) {
+    let Some(held) = cards.as_array_mut() else {
+        return;
+    };
+    let mut shown = Vec::new();
+    for mut card in std::mem::take(held) {
+        leave_out_cards(merges, part, &mut card["children"]);
+        if merges.kept(part, &text(&card, "id")).is_none() {
+            shown.push(card);
+        } else {
+            shown.extend(take(&mut card, "children"));
+        }
+    }
+    *held = shown;
+}
+
+/// Leaves merged entries out of the map `built` of a session or an entry in
+/// `part`; the entry it's of always shows.
+pub fn leave_out_of_map(merges: &Merges, part: &Part, built: &mut Value) {
+    for lane in built["sessions"].as_array_mut().into_iter().flatten() {
+        leave_out_cards(merges, part, &mut lane["entries"]);
+    }
+    if !built["entry"].is_null() {
+        leave_out_cards(merges, part, &mut built["entry"]["children"]);
+    }
+}
+
+/// Adds to `detail`, an entry's own view, what was merged into it and what
+/// it was merged into, and, by ID, the entry kept in place of each one it
+/// links to that was merged.
+pub fn entry(merges: &Merges, part: &Part, detail: &mut Value) {
+    let id = text(&detail["entry"], "id");
+    merges.describe(part, &id, &mut detail["entry"]);
+    let mut linked: Vec<String> = Vec::new();
+    linked.extend(detail["entry"]["parent"].as_str().map(str::to_owned));
+    for field in ["blocked_by", "related_to"] {
+        let ids = detail["entry"][field].as_array().into_iter().flatten();
+        linked.extend(ids.filter_map(|id| id.as_str().map(str::to_owned)));
+    }
+    for field in ["children", "blocks"] {
+        let entries = detail[field].as_array().into_iter().flatten();
+        linked.extend(entries.map(|entry| text(entry, "id")));
+    }
+    let kept: BTreeMap<String, Value> = linked
+        .into_iter()
+        .filter_map(|id| Some((id.clone(), merges.kept_entry(part, &id)?)))
+        .collect();
+    detail["kept"] = json!(kept);
+}
+
 /// What each part answers `read` with. A part without the workflow or
 /// status asked for is left out, unless every part lacks it: then the first
-/// part's refusal stands, as it does for one workspace.
+/// part's refusal stands, as it does for one workspace. Another machine's
+/// part that can't be read now is left out too, unless it's the only one.
 pub fn each<T>(
     group: &Group,
     mut read: impl FnMut(&Connection, &Part) -> orcnotes_core::Result<T>,
@@ -123,7 +191,10 @@ pub fn each<T>(
             Err(error) if has_none(&error) => {
                 refusal.get_or_insert(error);
             }
-            Err(error) => return Err(error.into()),
+            Err(error) if part.is_here() => return Err(error.into()),
+            Err(error) => {
+                refusal.get_or_insert(error);
+            }
         }
     }
     match refusal {
@@ -140,7 +211,7 @@ pub fn whole(filter: &FilterArgs) -> bool {
 
 /// Whether `part` is the workspace `name` on `machine`, or, with none, on
 /// this machine.
-fn is(part: &Part, machine: Option<&str>, name: &str) -> bool {
+pub fn is(part: &Part, machine: Option<&str>, name: &str) -> bool {
     part.copy().map(|copy| copy.machine.id.as_str()) == machine && part.workspace.name == name
 }
 
@@ -215,11 +286,12 @@ fn join_workflow(known: &mut Value, mut theirs: Value) {
 }
 
 /// The entries and fog each part listed, as one list, most recently changed
-/// first.
-pub fn entries(parts: Vec<(&Part, Value)>) -> Value {
+/// first, without those merged into others.
+pub fn entries(merges: &Merges, parts: Vec<(&Part, Value)>) -> Value {
     let mut lists = Vec::new();
     let mut fog = Vec::new();
     for (part, mut listed) in parts {
+        leave_out(merges, part, &mut listed["entries"]);
         mark_entries(part, &mut listed["entries"]);
         lists.push(take(&mut listed, "entries"));
         for mut item in take(&mut listed, "fog") {
@@ -241,9 +313,10 @@ pub fn entries(parts: Vec<(&Part, Value)>) -> Value {
 /// Each part's workspace map, as one: a lane for each session, this
 /// machine's first, each marked with its machine. Its cards' IDs are that
 /// machine's.
-pub fn map(parts: Vec<(&Part, Value)>) -> Value {
+pub fn map(merges: &Merges, parts: Vec<(&Part, Value)>) -> Value {
     let mut sessions = Vec::new();
     for (part, mut built) in parts {
+        leave_out_of_map(merges, part, &mut built);
         for mut lane in take(&mut built, "sessions") {
             let name = text(&lane, "session");
             mark(part, &mut lane, Target::Session(name));
@@ -341,7 +414,7 @@ fn gather<'a>(
 /// Puts one card in `cards` for each shared workspace, in place of one for
 /// each machine: this machine's, or the first machine's when this one has no
 /// part, with every part's sessions, entries waiting, and last activity.
-pub fn cards(cards: &mut Vec<Value>, groups: &Groups) {
+pub fn cards(cards: &mut Vec<Value>, groups: &Groups) -> orcnotes_core::Result<()> {
     for group in groups.all() {
         let (at, parts) = gather(cards, "name", group);
         let Some(mut card) = parts.first().map(|(_, card)| card.clone()) else {
@@ -354,7 +427,12 @@ pub fn cards(cards: &mut Vec<Value>, groups: &Groups) {
                 .sum()
         };
         card["open_sessions"] = json!(sum("open_sessions"));
-        card["waiting_on_human"] = json!(sum("waiting_on_human"));
+        let merges = group.merges()?;
+        let left_out: i64 = parts
+            .iter()
+            .map(|(part, _)| merges.waiting_left_out(part))
+            .sum();
+        card["waiting_on_human"] = json!(sum("waiting_on_human") - left_out);
         card["last_activity_at"] = json!(
             parts
                 .iter()
@@ -377,6 +455,7 @@ pub fn cards(cards: &mut Vec<Value>, groups: &Groups) {
         describe(group, &mut card);
         cards.insert(at, card);
     }
+    Ok(())
 }
 
 /// A shared workspace's row for the machine `part` is on, from that machine's
@@ -409,17 +488,20 @@ fn place(part: &Part, card: &Value, home: bool) -> Value {
 
 /// Puts one Waiting on you group in `rows` for each shared workspace, in place
 /// of one for each machine: every part's entries, most recently changed
-/// first, each marked with its machine.
-pub fn waiting(rows: &mut Vec<Value>, groups: &Groups) {
+/// first, each marked with its machine, without those merged into others. A
+/// group left with none has no row, as a workspace with none has.
+pub fn waiting(rows: &mut Vec<Value>, groups: &Groups) -> orcnotes_core::Result<()> {
     for group in groups.all() {
         let (at, parts) = gather(rows, "workspace", group);
         if parts.is_empty() {
             continue;
         }
         let first = &group.parts[0];
+        let merges = group.merges()?;
         let lists = parts
             .into_iter()
             .map(|(part, mut row)| {
+                leave_out(&merges, part, &mut row["entries"]);
                 mark_entries(part, &mut row["entries"]);
                 take(&mut row, "entries")
             })
@@ -428,6 +510,9 @@ pub fn waiting(rows: &mut Vec<Value>, groups: &Groups) {
             .into_iter()
             .map(|(_, entry)| entry)
             .collect();
+        if entries.is_empty() {
+            continue;
+        }
         let mut row = json!({
             "workspace": first.workspace.name,
             "entries": entries,
@@ -437,6 +522,7 @@ pub fn waiting(rows: &mut Vec<Value>, groups: &Groups) {
         describe(group, &mut row);
         rows.insert(at, row);
     }
+    Ok(())
 }
 
 /// Drops from `elsewhere`, the other machines holding a workspace of the

@@ -9,6 +9,7 @@ import type {
 	Comparison,
 	DatabaseStatus,
 	EntryDetail,
+	EntryPlace,
 	EntrySummary,
 	Filter,
 	FogItem,
@@ -212,6 +213,8 @@ export const api = {
 			blocks: EntrySummary[];
 			fog: FogItem[];
 			deleted_links: string[];
+			/** The entry kept in place of each linked one that was merged, by its ID. */
+			kept?: Record<string, EntryPlace>;
 		}>('entry', { ...on(workspace), entry }),
 	humanNote: (workspace: string, entry: string, version?: number) =>
 		call<{ entry: string; version: number; human_note: string | null }>('human_note', {

@@ -76,6 +76,9 @@
 									<span class="top">
 										<span class="id">{entry.id}</span>
 										<MachineMark item={entry} />
+										{#if entry.merged_into?.changed_since}
+											<span class="merged">Changed since merged</span>
+										{/if}
 										{#if entry.needs_human}<span class="chip">Needs you</span>{/if}
 									</span>
 									<span class="title">{entry.title}</span>
@@ -168,6 +171,11 @@
 	}
 	.id {
 		font: var(--type-id);
+		color: var(--text-3);
+	}
+	.merged {
+		flex: none;
+		font: var(--type-meta);
 		color: var(--text-3);
 	}
 	.chip {

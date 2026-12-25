@@ -262,6 +262,53 @@ describe('Given a workspace linked on three machines', () => {
 		});
 	});
 
+	describe('When the list opens with a duplicate merged into an entry', () => {
+		beforeEach(() => inShared(List, 'list', '?all=1'));
+
+		it('Then the duplicate is not listed', () => {
+			expect(within(main()).queryByText('Build the desktop app')).toBeNull();
+		});
+
+		it('Then a duplicate that changed since is listed, and says so', () => {
+			expect(placeOf('Desktop app builds for Linux').textContent).toContain('Changed since merged');
+		});
+	});
+
+	describe('When an entry with duplicates merged into it opens', () => {
+		beforeEach(() =>
+			show(Entry, '/w/[workspace]/entry/[entry]', '/w/orc-notes/entry/e4', {
+				workspace: 'orc-notes',
+				entry: 'e4'
+			})
+		);
+
+		it('Then it leads to each of them on its machine', () => {
+			expect([...hrefs(/^e5 /), ...hrefs(/^e32 /)]).toEqual([
+				`${BUILD_BOX}/entry/e5`,
+				`${OMARCHY}/entry/e32`
+			]);
+		});
+
+		it('Then it says why they were merged', () => {
+			expect(
+				within(main()).getByText(/^On Omarchy: The same app, tracked on two machines\./)
+			).toBeTruthy();
+		});
+	});
+
+	describe('When an entry linked to a merged duplicate opens', () => {
+		beforeEach(() =>
+			show(Entry, '/w/[workspace]/entry/[entry]', `${OMARCHY}/entry/e31`, {
+				workspace: 'orc-notes@0193a1b2-0000-7000-8000-00000000000b',
+				entry: 'e31'
+			})
+		);
+
+		it('Then the link leads to the entry that is kept', () => {
+			expect(hrefs(/^e4 Desktop app track/)).toEqual(['/w/orc-notes/entry/e4']);
+		});
+	});
+
 	describe('When Settings opens', () => {
 		beforeEach(() => show(Settings, '/about'));
 

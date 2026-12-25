@@ -62,6 +62,34 @@ pub struct Change {
     pub written_at: String,
 }
 
+/// One entry marked as merged into another, both by global ID, by an agent
+/// on the machine whose part keeps the mark (FR-065).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Mark {
+    /// The duplicate, or the original of an adopted entry.
+    pub entry: Ref,
+    /// The entry that's kept.
+    pub into: Ref,
+    /// The duplicate's version when it was merged: one that changed since,
+    /// and isn't finished, shows again.
+    pub version: i64,
+    /// Whether `into` was made from `entry` to carry it on.
+    #[serde(default)]
+    pub adopted: bool,
+    pub reason: String,
+    pub written_at: String,
+    /// Why the mark was taken back, and when; it says nothing any more.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub undone: Option<Undone>,
+}
+
+/// A mark taken back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Undone {
+    pub reason: String,
+    pub written_at: String,
+}
+
 /// What a part says of the workspaces it's linked to. Only its own machine
 /// changes it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,6 +103,10 @@ pub struct Membership {
     pub ended: Vec<Tie>,
     /// Every change, oldest first.
     pub changes: Vec<Change>,
+    /// The entries this machine marked as merged into others, one mark for
+    /// each entry. They count only while their parts are linked.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub merged: Vec<Mark>,
 }
 
 impl Membership {
@@ -120,6 +152,30 @@ impl Membership {
             }
         }
         self.changed(false, others.iter().map(|(_, name)| name.clone()), why);
+    }
+
+    /// Keeps `mark`, in place of an earlier one on the same entry.
+    pub fn merge(&mut self, mark: Mark) {
+        self.merged
+            .retain(|other| other.entry.gid != mark.entry.gid);
+        self.merged.push(mark);
+    }
+
+    /// Takes back the mark on the entry `gid`, keeping why; `false` when
+    /// this part has none that stands.
+    pub fn unmerge(&mut self, gid: &str, reason: &str, written_at: &str) -> bool {
+        let standing = self
+            .merged
+            .iter_mut()
+            .find(|mark| mark.entry.gid == gid && mark.undone.is_none());
+        let Some(mark) = standing else {
+            return false;
+        };
+        mark.undone = Some(Undone {
+            reason: reason.to_owned(),
+            written_at: written_at.to_owned(),
+        });
+        true
     }
 
     /// Whether this part ended the tie the part `other` made at `at`.
@@ -199,6 +255,49 @@ pub fn write(conn: &Connection, gid: &str, membership: &Membership) -> Result<()
         [key(gid), serde_json::to_string(membership)?],
     )?;
     Ok(())
+}
+
+/// An entry a [`Mark`] names, as the database that holds it has it.
+#[derive(Debug, Clone)]
+pub struct Marked {
+    pub gid: String,
+    pub id: String,
+    pub title: String,
+    pub version: i64,
+    pub finished: bool,
+    pub needs_human: bool,
+}
+
+/// The live entries of `workspace` among `gids`.
+pub fn entries_by_gid(
+    conn: &Connection,
+    workspace: &crate::workspace::Workspace,
+    gids: &[&str],
+) -> Result<Vec<Marked>> {
+    let mut stmt = conn.prepare(
+        "SELECT e.gid, e.number, e.title, e.version, st.status_group = 'done', st.needs_human
+           FROM entries e JOIN sessions s ON s.id = e.session_id
+                JOIN statuses st ON st.id = e.status_id
+          WHERE e.gid = ?1 AND e.workspace_id = ?2
+            AND e.deleted_at IS NULL AND s.deleted_at IS NULL",
+    )?;
+    let mut found = Vec::new();
+    for gid in gids {
+        let one = stmt
+            .query_row(rusqlite::params![gid, workspace.id], |row| {
+                Ok(Marked {
+                    gid: row.get(0)?,
+                    id: crate::version::entry_id(row.get(1)?),
+                    title: row.get(2)?,
+                    version: row.get(3)?,
+                    finished: row.get(4)?,
+                    needs_human: row.get(5)?,
+                })
+            })
+            .optional()?;
+        found.extend(one);
+    }
+    Ok(found)
 }
 
 /// Records a `workspace.group`, in the write in progress, for each of this

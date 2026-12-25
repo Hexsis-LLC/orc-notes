@@ -36,6 +36,23 @@ export type Marks = {
 	reference?: string;
 };
 
+/** An entry of a shared workspace, by where it is: enough to link to it. */
+export type EntryPlace = Marks & { entry: string; title: string };
+
+/**
+ * One side of a merge an agent made in a shared workspace (sync-service
+ * FR-065), as the other side names it: the entry, who merged them and why,
+ * and whether the duplicate changed since, so it's listed again.
+ */
+export type Merge = EntryPlace & {
+	/** Whether the kept entry carries on another machine's work. */
+	adopted: boolean;
+	reason: string;
+	merged_by: MachineRef | null;
+	merged_at: string;
+	changed_since: boolean;
+};
+
 /** One machine's part of a shared workspace, and how old it is (sync-service FR-064). */
 export type Part = {
 	machine: MachineRef | null;
@@ -166,6 +183,10 @@ export type EntrySummary = Marks & {
 	 * on you and entry reads give it (review cycle 1 of wake-triggers-deadlines).
 	 */
 	deadline_near_at?: string | null;
+	/** The entries merged into it, when there are some (sync-service FR-065). */
+	merged?: Merge[];
+	/** What it was merged into; a list has it only when it changed since, or both show. */
+	merged_into?: Merge;
 };
 
 /** The entry a park waits on: its ID, its title, and whether it finished or was deleted. */

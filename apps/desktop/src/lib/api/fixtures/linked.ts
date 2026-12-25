@@ -2,13 +2,17 @@
 // orc-notes with Omarchy's part, and, asked for three, Build box's, whose
 // copy stopped three days ago and whose work workflow has a status only it
 // has. Each part holds its own e4 and e30, as machines repeat short IDs.
+// Omarchy's e32 is merged into this machine's e4, and Build box's e5 was too,
+// but changed since, so it's listed again.
 // `?linked=2` or `?linked=3` turns it on; without it nothing here shows.
 import type {
+	EntryDetail,
 	EntrySummary,
 	FogItem,
 	MachineRef,
 	MapResult,
 	Marks,
+	Merge,
 	Part,
 	Session,
 	WorkspaceCard
@@ -132,8 +136,17 @@ const omarchyPart: Held = {
 			workflow: 'work',
 			status: 'todo',
 			blocked_by: ['e30'],
+			related_to: ['e32'],
 			created_at: minutesAgo(8),
 			versions: [v(8, ['created'], 'One page.', 'todo', 'Write the desktop test plan')]
+		}),
+		entry({
+			id: 'e32',
+			title: 'Build the desktop app',
+			workflow: 'work',
+			status: 'todo',
+			created_at: minutesAgo(200),
+			versions: [v(200, ['created'], 'The same app.', 'todo', 'Build the desktop app')]
 		})
 	]
 };
@@ -143,6 +156,16 @@ const buildBoxPart: Held = {
 	sessions: [session('orchestrator', 'codex', THREE_DAYS, 2)],
 	fog: [openFog('f1', 'How long are build logs kept?', null, THREE_DAYS)],
 	entries: [
+		entry({
+			id: 'e5',
+			title: 'Desktop app builds for Linux',
+			workflow: 'work',
+			status: 'todo',
+			created_at: minutesAgo(THREE_DAYS + 60),
+			versions: [
+				v(THREE_DAYS + 60, ['created'], 'Build it.', 'todo', 'Desktop app builds for Linux')
+			]
+		}),
 		entry({
 			id: 'e4',
 			title: 'Cache the Linux release image',
@@ -224,6 +247,59 @@ function partsOf(): Part[] {
 	];
 }
 
+type Merged = { machine: MachineRef; entry: string; title: string };
+
+/** This machine's e4, which the other machines' duplicates are merged into. */
+const kept: Merged = {
+	machine: thisMachine,
+	entry: 'e4',
+	title: 'Desktop app track (Tauri + SvelteKit, read-only)'
+};
+
+/** Each duplicate merged into `kept`, and whether it changed since. */
+const duplicates = (): (Merged & { changed: boolean })[] => [
+	...(count === 3
+		? [
+				{
+					machine: buildBoxMachine,
+					entry: 'e5',
+					title: 'Desktop app builds for Linux',
+					changed: true
+				}
+			]
+		: []),
+	...(count > 0
+		? [{ machine: omarchyMachine, entry: 'e32', title: 'Build the desktop app', changed: false }]
+		: [])
+];
+
+const placeOf = ({ machine, entry, title }: Merged) => ({
+	entry,
+	title,
+	...marks(machine, `/entry/${entry}`)
+});
+
+const merge = (side: Merged, changed: boolean): Merge => ({
+	...placeOf(side),
+	adopted: false,
+	reason: 'The same app, tracked on two machines.',
+	merged_by: thisMachine,
+	merged_at: minutesAgo(30),
+	changed_since: changed
+});
+
+/** What `machine`'s entry `id` gains from the merges it's a side of. */
+function mergesOf(machine: MachineRef, id: string): Pick<EntrySummary, 'merged' | 'merged_into'> {
+	if (machine.id === kept.machine.id && id === kept.entry)
+		return { merged: duplicates().map((one) => merge(one, one.changed)) };
+	const own = duplicates().find((one) => one.machine.id === machine.id && one.entry === id);
+	return own ? { merged_into: merge(kept, own.changed) } : {};
+}
+
+/** Whether a list leaves out `machine`'s entry `id`, as merged and unchanged. */
+const leftOut = (machine: MachineRef, id: string) =>
+	mergesOf(machine, id).merged_into?.changed_since === false;
+
 type Args = Record<string, unknown>;
 /** Reads a command from one machine's part, this machine's for null. */
 type Read = (machine: string | null, command: string, args: Args) => unknown;
@@ -252,7 +328,9 @@ export function joinLinked(command: string, args: Args, read: Read): unknown {
 	const entriesOf = (filter: Args) =>
 		listed(filter)
 			.flatMap(({ machine, value }) =>
-				value.entries.map((e) => ({ ...e, ...marks(machine, `/entry/${e.id}`) }))
+				value.entries
+					.filter((e) => !leftOut(machine, e.id))
+					.map((e) => ({ ...e, ...marks(machine, `/entry/${e.id}`), ...mergesOf(machine, e.id) }))
 			)
 			.sort(newest((e) => e.updated_at));
 	const allSessions = () => [
@@ -320,6 +398,23 @@ export function joinLinked(command: string, args: Args, read: Read): unknown {
 				...(part ? { held_on: part } : {})
 			};
 		}
+		case 'entry': {
+			const machine = machines.find((m) => m.id === args.machine) ?? thisMachine;
+			const id = String(args.entry);
+			const shown = read(machine.id === thisMachine.id ? null : machine.id, command, args) as {
+				entry: EntryDetail;
+			};
+			const { related_to, blocked_by } = shown.entry;
+			return {
+				...shown,
+				entry: { ...shown.entry, ...mergesOf(machine, id) },
+				kept: Object.fromEntries(
+					[...related_to, ...blocked_by]
+						.filter((linked) => leftOut(machine, linked))
+						.map((linked) => [linked, placeOf(kept)])
+				)
+			};
+		}
 		case 'entries': {
 			const filter = (args.filter ?? {}) as Args;
 			if (filter.session || filter.parent) return undefined;
@@ -337,7 +432,11 @@ export function joinLinked(command: string, args: Args, read: Read): unknown {
 				scope: 'workspace',
 				entry: null,
 				sessions: each<MapResult>(command, args).flatMap(({ machine, value }) =>
-					value.sessions.map((lane) => ({ ...lane, ...marks(machine, `/session/${lane.session}`) }))
+					value.sessions.map((lane) => ({
+						...lane,
+						...marks(machine, `/session/${lane.session}`),
+						entries: lane.entries.filter((e) => !leftOut(machine, e.id))
+					}))
 				)
 			};
 		}

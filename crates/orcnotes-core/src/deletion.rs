@@ -548,7 +548,8 @@ const REMOVE: &[&str] = &[
         SELECT prefix || gid FROM workspaces,
                (SELECT 'folder:' AS prefix UNION ALL SELECT 'located:' UNION ALL SELECT 'location:'
                 UNION ALL SELECT 'linked_cursor:' UNION ALL SELECT 'left:'
-                UNION ALL SELECT 'group:' UNION ALL SELECT 'grouped:')
+                UNION ALL SELECT 'group:' UNION ALL SELECT 'grouped:'
+                UNION ALL SELECT 'merged-told:')
          WHERE id = ?1 AND gid IS NOT NULL)",
     // Where on each service its link here took it up (round 14 of #268's
     // review, H-A).

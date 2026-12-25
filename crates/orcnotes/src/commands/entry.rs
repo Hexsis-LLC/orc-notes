@@ -5,6 +5,7 @@ use crate::cli::{
     HumanNoteCommand, HumanNoteFlags, LinkArgs, LinkTarget, ListArgs, NextStepFlags,
     RequiredNextStep, UnlinkArgs,
 };
+use crate::consolidate;
 use crate::context::{Context, Outcome};
 use crate::joined;
 use crate::output::{CommandResult, Output, to_value};
@@ -87,10 +88,53 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                     }
                     Ok((found, deleted, fog_items))
                 })?;
-                Ok(entry_output(&found, &deleted_links, &fog_items))
+                let linked = ctx.group()?.and_then(|group| {
+                    let part = group
+                        .parts
+                        .iter()
+                        .find(|part| part.copy() == ctx.reading())?
+                        .clone();
+                    Some((group.merges(), part))
+                });
+                Ok(match linked {
+                    Some((merges, part)) => {
+                        merges?.shown_entry(&part, found, &deleted_links, &fog_items)
+                    }
+                    None => entry_output(&found, &deleted_links, &fog_items),
+                })
             }
         },
         EntryCommand::List(args) => list(args, ctx),
+        EntryCommand::Merge {
+            entries,
+            into,
+            reason,
+        } => Ok(consolidate::merge(ctx, entries, into, reason)?.output()),
+        EntryCommand::Unmerge { entries, reason } => {
+            Ok(consolidate::unmerge(ctx, entries, reason)?.output())
+        }
+        // Replayed, what it adds was read when it was written.
+        EntryCommand::Adopt {
+            adopting, reason, ..
+        } if ctx.is_replaying() => {
+            let (_, due) = ctx.session_write(|tx, workspace, session| {
+                orcnotes_core::adopt::adopt(tx, workspace, session, adopting, reason)
+            })?;
+            Ok(Output::new(json!({}), String::new()).with_instructions(due))
+        }
+        EntryCommand::Adopt {
+            entries,
+            reason,
+            workflow,
+            status,
+            ..
+        } => {
+            let fallback = consolidate::Fallback {
+                workflow: workflow.as_deref(),
+                status: status.as_deref(),
+            };
+            Ok(consolidate::adopt(ctx, entries, reason, &fallback)?.output())
+        }
         EntryCommand::Edit {
             entry: id,
             title,
@@ -820,6 +864,7 @@ pub fn list(args: &EntryListArgs, ctx: &mut Context) -> CommandResult {
     })?;
     // One list, the latest changed first whichever machine changed it.
     let mut rows: Vec<(String, String, Value)> = Vec::new();
+    let mut away = Vec::new();
     let mut finished: Option<i64> = None;
     let mut fog_lines = Vec::new();
     let mut open_fog = Vec::new();
@@ -828,13 +873,19 @@ pub fn list(args: &EntryListArgs, ctx: &mut Context) -> CommandResult {
         let values = joined::marked(read.part.as_ref(), to_value(entries), |item| {
             joined::entry_in(item, "id")
         });
-        for (entry, value) in entries.iter().zip(values) {
+        for (entry, mut value) in entries.iter().zip(values) {
+            if joined.merged_away(read, &entry.id, &mut away) {
+                continue;
+            }
             let line = as_named(read, entry);
-            rows.push((
-                entry.updated_at.clone(),
-                entry_with_next_step(&line, 2) + &matched_in_line(entry),
-                value,
-            ));
+            let mut line = entry_with_next_step(&line, 2) + &matched_in_line(entry);
+            if let Some(part) = &read.part {
+                let merged = joined.merges.describe(part, &entry.id, &mut value);
+                if !merged.is_empty() {
+                    line += &format!("\n{merged}");
+                }
+            }
+            rows.push((entry.updated_at.clone(), line, value));
         }
         finished = match (finished, part_finished) {
             (Some(all), Some(more)) => Some(all + more),
@@ -871,6 +922,7 @@ pub fn list(args: &EntryListArgs, ctx: &mut Context) -> CommandResult {
     if let Some(finished) = finished {
         data["finished_matches"] = finished.into();
     }
+    joined.describe_away(&away, &mut data, &mut text);
     joined.describe(&mut data, &mut text);
     Ok(Output::new(data, text))
 }
@@ -894,11 +946,15 @@ fn list_overdue(args: &ListArgs, ctx: &mut Context) -> CommandResult {
     let filter = filter(args, ctx.session_flag.clone());
     let joined = ctx.each_part(|tx, workspace| staleness::list_overdue(tx, workspace, &filter))?;
     let mut rows: Vec<(i64, String, Value)> = Vec::new();
+    let mut away = Vec::new();
     for read in &joined.reads {
         let values = joined::marked(read.part.as_ref(), to_value(&read.value), |item| {
             joined::entry_in(item, "id")
         });
         for (item, value) in read.value.iter().zip(values) {
+            if joined.merged_away(read, &item.entry.id, &mut away) {
+                continue;
+            }
             rows.push((
                 item.overdue_by,
                 format!(
@@ -932,6 +988,7 @@ fn list_overdue(args: &ListArgs, ctx: &mut Context) -> CommandResult {
     if let Some(finished) = finished {
         data["finished_matches"] = finished.into();
     }
+    joined.describe_away(&away, &mut data, &mut text);
     joined.describe(&mut data, &mut text);
     Ok(Output::new(data, text))
 }

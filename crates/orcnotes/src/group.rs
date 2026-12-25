@@ -16,7 +16,7 @@
 use crate::holders::{Copy, Holder, Holdings, Machine};
 use orcnotes_core::read_only::{self, Opened};
 use orcnotes_core::reference::{Reference, Target};
-use orcnotes_core::sync::group::{self, Membership};
+use orcnotes_core::sync::group::{self, Mark, Membership};
 use orcnotes_core::workspace::{self, Workspace};
 use orcnotes_core::{Error, ErrorCode, Result};
 use rusqlite::Connection;
@@ -134,6 +134,9 @@ pub struct Group {
     pub parts: Vec<Part>,
     /// How many more parts are linked but haven't arrived here.
     pub not_here_yet: usize,
+    /// The marks each part keeps on duplicates, with the machine that made
+    /// them ([`Group::merges`]).
+    pub(crate) marks: Vec<(Option<Machine>, Mark)>,
 }
 
 impl Group {
@@ -260,8 +263,20 @@ impl Groups {
                 let name = part.machine.as_ref().map(|m| m.name.to_lowercase());
                 (!part.is_here(), name, part.gid.clone())
             });
+            let marks = joined
+                .iter()
+                .filter_map(|part| Some((part, memberships.get(&part.gid)?)))
+                .flat_map(|(part, membership)| {
+                    membership
+                        .merged
+                        .iter()
+                        .filter(|mark| mark.undone.is_none())
+                        .map(|mark| (part.machine.clone(), mark.clone()))
+                })
+                .collect();
             groups.push(Group {
                 not_here_yet: members.len() - joined.len(),
+                marks,
                 parts: joined,
             });
         }

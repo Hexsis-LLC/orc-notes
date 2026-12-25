@@ -798,6 +798,23 @@ fn shapes() -> Vec<(String, String)> {
         );
         record("workspace show (linked)", again(&["workspace", "show"]));
         record("entry list (linked)", again(&["entry", "list"]));
+        let pcs = "orcnotes://pc@repo/entry/e1";
+        let why = ["--reason", "The same work."];
+        record(
+            "entry merge",
+            again(&[&["entry", "merge", pcs, "--into", "e1"], &why[..]].concat()),
+        );
+        record("entry list (merged)", again(&["entry", "list"]));
+        record("entry show (kept)", again(&["entry", "show", "e1"]));
+        record("entry show (merged)", again(&["entry", "show", pcs]));
+        record(
+            "entry unmerge",
+            again(&[&["entry", "unmerge", pcs], &why[..]].concat()),
+        );
+        record(
+            "entry adopt",
+            other.write(&[&["entry", "adopt", pcs], &why[..]].concat()),
+        );
         record(
             "workspace unlink",
             again(&["workspace", "unlink", "--reason", "Two projects."]),
@@ -851,6 +868,12 @@ mod given_every_command {
                 "workspace link (already linked)"
                 | "workspace show (linked)"
                 | "entry list (linked)"
+                | "entry merge"
+                | "entry list (merged)"
+                | "entry show (kept)"
+                | "entry show (merged)"
+                | "entry unmerge"
+                | "entry adopt"
                 | "workspace unlink" => !orcnotes_core::sync::SHARING,
                 _ => true,
             })
@@ -2226,6 +2249,30 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     (
         "entry list (linked)",
         "{entries:[{checklist:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,machine:{id:_,name:_},needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:{id:_,name:_},session:_},parent:_,park_reason:_,parked:_,read_only:_,reference:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}],fog:[],linked:{not_here_yet:_,parts:[{as_of:_,machine:{id:_,name:_},read_only:_,stopped:_,workspace:_}]}}",
+    ),
+    (
+        "entry merge",
+        "{into:{entry:_,machine:{id:_,name:_},reference:_,title:_},merged:[{entry:_,machine:{id:_,name:_},reference:_,title:_}]}",
+    ),
+    (
+        "entry list (merged)",
+        "{entries:[{checklist:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,machine:{id:_,name:_},merged:[{adopted:_,changed_since:_,entry:_,machine:{id:_,name:_},merged_at:_,merged_by:{id:_,name:_},read_only:_,reason:_,reference:_,title:_,workspace:_}],needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:{id:_,name:_},session:_},parent:_,park_reason:_,parked:_,read_only:_,reference:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}],fog:[],linked:{not_here_yet:_,parts:[{as_of:_,machine:{id:_,name:_},read_only:_,stopped:_,workspace:_}]},merged_away:[{into:_,reference:_}]}",
+    ),
+    (
+        "entry show (kept)",
+        "{deleted_links:[],entry:{blocked_by:[],body:_,checklist:[],created_at:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,merged:[{adopted:_,changed_since:_,entry:_,machine:{id:_,name:_},merged_at:_,merged_by:{id:_,name:_},read_only:_,reason:_,reference:_,title:_,workspace:_}],needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:{id:_,name:_},session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_},fog:[]}",
+    ),
+    (
+        "entry show (merged)",
+        "{deleted_links:[],entry:{blocked_by:[],body:_,checklist:[],created_at:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,merged_into:{adopted:_,changed_since:_,entry:_,machine:{id:_,name:_},merged_at:_,merged_by:{id:_,name:_},read_only:_,reason:_,reference:_,title:_,workspace:_},needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:{id:_,name:_},session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_},fog:[]}",
+    ),
+    (
+        "entry unmerge",
+        "{unmerged:[{entry:_,machine:{id:_,name:_},reference:_,title:_}]}",
+    ),
+    (
+        "entry adopt",
+        "{adopted:[{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:{id:_,name:_},session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_},original:{entry:_,machine:{id:_,name:_},reference:_,title:_}}]}",
     ),
     (
         "workspace unlink",

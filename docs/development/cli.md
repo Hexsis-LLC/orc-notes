@@ -144,10 +144,11 @@ A `workspace.delete` still unsent is lost by a step that leaves the service it w
 
 - `orcnotes_core::sync::group` holds a part's membership, a value in `sync_state`, and works out who is linked. `record_unsent` records a `workspace.group` operation whenever the membership or the workspace's Git remote differs from what was last recorded, in every write's transaction, in the snapshot of a fresh connect, and in `sync now`, so a link made while offline or disconnected goes out later.
 - `src/group.rs` reads the groups this machine holds parts of; the app uses it too. `src/linking.rs` is the two commands. `src/joined.rs` runs a list's read in every part (`Context::each_part`), points a read of one entry or session at the part that has it (`redirect`), and turns the refusal of a write to another machine's into `ENTRY_ON_OTHER_MACHINE` or `SESSION_ON_OTHER_MACHINE` (`elsewhere`).
+- `src/consolidate.rs` is `entry merge`, `entry unmerge`, and `entry adopt`, and the notice a machine gets once for its own entry that another machine merged. `src/merged.rs` works out from every part's marks which entries are merged into others (`Group::merges`); the app uses it too. A list that shows entries leaves out each one `Joined::merged_away` names.
 - Only `entry list`, `session list`, `log`, `changes`, and `waiting` join the parts. A new list that should join them calls `each_part` and marks its items with `joined::marked`.
 - The `machine`, `read_only`, and `reference` of an item, and `data.linked`, are there only when the workspace is linked, so nothing changes for one that isn't.
 
-`crates/orcnotes/tests/linking.rs` and `joined.rs` cover them with several machines and a service in process (`tests/support/linked.rs`).
+`crates/orcnotes/tests/linking.rs`, `joined.rs`, and `consolidate.rs` cover them with several machines and a service in process (`tests/support/linked.rs`).
 
 ### The first build of sharing is switched off
 

@@ -122,6 +122,7 @@
 										<MachineMark
 											item={summary}
 										/>{#if summary.workspace && summary.read_only}&nbsp;·{/if}
+										{#if summary.merged_into?.changed_since}Changed since merged ·{/if}
 										{summary.status} · {summary.session} ·
 										{#if summary.waiting_since}
 											<WaitedFor since={summary.waiting_since} />

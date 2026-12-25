@@ -6,6 +6,7 @@
 pub mod cli;
 pub mod commands;
 pub mod conflicts;
+pub mod consolidate;
 pub mod context;
 pub mod contract;
 pub mod copies;
@@ -17,6 +18,7 @@ pub mod kept;
 pub mod link;
 pub mod linked;
 pub mod linking;
+pub mod merged;
 pub mod operations;
 pub mod output;
 pub mod render;

@@ -246,7 +246,10 @@ pub fn workspaces(state: &AppState) -> CommandResult {
         let Ok(mut store) = copy.open() else {
             continue;
         };
-        let mut theirs = store.read(|tx| cards_of(tx, &held, &holder))?;
+        // One bad copy leaves out its own cards, never the whole list.
+        let Ok(mut theirs) = store.read(|tx| cards_of(tx, &held, &holder)) else {
+            continue;
+        };
         let home = others
             .iter()
             .find(|database| database.machine.id.as_deref() == Some(copy.machine.id.as_str()));
@@ -269,7 +272,7 @@ pub fn workspaces(state: &AppState) -> CommandResult {
         cards.extend(theirs);
     }
     // One card for a shared workspace, not one for each machine (FR-064).
-    joined::cards(&mut cards, &orcnotes::group::Groups::read(&held)?);
+    joined::cards(&mut cards, &orcnotes::group::Groups::read(&held)?)?;
     let last = |card: &Value| card["last_activity_at"].as_str().map(str::to_owned);
     cards.sort_by(|a, b| match (last(a), last(b)) {
         (Some(x), Some(y)) => y.cmp(&x),
@@ -410,13 +413,11 @@ fn other_databases(
 pub fn waiting_on_you(state: &AppState) -> CommandResult {
     let held = orcnotes::holders::Holdings::read(state.dir())?;
     let mut groups = Vec::new();
-    let mut total = 0;
     let here = state.read(overview::waiting_on_you)?;
     let mut add = |waiting: overview::Waiting,
                    machine: Option<orcnotes::holders::Machine>,
                    read_only: bool|
      -> CommandResult<()> {
-        total += waiting.total;
         for group in waiting.workspaces {
             let mut row = serde_json::to_value(&group)?;
             row["machine"] = json!(machine);
@@ -433,11 +434,17 @@ pub fn waiting_on_you(state: &AppState) -> CommandResult {
         let Ok(mut store) = copy.open() else {
             continue;
         };
-        let theirs = store.read(overview::waiting_on_you)?;
+        let Ok(theirs) = store.read(overview::waiting_on_you) else {
+            continue;
+        };
         add(theirs, Some(copy.machine.clone()), true)?;
     }
     // One group for a shared workspace, not one for each machine (FR-064).
-    joined::waiting(&mut groups, &orcnotes::group::Groups::read(&held)?);
+    joined::waiting(&mut groups, &orcnotes::group::Groups::read(&held)?)?;
+    let total: usize = groups
+        .iter()
+        .filter_map(|group| group["entries"].as_array().map(Vec::len))
+        .sum();
     Ok(json!({ "total": total, "workspaces": groups }))
 }
 
@@ -530,9 +537,10 @@ pub fn entries(
     filter: &FilterArgs,
 ) -> CommandResult {
     if let Some(group) = joined::group_of(state, machine, name)? {
+        let merges = group.merges()?;
         let shown = joined::shown(group, machine, name, joined::whole(filter));
         let parts = joined::each(&shown, |tx, part| entries_in(tx, &part.workspace, filter))?;
-        return Ok(joined::entries(parts));
+        return Ok(joined::entries(&merges, parts));
     }
     state.read_on(machine, |tx| entries_in(tx, &find(tx, name)?, filter))
 }
@@ -584,6 +592,26 @@ fn map_in(tx: &Connection, found: &Workspace, scope: &ScopeArgs) -> orcnotes_cor
     Ok(json)
 }
 
+/// What the marks of `group` come to, and its part that is the workspace
+/// `name` on `machine`; `None` for a workspace that isn't linked.
+fn merges_in<'a>(
+    group: Option<&'a orcnotes::group::Group>,
+    machine: Option<&str>,
+    name: &str,
+) -> CommandResult<Option<(orcnotes::merged::Merges, &'a orcnotes::group::Part)>> {
+    let Some(group) = group else {
+        return Ok(None);
+    };
+    let part = group
+        .parts
+        .iter()
+        .find(|part| joined::is(part, machine, name));
+    Ok(match part {
+        Some(part) => Some((group.merges()?, part)),
+        None => None,
+    })
+}
+
 /// The map of the workspace, a session, or an entry (FR-006); a linked
 /// workspace's holds every part's sessions.
 pub fn map(
@@ -592,20 +620,26 @@ pub fn map(
     name: &str,
     scope: &ScopeArgs,
 ) -> CommandResult {
-    if scope.session.is_none()
+    let group = joined::group_of(state, machine, name)?;
+    if let Some(group) = &group
+        && scope.session.is_none()
         && scope.entry.is_none()
-        && let Some(group) = joined::group_of(state, machine, name)?
     {
-        let parts = joined::each(&group, |tx, part| map_in(tx, &part.workspace, scope))?;
-        return Ok(joined::map(parts));
+        let parts = joined::each(group, |tx, part| map_in(tx, &part.workspace, scope))?;
+        return Ok(joined::map(&group.merges()?, parts));
     }
-    state.read_on(machine, |tx| map_in(tx, &find(tx, name)?, scope))
+    let mut built = state.read_on(machine, |tx| map_in(tx, &find(tx, name)?, scope))?;
+    if let Some((merges, part)) = merges_in(group.as_ref(), machine, name)? {
+        joined::leave_out_of_map(&merges, part, &mut built);
+    }
+    Ok(built)
 }
 
 /// An entry with its children, the entries it blocks, its fog, and which of
-/// its links point at deleted entries (FR-012).
+/// its links point at deleted entries (FR-012); in a linked workspace, also
+/// what was merged into it and what it was merged into (sync-service FR-065).
 pub fn entry(state: &AppState, machine: Option<&str>, name: &str, id: &str) -> CommandResult {
-    state.read_on(machine, |tx| {
+    let mut detail = state.read_on(machine, |tx| {
         let found = find(tx, name)?;
         let shown = entry::get(tx, &found, id)?;
         let children = entry::list(
@@ -648,7 +682,12 @@ pub fn entry(state: &AppState, machine: Option<&str>, name: &str, id: &str) -> C
             "fog": fog,
             "deleted_links": deleted_links,
         }))
-    })
+    })?;
+    let group = joined::group_of(state, machine, name)?;
+    if let Some((merges, part)) = merges_in(group.as_ref(), machine, name)? {
+        joined::entry(&merges, part, &mut detail);
+    }
+    Ok(detail)
 }
 
 /// An entry's human note now, or as of a version (FR-024).

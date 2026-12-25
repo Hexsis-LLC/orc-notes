@@ -7,6 +7,7 @@ mod support;
 use orcnotes_core::detect::Locator;
 use orcnotes_core::entry::{self, NewEntry};
 use orcnotes_core::sync::group::{self, Why};
+use orcnotes_core::sync::operation::Ref;
 use orcnotes_core::sync::settings::{Connection, Files, Machine, Service, Settings};
 use orcnotes_core::types::{HumanNote, StatusGroup};
 use orcnotes_core::workflow::{self, NewStatus};
@@ -433,6 +434,144 @@ mod given_a_part_that_has_not_arrived {
     }
 }
 
+mod given_a_duplicate_merged_into_another_machines_entry {
+    use super::*;
+
+    const KEPT: &str = "orcnotes://pc@ws/entry/e2";
+    const DUPLICATE: &str = "orcnotes://mac@ws/entry/e2";
+
+    fn setup() -> Shared {
+        let shared = Shared::linked(&[MAC]);
+        shared.merge(MAC, "e2", "e2");
+        shared
+    }
+
+    #[test]
+    fn when_the_entries_are_read_then_only_the_kept_one_is_listed() {
+        let listed = references(&setup().entries(None, all())["entries"]);
+        assert!(listed.contains(&KEPT.to_owned()) && !listed.contains(&DUPLICATE.to_owned()));
+    }
+
+    #[test]
+    fn when_the_entries_are_read_then_the_kept_one_names_what_was_merged_into_it() {
+        let shared = setup();
+        let listed = rows(&shared.entries(None, all()), "entries");
+        let kept = listed.iter().find(|e| e["reference"] == KEPT).unwrap();
+        assert_eq!(references(&kept["merged"]), [DUPLICATE]);
+    }
+
+    #[test]
+    fn when_the_map_is_read_then_the_duplicate_has_no_card() {
+        let shared = setup();
+        let read = commands::map(&shared.state, None, "ws", &ScopeArgs::default()).unwrap();
+        let lanes = rows(&read, "sessions");
+        let mac = lanes
+            .iter()
+            .find(|l| l["machine"]["name"] == "mac")
+            .unwrap();
+        assert_eq!(ids(&mac["entries"]), ["e1"]);
+    }
+
+    #[test]
+    fn when_the_duplicate_is_opened_then_it_leads_to_the_kept_entry() {
+        let shared = setup();
+        let read = commands::entry(&shared.state, Some(MAC), "ws", "e2").unwrap();
+        assert_eq!(read["entry"]["merged_into"]["reference"], KEPT);
+    }
+
+    #[test]
+    fn when_the_duplicate_changes_on_its_machine_then_it_is_listed_as_changed_since() {
+        let shared = setup();
+        shared.change(MAC, "e2");
+        let listed = rows(&shared.entries(None, all()), "entries");
+        let again = listed.iter().find(|e| e["reference"] == DUPLICATE).unwrap();
+        assert_eq!(again["merged_into"]["changed_since"], true);
+    }
+}
+
+mod given_a_question_merged_into_another_machines {
+    use super::*;
+
+    fn setup() -> Shared {
+        let shared = Shared::linked(&[MAC]);
+        shared.merge(MAC, "e1", "e1");
+        shared
+    }
+
+    #[test]
+    fn when_waiting_on_you_is_read_then_it_waits_once() {
+        let read = commands::waiting_on_you(&setup().state).unwrap();
+        assert_eq!(read["total"], 1);
+    }
+
+    #[test]
+    fn when_the_workspaces_are_read_then_the_card_counts_it_once() {
+        assert_eq!(setup().card()["waiting_on_human"], 1);
+    }
+}
+
+mod given_a_duplicate_with_an_entry_inside_it {
+    use super::*;
+
+    #[test]
+    fn when_the_map_is_read_then_what_is_inside_takes_its_place() {
+        let shared = Shared::linked_after(&[MAC], |store, _| write_child(store, "e2"));
+        shared.merge(MAC, "e2", "e2");
+        let read = commands::map(&shared.state, None, "ws", &ScopeArgs::default()).unwrap();
+        let lanes = rows(&read, "sessions");
+        let mac = lanes
+            .iter()
+            .find(|l| l["machine"]["name"] == "mac")
+            .unwrap();
+        assert_eq!(ids(&mac["entries"]), ["e1", "e3"]);
+    }
+}
+
+mod given_a_linked_machine_whose_copy_cannot_be_read {
+    use super::*;
+
+    /// The Mac's copy opens but lacks what every read needs; the box's is
+    /// whole.
+    fn setup() -> Shared {
+        let shared = Shared::linked(&[MAC, BOX]);
+        shared
+            .copy_of(MAC)
+            .execute_batch("PRAGMA foreign_keys = OFF; DROP TABLE statuses")
+            .unwrap();
+        shared
+    }
+
+    #[test]
+    fn when_the_workspaces_are_read_then_the_card_counts_the_other_parts_waiting_entries() {
+        assert_eq!(setup().card()["waiting_on_human"], 2);
+    }
+
+    #[test]
+    fn when_waiting_on_you_is_read_then_it_holds_the_other_parts_entries() {
+        let read = commands::waiting_on_you(&setup().state).unwrap();
+        let groups = rows(&read, "workspaces");
+        assert_eq!(
+            sorted(names(&groups[0]["entries"], "machine")),
+            ["box", "pc"]
+        );
+    }
+
+    #[test]
+    fn when_the_entries_are_read_then_they_are_the_other_parts() {
+        let read = setup().entries(None, all());
+        let mut machines = sorted(names(&read["entries"], "machine"));
+        machines.dedup();
+        assert_eq!(machines, ["box", "pc"]);
+    }
+
+    #[test]
+    fn when_a_reference_is_opened_then_it_opens() {
+        let shared = setup();
+        let opened = commands::resolve_reference(&shared.state, "orcnotes://box@ws/entry/e1");
+        assert_eq!(opened.unwrap()["route"], format!("/m/{BOX}/w/ws/entry/e1"));
+    }
+}
+
 mod given_two_machines_with_workspaces_that_are_not_linked {
     use super::*;
 
@@ -566,6 +705,45 @@ impl Shared {
         commands::entries(&self.state, machine, "ws", &filter).unwrap()
     }
 
+    /// The copy of `machine`'s database.
+    fn copy_of(&self, machine: &str) -> rusqlite::Connection {
+        let dir = orcnotes::copies::copy_dir(self.dir.path(), machine);
+        rusqlite::Connection::open(dir.join("orcnotes.db")).unwrap()
+    }
+
+    /// Merges `machine`'s entry `duplicate` into the PC's `into`.
+    fn merge(&self, machine: &str, duplicate: &str, into: &str) {
+        let theirs = marked_ref(&self.copy_of(machine), duplicate);
+        let mut own = Store::open(self.dir.path()).unwrap();
+        own.write(|tx| {
+            let (into, _) = marked_ref(tx, into);
+            let gid = workspace::gid(tx, &workspace::find_by_name(tx, "ws")?)?.unwrap();
+            let mut membership = group::read(tx, &gid)?;
+            membership.merge(group::Mark {
+                entry: theirs.0.clone(),
+                into,
+                version: theirs.1,
+                adopted: false,
+                reason: "The same work.".to_owned(),
+                written_at: "2026-12-25T00:00:00Z".to_owned(),
+                undone: None,
+            });
+            group::write(tx, &gid, &membership)
+        })
+        .unwrap();
+    }
+
+    /// Changes `machine`'s entry `id`, as its copy shows once it syncs.
+    fn change(&self, machine: &str, id: &str) {
+        let number = id.trim_start_matches('e');
+        self.copy_of(machine)
+            .execute(
+                "UPDATE entries SET version = version + 1 WHERE number = ?1",
+                [number],
+            )
+            .unwrap();
+    }
+
     /// How many rows each table of this machine's database holds.
     fn row_counts(&self) -> Vec<(String, i64)> {
         let conn = rusqlite::Connection::open(self.dir.path().join("orcnotes.db")).unwrap();
@@ -652,6 +830,41 @@ fn write_entry(store: &mut Store, title: &str, status: &str) {
         .unwrap();
 }
 
+/// Writes an entry inside `parent`.
+fn write_child(store: &mut Store, parent: &str) {
+    store
+        .write(|tx| {
+            let ws = workspace::find_by_name(tx, "ws")?;
+            let s1 = session::acting(tx, &ws, "s1")?;
+            let new = NewEntry {
+                title: "A part of it".to_owned(),
+                workflow: "work".to_owned(),
+                status: "todo".to_owned(),
+                parent: Some(parent.to_owned()),
+                next_step: Some(support::next_step()),
+                ..Default::default()
+            };
+            entry::add(tx, &ws, &s1, &new)
+        })
+        .unwrap();
+}
+
+/// How a merge names the entry `id` of `conn`'s database, and its version.
+fn marked_ref(conn: &rusqlite::Connection, id: &str) -> (Ref, i64) {
+    conn.query_row(
+        "SELECT gid, 'e' || number, version FROM entries WHERE number = ?1",
+        [id.trim_start_matches('e')],
+        |row| {
+            let named = Ref {
+                gid: row.get(0)?,
+                was: row.get(1)?,
+            };
+            Ok((named, row.get(2)?))
+        },
+    )
+    .unwrap()
+}
+
 fn write_log(store: &mut Store, line: &str) {
     store
         .write(|tx| {
@@ -730,6 +943,11 @@ fn rows(value: &Value, field: &str) -> Vec<Value> {
 
 fn text(item: &Value, field: &str) -> String {
     item[field].as_str().unwrap().to_owned()
+}
+
+fn ids(items: &Value) -> Vec<String> {
+    let items = items.as_array().unwrap();
+    items.iter().map(|item| text(item, "id")).collect()
 }
 
 fn references(items: &Value) -> Vec<String> {

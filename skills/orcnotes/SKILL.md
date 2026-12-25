@@ -439,9 +439,24 @@ When the user works on one repository from several machines, link its workspaces
 - When both sides already hold work, or their Git remotes differ, the link needs the user's words, `--user-said <text>`: ask the user first. An SSH and an HTTPS address of one repository count as the same remote, and a remote only one side knows is no obstacle.
 - `entry list`, `session list`, `log`, `changes`, and `waiting` then show every machine's part, and end with how old each other machine's part is here (`data.linked.parts[].as_of`). Each item names its machine, and in JSON has `machine`, `read_only` (true for another machine's), and `reference`. Add `--machine <name>` with `--workspace <name>` to read one machine's part alone. `map`, `fog list`, `checkpoint list`, and `friction list` read this machine's own part only.
 - Refer to another machine's entry by its reference, such as `orcnotes://mac@repo/entry/e12`: short IDs can match on two machines. `entry show`, `entry history`, `entry human-note`, and `session show` take one, and also find a short ID or a session name that only one part has. An ID both have means this machine's own, with a `notice:` giving the other's reference. An entry in a workflow or status this machine doesn't have shows under its own names.
-- Write only to your own machine's entries and sessions. A write to another machine's is refused with `ENTRY_ON_OTHER_MACHINE` or `SESSION_ON_OTHER_MACHINE` and changes nothing: work in a session of your own here, and ask the agent on that machine, or the user, to change what is there. Before you add an entry, look through the joined list for one that another machine already has.
+- Write only to your own machine's entries and sessions. A write to another machine's is refused with `ENTRY_ON_OTHER_MACHINE` or `SESSION_ON_OTHER_MACHINE` and changes nothing: carry the entry on in a session of your own here with `orcnotes entry adopt`, or ask the agent on that machine, or the user, to change what is there. Before you add an entry, look through the joined list for one that another machine already has.
 - Workspace instructions, workflows, thresholds, and policies stay each part's own: they apply only to the sessions of the machine that has them.
 - `orcnotes workspace show` lists the linked parts. `orcnotes workspace unlink --reason <text>` takes this machine's workspace out again: every machine keeps its own work, and shows it apart. Link again at any time. While a workspace is linked, renaming or deleting it is refused with `WORKSPACE_LINKED`: unlink it first.
+
+### Consolidate two linked projects
+
+Linking puts two projects in one list; it doesn't decide which entries are the same work. You do that, one decision at a time, and only for entries you have read. Orc Notes never matches duplicates by itself. Each command writes only to this machine's part, works offline, and shows on every machine once each syncs.
+
+1. Link the workspaces, then read both sides: `orcnotes entry list --all` lists every machine's entries, finished ones too. Open the ones that look alike with `orcnotes show <reference>`.
+2. Merge the duplicates: `orcnotes entry merge <entry>... --into <entry> --reason <text>`. Name another machine's entry by its reference. Lists, `waiting`, and the app then show only the kept entry, which names what was merged into it, and links to a duplicate read as links to the kept entry. It needs no session.
+3. Adopt what this machine carries on: `orcnotes entry adopt <reference>... --session <name> --reason <text>` makes new entries in your session with the originals' title, body, status, next step, checklist, human note, and deadline, and merges each original into its new entry. Name entries that link to each other in one command, so their links come along; it adopts all of them or none. An entry in a workflow or status this workspace doesn't have needs `--workflow <workflow> --status <status>`. Finished entries come over as finished. You needn't adopt an entry only to see it: the joined list already shows it.
+4. Check the joined list again. It names what it left out as merged (`data.merged_away` in JSON).
+
+- A merge never hides work. A duplicate that changes on its own machine afterwards, and isn't finished, is listed again, marked as changed since: read it, then merge it again or keep both. Two entries merged into each other both show.
+- When another machine merges an unfinished entry of yours, a `notice:` says so once, with the command that finishes your copy. Run it once you agree; otherwise ask for the merge to be undone.
+- `orcnotes entry unmerge <entry>... --reason <text>`, on the machine that merged them, undoes a merge or the mark an adoption left. Entries an adoption made stay; finish the ones you don't want.
+- Unlinking stops every merge from applying, and linking again brings them back.
+- Never delete a workspace to consolidate: only the user can.
 
 ## References
 
@@ -529,7 +544,7 @@ What to do for each code the strict CLI and 0.3.0 added:
 | `WORKSPACE_NOT_LINKED` | This checkout has no workspace here, and another machine has one for the same repository. Join it with the `orcnotes workspace link` command the refusal gives, or run `orcnotes init` only when the user wants a separate one ([Linked projects](#linked-projects)). |
 | `WORKSPACE_LINKED` | The workspace is linked with another machine's (`details.linked`), so it can't be renamed or deleted; nothing was changed. If the user wants that, unlink it first with `orcnotes workspace unlink --reason <text>` in its checkout. |
 | `WORKSPACE_AMBIGUOUS` | Several machines (`details.machines`) each have a workspace of that name, not linked to each other. Name the one you mean with `--machine`. |
-| `ENTRY_ON_OTHER_MACHINE` | The entry is another machine's (`details.machine`), read-only here; nothing was changed. Read it with `orcnotes show <details.reference>`. To change it, ask the agent on that machine, or the user. |
+| `ENTRY_ON_OTHER_MACHINE` | The entry is another machine's (`details.machine`), read-only here; nothing was changed. Read it with `orcnotes show <details.reference>`. To carry it on here, run `orcnotes entry adopt <details.reference> --session <name> --reason <text>`. To change it where it is, ask the agent on that machine, or the user. |
 | `SESSION_ON_OTHER_MACHINE` | The session is another machine's (`details.machine`), which alone writes in it; nothing was changed. Work here in a session of your own. |
 | `HUMAN_ONLY` | Only the user can do this, such as deleting a workspace. Don't look for another way: ask the user to run the command the message gives in their own terminal, or to use the Orc Notes app, and carry on with other work. |
 | `DELETE_NOT_CONFIRMED` | What the user typed to confirm wasn't what was asked for, so nothing was changed: a workspace's name. Only the user types it; tell them. |

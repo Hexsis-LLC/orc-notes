@@ -60,6 +60,16 @@ A machine sends its membership whole, with its workspace's Git remote, as the op
 
 A joined read runs the ordinary read in this machine's own database and then in each other member's read-only copy, and puts the results together: there's no joined database to keep up to date. Each result keeps its part, so it's shown with its machine, its reference, and how old the part is. A part that can't be read is left out with a notice, so one bad copy never hides the rest. No speed was set for it: a read costs one more read-only open per machine.
 
+## How duplicates are merged
+
+Two linked projects can hold the same work twice. An agent, never Orc Notes, says which entries are the same (sync-service FR-065).
+
+- **A merge is a mark** in the membership of the part whose machine made it: the duplicate and the kept entry by global ID, the version the duplicate had, why, and when. The membership already travels whole as `workspace.group`, so a merge and its undoing need no new kind of operation, and rule 1 holds. A mark that's undone stays, with why.
+- **What a list shows is worked out from every part's marks** whenever it's read (`orcnotes::merged`), and comes out the same in whatever order they arrive. A mark counts while both entries are in linked parts and neither is deleted. When several parts mark one duplicate, the mark that saw its latest version counts, then the earliest written. A duplicate that has changed since and isn't finished shows again. Chains lead to the last entry; entries merged into each other in a circle all show. So no order of merges, and no machine being offline, can hide work.
+- **Adopting is one operation**, `entry.adopt`, for every entry the command names. Built from the operations that exist, one adopted entry would be several: an add, its checklist, its links, its deadline. A machine that received only some of them would show half an entry, and adopting a whole project would count as hundreds of writes against the checkpoint cadence. As one operation it's applied whole or not at all. The marks on the originals go with the membership.
+
+Finding duplicates by their titles was rejected: the owner doesn't want the platform to decide ([decision](../product-decisions.md#ship-linking-first-in-a-smaller-form-in-080)). Moving the original was rejected because it would give a row a second writer.
+
 ## Left open for the builders
 
 It is settled in the pull request that builds it, and recorded here:

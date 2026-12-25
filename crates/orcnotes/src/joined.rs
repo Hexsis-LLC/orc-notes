@@ -10,6 +10,7 @@ use crate::cli::{Command, EntryCommand, SessionCommand};
 use crate::context::Context;
 use crate::group::{Group, Part, and};
 use crate::holders::{self, Holder, Holdings};
+use crate::merged::Merges;
 use orcnotes_core::reference::{self, Target};
 use orcnotes_core::workspace::Workspace;
 use orcnotes_core::{Error, ErrorCode, Result, entry, session};
@@ -35,6 +36,8 @@ impl<T> Read<T> {
 pub struct Joined<T> {
     pub reads: Vec<Read<T>>,
     pub group: Option<Group>,
+    /// Which entries are merged into others, so a list leaves them out.
+    pub merges: Merges,
 }
 
 impl<T> Joined<T> {
@@ -44,6 +47,43 @@ impl<T> Joined<T> {
             data["linked"] = group.data();
             text.push_str(&format!("\n\n{}", group.text()));
         }
+    }
+
+    /// Whether a list leaves out `read`'s entry `id`, as merged into
+    /// another, adding both references to `away` when it does.
+    pub fn merged_away(&self, read: &Read<T>, id: &str, away: &mut Vec<(String, String)>) -> bool {
+        let Some(part) = &read.part else {
+            return false;
+        };
+        let Some(kept) = self.merges.kept(part, id) else {
+            return false;
+        };
+        away.push((part.reference(Target::Entry(id.to_owned())), kept));
+        true
+    }
+
+    /// Says in a list which entries it leaves out as merged into others.
+    pub fn describe_away(&self, away: &[(String, String)], data: &mut Value, text: &mut String) {
+        if away.is_empty() {
+            return;
+        }
+        let named: Vec<String> = away
+            .iter()
+            .take(5)
+            .map(|(entry, kept)| format!("{entry} into {kept}"))
+            .collect();
+        let more = match away.len() - named.len() {
+            0 => String::new(),
+            more => format!(", and {more} more"),
+        };
+        text.push_str(&format!(
+            "\n\nNot listed, merged into others: {}{more}",
+            named.join(", ")
+        ));
+        data["merged_away"] = away
+            .iter()
+            .map(|(entry, kept)| json!({"reference": entry, "into": kept}))
+            .collect();
     }
 }
 
@@ -67,6 +107,7 @@ impl Context {
                     value: own?,
                 }],
                 group: None,
+                merges: Merges::default(),
             });
         };
         let mut reads = Vec::new();
@@ -100,6 +141,7 @@ impl Context {
             Some(error) if reads.is_empty() => Err(error),
             _ => Ok(Joined {
                 reads,
+                merges: group.merges()?,
                 group: Some(group),
             }),
         }
@@ -318,7 +360,7 @@ pub fn elsewhere(error: &Error, command: &Command, ctx: &mut Context) -> Option<
         Target::Entry(id) => (
             ErrorCode::EntryOnOtherMachine,
             format!(
-                "{id} is {machine}'s entry, read-only here, so nothing was changed; read it with `orcnotes show {reference}`. To carry it on here, add an entry of your own that names it; to change it where it is, ask the agent on {machine}"
+                "{id} is {machine}'s entry, read-only here, so nothing was changed; read it with `orcnotes show {reference}`. To carry it on here, run `orcnotes entry adopt {reference} --session <name> --reason '<why>'`; to change it where it is, ask the agent on {machine}"
             ),
         ),
         Target::Session(name) => (

@@ -45,8 +45,15 @@ fn joined_output(joined: &Joined<Waiting>) -> Output {
         deadlines: Vec::new(),
     };
     let mut values: [Vec<Value>; 3] = Default::default();
+    let mut away = Vec::new();
     for read in &joined.reads {
         let mut part = read.value.clone();
+        part.waiting_on_human
+            .retain(|item| !joined.merged_away(read, &item.entry, &mut away));
+        part.parked
+            .retain(|item| !joined.merged_away(read, &item.entry, &mut away));
+        part.deadlines
+            .retain(|item| !joined.merged_away(read, &item.entry, &mut away));
         let sections = [
             to_value(&part.waiting_on_human),
             to_value(&part.parked),
@@ -98,6 +105,9 @@ fn joined_output(joined: &Joined<Waiting>) -> Output {
         "deadlines": deadlines,
     });
     let mut text = text(&all, "");
+    away.sort();
+    away.dedup();
+    joined.describe_away(&away, &mut data, &mut text);
     joined.describe(&mut data, &mut text);
     Output::new(data, text)
 }
