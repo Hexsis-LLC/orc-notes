@@ -971,6 +971,24 @@ describe('Given old changes that a machine on an older release keeps on the serv
 	});
 });
 
+describe('Given old changes on a service that can’t drop them', () => {
+	const way_out = 'Upgrade your sync service to 0.10.0 or later.';
+
+	beforeEach(() =>
+		showHeldBack({
+			reason: 'service',
+			why: "Old changes stay on the service until it's upgraded.",
+			way_out
+		})
+	);
+
+	afterEach(() => clearMocks());
+
+	it('Then it says which release to upgrade it to', () => {
+		expect(screen.getByText(way_out)).toBeTruthy();
+	});
+});
+
 describe('Given old changes the service refused to drop', () => {
 	const again_at = '2026-12-27T10:00:00.000Z';
 

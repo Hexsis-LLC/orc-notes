@@ -157,10 +157,8 @@
 			: oldChanges?.why
 	);
 	let oldChangesNote = $derived(
-		oldChanges?.reason === 'refused'
-			? `Nothing is lost. This machine tries again with a new copy ${
-					oldChanges.again_at ? `after ${localDateTime(oldChanges.again_at)}` : 'at the next sync'
-				}.`
+		oldChanges?.reason === 'refused' && oldChanges.again_at
+			? `Nothing is lost. This machine tries again with a new copy after ${localDateTime(oldChanges.again_at)}.`
 			: oldChanges?.way_out
 	);
 

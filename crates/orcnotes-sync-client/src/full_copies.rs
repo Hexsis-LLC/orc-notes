@@ -36,6 +36,9 @@ pub fn run(files: &Files, timeouts: Timeouts) -> orcnotes_core::Result<Round> {
     let Some(connection) = files.connection()? else {
         return Ok(round);
     };
+    // Read with the connection: the machine may connect to another service
+    // while the round is sent.
+    let token = files.token();
     let database = files.dir().join(orcnotes_core::store::DATABASE_FILE);
     if connection.removed_at.is_some() || !database.exists() {
         return Ok(round);
@@ -51,7 +54,7 @@ pub fn run(files: &Files, timeouts: Timeouts) -> orcnotes_core::Result<Round> {
     let Some(ask) = store.read(|conn| full_copy::next_ask(conn, &connection))? else {
         return Ok(round);
     };
-    match drop_replaced(files, &connection, &ask, timeouts) {
+    match drop_replaced(token, &connection, &ask, timeouts) {
         Ok(dropped) => {
             end_here_in_a_test("round:dropped");
             full_copy::confirm(&mut store, &connection, &ask)?;
@@ -62,9 +65,11 @@ pub fn run(files: &Files, timeouts: Timeouts) -> orcnotes_core::Result<Round> {
             status: 400 | 409,
             code,
             message,
+            details,
             ..
         }) => {
-            full_copy::refuse(&mut store, &connection, &ask, &code, &message)?;
+            let details = details.as_ref();
+            full_copy::refuse(&mut store, &connection, &ask, &code, &message, details)?;
             round.refused = Some(format!("{code}: {message}"));
         }
         // Anything else may pass, such as a service that didn't answer.
@@ -88,14 +93,13 @@ fn send_all(files: &Files, timeouts: Timeouts) -> orcnotes_core::Result<Option<S
 }
 
 fn drop_replaced(
-    files: &Files,
+    token: orcnotes_core::Result<Option<String>>,
     connection: &Connection,
     ask: &Ask,
     timeouts: Timeouts,
 ) -> Result<Dropped, Failure> {
     let invalid = |error: orcnotes_core::Error| Failure::Invalid(error.message);
-    let token = files
-        .token()
+    let token = token
         .map_err(invalid)?
         .ok_or_else(|| Failure::Invalid("this machine has no token".to_owned()))?;
     let url = ServiceUrl::parse(&connection.service.url).map_err(Failure::Invalid)?;

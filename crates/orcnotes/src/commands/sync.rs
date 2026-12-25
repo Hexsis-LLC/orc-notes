@@ -294,10 +294,8 @@ fn status(files: &Files) -> CommandResult {
             if let Some(held) = &old_changes {
                 text.push('\n');
                 text.push_str(&held.why());
-                if let Some(way_out) = held.way_out(str::to_owned) {
-                    text.push(' ');
-                    text.push_str(&way_out);
-                }
+                text.push(' ');
+                text.push_str(&held.way_out(str::to_owned));
             }
             // Each copy of another machine that's stopped, plainly; the
             // reason itself is in the JSON (issue #114).

@@ -616,13 +616,13 @@ export type OldChanges =
 			why: string;
 			way_out: string;
 	  }
-	| { reason: 'service'; why: string; way_out: null }
+	| { reason: 'service'; why: string; way_out: string }
 	| {
 			reason: 'refused';
 			/** The service's refusal. */
 			code: string;
 			message: string;
-			/** When this machine tries again with a new copy; null once that has passed, so at the next sync. */
+			/** When this machine tries again with a new copy; null when no time is set, and way_out says what it waits for. */
 			again_at: string | null;
 			why: string;
 			way_out: string;

@@ -38,10 +38,15 @@ pub const ROUND_EVERY: i64 = 24 * 60 * 60;
 pub const EMPTIED_KEPT: i64 = 30 * 24 * 60 * 60;
 
 /// The first release every other machine has to run before this one sends a
-/// full copy (FR-006). An earlier one reads a copy too, but stops at the next
-/// `--for` on an instruction the copy left out (#316). It was judged against
+/// full copy (FR-006). It writes copies at schema 16, and an earlier one stops
+/// at a copy newer than its own schema until it's updated. Reading one at its
+/// own schema, it would stop at the next `--for` on an instruction the copy
+/// left out (#316). It was judged against
 /// [`READERS_JUDGED_AT_SCHEMA`]: a schema step needs it judged again.
 pub const READERS_SINCE: &str = "0.10.0";
+
+/// The first release whose service drops replaced changes.
+const DROPS_SINCE: &str = "0.10.0";
 
 /// The database schema [`READERS_SINCE`] was last judged against.
 pub const READERS_JUDGED_AT_SCHEMA: i64 = 16;
@@ -129,6 +134,19 @@ struct State {
 struct Refused {
     code: String,
     message: String,
+    /// A day later the same round would be refused again: the service still
+    /// holds a workspace this machine deleted, whose delete was never sent.
+    #[serde(default)]
+    for_good: bool,
+}
+
+impl State {
+    /// Whether the last round was refused and a new one may not be.
+    fn to_retry(&self) -> bool {
+        self.refused
+            .as_ref()
+            .is_some_and(|refused| !refused.for_good)
+    }
 }
 
 /// The operations emptied `at`: those before each `machine_seq`, by the
@@ -274,7 +292,7 @@ fn count(conn: &Database, machine: &str, state: &State) -> Result<Counted> {
         )
         .optional()?
         .unwrap_or(0);
-    if counter < state.count_at.max(STARTS_A_ROUND as i64) && state.refused.is_none() {
+    if counter < state.count_at.max(STARTS_A_ROUND as i64) && !state.to_retry() {
         return Ok(counted);
     }
     let mut changes: BTreeMap<String, u64> = BTreeMap::new();
@@ -318,7 +336,7 @@ fn due(conn: &Database, machine: &str, state: &mut State) -> Result<BTreeSet<Str
         return Ok(BTreeSet::new());
     }
     let counted = count(conn, machine, state)?;
-    if counted.start.is_empty() && state.refused.is_none() {
+    if counted.start.is_empty() && !state.to_retry() {
         state.count_at = counted.count_at.unwrap_or(state.count_at);
         return Ok(BTreeSet::new());
     }
@@ -397,7 +415,11 @@ fn since_copied(conn: &Database, machine: &str, copied: &BTreeMap<String, i64>) 
         let mut session: Option<String> = row.get(4)?;
         let mut from: Option<String> = row.get(5)?;
         if kind == "operation.part" {
-            let whole: Value = serde_json::from_str(&outbox::whole_text(conn, &op)?)?;
+            // Parts left without the rest, as after a fresh connect dropped
+            // the unsent ones, can't be read whole.
+            let Ok(whole) = serde_json::from_str::<Value>(&outbox::whole_text(conn, &op)?) else {
+                continue;
+            };
             let text = |value: &Value| value.as_str().map(str::to_owned);
             kind = text(&whole["kind"]).unwrap_or_default();
             session = text(&whole["body"]["session"]["gid"]);
@@ -753,22 +775,29 @@ fn delete_emptied(tx: &Database, machine: &str, state: &mut State) -> Result<()>
     Ok(())
 }
 
-/// Records that the service refused `ask`, saying `code` and `message`:
-/// nothing is emptied, and a day after the round a new one is due.
+/// Records that the service refused `ask`, saying `code`, `message` and
+/// `details`: nothing is emptied, and a day after the round a new one is due.
+/// When it needs the copy of a workspace that's gone from here, no new one is
+/// due before enough new changes start it.
 pub fn refuse(
     store: &mut Store,
     connection: &Connection,
     ask: &Ask,
     code: &str,
     message: &str,
+    details: Option<&Value>,
 ) -> Result<()> {
     let machine = &connection.machine.id;
     store.write_unscoped(|tx| {
         let mut state = read_state(tx, machine)?;
         if state.share.as_deref() == Some(ask.share.as_str()) {
+            let needs = details.and_then(|details| details["workspace"].as_str());
+            let own = own_workspaces(tx)?;
             state.refused = Some(Refused {
                 code: code.to_owned(),
                 message: message.to_owned(),
+                for_good: code == "REPLACED_NEEDS_COPY"
+                    && needs.is_some_and(|gid| !own.contains_key(gid)),
             });
             write_state(tx, machine, &state)?;
         }
@@ -798,11 +827,13 @@ pub enum HeldBack {
     Service,
     /// The service refused, and a new round is due at `again_at`, or at the
     /// next sync when there's none: a daily repeat is refused long after its
-    /// round.
+    /// round. One refused `for_good` waits for enough new changes instead.
     Refused {
         code: String,
         message: String,
         again_at: Option<String>,
+        #[serde(skip)]
+        for_good: bool,
     },
 }
 
@@ -818,7 +849,8 @@ pub fn held_back(conn: &Database, connection: &Connection) -> Result<Option<Held
             return Ok(Some(HeldBack::Refused {
                 code: refused.code.clone(),
                 message: refused.message.clone(),
-                again_at: within(Some(recorded_at), ROUND_EVERY)
+                for_good: refused.for_good,
+                again_at: (!refused.for_good && within(Some(recorded_at), ROUND_EVERY))
                     .then(|| crate::clock::later(recorded_at, ROUND_EVERY))
                     .flatten(),
             }));
@@ -877,9 +909,9 @@ impl HeldBack {
         }
     }
 
-    /// What to do about it, if a person can do anything; `again` is when a
+    /// What to do about it, or that nothing is needed; `again` is when a
     /// refused drop is tried again, as the reader reads times.
-    pub fn way_out(&self, again: impl FnOnce(&str) -> String) -> Option<String> {
+    pub fn way_out(&self, again: impl FnOnce(&str) -> String) -> String {
         match self {
             HeldBack::Machines { machines } => {
                 let (new, old) = by_connected(machines);
@@ -894,20 +926,21 @@ impl HeldBack {
                         listed(&new)
                     ),
                 };
-                Some(if machines.len() == 1 {
+                if machines.len() == 1 {
                     format!("{act}, or, if it's gone, remove it from the service in its web UI.")
                 } else {
                     format!("{act}, or remove any that's gone from the service in its web UI.")
-                })
+                }
             }
-            HeldBack::Service => None,
-            HeldBack::Refused { again_at, .. } => Some(format!(
+            HeldBack::Service => format!("Upgrade your sync service to {DROPS_SINCE} or later."),
+            HeldBack::Refused { for_good: true, .. } => "Nothing is lost. The service still holds a workspace that was deleted here, so this machine tries again only once it has enough new changes.".to_owned(),
+            HeldBack::Refused { again_at, .. } => format!(
                 "Nothing is lost. This machine tries again with a new copy {}.",
                 again_at.as_deref().map_or_else(
                     || "at the next sync".to_owned(),
                     |at| format!("after {}", again(at))
                 )
-            )),
+            ),
         }
     }
 }

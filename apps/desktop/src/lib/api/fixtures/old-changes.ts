@@ -35,7 +35,11 @@ export const oldChanges: Record<string, OldChanges> = {
 		why: `${stay} box updates Orc Notes, and vm connects with Orc Notes 0.10.0 or later.`,
 		way_out: `Update box to 0.10.0 or later and connect vm, or remove any that's gone ${inItsWebUi}`
 	},
-	service: { reason: 'service', why: `${stay} it's upgraded.`, way_out: null },
+	service: {
+		reason: 'service',
+		why: `${stay} it's upgraded.`,
+		way_out: 'Upgrade your sync service to 0.10.0 or later.'
+	},
 	refused: {
 		reason: 'refused',
 		code: 'REPLACED_MISMATCH',

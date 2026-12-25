@@ -8,8 +8,8 @@ mod support;
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use support::Env;
 use support::sync_service::SyncService;
@@ -151,20 +151,26 @@ fn connects_after(service: &SyncService, delay: Duration) -> String {
 }
 
 /// A listener in front of `service` that passes each request on `delay` after
-/// it came, over however many connections. Returns its URL.
-fn answers_after(service: &SyncService, delay: Duration) -> String {
+/// it came, over however many connections. Returns its URL, and what it was
+/// asked: each request's first line.
+fn answers_after(service: &SyncService, delay: Duration) -> (String, Arc<Mutex<Vec<String>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let asking = Arc::clone(&asked);
     let upstream = service.url().trim_start_matches("http://").to_owned();
     std::thread::spawn(move || {
         for mut stream in listener.incoming().flatten() {
             let mut server = TcpStream::connect(&upstream).unwrap();
             pipe(server.try_clone().unwrap(), stream.try_clone().unwrap());
+            let asked = Arc::clone(&asking);
             std::thread::spawn(move || {
                 let mut buffer = [0; 16 * 1024];
                 while let Ok(n) = stream.read(&mut buffer) {
                     // The client sends each request's head in one write.
-                    if buffer[..n].windows(11).any(|text| text == b" HTTP/1.1\r\n") {
+                    let text = String::from_utf8_lossy(&buffer[..n]);
+                    if let Some((line, _)) = text.split_once(" HTTP/1.1\r\n") {
+                        asked.lock().unwrap().push(line.to_owned());
                         std::thread::sleep(delay);
                     }
                     if n == 0 || server.write_all(&buffer[..n]).is_err() {
@@ -175,7 +181,7 @@ fn answers_after(service: &SyncService, delay: Duration) -> String {
             });
         }
     });
-    url
+    (url, asked)
 }
 
 /// Copies what `from` reads into `to`, on a thread of its own.
@@ -344,21 +350,24 @@ mod given_a_line_slow_to_connect {
 mod given_a_line_slow_to_answer {
     use super::*;
 
-    /// The box starts at cursor 0, so its first request is its first page.
-    /// Its third page, of 64, comes about 800 ms in, and makes 84. If the wait
-    /// for an answer kept the pages from growing, they'd stay at 16, and the
-    /// four there's time for would make 52.
+    /// The box starts at cursor 0, so its first request is its first page, of
+    /// 4, and its third comes well within its 1.5 seconds. If the wait for an
+    /// answer kept the pages from growing, they'd stay at 16.
     #[test]
     fn when_the_box_reads_then_its_pages_grow_past_16() {
         let (service, _mac, bx) = setup();
         add_own_operations(&service, &bx, 300);
         bx.sql("DELETE FROM sync_state WHERE key IN ('cursor', 'cursor_op')");
-        point_at(&bx, &answers_after(&service, Duration::from_millis(270)));
+        let (url, asked) = answers_after(&service, Duration::from_millis(270));
+        point_at(&bx, &url);
 
         bx.ok(&["--machine", "mac", "--workspace", "repo", "log"]);
 
-        let fetched = cursor(&bx);
-        assert!(fetched > 80, "{fetched}");
+        let asked = asked.lock().unwrap();
+        assert!(
+            asked.iter().any(|line| line.ends_with("limit=64")),
+            "{asked:?}"
+        );
     }
 }
 

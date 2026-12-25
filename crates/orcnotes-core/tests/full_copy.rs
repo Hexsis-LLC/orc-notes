@@ -112,6 +112,26 @@ mod given_a_round_dropped_by_a_connect_to_another_service {
     }
 }
 
+/// As when a connect to another service dropped the parts not sent yet.
+mod given_only_the_first_part_of_a_machine_share {
+    use super::*;
+
+    #[test]
+    fn when_a_round_is_looked_for_then_it_is_recorded() {
+        let mut test = sender();
+        let part = json!({"part": 1, "parts": 3, "text": "{\"kind\":\"machine.snap"});
+        record(&mut test, None, "operation.part", part);
+        test.write(|tx| {
+            let names_itself =
+                "UPDATE sync_outbox SET envelope = json_set(envelope, '$.body.of', op)";
+            Ok(tx.execute(names_itself, [])?)
+        });
+        change(&mut test, "test", STARTS_A_ROUND);
+
+        assert_eq!(round(&mut test), Some(1));
+    }
+}
+
 mod given_changes_that_a_round_already_copied {
     use super::*;
 
@@ -599,6 +619,30 @@ mod given_operations_emptied_a_while_ago {
     }
 }
 
+/// Each round's rows go 30 days after it, whatever came since.
+#[test]
+fn given_two_rounds_emptied_when_only_the_first_was_30_days_ago_then_only_its_rows_are_deleted() {
+    let mut test = after_a_round();
+    send(&mut test);
+    confirm(&mut test);
+    change(&mut test, "test", STARTS_A_ROUND);
+    age(&mut test, "$.recorded_at", DAY);
+    round(&mut test).expect("a second round");
+    send(&mut test);
+    age(&mut test, "$.confirmed_at", DAY);
+    confirm(&mut test);
+    let second = format!("machine_seq > {STARTS_A_ROUND} AND kind = 'operation.erased'");
+    let emptied = count(&mut test, &second);
+
+    age(&mut test, "$.emptied[0].at", 30 * DAY);
+    age(&mut test, "$.confirmed_at", DAY);
+    confirm(&mut test);
+
+    let first = format!("machine_seq <= {STARTS_A_ROUND}");
+    let left = (count(&mut test, &first), count(&mut test, &second));
+    assert_eq!(left, (0, emptied));
+}
+
 mod given_an_ask_the_service_refused {
     use super::*;
 
@@ -612,6 +656,7 @@ mod given_an_ask_the_service_refused {
             &asked,
             "REPLACED_MISMATCH",
             "That isn't one full copy.",
+            None,
         )
         .unwrap();
         test
@@ -710,12 +755,7 @@ mod given_what_holds_old_changes_back {
     }
 
     fn said(held: &HeldBack) -> String {
-        let way_out = held.way_out(|at| at.to_owned());
-        [held.why()]
-            .into_iter()
-            .chain(way_out)
-            .collect::<Vec<_>>()
-            .join(" ")
+        format!("{} {}", held.why(), held.way_out(str::to_owned))
     }
 
     #[test]
@@ -754,7 +794,22 @@ mod given_what_holds_old_changes_back {
     fn when_the_service_is_older_then_it_says_so() {
         assert_eq!(
             said(&HeldBack::Service),
-            "Old changes stay on the service until it's upgraded."
+            "Old changes stay on the service until it's upgraded. Upgrade your sync service to 0.10.0 or later."
+        );
+    }
+
+    #[test]
+    fn when_the_refusal_is_for_good_then_it_says_what_the_next_try_waits_for() {
+        let held = HeldBack::Refused {
+            code: "REPLACED_NEEDS_COPY".to_owned(),
+            message: "Name a copy.".to_owned(),
+            again_at: None,
+            for_good: true,
+        };
+
+        assert_eq!(
+            held.way_out(str::to_owned),
+            "Nothing is lost. The service still holds a workspace that was deleted here, so this machine tries again only once it has enough new changes."
         );
     }
 
@@ -763,6 +818,7 @@ mod given_what_holds_old_changes_back {
             code: "REPLACED_MISMATCH".to_owned(),
             message: "That isn't one full copy.".to_owned(),
             again_at: again_at.map(str::to_owned),
+            for_good: false,
         })
     }
 

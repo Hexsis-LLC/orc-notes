@@ -82,28 +82,10 @@ mod given_two_processes_in_one_round {
     /// One waits at `point` while another runs whole, then goes on.
     fn act(point: &str) -> (SyncService, Machine) {
         let (service, mac, _) = enough_changes("0.10.0");
-        let waiting = mac.env.root.path().join("waiting");
-        let command = mac.env.command(&mac.env.repo);
-        let one = std::process::Command::new(command.get_program())
-            .args(["sync", "now"])
-            .envs(
-                command
-                    .get_envs()
-                    .filter_map(|(key, value)| Some((key, value?))),
-            )
-            .env("ORCNOTES_TEST_WAIT_AT", point)
-            .env("ORCNOTES_TEST_WAIT_FILE", &waiting)
-            .stdout(std::process::Stdio::null())
-            .spawn();
-        let mut one = one.unwrap();
-        while !waiting.exists() {
-            assert_eq!(one.try_wait().unwrap(), None);
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        reports(&service, "0.10.0");
-        mac.sync();
-        std::fs::remove_file(&waiting).unwrap();
-        assert!(one.wait().unwrap().success());
+        waits_at(&mac, point, || {
+            reports(&service, "0.10.0");
+            mac.sync();
+        });
         (service, mac)
     }
 
@@ -130,6 +112,23 @@ mod given_two_processes_in_one_round {
     fn when_one_had_the_service_drop_them_then_there_is_one_round() {
         assert_one_round(act("round:dropped"));
     }
+}
+
+/// A round takes minutes to send on a slow line, and the machine connects to
+/// another service meanwhile: the ask still carries the first one's token.
+#[test]
+fn given_a_round_sent_when_the_machines_token_changes_then_its_ask_carries_the_token_it_began_with()
+{
+    use orcnotes_core::sync::settings::Files;
+    let (service, mac, _) = enough_changes("0.10.0");
+    let files = Files::in_dir(&mac.env.data);
+
+    waits_at(&mac, "round:sent", || {
+        files.write_token("another-services-token").unwrap();
+    });
+
+    let left = held(&service);
+    assert!(left < A_FEW, "the service holds {left}");
 }
 
 /// The app read what the service holds of this machine, then a `sync now`
@@ -344,6 +343,69 @@ mod given_a_workspace_made_from_one_deleted_after_the_drop {
 
         assert_same(&new.work_of(&mac), &mac.work());
     }
+}
+
+/// The mac made `second` from `repo` and deleted it, and its person abandoned
+/// the delete by connecting elsewhere, so the service holds `second` for good
+/// and never drops what it was made from.
+#[cfg(unix)]
+#[test]
+fn given_a_workspace_whose_delete_was_abandoned_when_three_days_pass_then_one_round_is_recorded() {
+    use orcnotes_core::sync::outbox::{Backlog, settle_backlog};
+    use support::linked::{go_offline, go_online};
+    let (service, mac, _) = enough_changes("0.10.0");
+    let env = &mac.env;
+    let folder = env.root.path().join("second");
+    std::fs::create_dir_all(folder.join(".git")).unwrap();
+    let made = env.run_with(&folder, &["init", "--from", "repo"], &[]);
+    assert_eq!(made.code, 0, "{made:?}");
+    go_offline(env);
+    let delete = ["workspace", "delete", "second"];
+    let deleted = run_at_terminal(env, &env.repo, &delete, b"second\n", Stdout::Terminal);
+    assert_eq!(deleted.code, 0, "{deleted:?}");
+    let mut store = orcnotes_core::Store::open(&env.data).unwrap();
+    let dropped = store.write(|tx| settle_backlog(tx, &Backlog::Fresh));
+    dropped.unwrap();
+    go_online(env);
+
+    mac.sync();
+    let refused = "SELECT value ->> '$.refused.code' = 'REPLACED_NEEDS_COPY'
+                     FROM sync_state WHERE key LIKE 'full_copies:%'";
+    assert!(ask(&mac, refused), "the first round wasn't refused");
+    for _ in 0..3 {
+        mac.a_day_later();
+        reports(&service, "0.10.0");
+        mac.sync();
+    }
+
+    let shares = "SELECT COUNT(*) = 1 FROM sync_outbox WHERE kind = 'machine.snapshot'";
+    assert!(ask(&mac, shares), "it recorded another round");
+}
+
+/// Runs `meanwhile` while one of the machine's `sync now`s waits at `point`,
+/// which then goes on to its end.
+fn waits_at(mac: &Machine, point: &str, meanwhile: impl FnOnce()) {
+    let waiting = mac.env.root.path().join("waiting");
+    let command = mac.env.command(&mac.env.repo);
+    let one = std::process::Command::new(command.get_program())
+        .args(["sync", "now"])
+        .envs(
+            command
+                .get_envs()
+                .filter_map(|(key, value)| Some((key, value?))),
+        )
+        .env("ORCNOTES_TEST_WAIT_AT", point)
+        .env("ORCNOTES_TEST_WAIT_FILE", &waiting)
+        .stdout(std::process::Stdio::null())
+        .spawn();
+    let mut one = one.unwrap();
+    while !waiting.exists() {
+        assert_eq!(one.try_wait().unwrap(), None);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    meanwhile();
+    std::fs::remove_file(&waiting).unwrap();
+    assert!(one.wait().unwrap().success());
 }
 
 /// Whether `sql` holds in the machine's own database.
