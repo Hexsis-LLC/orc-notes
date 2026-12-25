@@ -39,52 +39,12 @@ mod given_a_connected_machine_with_a_workspace {
 /// at 15 (sync-service AC-046).
 mod given_a_database_at_each_earlier_schema {
     use super::*;
-    use orcnotes_core::clock;
-    use orcnotes_core::schema::{SCHEMA_VERSION, create_at_version};
-
-    /// A machine whose database is at `schema` and holds the workspace
-    /// `kept` with the session s1, its entry e1, and, from schema 2, which
-    /// made the session log, a log line.
-    fn setup(schema: i64) -> Env {
-        let env = Env::without_skill();
-        std::fs::create_dir_all(&env.data).unwrap();
-        let conn = open(&env);
-        orcnotes_core::sync::scope::register(&conn).unwrap();
-        create_at_version(&conn, schema).unwrap();
-        let repo = orcnotes_core::detect::canonical(&env.repo).unwrap();
-        let at = clock::seconds_ago(60);
-        conn.execute_batch(&format!(
-            "INSERT INTO workspaces (id, name, repo_root, created_at, next_entry_number)
-                 VALUES (1, 'kept', '{repo}', '{at}', 2);
-             INSERT INTO sessions (id, workspace_id, name, harness, created_at, last_activity_at)
-                 VALUES (1, 1, 's1', 'claude-code', '{at}', '{at}');
-             INSERT INTO workflows (id, workspace_id, name, created_at) VALUES (1, 1, 'work', '{at}');
-             INSERT INTO statuses (id, workflow_id, name, status_group, position)
-                 VALUES (1, 1, 'todo', 'todo', 1), (2, 1, 'done', 'done', 2);
-             INSERT INTO entries (id, workspace_id, number, session_id, workflow_id, status_id,
-                                  title, version, created_at, updated_at)
-                 VALUES (1, 1, 1, 1, 1, 1, 'Kept entry', 1, '{at}', '{at}');",
-            repo = repo.display(),
-        ))
-        .unwrap();
-        if schema > 1 {
-            conn.execute(
-                "INSERT INTO log_lines (id, session_id, text, written_at)
-                     VALUES (1, 1, 'Kept line', ?1)",
-                [&at],
-            )
-            .unwrap();
-        }
-        drop(conn);
-        env.ok(&["skills", "install"]);
-        env.ok(&["skills", "ack"]);
-        env
-    }
+    use orcnotes_core::schema::SCHEMA_VERSION;
 
     #[test]
     fn when_this_build_reads_it_then_its_entry_session_and_log_are_there() {
         for schema in 1..SCHEMA_VERSION {
-            let env = setup(schema);
+            let env = kept_at(schema, "");
 
             let read = [&["entry", "list"][..], &["session", "list"], &["log"]]
                 .map(|args| env.json(args)["data"].to_string());
@@ -107,7 +67,7 @@ mod given_a_database_at_each_earlier_schema {
             let reader = Env::new();
             connect(&reader, &service, "reader");
             for schema in schemas {
-                let env = setup(*schema);
+                let env = kept_at(*schema, "");
                 let name = format!("at-{schema}");
                 connect(&env, &service, &name);
                 env.ok(&["sync", "now"]);
@@ -129,45 +89,20 @@ mod given_a_database_at_each_earlier_schema {
 mod given_a_workspace_a_development_build_linked {
     use super::*;
 
-    /// The four tables schema 16 drops.
-    const FIRST_BUILDS: &str = "'workspace_links', 'sync_applied', 'sync_undo', 'sync_conflicts'";
-
-    /// A connected machine with a log line, its database back at schema 15
-    /// with the four tables and the rows of a link.
+    /// A machine whose database a development build left at schema 15, with
+    /// the rows of a link in it, connected by this build.
     fn setup() -> (SyncService, Env) {
         let service = SyncService::start();
-        let mac = writer(&service, "mac");
-        mac.write(&["log", "add", "Written before the update."]);
-        let conn = open(&mac);
-        for sql in first_builds_tables() {
-            conn.execute_batch(&sql).unwrap();
-        }
-        conn.execute_batch(
+        let mac = kept_at(
+            15,
             "INSERT INTO workspace_links (workspace_id, machine, first, linked_at)
                  SELECT id, '0193a1b2-0000-7000-8000-00000000000b', 1, 't' FROM workspaces;
              INSERT INTO sync_conflicts
                  (number, seq, op, workspace_id, session_id, code, message, raised_at)
-                 SELECT 1, 1, 'o', workspace_id, id, 'ENTRY_DELETED', 'm', 't' FROM sessions;
-             PRAGMA user_version = 15;",
-        )
-        .unwrap();
+                 SELECT 1, 1, 'o', workspace_id, id, 'ENTRY_DELETED', 'm', 't' FROM sessions;",
+        );
+        connect(&mac, &service, "mac");
         (service, mac)
-    }
-
-    /// The SQL that makes the four tables, as schema 15 has them.
-    fn first_builds_tables() -> Vec<String> {
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
-        orcnotes_core::sync::scope::register(&conn).unwrap();
-        orcnotes_core::schema::create_at_version(&conn, 15).unwrap();
-        conn.prepare(&format!(
-            "SELECT sql FROM sqlite_master WHERE tbl_name IN ({FIRST_BUILDS}) AND sql IS NOT NULL
-              ORDER BY rowid"
-        ))
-        .unwrap()
-        .query_map([], |row| row.get(0))
-        .unwrap()
-        .collect::<rusqlite::Result<_>>()
-        .unwrap()
     }
 
     #[test]
@@ -181,10 +116,7 @@ mod given_a_workspace_a_development_build_linked {
     fn when_its_log_is_read_then_what_it_wrote_before_is_there() {
         let (_service, mac) = setup();
         let log = mac.json(&["log"]);
-        assert!(
-            log.to_string().contains("Written before the update."),
-            "{log}"
-        );
+        assert!(log.to_string().contains("Kept line"), "{log}");
     }
 
     #[test]
@@ -272,6 +204,46 @@ mod given_a_copy_an_older_version_stopped {
             .stdout;
         assert!(log.contains("Written while it was stopped."), "{log}");
     }
+}
+
+/// A machine whose database is at `schema` and holds the workspace
+/// `kept` with the session s1, its entry e1, and, from schema 2, which
+/// made the session log, a log line, then what the SQL `more` adds.
+fn kept_at(schema: i64, more: &str) -> Env {
+    let env = Env::without_skill();
+    std::fs::create_dir_all(&env.data).unwrap();
+    let conn = open(&env);
+    orcnotes_core::sync::scope::register(&conn).unwrap();
+    orcnotes_core::schema::create_at_version(&conn, schema).unwrap();
+    let repo = orcnotes_core::detect::canonical(&env.repo).unwrap();
+    let at = orcnotes_core::clock::seconds_ago(60);
+    conn.execute_batch(&format!(
+        "INSERT INTO workspaces (id, name, repo_root, created_at, next_entry_number)
+             VALUES (1, 'kept', '{repo}', '{at}', 2);
+         INSERT INTO sessions (id, workspace_id, name, harness, created_at, last_activity_at)
+             VALUES (1, 1, 's1', 'claude-code', '{at}', '{at}');
+         INSERT INTO workflows (id, workspace_id, name, created_at) VALUES (1, 1, 'work', '{at}');
+         INSERT INTO statuses (id, workflow_id, name, status_group, position)
+             VALUES (1, 1, 'todo', 'todo', 1), (2, 1, 'done', 'done', 2);
+         INSERT INTO entries (id, workspace_id, number, session_id, workflow_id, status_id,
+                              title, version, created_at, updated_at)
+             VALUES (1, 1, 1, 1, 1, 1, 'Kept entry', 1, '{at}', '{at}');",
+        repo = repo.display(),
+    ))
+    .unwrap();
+    if schema > 1 {
+        conn.execute(
+            "INSERT INTO log_lines (id, session_id, text, written_at)
+                 VALUES (1, 1, 'Kept line', ?1)",
+            [&at],
+        )
+        .unwrap();
+    }
+    conn.execute_batch(more).unwrap();
+    drop(conn);
+    env.ok(&["skills", "install"]);
+    env.ok(&["skills", "ack"]);
+    env
 }
 
 fn set_origin(env: &Env) {
