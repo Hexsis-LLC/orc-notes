@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Install the built Windows installer on a GitHub Actions runner, install it
-# again over itself while its CLI runs, and uninstall it, checking each step
+# again over itself while its CLI runs, as the app's updater does, and once
+# more by hand, and uninstall it, checking each step
 # (docs/operations/release.md, ADR 0032). The release workflow's Windows job
 # runs it after build-windows.sh.
 #
@@ -13,12 +14,17 @@
 #   - after the second install: the workspace and the entry the installed CLI
 #     made after the first are still there, and an orcnotes.exe that was
 #     running all along carries on and finishes its work;
-#   - after the uninstall: the program's files are gone, with the one the
-#     running orcnotes.exe was moved to, and the data stays.
+#   - after each install by hand: the person's PATH, set here to a value longer
+#     than an NSIS string holds, has the folder once, a program started with it
+#     finds orcnotes, and the rest of the value and its type are as they were;
+#   - after an install as the updater's: PATH without the folder is unchanged;
+#   - after the uninstall: PATH is what it was before, the program's files are
+#     gone, with the one the running orcnotes.exe was moved to, and the data
+#     stays.
 #
-# It installs for the user who runs it and writes to their real data folder,
-# so it refuses to run anywhere but on a GitHub Actions runner, which is
-# thrown away afterwards. It reads no secret and nothing from the network.
+# It installs for the user who runs it, replaces their PATH, and writes to
+# their real data folder, so it refuses to run anywhere but on a GitHub
+# Actions runner, which is thrown away afterwards. It reads no secret and nothing from the network.
 set -euo pipefail
 
 fail() {
@@ -27,7 +33,7 @@ fail() {
 }
 
 [ "${GITHUB_ACTIONS:-}" = true ] \
-  || fail "this installs Orc Notes and writes to the real data folder, so it runs only on a GitHub Actions runner; start the release workflow's dry run instead: \`gh workflow run release.yml --repo Hexsis-LLC/orc-notes --ref <branch> -f dry_run=true\`"
+  || fail "this installs Orc Notes, replaces PATH, and writes to the real data folder, so it runs only on a GitHub Actions runner; start the release workflow's dry run instead: \`gh workflow run release.yml --repo Hexsis-LLC/orc-notes --ref <branch> -f dry_run=true\`"
 case "$(uname -s)" in
   MINGW* | MSYS*) ;;
   *) fail "the installer runs only on Windows, not $(uname -s)" ;;
@@ -56,11 +62,53 @@ for folder in "$installed" "$data"; do
   [ ! -e "$folder" ] || fail "$folder is there before the first install, so this check could pass on what an earlier one left"
 done
 
-# Run the installer silently, then check what it put on the machine.
+# The person's own PATH as the registry holds it: its type, then its text with
+# nothing expanded.
+user_path() {
+  pwsh -NoProfile -Command '
+    [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey("Environment")
+    $key.GetValueKind("Path").ToString()
+    $key.GetValue("Path", $null, "DoNotExpandEnvironmentNames")' | tr -d '\r'
+}
+
+# Makes PATH the text $2, of the type $1, as the person could have it.
+set_user_path() {
+  TRY_KIND=$1 TRY_PATH=$2 pwsh -NoProfile -Command '
+    [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey("Environment", $true).SetValue(
+      "Path", $env:TRY_PATH, $env:TRY_KIND)'
+  path_is "being set" "$1" "$2"
+}
+
+# Fails unless PATH is exactly the text $3, of the type $2.
+path_is() {
+  local now
+  now=$(user_path)
+  [ "$now" = "$2"$'\n'"$3" ] || fail "after $1 PATH should be $2 of ${#3} characters:
+$3
+but is, type first:
+$now"
+  echo "PATH after $1: $2, ${#3} characters, as it should be"
+}
+
+# What an edit could spoil: unexpanded variables, quotes, letters outside
+# ASCII, and far more text than the 1,024 characters an NSIS string holds.
+long_path='%USERPROFILE%\bin;"C:\Program Files\Some Tool\";%NOT_SET%\bin'
+for number in $(seq 1 400); do
+  long_path="$long_path;C:\\Tools\\Größe $number\\bin\\x64"
+done
+folder=$(cygpath -w "$installed")
+
+lower() {
+  printf '%s' "$1" | tr '[:upper:]' '[:lower:]'
+}
+
+# Run the installer silently, with any other arguments given, then check what
+# it put on the machine.
 install() {
   local program reported command
   echo "== $1 install =="
-  "$installer" /S || fail "the $1 install failed with exit code $?"
+  "$installer" /S "${@:2}" || fail "the $1 install failed with exit code $?"
   for program in $programs; do
     [ -f "$installed/$program" ] || fail "the $1 install left no $program in $installed"
   done
@@ -78,6 +126,20 @@ install() {
   echo "orcnotes:// links: $(printf '%s\n' "$command" | sed -n 's/^.*REG_SZ *//p')"
 }
 
+# Fails unless a program started with the PATH that Windows holds now finds
+# the installed CLI.
+new_terminal_finds_it() {
+  local found
+  found=$(pwsh -NoProfile -Command '
+    $env:Path = "Machine", "User" | ForEach-Object { [Environment]::GetEnvironmentVariable("Path", $_) } |
+      Join-String -Separator ";"
+    (Get-Command orcnotes.exe).Source' | tr -d '\r')
+  # Windows finds a folder in any letter case, as the person may write it.
+  [ "$(lower "$found")" = "$(lower "$folder")\\orcnotes.exe" ] \
+    || fail "after the $1 install a new terminal finds \"$found\" as orcnotes, not the one in $folder"
+  echo "a new terminal runs: $found"
+}
+
 # The installed CLI, first on PATH as it must be for a person, and in a folder
 # outside any repository, where --workspace names the workspace.
 outside=$(mktemp -d)
@@ -87,7 +149,10 @@ orcnotes() {
   (cd "$outside" && PATH="$installed:$PATH" "$installed/orcnotes.exe" "$@")
 }
 
+set_user_path String "$long_path"
 install first
+new_terminal_finds_it first
+path_is "the first install" String "$long_path;$folder"
 
 echo "== a workspace and an entry =="
 orcnotes skills install
@@ -126,6 +191,8 @@ kill -0 "$running" 2>/dev/null \
   || fail "the orcnotes.exe that was to run during the second install ended before it"
 
 install second
+new_terminal_finds_it second
+path_is "the second install" String "$long_path;$folder"
 entry_is_kept "second install"
 moved=$(find "$installed" -name '*.old*')
 [ -n "$moved" ] \
@@ -139,6 +206,21 @@ case "$(orcnotes entry show e1 --workspace "$workspace")" in
   *"$body"*) echo "a running orcnotes.exe carried on: $body" ;;
   *) fail "the orcnotes.exe that ran during the second install didn't write its text" ;;
 esac
+
+# The person took the folder out, and the app updates itself: its updater
+# passes /UPDATE.
+set_user_path ExpandString "%USERPROFILE%\first;$long_path"
+install updating /UPDATE
+path_is "the update" ExpandString "%USERPROFILE%\first;$long_path"
+entry_is_kept "update"
+
+# The person wrote the folder themselves, in their own way and place, and
+# installs by hand.
+by_hand='%localappdata%\ORC NOTES\'
+set_user_path ExpandString "%USERPROFILE%\first;$by_hand;$long_path"
+install third
+new_terminal_finds_it third
+path_is "the third install" ExpandString "%USERPROFILE%\first;$by_hand;$long_path"
 
 echo "== uninstall =="
 before=$(sha256sum "$data/orcnotes.db" | awk '{ print $1 }')
@@ -159,8 +241,9 @@ while [ -n "$left" ] && [ "$waited" -lt "${TRY_UNINSTALL_SECONDS:-60}" ]; do
 done
 [ -z "$left" ] || fail "$waited s after the uninstall these are still in $installed:$left"
 echo "removed: $programs"
+path_is "the uninstall" ExpandString "%USERPROFILE%\first;$long_path"
 [ -f "$data/orcnotes.db" ] || fail "the uninstall deleted the data: there is no $data/orcnotes.db"
 [ "$(sha256sum "$data/orcnotes.db" | awk '{ print $1 }')" = "$before" ] \
   || fail "the uninstall changed $data/orcnotes.db"
 echo "kept: $data/orcnotes.db"
-echo "The installer for Orc Notes $version installs, updates over itself while its CLI runs, and uninstalls."
+echo "The installer for Orc Notes $version installs, updates over itself while its CLI runs, uninstalls, and changes only its own entry in PATH."

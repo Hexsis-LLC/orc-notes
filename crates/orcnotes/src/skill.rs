@@ -200,16 +200,18 @@ pub(crate) fn app_beside(exe: &Path) -> Option<PathBuf> {
 }
 
 /// `NOT_INSTALLED_CLI` on Windows, for the CLI at `running` while PATH finds
-/// `on_path` (windows-release FR-006). The installer adds nothing to PATH, so
-/// the usual case is the `installed` CLI whose folder isn't there yet. Only
-/// the user can change Path, in Windows' own dialog.
+/// `on_path` (windows-release FR-006). The installer adds its folder to PATH
+/// (ADR 0032), so the usual case is the `installed` CLI run by an agent that
+/// was open before that. Where the folder is missing, only the user can add
+/// it, in Windows' own dialog.
 fn not_installed_on_windows(running: &Path, installed: bool, on_path: Option<&Path>) -> Error {
     let product = orcnotes_core::names::PRODUCT;
     let folder = running.parent().unwrap_or(running).display().to_string();
     let (message, details) = match (installed, on_path) {
         (true, None) => (
             format!(
-                "{product} is installed in {folder}, but that folder isn't on PATH, so no terminal or agent finds `orcnotes`: ask the user to {}; then retry",
+                "{product} is installed in {folder}, but that folder isn't on the PATH this terminal or agent started with, so `orcnotes` isn't found here. The installer adds the folder to the user's PATH, which only a program started afterwards sees: ask the user to {}. If `orcnotes` still isn't found there, the folder is missing from their PATH: ask them to {}; then retry",
+                updates::START_AGAIN,
                 updates::add_to_path_advice(&folder)
             ),
             Some(serde_json::json!({ "add_to_path": folder })),
@@ -583,11 +585,22 @@ mod not_installed_on_windows {
         }
 
         #[test]
+        fn then_the_message_says_to_reopen_the_editor_before_it_calls_the_folder_missing() {
+            let message = act().message;
+            assert!(
+                message.contains(
+                    "sees: ask the user to close the program the terminal runs in, such as the editor, open it again, and start the agent again from a new terminal. If `orcnotes` still isn't found there, the folder is missing"
+                ),
+                "{message}"
+            );
+        }
+
+        #[test]
         fn then_the_message_gives_windows_own_steps_for_that_folder() {
             let message = act().message;
             assert!(
                 message.contains(&format!(
-                    "open \"Edit environment variables for your account\" from the Start menu, select Path in the upper list, click Edit, click New, enter `{FOLDER}`, and click OK in both windows; then open a new terminal and start the agent again from it"
+                    "open \"Edit environment variables for your account\" from the Start menu, select Path in the upper list, click Edit, click New, enter `{FOLDER}`, and click OK in both windows; then close the program the terminal runs in, such as the editor, open it again, and start the agent again from a new terminal"
                 )),
                 "{message}"
             );

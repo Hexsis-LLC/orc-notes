@@ -16,6 +16,25 @@ if [ -f "$folder/orcnotes.exe" ]; then
   esac
   [ ! -f "$folder/orcnotes.exe" ] || mv "$folder/orcnotes.exe" "$folder/orcnotes.exe.old1"
 fi
+# As the app does to PATH for the installer, however the folder is written, but
+# not when it updates itself.
+if [ "$*" != "/S /UPDATE" ] || [ "${STAND_IN_FAULT:-}" = update-adds-to-path ]; then
+  {
+    read -r kind
+    read -r path
+  } <"$STAND_IN_DIR/path"
+  # What NSIS would read of a long value.
+  [ "${STAND_IN_FAULT:-}" != path-is-cut ] || path=${path:0:1023}
+  if ! printf '%s\n' "$path" | grep -qiF -e "$folder" -e '%localappdata%\orc notes' \
+    || [ "${STAND_IN_FAULT:-}" = path-gets-a-second-one ]; then
+    path="$path;$folder"
+  fi
+  case "${STAND_IN_FAULT:-}" in
+    path-type-changes) kind=ExpandString ;;
+    path-is-left-alone) path=${path%;"$folder"} ;;
+  esac
+  printf '%s\n%s\n' "$kind" "$path" >"$STAND_IN_DIR/path"
+fi
 cp "$stand_ins/orcnotes.exe" "$stand_ins/uninstall.exe" "$folder/"
 [ "${STAND_IN_FAULT:-}" = no-app ] || : >"$folder/orcnotes-desktop.exe"
 [ "${STAND_IN_FAULT:-}" = no-scheme ] \

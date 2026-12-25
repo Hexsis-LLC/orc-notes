@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# A stand-in for PowerShell, for the check's three scripts: one sets the
+# person's PATH, one reads it back as its type and its text, and one says
+# which orcnotes a new terminal finds. The stand-in registry is a file.
+stored=$STAND_IN_DIR/path
+folder=$LOCALAPPDATA/"Orc Notes"
+case "$*" in
+  *SetValue*) printf '%s\n%s\n' "$TRY_KIND" "$TRY_PATH" >"$stored" ;;
+  *DoNotExpandEnvironmentNames*) sed 's/$/\r/' "$stored" ;;
+  *Get-Command*)
+    # Windows ignores the case of a folder's name.
+    if grep -qiF -e "$folder" -e '%localappdata%\orc notes' "$stored"; then
+      printf '%s\\orcnotes.exe\r\n' "$folder"
+    fi
+    ;;
+  *) exit 1 ;;
+esac

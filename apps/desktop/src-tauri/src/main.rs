@@ -21,5 +21,11 @@ fn main() {
         // matches the desktop file (src/app_id.rs).
         glib::set_prgname(Some(orcnotes_desktop::app_id::APP_ID));
     }
+    // The installer and the uninstaller run the app for one step on PATH,
+    // which opens no window and reads no data (nsis/hooks.nsh, ADR 0032).
+    #[cfg(windows)]
+    if let Some(step) = orcnotes_desktop::user_path::Step::from_args(std::env::args_os()) {
+        std::process::exit(orcnotes_desktop::user_path::take(step));
+    }
     orcnotes_desktop::run();
 }

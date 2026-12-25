@@ -3276,6 +3276,7 @@ dependencies = [
  "tempfile",
  "time",
  "tokio",
+ "windows-registry",
  "zbus",
 ]
 
