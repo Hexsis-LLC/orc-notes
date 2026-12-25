@@ -829,16 +829,6 @@ fn remove_rows(conn: &Connection, workspace: i64) -> Result<()> {
         "DELETE FROM instruction_renumbers WHERE workspace_id = ?1",
         [workspace],
     )?;
-    // The machines that link it and its sync conflicts, which no snapshot
-    // carries (sync-service phase 6).
-    conn.execute(
-        "DELETE FROM workspace_links WHERE workspace_id = ?1",
-        [workspace],
-    )?;
-    conn.execute(
-        "DELETE FROM sync_conflicts WHERE workspace_id = ?1",
-        [workspace],
-    )?;
     for (name, select) in TABLES.iter().rev() {
         if *name == "machines" {
             continue;
@@ -1634,6 +1624,8 @@ pub fn migrate(snapshot: &mut WorkspaceSnapshot, schema: i64) -> Result<()> {
             // Schema 15 adds no column: a share's history rows from before
             // carry no `ids` (ADR 0030).
             14 => {}
+            // Schema 16 drops only tables no snapshot carries.
+            15 => {}
             _ => {
                 return Err(Error::new(
                     ErrorCode::Storage,
@@ -1703,6 +1695,8 @@ pub fn migrate_machine(share: &mut MachineSnapshot, schema: i64) -> Result<()> {
             13 => {}
             // Schema 15 changes none of a machine's own tables.
             14 => {}
+            // Schema 16 drops only tables no share carries.
+            15 => {}
             _ => {
                 return Err(Error::new(
                     ErrorCode::Storage,
@@ -1755,9 +1749,8 @@ fn refuse_harnesses(tables: &[crate::sync::operation::SnapshotTable], what: &str
 }
 
 /// Schema 11 only adds the four tables of the first build of shared
-/// workspaces, which no snapshot carries. Nothing uses what they hold, and
-/// they stay until a later schema version drops them. A schema 10 snapshot
-/// applies as it is.
+/// workspaces, which no snapshot carries and schema 16 drops. A schema 10
+/// snapshot applies as it is.
 fn step_10_to_11(snapshot: &mut WorkspaceSnapshot) -> Result<()> {
     let new = [
         "workspace_links",
