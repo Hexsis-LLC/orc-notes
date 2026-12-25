@@ -50,6 +50,50 @@ pub struct WriteOptions<'a> {
     /// it, as it holds every `log add` that declares nothing (agent-friction
     /// FR-007, FR-019).
     pub log_next_step: Option<(&'a str, &'a NextStep)>,
+    /// Whether the write clears old finished entries, by deleting or keeping
+    /// them, so the hold over them never holds it (prune-old-work FR-009).
+    pub clears_finished: bool,
+    /// Which of its command's writes it is.
+    pub place: Place,
+}
+
+/// Which write of its command a session write is. A command that makes
+/// several, `entry delete` with several entries, sends each as its own
+/// operation, so each counts as one here and on every other machine
+/// (prune-old-work FR-008), but the agent ran one command: it meets the
+/// holds once, before the first, and counts once toward the context check.
+/// What the count brings due, an instruction or a checkpoint, comes with
+/// the session's next write.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Place {
+    /// The only one, as almost every command makes.
+    #[default]
+    Alone,
+    /// The first of several.
+    First,
+    /// One between the first and the last.
+    Middle,
+    /// The last of several.
+    Last,
+}
+
+impl Place {
+    /// The place of the write `index`, from 0, of a command that makes
+    /// `count`.
+    pub fn of(index: usize, count: usize) -> Place {
+        match index {
+            _ if count == 1 => Place::Alone,
+            0 => Place::First,
+            _ if index + 1 == count => Place::Last,
+            _ => Place::Middle,
+        }
+    }
+
+    /// Whether it comes after the command's first write, which met the
+    /// holds.
+    pub fn is_later(self) -> bool {
+        matches!(self, Place::Middle | Place::Last)
+    }
 }
 
 /// What a hold's refusal says to do once the hold is settled, and what to
@@ -127,6 +171,34 @@ impl<'a> WriteOptions<'a> {
         WriteOptions {
             subject: Some(Subject::Entry(entry)),
             ..Default::default()
+        }
+    }
+
+    /// The options of a write of `entry delete` with several entries. None
+    /// is its subject: a pending checkpoint item about one of them lets that
+    /// one be deleted by itself, not the others with it.
+    pub fn deleting_several(place: Place) -> WriteOptions<'a> {
+        WriteOptions {
+            place,
+            clears_finished: true,
+            ..Default::default()
+        }
+    }
+
+    /// The options of `entry delete` on `entry` alone.
+    pub fn deleting(entry: &'a str) -> WriteOptions<'a> {
+        WriteOptions {
+            clears_finished: true,
+            ..WriteOptions::on_entry(entry)
+        }
+    }
+
+    /// The options of `entry keep-finished`, which logs why: those of a `log
+    /// add` that promises nothing.
+    pub fn keeping_finished() -> WriteOptions<'a> {
+        WriteOptions {
+            clears_finished: true,
+            ..WriteOptions::skipping_checkpoint()
         }
     }
 
@@ -216,7 +288,10 @@ impl<T> Written<T> {
 /// write's subject is a pending item's entry or fog item, it is `entry next`
 /// giving its entry a new next step, it skips the checkpoint, or it resolves an
 /// overdue entry of the session (check 5), then while it holds an overdue
-/// entry other than `options.resolving` (check 6), then does `work`, settles
+/// entry other than `options.resolving` (check 6), then while it holds too
+/// many entries that finished long ago, unless the write clears them or one
+/// of the two checks before let it through (prune-old-work FR-009), then does
+/// `work`, settles
 /// the items the write resolved, counts the write,
 /// makes the `every:<N>` instructions it brings due pending, and opens a
 /// checkpoint when the write brings one due (spec FR-032). A refusal, or an
@@ -224,7 +299,8 @@ impl<T> Written<T> {
 /// transaction rolls the whole command back. Every session write goes
 /// through it, so every adapter enforces the protocol the same way;
 /// `instructions ack` skips it, and `friction settle` runs through
-/// [`settle_friction`] instead.
+/// [`settle_friction`] instead. One of several writes a command makes meets
+/// the holds and brings things due as [`Place`] says.
 pub fn session_write<T>(
     conn: &Connection,
     workspace: &Workspace,
@@ -232,6 +308,45 @@ pub fn session_write<T>(
     options: &WriteOptions<'_>,
     work: impl FnOnce() -> Result<T>,
 ) -> Result<Written<T>> {
+    if !options.place.is_later() {
+        ensure_not_held(conn, workspace, acting, options)?;
+    }
+    let marks = checkpoint::WriteMarks::read(conn)?;
+    let value = work()?;
+    // Once for the command, since it counts every old finished entry.
+    if options.clears_finished && matches!(options.place, Place::Alone | Place::Last) {
+        crate::finished::lift_if_cleared(conn, acting)?;
+    }
+    if options.place != Place::Alone {
+        session::record_write(conn, acting.id)?;
+        checkpoint::resolve_by_write(conn, &marks)?;
+        if options.place.is_later() {
+            crate::context_check::leave_out_write(conn, workspace, acting)?;
+        }
+        return Ok(Written {
+            value,
+            due: Vec::new(),
+            checkpoint: None,
+        });
+    }
+    let due = instruction::count_write(conn, workspace, acting)?;
+    checkpoint::resolve_by_write(conn, &marks)?;
+    let checkpoint = checkpoint::open_if_due(conn, workspace, acting, &marks)?;
+    Ok(Written {
+        value,
+        due,
+        checkpoint,
+    })
+}
+
+/// Refuses a session write while one of the session's holds applies to it,
+/// in the order [`session_write`] gives.
+fn ensure_not_held(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    options: &WriteOptions<'_>,
+) -> Result<()> {
     crate::context_check::ensure_not_due(conn, workspace, acting)?;
     instruction::ensure_none_pending(conn, acting)?;
     let retry = if options.carrying_out.is_empty() {
@@ -258,16 +373,16 @@ pub fn session_write<T>(
         _ => options.resolving,
     };
     crate::staleness::ensure_none_overdue(conn, workspace, acting, resolving)?;
-    let marks = checkpoint::WriteMarks::read(conn)?;
-    let value = work()?;
-    let due = instruction::count_write(conn, workspace, acting)?;
-    checkpoint::resolve_by_write(conn, &marks)?;
-    let checkpoint = checkpoint::open_if_due(conn, workspace, acting, &marks)?;
-    Ok(Written {
-        value,
-        due,
-        checkpoint,
-    })
+    // Last, and never a write another hold let through: one that settles an
+    // open checkpoint's item or resolves an overdue entry, so this hold and
+    // those can't hold each other's way out (prune-old-work FR-009).
+    if options.clears_finished
+        || checkpoint::open_checkpoint(conn, acting)?.is_some()
+        || crate::staleness::resolves_overdue(conn, workspace, acting, resolving)?
+    {
+        return Ok(());
+    }
+    crate::finished::ensure_none_pending(conn, acting, retry)
 }
 
 /// Whether the write gives its subject entry a next step other than the

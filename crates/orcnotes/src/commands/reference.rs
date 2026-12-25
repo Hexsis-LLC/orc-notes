@@ -254,6 +254,7 @@ fn shown(
                         text: view.text.clone(),
                         all: view.all,
                         deleted: view.deleted,
+                        finished_for: None,
                     };
                     let entries = entry::list(tx, &found, &list)?;
                     let text = if entries.is_empty() {

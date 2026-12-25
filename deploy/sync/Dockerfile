@@ -32,7 +32,10 @@ FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c86
 COPY --from=build /out/orcnotes-sync /orcnotes-sync
 COPY --from=build --chown=65532:65532 /out/data /data
 USER 65532:65532
+# SQLite's temporary files go on the volume, where the database is written
+# afresh after a drop.
 ENV ORCNOTES_SYNC_DATA_DIR=/data \
+    SQLITE_TMPDIR=/data \
     ORCNOTES_SYNC_PORT=8080
 EXPOSE 8080
 VOLUME /data

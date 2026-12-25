@@ -356,9 +356,13 @@ pub fn elsewhere(error: &Error, command: &Command, ctx: &mut Context) -> Option<
                 | SessionCommand::Close { name }
                 | SessionCommand::Reopen { name, .. }
                 | SessionCommand::Delete { name, .. }
-                | SessionCommand::Restore { name, .. }
-                | SessionCommand::Keep { name, .. },
+                | SessionCommand::Restore { name, .. },
             ) => name.clone(),
+            // The one of them the refusal names.
+            Command::Session(SessionCommand::Keep { names, .. }) => names
+                .iter()
+                .find(|name| error.message.contains(&format!("'{name}'")))?
+                .clone(),
             _ => ctx.session_flag.clone()?,
         }),
         _ => return None,

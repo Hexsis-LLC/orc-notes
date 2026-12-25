@@ -4,6 +4,8 @@ status: accepted
 
 # Sync operations in an envelope, ordered by the service, with global IDs and short IDs by slot
 
+> Amended on 2026-12-25: a machine still numbers its operations with no gaps, and the service still takes only the next number, but what the service passes on may have gaps: it may drop the operations a machine's newer full copy replaces ([ADR 0017](0017-sync-service-stores-and-relays.md)).
+
 > Amended on 2026-12-23: 0.7.0 ships without shared workspaces ([decision](../product-decisions.md#ship-070-without-shared-workspaces)), so the note of 2026-12-12 below doesn't describe it: a 0.7.0 machine records none of the four kinds that note names, and the service's order decides only copies, as in 0.6.0.
 
 > Amended on 2026-12-23: the service's order no longer decides anything between two machines' writes in a shared workspace ([decision](../product-decisions.md#rebuild-shared-workspaces-from-parts-each-written-by-one-machine), [ADR 0031](0031-shared-workspaces-from-parts.md)). Each machine writes only its own part, and its copies elsewhere apply that machine's operations in the order it made them. So no machine goes back to the last confirmed state and applies its own operations again, as "One order, from the service" below and the note of 2026-12-12 say, and that note's `sync.settle`, `workspace.merge`, and `workspace.unlink` go. No copy is folded into the main database either, so nothing stamps the rows from before a machine connected, which the second note of 2026-12-04 left to that fold: they go on belonging to the machine whose database or copy holds them. The envelope, the global IDs, and the short IDs by slot stand.

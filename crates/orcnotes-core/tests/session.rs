@@ -120,7 +120,13 @@ mod given_a_started_session {
         let (mut test, workspace) = setup();
 
         let error = test.write_err(|tx| {
-            session::delete(tx, &workspace, "s1", &support::reason_of("tidying up"))
+            session::delete(
+                tx,
+                &workspace,
+                "s1",
+                &support::reason_of("tidying up"),
+                Some(&support::words("Yes, delete it.")),
+            )
         });
 
         assert_eq!(error.code, ErrorCode::SessionOpen);
@@ -263,7 +269,13 @@ mod given_a_closed_session {
         fn act() -> (TestWorkspace, Workspace) {
             let (mut test, workspace) = setup();
             test.write(|tx| {
-                session::delete(tx, &workspace, "s1", &support::reason_of("tidying up"))
+                session::delete(
+                    tx,
+                    &workspace,
+                    "s1",
+                    &support::reason_of("tidying up"),
+                    Some(&support::words("Yes, delete it.")),
+                )
             });
             (test, workspace)
         }
@@ -319,7 +331,13 @@ mod given_a_closed_session {
         fn act() -> (TestWorkspace, Workspace, orcnotes_core::Error) {
             let (mut test, workspace) = setup();
             test.write(|tx| {
-                session::delete(tx, &workspace, "s1", &support::reason_of("tidying up"))
+                session::delete(
+                    tx,
+                    &workspace,
+                    "s1",
+                    &support::reason_of("tidying up"),
+                    Some(&support::words("Yes, delete it.")),
+                )
             });
             let error = test.write_err(|tx| session::start(tx, &workspace, "S1", "codex"));
             (test, workspace, error)
@@ -441,6 +459,49 @@ mod given_two_deleted_sessions_of_one_name {
         }
     }
 
+    /// Both renamed to a name a shell needs quoted.
+    fn setup_named_with_a_space() -> (TestWorkspace, Workspace) {
+        let (mut test, workspace, _, _) = setup();
+        rename(&mut test, "a1", "Release 0.9");
+        (test, workspace)
+    }
+
+    #[test]
+    fn when_their_name_has_a_space_then_a_refused_restore_quotes_it_in_its_command() {
+        let (mut test, workspace) = setup_named_with_a_space();
+
+        let error = test.write_err(|tx| {
+            let why = support::reason_of("back");
+            session::restore(tx, &workspace, "Release 0.9", None, &why)
+        });
+
+        assert!(
+            error
+                .message
+                .contains("`orcnotes session restore 'Release 0.9' --deleted-at <time>"),
+            "{}",
+            error.message
+        );
+    }
+
+    #[test]
+    fn when_their_name_has_a_space_then_a_refused_start_quotes_it_in_each_command() {
+        let (mut test, workspace) = setup_named_with_a_space();
+
+        let error =
+            test.write_err(|tx| session::start(tx, &workspace, "Release 0.9", "claude-code"));
+
+        assert!(
+            [OLDER, NEWER]
+                .iter()
+                .all(|time| error.message.contains(&format!(
+                    "`orcnotes session restore 'Release 0.9' --deleted-at {time} "
+                ))),
+            "{}",
+            error.message
+        );
+    }
+
     #[test]
     fn when_restored_with_the_older_deletion_time_then_the_older_is_restored() {
         let (mut test, workspace, older, _) = setup();
@@ -525,12 +586,11 @@ mod given_two_deleted_sessions_of_one_name {
         fn then_the_refusal_says_to_delete_the_restored_one_then_restore_by_deletion_time() {
             let (_, _, _, error) = act();
             assert!(
-                error
-                    .message
-                    .contains("orcnotes session delete a1 --reason <text>")
-                    && error.message.contains(&format!(
-                        "orcnotes session restore a1 --deleted-at {NEWER} --reason <text>"
-                    )),
+                error.message.contains(
+                    "orcnotes session delete a1 --user-said \"<their words>\" --reason <text>"
+                ) && error.message.contains(&format!(
+                    "orcnotes session restore a1 --deleted-at {NEWER} --reason <text>"
+                )),
                 "{}",
                 error.message
             );
@@ -539,7 +599,15 @@ mod given_two_deleted_sessions_of_one_name {
         #[test]
         fn then_deleting_the_restored_one_lets_the_newer_be_restored() {
             let (mut test, workspace, newer, _) = act();
-            test.write(|tx| session::delete(tx, &workspace, "a1", &support::reason_of("swap")));
+            test.write(|tx| {
+                session::delete(
+                    tx,
+                    &workspace,
+                    "a1",
+                    &support::reason_of("swap"),
+                    Some(&support::words("Yes, delete it.")),
+                )
+            });
             let restored = test.write(|tx| {
                 session::restore(
                     tx,
@@ -582,6 +650,25 @@ mod given_an_open_session_holding_a_deleted_sessions_name {
         (test, workspace, deleted.id)
     }
 
+    #[test]
+    fn when_their_name_has_a_space_then_a_refused_restore_quotes_it_in_each_command() {
+        let (mut test, workspace, _) = setup();
+        rename(&mut test, "a1", "Release 0.9");
+
+        let error = test.write_err(|tx| {
+            let why = support::reason_of("back");
+            session::restore(tx, &workspace, "Release 0.9", None, &why)
+        });
+
+        assert!(
+            ["close", "delete", "restore"].iter().all(|command| error
+                .message
+                .contains(&format!("`orcnotes session {command} 'Release 0.9'"))),
+            "{}",
+            error.message
+        );
+    }
+
     mod when_the_deleted_one_is_restored {
         use super::*;
 
@@ -604,9 +691,9 @@ mod given_an_open_session_holding_a_deleted_sessions_name {
             let (_, _, _, error) = act();
             assert!(
                 error.message.contains("orcnotes session close a1")
-                    && error
-                        .message
-                        .contains("orcnotes session delete a1 --reason <text>")
+                    && error.message.contains(
+                        "orcnotes session delete a1 --user-said \"<their words>\" --reason <text>"
+                    )
                     && error.message.contains(&format!(
                         "orcnotes session restore a1 --deleted-at {DELETED_AT} --reason <text>"
                     )),
@@ -620,7 +707,15 @@ mod given_an_open_session_holding_a_deleted_sessions_name {
             let (mut test, workspace, deleted, _) = act();
             support::ack_all(&mut test, "a1");
             support::close_session(&mut test, "a1").unwrap();
-            test.write(|tx| session::delete(tx, &workspace, "a1", &support::reason_of("swap")));
+            test.write(|tx| {
+                session::delete(
+                    tx,
+                    &workspace,
+                    "a1",
+                    &support::reason_of("swap"),
+                    Some(&support::words("Yes, delete it.")),
+                )
+            });
             let restored = test.write(|tx| {
                 session::restore(
                     tx,
@@ -633,6 +728,14 @@ mod given_an_open_session_holding_a_deleted_sessions_name {
             assert_eq!(restored.id, deleted);
         }
     }
+}
+
+/// Renames every session named `from`, deleted ones included, to `to`.
+fn rename(test: &mut TestWorkspace, from: &str, to: &str) {
+    test.write(|tx| {
+        tx.execute("UPDATE sessions SET name = ?2 WHERE name = ?1", [from, to])?;
+        Ok(())
+    });
 }
 
 trait Names {

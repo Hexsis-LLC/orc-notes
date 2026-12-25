@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-17955bf942d32ea561f4152249a98b35",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "a4c8e204aea011db69a31ed0ddd5c3f9cca66f59c52100f433978442ed23f18a",
+  "baseCommit": "680b683f55ea0ee1ed24f9d5b694585156b7f519",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/windows-installer-check-guard.json",
+      "sha256": "0c68a62ec2d6cd738247f837d4e40ab92694ee23f75bca1b158f454f2fed37b0"
+    }
+  ]
+}

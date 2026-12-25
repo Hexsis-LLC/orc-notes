@@ -542,6 +542,19 @@ fn shapes() -> Vec<(String, String)> {
             "agent",
         ]),
     );
+    // e3, finished and restored above, with another finished entry.
+    in_s2(&[
+        "entry",
+        "status",
+        &stale_id,
+        "dropped",
+        "--reason",
+        "done with",
+    ]);
+    record(
+        "entry delete (several)",
+        in_s2(&["entry", "delete", "e3", &stale_id, "--reason", "answered"]),
+    );
     record(
         "workspace set",
         in_s2(&["workspace", "set", "--idle-after", "3d"]),
@@ -1755,6 +1768,8 @@ mod given_the_error_codes {
                 "HARNESS_REQUIRED",
                 "HARNESS_EXISTS",
                 "WAKE_ON_FINISHED",
+                "ENTRIES_NOT_DELETABLE",
+                "FINISHED_ENTRIES_PENDING",
                 "STALE_SESSIONS",
                 "INVALID_INPUT",
                 "INVALID_REFERENCE",
@@ -1790,7 +1805,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "workspace show",
-        "{linked:_,renames:[],settings:{checkpoint_every:{default:_,last_change:_,value:_},checkpoint_min_interval_secs:{default:_,last_change:_,value:_},context_check_after_secs:{default:_,last_change:_,value:_},context_check_every:{default:_,last_change:_,value:_},deadline_warning_secs:{default:_,last_change:_,value:_},drift_after:{default:_,last_change:_,value:_},friction_after:{default:_,last_change:_,value:_}},workspace:{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}}",
+        "{idle_after:{default:_,value:_},linked:_,renames:[],settings:{checkpoint_every:{default:_,last_change:_,value:_},checkpoint_min_interval_secs:{default:_,last_change:_,value:_},context_check_after_secs:{default:_,last_change:_,value:_},context_check_every:{default:_,last_change:_,value:_},deadline_warning_secs:{default:_,last_change:_,value:_},drift_after:{default:_,last_change:_,value:_},friction_after:{default:_,last_change:_,value:_}},workspace:{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}}",
     ),
     (
         "entry add",
@@ -1939,7 +1954,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "session list",
-        "{sessions:[{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,machine:_,name:_,stale:_,state:_,unfinished_count:_,write_count:_}]}",
+        "{sessions:[{closed_at:_,created_at:_,fog_count:_,harness:_,kept:_,last_activity_at:_,machine:_,name:_,stale:_,state:_,unfinished_count:_,write_count:_}]}",
     ),
     (
         "instructions",
@@ -2057,6 +2072,10 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
         "{changed:_,entry:{blocked_by:[],body:_,checklist:[],created_at:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
     ),
     (
+        "entry delete (several)",
+        "{entries:[{blocked_by:[],body:_,checklist:[],created_at:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}]}",
+    ),
+    (
         "workspace set",
         "{setting_events:[],settings:{checkpoint_every:{default:_,last_change:_,value:_},checkpoint_min_interval_secs:{default:_,last_change:_,value:_},context_check_after_secs:{default:_,last_change:_,value:_},context_check_every:{default:_,last_change:_,value:_},deadline_warning_secs:{default:_,last_change:_,value:_},drift_after:{default:_,last_change:_,value:_},friction_after:{default:_,last_change:_,value:_}},workspace:{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}}",
     ),
@@ -2066,7 +2085,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "workspace show (thresholds set)",
-        "{linked:_,renames:[],settings:{checkpoint_every:{default:_,last_change:_,value:_},checkpoint_min_interval_secs:{default:_,last_change:_,value:_},context_check_after_secs:{default:_,last_change:_,value:_},context_check_every:{default:_,last_change:_,value:_},deadline_warning_secs:{default:_,last_change:_,value:_},drift_after:{default:_,last_change:{at:_,new:_,old:_,session:_,setting:_,user_said:_},value:_},friction_after:{default:_,last_change:_,value:_}},workspace:{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}}",
+        "{idle_after:{default:_,value:_},linked:_,renames:[],settings:{checkpoint_every:{default:_,last_change:_,value:_},checkpoint_min_interval_secs:{default:_,last_change:_,value:_},context_check_after_secs:{default:_,last_change:_,value:_},context_check_every:{default:_,last_change:_,value:_},deadline_warning_secs:{default:_,last_change:_,value:_},drift_after:{default:_,last_change:{at:_,new:_,old:_,session:_,setting:_,user_said:_},value:_},friction_after:{default:_,last_change:_,value:_}},workspace:{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}}",
     ),
     (
         "friction add",
@@ -2189,7 +2208,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "workspace show (linked)",
-        "{linked:{not_here_yet:_,parts:[{as_of:_,machine:{id:_,name:_},read_only:_,stopped:_,workspace:_}]},renames:[],settings:{checkpoint_every:{default:_,last_change:_,value:_},checkpoint_min_interval_secs:{default:_,last_change:_,value:_},context_check_after_secs:{default:_,last_change:_,value:_},context_check_every:{default:_,last_change:_,value:_},deadline_warning_secs:{default:_,last_change:_,value:_},drift_after:{default:_,last_change:_,value:_},friction_after:{default:_,last_change:_,value:_}},workspace:{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}}",
+        "{idle_after:{default:_,value:_},linked:{not_here_yet:_,parts:[{as_of:_,machine:{id:_,name:_},read_only:_,stopped:_,workspace:_}]},renames:[],settings:{checkpoint_every:{default:_,last_change:_,value:_},checkpoint_min_interval_secs:{default:_,last_change:_,value:_},context_check_after_secs:{default:_,last_change:_,value:_},context_check_every:{default:_,last_change:_,value:_},deadline_warning_secs:{default:_,last_change:_,value:_},drift_after:{default:_,last_change:_,value:_},friction_after:{default:_,last_change:_,value:_}},workspace:{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}}",
     ),
     (
         "entry list (linked)",

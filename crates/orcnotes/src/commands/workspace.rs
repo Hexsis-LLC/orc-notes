@@ -5,6 +5,7 @@ use crate::context::Context;
 use crate::output::{CommandResult, Output, to_value};
 use orcnotes_core::clock;
 use orcnotes_core::deletion::RecordFailure;
+use orcnotes_core::staleness::IdleAfter;
 use orcnotes_core::types::{StalenessRule, UserSaid};
 use orcnotes_core::workspace::{
     self, InitSource, SettingsChange, Threshold, ThresholdChange, ThresholdView, Workspace,
@@ -214,6 +215,7 @@ pub fn run(command: &WorkspaceCommand, ctx: &mut Context) -> CommandResult {
             let mut output = Output::new(
                 json!({
                     "workspace": to_value(&found),
+                    "idle_after": to_value(IdleAfter::of(&found)),
                     "settings": settings_value(&views),
                     "renames": to_value(&renames),
                     "linked": group.as_ref().map(crate::group::Group::data),
@@ -306,10 +308,14 @@ pub fn run(command: &WorkspaceCommand, ctx: &mut Context) -> CommandResult {
             if let Some(rule) = change.idle_after.filter(|_| changed.idle_changed) {
                 lines.push(match rule {
                     Some(rule) => format!(
-                        "Set the idle-after rule of {} to {rule}: an open session idle longer than that is stale.",
+                        "Set the idle-after rule of {} to {rule}: a session idle longer than that, open or closed, is stale.",
                         changed.workspace.name
                     ),
-                    None => format!("Cleared the idle-after rule of {}.", changed.workspace.name),
+                    None => format!(
+                        "Cleared the idle-after rule of {}: a session idle longer than {}, the default, open or closed, is stale.",
+                        changed.workspace.name,
+                        IdleAfter::of(&changed.workspace).value
+                    ),
                 });
             }
             if !changed.events.is_empty() {
@@ -627,10 +633,22 @@ fn line(workspace: &Workspace, location: Option<&workspace::Location>) -> String
             .last_activity_at
             .as_deref()
             .map_or_else(|| "never".to_owned(), clock::age),
-        workspace.idle_after.map_or_else(
-            || "no idle-after rule".to_owned(),
-            |rule| format!("sessions idle after {rule}")
-        )
+        idle_after_text(workspace)
+    )
+}
+
+/// When the workspace's sessions are stale: `sessions stale after 14d idle
+/// (the default)`.
+fn idle_after_text(workspace: &Workspace) -> String {
+    let idle_after = IdleAfter::of(workspace);
+    format!(
+        "sessions stale after {} idle{}",
+        idle_after.value,
+        if idle_after.default {
+            " (the default)"
+        } else {
+            ""
+        }
     )
 }
 

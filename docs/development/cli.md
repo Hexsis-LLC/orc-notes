@@ -31,6 +31,23 @@ A notice, such as the one after a refresh, prints on standard output as a `notic
 
 Without `ORCNOTES_DATA_DIR`, the database lives in the app-data folder ([ADR 0002](../adr/0002-storage-location-and-schema-shape.md)). `task install` installs the binary for real use into `~/.local/bin`, which must come before any other `orcnotes` on your PATH ([setup.md](setup.md#install-the-cli)), so it is the installed CLI whether you run it as `orcnotes` or by that path.
 
+## Clear old finished entries
+
+`entry delete` with several entries runs in one transaction and records one `entry.delete` operation for each, a child before its parent, so a machine on an earlier release applies them. `Context::delete_entries` does it, starting each operation with `scope::next_operation`.
+
+`FINISHED_ENTRIES_PENDING` holds a session's writes over its old finished entries. Its rule and its limits (200 entries, 7 days, 100 more) are in `orcnotes-core`'s `finished` module; only the owner changes them. `checkpoint::open` raises it, `session_work::session_write` judges it after every other hold, and the `sync_state` keys `finished_hold:` and `finished_kept:` keep it on this machine ([ADR 0006](../adr/0006-acknowledgement-model.md)).
+
+## Settle stale sessions
+
+`orcnotes-core`'s `staleness` module judges stale sessions, open and closed, and writes the `STALE_SESSIONS` refusal; `StalenessRule::DEFAULT_IDLE_AFTER` is the default, 14 days, which only the owner changes. `Context::keep_sessions` runs `session keep`, and `staleness::keep_stays_here` decides which keeps are recorded:
+
+- **An open session in a workspace with an idle-after rule** is recorded as its own `session.keep`, with a `kept` event.
+- **A closed session, or an open one in a workspace with no rule,** is kept only in this machine's `sync_state`, with no operation and no event, so a copy built from a snapshot and one built from operations hold the same. Releases up to 0.8.0 judge a keep again as they replay it, by rules that have no default and no stale closed sessions. They would find nothing to keep: 0.6.0 stops its copy there, and 0.7.0 and 0.8.0 drop the keep.
+
+A keep of an open session that stayed here counts only until the workspace gets a rule. 0.6.0 also judges each start and resume again, by the rule, so one that relied on such a keep would stop its copy: the session is stale again until a keep is recorded. No other machine knows of the keeps that stay here, so `session list` marks none of the sessions they could cover as stale in another machine's copy.
+
+`session delete` keeps the user's words in the event's reason (`session::deleted_reason`), so its operation has no new field.
+
 ## Delete a workspace
 
 Only a person deletes a workspace ([decision](../product-decisions.md#let-only-a-person-delete-a-workspace), [ADR 0023](../adr/0023-let-only-a-person-delete-a-workspace.md)): with `orcnotes workspace delete <name>`, from any folder, or in the desktop app under Settings › Workspaces.

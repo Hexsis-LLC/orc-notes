@@ -19,6 +19,7 @@ pub mod detect;
 pub mod drift;
 pub mod entry;
 pub mod error;
+pub mod finished;
 pub mod fog;
 pub mod friction;
 pub mod harness;

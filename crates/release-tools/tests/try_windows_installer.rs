@@ -1,9 +1,15 @@
 //! scripts/release/try-windows-installer.sh, run with stand-ins for the
-//! installer, the CLI it installs, its uninstaller, and Windows' `reg`, and
-//! with temporary folders for `%LOCALAPPDATA%` and `%APPDATA%`:
-//! - it runs nowhere but on a GitHub Actions runner;
+//! installer, the CLI it installs, its uninstaller, Windows' `reg`, and
+//! PowerShell, and with temporary folders for `%LOCALAPPDATA%` and
+//! `%APPDATA%`:
+//! - it runs nowhere but on one of GitHub's own Actions runners;
 //! - each thing the installer, an update over it, or the uninstaller can get
 //!   wrong fails it.
+//!
+//! Not on Windows: there Git Bash finds only the first of the two folders of
+//! stand-ins that `check` puts on `PATH`, so the real `pwsh` would run,
+//! which can replace the PATH of the person running the tests.
+#![cfg(not(windows))]
 
 mod support;
 
@@ -29,7 +35,8 @@ mod given_a_github_actions_runner {
     }
 
     #[test]
-    fn when_the_installer_works_then_it_is_run_silently_twice_and_then_uninstalled() {
+    fn when_the_installer_works_then_it_is_run_twice_then_as_the_updater_does_then_by_hand_then_uninstalled()
+     {
         let sandbox = Sandbox::new();
         check(&sandbox, &[]);
         let calls = sandbox.calls();
@@ -39,7 +46,13 @@ mod given_a_github_actions_runner {
             .collect();
         assert_eq!(
             programs,
-            ["setup.exe /S", "setup.exe /S", "uninstall.exe /S"]
+            [
+                "setup.exe /S",
+                "setup.exe /S",
+                "setup.exe /S /UPDATE",
+                "setup.exe /S",
+                "uninstall.exe /S"
+            ]
         );
     }
 
@@ -62,6 +75,55 @@ mod given_a_github_actions_runner {
     fn when_no_program_opens_the_links_then_it_fails() {
         let result = check(&Sandbox::new(), &[("STAND_IN_FAULT", "no-scheme")]);
         assert_failed(&result, "no orcnotes:// link scheme");
+    }
+
+    #[test]
+    fn when_an_install_cuts_path_short_then_it_fails() {
+        let result = check(&Sandbox::new(), &[("STAND_IN_FAULT", "path-is-cut")]);
+        assert_failed(&result, "after the first install PATH should be String of");
+    }
+
+    #[test]
+    fn when_an_install_changes_the_type_of_path_then_it_fails() {
+        let result = check(&Sandbox::new(), &[("STAND_IN_FAULT", "path-type-changes")]);
+        assert_failed(&result, "after the first install PATH should be String of");
+    }
+
+    #[test]
+    fn when_an_install_leaves_its_folder_off_path_then_it_fails() {
+        let result = check(&Sandbox::new(), &[("STAND_IN_FAULT", "path-is-left-alone")]);
+        assert_failed(&result, "after the first install a new terminal finds \"\"");
+    }
+
+    #[test]
+    fn when_the_second_install_adds_its_folder_to_path_again_then_it_fails() {
+        let result = check(
+            &Sandbox::new(),
+            &[("STAND_IN_FAULT", "path-gets-a-second-one")],
+        );
+        assert_failed(&result, "after the second install PATH should be String of");
+    }
+
+    // The person may have taken it out on purpose.
+    #[test]
+    fn when_an_update_puts_its_folder_on_path_then_it_fails() {
+        let result = check(
+            &Sandbox::new(),
+            &[("STAND_IN_FAULT", "update-adds-to-path")],
+        );
+        assert_failed(&result, "after the update PATH should be ExpandString of");
+    }
+
+    #[test]
+    fn when_the_uninstall_leaves_its_folder_on_path_then_it_fails() {
+        let result = check(
+            &Sandbox::new(),
+            &[("STAND_IN_FAULT", "uninstall-leaves-path")],
+        );
+        assert_failed(
+            &result,
+            "after the uninstall PATH should be ExpandString of",
+        );
     }
 
     #[test]
@@ -117,6 +179,36 @@ mod given_a_github_actions_runner {
             &[("STAND_IN_FAULT", "uninstall-deletes-data")],
         );
         assert_failed(&result, "the uninstall deleted the data");
+    }
+}
+
+/// Such as a test that sets `GITHUB_ACTIONS` there and misses its stand-ins.
+mod given_a_persons_pc_that_says_its_a_runner {
+    use super::*;
+
+    fn act() -> (Sandbox, Run) {
+        let sandbox = Sandbox::new();
+        let result = check(&sandbox, &[("STAND_IN_ACCOUNT", "someone")]);
+        (sandbox, result)
+    }
+
+    #[test]
+    fn then_it_refuses_naming_the_account_and_the_dry_run_to_start_instead() {
+        let (_sandbox, result) = act();
+        assert_failed(&result, "the account here is \"someone\"");
+        assert_failed(&result, "-f dry_run=true");
+    }
+
+    #[test]
+    fn then_it_leaves_path_alone() {
+        let (sandbox, _result) = act();
+        assert!(!sandbox.path().join("path").exists());
+    }
+
+    #[test]
+    fn then_it_runs_no_installer() {
+        let (sandbox, _result) = act();
+        assert_eq!(sandbox.calls(), "");
     }
 }
 

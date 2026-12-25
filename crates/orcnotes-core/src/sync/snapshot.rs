@@ -840,10 +840,135 @@ fn remove_rows(conn: &Connection, workspace: i64) -> Result<()> {
     Ok(())
 }
 
+/// Each table that keeps when a change arrived here: the SQL that names a
+/// change the same in any database that holds it, and the time's column. A
+/// row with a global ID is named by it; a history row by what it's about
+/// and when it was written, and two of the same name by their order.
+const ARRIVALS: &[(&str, &str, &str)] = &[
+    (
+        "entry_versions",
+        "(SELECT gid FROM entries WHERE id = t.entry_id) || ' ' || t.version",
+        "applied_at",
+    ),
+    ("workflow_changes", "t.changed_at", "applied_at"),
+    (
+        "session_events",
+        "(SELECT gid FROM sessions WHERE id = t.session_id) || ' ' || t.at",
+        "applied_at",
+    ),
+    (
+        "fog_events",
+        "(SELECT gid FROM fog_items WHERE id = t.fog_id) || ' ' || t.at",
+        "applied_at",
+    ),
+    (
+        "instruction_events",
+        "(SELECT gid FROM instructions WHERE id = t.instruction_id) || ' ' || t.at",
+        "applied_at",
+    ),
+    (
+        "friction_policy_events",
+        "t.scope || ' ' || t.at",
+        "applied_at",
+    ),
+    ("workspace_setting_events", "t.at", "applied_at"),
+    ("workspace_renames", "t.renamed_at", "applied_at"),
+    ("log_lines", "t.gid", "applied_at"),
+    ("friction_occurrences", "t.gid", "applied_at"),
+    ("friction_settlements", "t.gid", "applied_at"),
+    ("checkpoints", "t.gid", "applied_at"),
+    ("retros", "t.gid", "applied_at"),
+    // Only one settled has a settlement that arrived.
+    (
+        "checkpoint_items",
+        "CASE WHEN t.settled_at IS NOT NULL THEN t.gid END",
+        "settled_applied_at",
+    ),
+];
+
+/// When each change of what a full copy replaces arrived here, by table and
+/// the change's name ([`ARRIVALS`]), those of one name in their order.
+type Arrivals = BTreeMap<(&'static str, String), std::collections::VecDeque<Option<String>>>;
+
+/// The rows of each table of `selects`, with `param` as its `?1` when given,
+/// that keep when they arrived: the table, the time's column, and the SQL
+/// that reads each row's number, name, and time.
+fn arriving(
+    selects: &'static [(&'static str, &'static str)],
+) -> impl Iterator<Item = (&'static str, &'static str, String)> {
+    ARRIVALS.iter().filter_map(move |(table, name, column)| {
+        let (_, select) = selects.iter().find(|(selected, _)| selected == table)?;
+        let rows = select.replacen("SELECT *", "SELECT rowid", 1);
+        Some((
+            *table,
+            *column,
+            format!(
+                "SELECT t.id, {name}, t.{column} FROM {table} t WHERE t.id IN ({rows}) ORDER BY t.id"
+            ),
+        ))
+    })
+}
+
+/// When each change of the rows `selects` picks arrived here, read before a
+/// newer full copy replaces them.
+fn arrivals(
+    conn: &Connection,
+    selects: &'static [(&'static str, &'static str)],
+    param: Option<i64>,
+) -> Result<Arrivals> {
+    let mut held = Arrivals::new();
+    for (table, _, sql) in arriving(selects) {
+        let mut stmt = conn.prepare(&sql)?;
+        let mut rows = stmt.query(params_from_iter(param))?;
+        while let Some(row) = rows.next()? {
+            if let Some(name) = row.get::<_, Option<String>>(1)? {
+                held.entry((table, name))
+                    .or_default()
+                    .push_back(row.get(2)?);
+            }
+        }
+    }
+    Ok(held)
+}
+
+/// Gives each change of the rows `selects` picks, which a full copy just
+/// wrote, the time it first arrived here, from `held`, so a newer copy never
+/// shows old work as new (prune-old-work FR-004): none for one held since
+/// before arrival times were kept. One this database didn't hold arrived
+/// with the copy.
+fn keep_arrivals(
+    conn: &Connection,
+    selects: &'static [(&'static str, &'static str)],
+    param: Option<i64>,
+    mut held: Arrivals,
+) -> Result<()> {
+    for (table, column, sql) in arriving(selects) {
+        let changes: Vec<(i64, Option<String>)> = conn
+            .prepare(&sql)?
+            .query_map(params_from_iter(param), |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut update =
+            conn.prepare(&format!("UPDATE {table} SET {column} = ?2 WHERE id = ?1"))?;
+        for (id, name) in changes {
+            let arrived = name
+                .and_then(|name| held.get_mut(&(table, name)))
+                .and_then(std::collections::VecDeque::pop_front);
+            if let Some(arrived) = arrived {
+                update.execute(rusqlite::params![id, arrived])?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Replaces a workspace this database received from another machine with
 /// `snapshot`, a newer snapshot of it: in a read-only copy of another
 /// machine, a snapshot of a workspace the copy holds means that machine
-/// connected afresh (issue #84). One it doesn't hold yet is applied.
+/// connected afresh (issue #84). The
+/// copy keeps when each change it held arrived. One it doesn't hold yet is
+/// applied.
 pub fn replace_received(conn: &Connection, snapshot: &WorkspaceSnapshot) -> Result<()> {
     let found: Option<(i64, Option<String>)> = match snapshot.workspace_gid() {
         Some(gid) => conn
@@ -855,10 +980,25 @@ pub fn replace_received(conn: &Connection, snapshot: &WorkspaceSnapshot) -> Resu
             .optional()?,
         None => None,
     };
-    if let Some((workspace, Some(_))) = found {
-        remove_rows(conn, workspace)?;
+    let arrived = match found {
+        Some((workspace, Some(_))) => {
+            let arrived = arrivals(conn, TABLES, Some(workspace))?;
+            remove_rows(conn, workspace)?;
+            arrived
+        }
+        _ => Default::default(),
+    };
+    apply(conn, snapshot)?;
+    if let Some(gid) = snapshot.workspace_gid()
+        && !arrived.is_empty()
+    {
+        let workspace =
+            conn.query_row("SELECT id FROM workspaces WHERE gid = ?1", [gid], |row| {
+                row.get(0)
+            })?;
+        keep_arrivals(conn, TABLES, Some(workspace), arrived)?;
     }
-    apply(conn, snapshot)
+    Ok(())
 }
 
 /// Mirrors another machine's share in `conn` as rows: its global and
@@ -929,6 +1069,23 @@ pub fn mirror_machine(conn: &Connection, share: &MachineSnapshot) -> Result<()> 
         }
     }
     conn.pragma_update(None, "defer_foreign_keys", true)?;
+    // One this database took in as another machine's, before this share
+    // brought it, is the sharing machine's own from here on: it was read from
+    // where it was kept with an owner, as from the copy of an earlier
+    // identity of that machine (prune-old-work FR-004).
+    for table in &share.tables {
+        let gid = table.columns.iter().position(|c| c == "gid");
+        let Some(gid) = gid.filter(|_| table.table == "instructions") else {
+            continue;
+        };
+        for row in &table.rows {
+            conn.execute(
+                "UPDATE instructions SET owner_machine = NULL
+                  WHERE gid = ?1 AND workspace_id IS NULL AND owner_machine IS NOT NULL",
+                [row[gid].as_str()],
+            )?;
+        }
+    }
     // An instruction an earlier share mirrored keeps its row, found by its
     // global ID: the copy's acknowledgements, pending instructions, and
     // other rows replayed since name it by that row, so a new row in its
@@ -956,6 +1113,7 @@ pub fn mirror_machine(conn: &Connection, share: &MachineSnapshot) -> Result<()> 
             );
         }
     }
+    let arrived = arrivals(conn, MACHINE_TABLES, None)?;
     for (name, select) in MACHINE_TABLES.iter().rev() {
         let rows = select.replacen("SELECT *", "SELECT rowid", 1);
         conn.execute(&format!("DELETE FROM {name} WHERE rowid IN ({rows})"), [])?;
@@ -1021,7 +1179,7 @@ pub fn mirror_machine(conn: &Connection, share: &MachineSnapshot) -> Result<()> 
             )?;
         }
     }
-    Ok(())
+    keep_arrivals(conn, MACHINE_TABLES, None, arrived)
 }
 
 /// Refuses renumbering that no backup came before. The backup is taken

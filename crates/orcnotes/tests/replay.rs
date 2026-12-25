@@ -764,7 +764,18 @@ fn work(env: &Env) {
         "Not needed.",
     ]);
     close(env, "s2");
-    ok(env, &["session", "delete", "s2", "--reason", "Done."]);
+    ok(
+        env,
+        &[
+            "session",
+            "delete",
+            "s2",
+            "--user-said",
+            "Yes, delete it.",
+            "--reason",
+            "Done.",
+        ],
+    );
     ok(env, &["session", "restore", "s2", "--reason", "Keep it."]);
     ok(
         env,

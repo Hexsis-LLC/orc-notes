@@ -233,6 +233,10 @@ pub(crate) fn blank_note_message(subject: &str) -> String {
 pub struct StalenessRule(i64);
 
 impl StalenessRule {
+    /// How long a session is idle before it is stale in a workspace with no
+    /// idle-after rule: 14 days (prune-old-work FR-010).
+    pub const DEFAULT_IDLE_AFTER: StalenessRule = StalenessRule(14 * 86_400);
+
     /// Parses the duration given to `flag`, such as `--check-within`,
     /// refusing text that isn't a duration and a zero duration with
     /// `INVALID_INPUT` (spec FR-033).

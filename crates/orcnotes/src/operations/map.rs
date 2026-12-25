@@ -374,7 +374,21 @@ pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Ope
     if !records(command) {
         return Ok(None);
     }
+    // Several deletes are each their own operation, which
+    // `Context::delete_entries` records (prune-old-work FR-008).
+    if matches!(command, Command::Entry(EntryCommand::Delete { entries, .. }) if entries.len() != 1)
+    {
+        return Ok(None);
+    }
     let n = naming;
+    // So is each of several keeps, by `Context::keep_sessions`. One that
+    // stays on this machine records none (prune-old-work FR-011).
+    if let Command::Session(SessionCommand::Keep { names, .. }) = command
+        && (names.len() != 1
+            || orcnotes_core::staleness::keep_stays_here(n.conn, n.workspace_id()?, &names[0])?)
+    {
+        return Ok(None);
+    }
     let operation = match command {
         Command::Init(InitArgs { empty, from, name }) => {
             Operation::WorkspaceCreate(n.body(op::WorkspaceCreate {
@@ -465,12 +479,19 @@ pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Ope
                     reason: reason.clone(),
                 })?)
             }
-            SessionCommand::Delete { name, reason } => {
-                Operation::SessionDelete(n.body(op::SessionReason {
-                    target: n.session(name)?,
-                    reason: reason.clone(),
-                })?)
-            }
+            // The user's words go in the reason, so the operation is the one
+            // older machines read (prune-old-work FR-012).
+            SessionCommand::Delete {
+                name,
+                reason,
+                user_said,
+            } => Operation::SessionDelete(n.body(op::SessionReason {
+                target: n.session(name)?,
+                reason: match user_said {
+                    Some(words) => orcnotes_core::session::deleted_reason(reason, words),
+                    None => reason.clone(),
+                },
+            })?),
             SessionCommand::Restore {
                 name,
                 deleted_at,
@@ -479,9 +500,9 @@ pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Ope
                 target: n.deleted_session(name, deleted_at.as_deref())?,
                 reason: reason.clone(),
             })?),
-            SessionCommand::Keep { name, reason } => {
+            SessionCommand::Keep { names, reason } => {
                 Operation::SessionKeep(n.body(op::SessionReason {
-                    target: n.session(name)?,
+                    target: n.session(&names[0])?,
                     reason: reason.clone(),
                 })?)
             }
@@ -1064,10 +1085,27 @@ fn entry_operation(n: &Naming<'_>, command: &EntryCommand) -> Result<Operation> 
             wake_on: wake_on.as_ref().map(|id| n.entry(id)).transpose()?,
             wake_since: n.wake_since(wake_on)?,
         })?),
-        EntryCommand::Delete { entry, reason } => {
+        EntryCommand::Delete { entries, reason } => {
             Operation::EntryDelete(n.body(op::EntryReason {
-                entry: n.entry(entry)?,
+                entry: n.entry(&entries[0])?,
                 reason: reason.clone(),
+            })?)
+        }
+        // The line it logs; what was kept is this machine's own.
+        EntryCommand::KeepFinished { reason } => {
+            let session = n.session(n.session.unwrap_or_default())?;
+            let row = n.conn.query_row(
+                "SELECT id FROM sessions WHERE gid = ?1",
+                [&session.gid],
+                |row| row.get(0),
+            )?;
+            let session = orcnotes_core::session::get(n.conn, row)?;
+            Operation::LogAdd(n.body(op::LogAdd {
+                text: orcnotes_core::finished::kept_text(n.conn, &session, reason)?,
+                entries: Vec::new(),
+                follow_ups: Default::default(),
+                next: None,
+                no_promise: true,
             })?)
         }
         EntryCommand::Restore {
@@ -1600,6 +1638,7 @@ pub fn command_of(
         Operation::SessionDelete(b) => Command::Session(SessionCommand::Delete {
             name: n.session(&b.args.target)?,
             reason: b.args.reason.clone(),
+            user_said: None,
         }),
         Operation::SessionRestore(b) => Command::Session(SessionCommand::Restore {
             name: n.session(&b.args.target)?,
@@ -1607,7 +1646,7 @@ pub fn command_of(
             reason: b.args.reason.clone(),
         }),
         Operation::SessionKeep(b) => Command::Session(SessionCommand::Keep {
-            name: n.session(&b.args.target)?,
+            names: vec![n.session(&b.args.target)?],
             reason: b.args.reason.clone(),
         }),
         Operation::SessionCheck(b) => Command::Session(SessionCommand::Check {
@@ -1877,7 +1916,7 @@ pub fn command_of(
             wake_on: b.args.wake_on.as_ref().map(|id| n.entry(id)).transpose()?,
         }),
         Operation::EntryDelete(b) => entry(EntryCommand::Delete {
-            entry: n.entry(&b.args.entry)?,
+            entries: vec![n.entry(&b.args.entry)?],
             reason: b.args.reason.clone(),
         }),
         Operation::EntryRestore(b) => {

@@ -62,6 +62,7 @@ impl FilterArgs {
             text: self.text.clone(),
             all: self.all.unwrap_or(false),
             deleted: self.deleted.unwrap_or(false),
+            finished_for: None,
         }
     }
 
@@ -1123,6 +1124,7 @@ fn list_filter(filter: &ViewFilter) -> ListFilter {
         text: filter.text.clone(),
         all: filter.all,
         deleted: filter.deleted,
+        finished_for: None,
     }
 }
 

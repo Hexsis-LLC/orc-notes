@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 # A stand-in for the uninstaller.
 echo "uninstall.exe $*" >>"$STAND_IN_DIR/calls"
+# The check has the folder written so by then.
+[ "${STAND_IN_FAULT:-}" = uninstall-leaves-path ] || {
+  text=$(cat "$STAND_IN_DIR/path")
+  by_hand='%localappdata%\ORC NOTES\;'
+  printf '%s\n' "${text/"$by_hand"/}" >"$STAND_IN_DIR/path"
+}
 case "${STAND_IN_FAULT:-}" in
   uninstall-leaves-files) ;;
   uninstall-leaves-the-moved-cli) rm "${LOCALAPPDATA:?}/Orc Notes/"*.exe ;;
