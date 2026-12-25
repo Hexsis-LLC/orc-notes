@@ -469,8 +469,30 @@ const FORGET_SESSIONS: &[&str] = &[
       WHERE scope = 'global' AND session_id IN (SELECT id FROM sessions WHERE workspace_id = ?1)",
 ];
 
+/// Moves the log marks of the other workspaces that name a log line of the
+/// workspace with id ?1. A mark is the last line of any workspace when it was
+/// made, and only tells which of its own workspace's lines came later, so the
+/// last of those before it tells the same.
+const MOVE_LOG_MARKS: &[&str] = &[
+    "UPDATE entries SET next_step_log_mark = (
+         SELECT l.id FROM log_lines l JOIN sessions s ON s.id = l.session_id
+          WHERE l.id < next_step_log_mark AND s.workspace_id = entries.workspace_id
+          ORDER BY l.id DESC LIMIT 1)
+      WHERE workspace_id <> ?1
+        AND next_step_log_mark IN (SELECT l.id FROM log_lines l
+             JOIN sessions s ON s.id = l.session_id WHERE s.workspace_id = ?1)",
+    "UPDATE checkpoints SET opened_log_mark = (
+         SELECT l.id FROM log_lines l JOIN sessions s ON s.id = l.session_id
+          WHERE l.id < opened_log_mark AND s.workspace_id = (
+                SELECT workspace_id FROM sessions WHERE id = checkpoints.session_id)
+          ORDER BY l.id DESC LIMIT 1)
+      WHERE session_id NOT IN (SELECT id FROM sessions WHERE workspace_id = ?1)
+        AND opened_log_mark IN (SELECT l.id FROM log_lines l
+             JOIN sessions s ON s.id = l.session_id WHERE s.workspace_id = ?1)",
+];
+
 /// Removes the workspace with id ?1 and every row it owns, after
-/// [`FORGET_SESSIONS`], in an order that keeps every foreign key. Every table
+/// [`let_go_of`], in an order that keeps every foreign key. Every table
 /// is placed in the map of the test `tests/workspace_delete.rs`, which fails
 /// on a table this misses.
 const REMOVE: &[&str] = &[
@@ -566,16 +588,17 @@ const REMOVE: &[&str] = &[
     "DELETE FROM workspaces WHERE id = ?1",
 ];
 
-/// Runs [`FORGET_SESSIONS`], before a delete or sync removes the workspace.
-pub(crate) fn forget_sessions(tx: &Connection, workspace: i64) -> Result<()> {
-    for sql in FORGET_SESSIONS {
+/// Runs [`FORGET_SESSIONS`] and [`MOVE_LOG_MARKS`], before a delete or sync
+/// removes the workspace.
+pub(crate) fn let_go_of(tx: &Connection, workspace: i64) -> Result<()> {
+    for sql in FORGET_SESSIONS.iter().chain(MOVE_LOG_MARKS) {
         tx.execute(sql, [workspace])?;
     }
     Ok(())
 }
 
 pub(crate) fn remove(tx: &Connection, workspace: i64) -> Result<()> {
-    forget_sessions(tx, workspace)?;
+    let_go_of(tx, workspace)?;
     for sql in REMOVE {
         tx.execute(sql, [workspace])?;
     }
