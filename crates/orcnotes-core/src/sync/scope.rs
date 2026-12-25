@@ -228,6 +228,10 @@ pub fn op() -> Option<String> {
 /// entries does (prune-old-work FR-008): what follows is recorded under a
 /// new operation ID. The caller has recorded the one before. A replay, which
 /// runs one operation, is left as it is.
+///
+/// It doesn't support the `sharing` feature, which is off in every release:
+/// [`super::undo::keep_own`] would log the undo of every operation of the
+/// transaction as the last one's.
 pub fn next_operation() {
     CURRENT.with(|current| {
         if let Some(scope) = current.borrow_mut().as_mut()

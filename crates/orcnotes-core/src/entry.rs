@@ -3311,7 +3311,13 @@ fn list_conditions(
             " AND st.status_group = 'done' AND {} <= ?",
             crate::deadline::FINISHED_AT_SQL
         ));
-        args.push(clock::seconds_ago(ago.secs()).into());
+        let latest = clock::ago(time::Duration::seconds(ago.secs())).ok_or_else(|| {
+            Error::new(
+                ErrorCode::InvalidInput,
+                format!("--finished-for '{ago}' reaches back before any date; use a shorter duration, such as 7d"),
+            )
+        })?;
+        args.push(latest.into());
     }
     if let Some(parent) = &filter.parent {
         sql.push_str(" AND p.number = ?");
@@ -3701,9 +3707,10 @@ pub fn delete(
 /// before its parent, and otherwise as they were given, so each delete
 /// passes the rules of [`delete`] by itself, here and wherever its operation
 /// replays (prune-old-work FR-008). They are judged by where the command
-/// ends: a child that goes too doesn't keep its parent. When any can't go,
-/// the refusal is `ENTRIES_NOT_DELETABLE`, listing each with the refusal
-/// [`delete`] would give it, and the caller deletes none.
+/// ends: a child that goes too doesn't keep its parent, and one that can't go
+/// does. When any can't go, the refusal is `ENTRIES_NOT_DELETABLE`, listing
+/// each with the refusal [`delete`] would give it, and the caller deletes
+/// none.
 pub fn delete_order(
     conn: &Connection,
     workspace: &Workspace,
@@ -3728,27 +3735,36 @@ pub fn delete_order(
             going.push(row);
         }
     }
-    let mut found = Vec::new();
-    let mut kept: Vec<(&str, Error)> = Vec::new();
-    for id in ids {
-        let judged = get_live(conn, workspace, id).and_then(|entry| {
-            ensure_in_acting_session(conn, &entry, acting)?;
-            ensure_deletable(conn, workspace, acting, &entry, &going)?;
-            Ok(entry)
-        });
-        match judged {
-            Ok(entry) => found.push(entry),
-            Err(error)
-                if matches!(
-                    error.code,
-                    ErrorCode::Storage | ErrorCode::DatabaseBusy | ErrorCode::Io
-                ) =>
-            {
-                return Err(error);
+    // An entry that can't go keeps its parent, so each one found has the
+    // rest judged again.
+    let (found, kept) = loop {
+        let mut found = Vec::new();
+        let mut kept: Vec<(&str, Error)> = Vec::new();
+        for id in ids {
+            let judged = get_live(conn, workspace, id).and_then(|entry| {
+                ensure_in_acting_session(conn, &entry, acting)?;
+                ensure_deletable(conn, workspace, acting, &entry, &going)?;
+                Ok(entry)
+            });
+            match judged {
+                Ok(entry) => found.push(entry),
+                Err(error)
+                    if matches!(
+                        error.code,
+                        ErrorCode::Storage | ErrorCode::DatabaseBusy | ErrorCode::Io
+                    ) =>
+                {
+                    return Err(error);
+                }
+                Err(error) => kept.push((id, error)),
             }
-            Err(error) => kept.push((id, error)),
         }
-    }
+        let still: Vec<i64> = found.iter().map(|entry| entry.row).collect();
+        if still.len() == going.len() {
+            break (found, kept);
+        }
+        going = still;
+    };
     if !kept.is_empty() {
         let lines: Vec<String> = kept
             .iter()

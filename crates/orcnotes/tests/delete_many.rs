@@ -169,6 +169,58 @@ mod given_entries_that_cant_all_go {
     }
 }
 
+mod given_a_finished_parent_whose_child_cant_go {
+    use super::*;
+
+    /// The entries the refusal of deleting `named` lists, each with its code.
+    fn listed(env: &Env, named: &[&str]) -> Vec<(Value, Value)> {
+        refused(env, named)["error"]["details"]["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| (item["entry"].clone(), item["code"].clone()))
+            .collect()
+    }
+
+    /// A child can't go while an unfinished entry is blocked by it. It can't
+    /// be unfinished itself, as its parent couldn't have finished.
+    #[test]
+    fn when_both_are_deleted_then_the_refusal_lists_both() {
+        let env = with_entries(3);
+        env.write(&["entry", "link", "e2", "--part-of", "e1"]);
+        env.write(&["entry", "link", "e3", "--blocked-by", "e2"]);
+        finish(&env, &["e2", "e1"]);
+
+        let listed = listed(&env, &["e1", "e2"]);
+
+        assert_eq!(
+            listed,
+            [
+                (json!("e1"), json!("ENTRY_HAS_CHILDREN")),
+                (json!("e2"), json!("ENTRY_HAS_DEPENDENTS")),
+            ]
+        );
+    }
+
+    #[test]
+    fn when_its_own_parent_is_deleted_too_then_the_refusal_lists_all_three() {
+        let env = with_entries(4);
+        env.write(&["entry", "link", "e4", "--blocked-by", "e3"]);
+        family(&env);
+
+        let listed = listed(&env, &["e1", "e2", "e3"]);
+
+        assert_eq!(
+            listed,
+            [
+                (json!("e1"), json!("ENTRY_HAS_CHILDREN")),
+                (json!("e2"), json!("ENTRY_HAS_CHILDREN")),
+                (json!("e3"), json!("ENTRY_HAS_DEPENDENTS")),
+            ]
+        );
+    }
+}
+
 mod given_a_parent_a_child_and_a_grandchild_finished {
     use super::*;
 
@@ -386,6 +438,53 @@ mod given_a_pending_instruction {
     }
 }
 
+mod given_an_instruction_due_every_2_writes {
+    use super::*;
+
+    const TAKE_STOCK: &str = "Take stock.";
+
+    mod when_two_entries_are_deleted_in_one_command {
+        use super::*;
+
+        fn act() -> (Env, Value) {
+            let env = with_entries(2);
+            finish(&env, &["e1", "e2"]);
+            env.write(&[
+                "instructions",
+                "add",
+                TAKE_STOCK,
+                "--layer",
+                "workspace",
+                "--cadence",
+                "every:2",
+            ]);
+            let deleted = env.write(&["entry", "delete", "e1", "e2", "--reason", REASON]);
+            (env, deleted)
+        }
+
+        #[test]
+        fn then_the_delete_brings_none_due() {
+            assert!(support::instruction_texts(&act().1).is_empty());
+        }
+
+        #[test]
+        fn then_the_next_write_makes_it_pending() {
+            let (env, _) = act();
+
+            env.write(&["log", "add", "Tidied up."]);
+
+            let pending = env.json(&["--session", "s1", "instructions", "pending"]);
+            let texts: Vec<&Value> = pending["data"]["pending_instructions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|pending| &pending["text"])
+                .collect();
+            assert_eq!(texts, [TAKE_STOCK]);
+        }
+    }
+}
+
 mod given_more_finished_entries_than_the_writes_a_context_check_allows {
     use super::*;
 
@@ -455,6 +554,12 @@ mod given_entries_finished_at_different_times {
     #[test]
     fn when_the_duration_isnt_one_then_the_list_is_refused() {
         let refused = setup().json(&["entry", "list", "--finished-for", "a week"]);
+        assert_eq!(refused["error"]["code"], "INVALID_INPUT");
+    }
+
+    #[test]
+    fn when_the_duration_reaches_back_before_any_date_then_the_list_is_refused() {
+        let refused = setup().json(&["entry", "list", "--finished-for", "99999999d"]);
         assert_eq!(refused["error"]["code"], "INVALID_INPUT");
     }
 }
