@@ -252,6 +252,51 @@ mod given_four_appliers_at_once {
     }
 }
 
+/// Issue #383: an entry's next step remembers the last log line of any
+/// workspace, so an entry of `repo` holds a log mark on `second`'s line in the
+/// copy when a new full copy of `second` replaces that line.
+#[test]
+fn given_a_copy_where_an_entry_marks_another_workspaces_log_line_when_a_newer_snapshot_of_that_workspace_comes_then_no_copy_stops()
+ {
+    let service = SyncService::start();
+    let (_uid, token) = service.add_machine("mac");
+    let a = Env::with_session();
+    let second = a.root.path().join("second");
+    std::fs::create_dir_all(second.join(".git")).unwrap();
+    for args in [
+        &["init"][..],
+        &["session", "start", "s1", "--harness", "codex"],
+    ] {
+        let run = a.run_with(&second, args, &[]);
+        assert_eq!(run.code, 0, "{run:?}");
+    }
+    a.sql(
+        "INSERT INTO log_lines (session_id, text, written_at, gid)
+         SELECT id, 'The other one''s.', created_at, 'line-of-second' FROM sessions
+          WHERE workspace_id = (SELECT id FROM workspaces WHERE name = 'second')",
+    );
+    let connect = ["sync", "connect", &service.url(), "--token", &token];
+    a.ok(&[&connect[..], &["--share-workspaces"]].concat());
+    let add = ["entry", "add", "Follow it", "--workflow", "work"];
+    a.write(&[&add[..], &["--status", "todo"]].concat());
+    // A later line, so the replacement's line can't take the old one's row ID.
+    a.write(&["log", "add", "Its own."]);
+    let ops = relayed(&a, 0);
+    let b = machine_b();
+    copies::apply(&b.data, B, &ops).unwrap();
+    let of_second = |op: &&Relayed| {
+        let body = serde_json::to_string(&op.envelope).unwrap();
+        op.envelope.operation.kind() == "workspace.snapshot" && body.contains("line-of-second")
+    };
+    let mut again = ops.iter().find(of_second).unwrap().clone();
+    again.seq = ops.len() as i64 + 1;
+    again.envelope.op = "0193a1b2-0000-7000-8000-0000000000fd".to_owned();
+
+    let applied = copies::apply(&b.data, B, &[again]).unwrap();
+
+    assert!(applied.stopped.is_empty(), "{:?}", applied.stopped);
+}
+
 /// Review B M1: a newer snapshot that can't apply leaves the copy's old
 /// workspace, since the removal and the apply are one transaction.
 mod given_a_copy_holding_a_workspace_and_a_newer_snapshot_that_cant_apply {
