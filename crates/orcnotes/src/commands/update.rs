@@ -120,18 +120,28 @@ fn hand_off() -> CommandResult {
     }
     let link = UPDATE_LINK;
     open_with(&app, link)?;
-    let text = match &to {
-        Some(version) => format!(
-            "Handed the update from {current} to {version} to {PRODUCT}. The app downloads, verifies, and installs it, then asks you to restart; the CLI updates with it."
-        ),
-        None => format!(
-            "Handed the update to {PRODUCT}, which checks for one now. If it finds one, it downloads, verifies, and installs it, then asks you to restart; the CLI updates with it."
-        ),
-    };
     Ok(Output::new(
         json!({ "handed_off": true, "from": current, "to": to }),
-        text,
+        handed_off(updates::DELIVERY, current, to.as_deref()),
     ))
+}
+
+/// What happens after the hand-off: on macOS the app installs the update and
+/// then asks to restart, and on Windows the restart installs it.
+fn handed_off(delivery: Delivery, current: &str, to: Option<&str>) -> String {
+    let steps = if delivery == Delivery::Installer {
+        "downloads and verifies it, then asks you to press Restart Orc Notes, which installs it; until then this CLI stays the old version"
+    } else {
+        "downloads, verifies, and installs it, then asks you to restart; the CLI updates with it"
+    };
+    match to {
+        Some(version) => {
+            format!("Handed the update from {current} to {version} to {PRODUCT}. The app {steps}.")
+        }
+        None => format!(
+            "Handed the update to {PRODUCT}, which checks for one now. If it finds one, it {steps}."
+        ),
+    }
 }
 
 /// Opens `link` with the app at `app`, starting it when it isn't running.
@@ -159,9 +169,21 @@ fn open_with(app: &Path, link: &str) -> Result<()> {
 /// when there is one. Windows' shell starts it, since a process this CLI
 /// started itself would hold the caller's output pipe open until the app
 /// closed (windows-updater FR-003).
+///
+/// The app starts in this process's working directory, and Windows won't
+/// delete or rename a folder a program runs in, so it starts from its own
+/// folder, not the caller's, which may be an agent's worktree. This process
+/// then goes back, since what follows may read a path relative to where it
+/// was called, such as the refusal log's.
 #[cfg(windows)]
 fn open_with(app: &Path, link: &str) -> Result<()> {
-    open::with_detached(link, app.display().to_string()).map_err(|error| {
+    let opened = std::env::current_dir().and_then(|called_from| {
+        std::env::set_current_dir(app.parent().unwrap_or(app))?;
+        let opened = open::with_detached(link, app.display().to_string());
+        std::env::set_current_dir(called_from)?;
+        opened
+    });
+    opened.map_err(|error| {
         Error::new(
             ErrorCode::Io,
             format!(
@@ -210,6 +232,33 @@ fn bundle_of(exe: &Path) -> Option<PathBuf> {
     let named = |path: &Path, name: &str| path.file_name().is_some_and(|n| n == name);
     (named(macos, "MacOS") && named(contents, "Contents") && named(app, &format!("{PRODUCT}.app")))
         .then(|| app.to_path_buf())
+}
+
+#[cfg(test)]
+mod given_an_update_handed_to_the_app {
+    use super::*;
+
+    #[test]
+    fn when_on_windows_then_the_text_says_the_restart_installs_it() {
+        for to in [Some("0.9.0"), None] {
+            let text = handed_off(Delivery::Installer, "0.8.1", to);
+            assert!(
+                text.contains("press Restart Orc Notes, which installs it"),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_on_macos_then_the_text_says_the_app_installs_it_then_asks_to_restart() {
+        for to in [Some("0.9.0"), None] {
+            let text = handed_off(Delivery::AppUpdater, "0.8.1", to);
+            assert!(
+                text.contains("installs it, then asks you to restart"),
+                "{text}"
+            );
+        }
+    }
 }
 
 // Only the user can run the installer, so its advice is pinned, not run (the

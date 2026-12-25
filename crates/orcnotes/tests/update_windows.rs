@@ -59,6 +59,18 @@ mod given_the_installed_cli_with_a_newer_release_found {
             assert_eq!(act().0.opened_with(), "orcnotes://app/update");
         }
 
+        // Windows won't delete or rename a folder a program runs in, so an app
+        // left in the caller's would keep an agent's worktree from going.
+        #[test]
+        fn then_the_app_runs_in_its_own_folder_not_the_callers() {
+            let (installed, _) = act();
+            let runs_in = std::fs::read_to_string(installed.folder.join("directory")).unwrap();
+            assert_eq!(
+                Path::new(&runs_in).canonicalize().unwrap(),
+                installed.folder.canonicalize().unwrap()
+            );
+        }
+
         #[test]
         fn then_it_returns_that_it_handed_off_from_this_version_to_the_newer_one() {
             let (_installed, result) = act();
@@ -200,8 +212,8 @@ fn run_json(env: &Env, cli: &Path, args: &[&str]) -> Value {
     })
 }
 
-/// Compiles the stand-in app: a program with no window that writes its
-/// arguments to `opened` beside itself, waits for `stop` there or for
+/// Compiles the stand-in app: a program with no window that writes the folder
+/// it runs in to `directory` beside itself and its arguments to `opened`, waits for `stop` there or for
 /// [`APP_RUNS_SECONDS`], then writes `ended`.
 fn compile_app(exe: &Path) {
     static APP: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
@@ -216,6 +228,8 @@ fn compile_app(exe: &Path) {
 fn main() {{
     let folder = std::env::current_exe().unwrap().parent().unwrap().to_owned();
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let runs_in = std::env::current_dir().unwrap();
+    std::fs::write(folder.join("directory"), runs_in.to_str().unwrap()).unwrap();
     std::fs::write(folder.join("opening"), args.join("\n")).unwrap();
     std::fs::rename(folder.join("opening"), folder.join("opened")).unwrap();
     for _ in 0..{APP_RUNS_SECONDS} * 50 {{
