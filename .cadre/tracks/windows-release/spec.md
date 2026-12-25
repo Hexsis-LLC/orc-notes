@@ -2,23 +2,25 @@
 
 - Track: `windows-release`
 - Type: `feature`
-- Revision: 1
+- Revision: 2
 - Status: proposed
 
 ## Goal and scope
 
-From 0.7.1, each GitHub Release also carries a Windows installer (x86_64) with the desktop app and the `orcnotes` CLI at the release's version, published together with the Mac's and the Linux files.
+From 0.8.0, each GitHub Release also carries a Windows installer (x86_64) with the desktop app and the `orcnotes` CLI at the release's version, published together with the Mac's and the Linux files.
 
 The owner decided on 2026-12-25, relayed by the orchestrator: "Make a windows build. Add a new project in T3 and clone under ~/dev", then, told what works and what doesn't: "Run the exe. Update the readme for windows and publish as a release alongside linux and mac". That replaces "Windows … later" in `docs/product/overview.md`, `.cadre/product.md`, and `.cadre/tech-stack.md`. A preview of 0.7.0 was built, installed, and run on the owner's Windows 11 PC first.
+
+The same day the owner decided that releases will be built on GitHub Actions: "move all our builds into GitHub CI; make it protected; use GitHub Secrets; approval by me only, or repository owners rather." Another change, on the branch `ci-release`, does that and rewrites how a release is cut. It calls this track's `build-windows.sh` on a GitHub Windows runner, and its `publish-windows.sh`, or the checks that shares, in the job that attaches files. This release is 0.8.0, because project linking ships in it too.
 
 In scope:
 
 - the preview's source, reviewed as this track's own;
 - everything the app, the CLI, and the skill say or do on Windows that would mislead a person or an agent there;
 - building the installer and attaching it to the release, and refusing to publish without it;
-- the decision, an ADR, the docs, and version 0.7.1.
+- the decision, an ADR, the docs, and version 0.8.0.
 
-Out of scope, each listed for the orchestrator to file: a Windows CI job, code signing, an updater on Windows, a tray icon, the installer adding its folder to Path, private file permissions on Windows, and moving a data folder from before the rename, which Windows never had. Also out: Windows on ARM64; tagging, publishing, or uploading anything; and the README, whose change is handed over as a patch because it goes straight to `main` once 0.7.1 is out.
+Out of scope, each listed for the orchestrator to file: a CI job that runs the tests on Windows, code signing, an updater on Windows, a tray icon, the installer adding its folder to Path, private file permissions on Windows, and moving a data folder from before the rename, which Windows never had. Also out: the GitHub Actions release workflow and how a release is cut, which `ci-release` changes; Windows on ARM64; tagging, publishing, or uploading anything; and the README, whose change is handed over as a patch because it goes straight to `main` once 0.8.0 is out.
 
 ## Functional Requirements
 
@@ -33,7 +35,7 @@ Out of scope, each listed for the orchestrator to file: a Windows CI job, code s
 - FR-009: **Closing the window.** Closing quits on Windows, since no icon could bring the window back. Settings shows no General group there, because its only row chooses between that and keeping Orc Notes running, and the close prompt never shows.
 - FR-010: **Updates in Settings.** On Windows the group has one row, "Installer": the app's version, that Orc Notes doesn't check for updates on Windows, and that the newest installer updates the app and the CLI together and keeps the data. Its button, Download installer, opens FR-005's link in the browser. There is no switch, Check now, or Update app, and the sidebar offers no update.
 - FR-011: **The CLI in Settings.** On Windows, Settings looks for `orcnotes.exe` on Path and then beside the app, runs no shell, and opens no console window when it asks for the version. A CLI found only beside the app shows its version and path with a note that its folder isn't on Path, so agents can't run it, and how to add it. `app_versions` gains `cli.on_path`. The data folder's button reads Show in Explorer.
-- FR-012: **`scripts/release/build-windows.sh`.** Run in Git Bash on Windows x86_64, it writes `orc-notes_x64-setup.exe`, `SHA256SUMS-windows-x86_64`, and `build-info` (`platform=windows-x86_64`) to `target/release-bundle-windows/`.
+- FR-012: **`scripts/release/build-windows.sh`.** Run in Git Bash on Windows x86_64, it writes `orc-notes_x64-setup.exe`, `SHA256SUMS-windows-x86_64`, and `build-info` (`platform=windows-x86_64`) to `target/release-bundle-windows/`. It works on a clean GitHub Windows runner that has the pinned Rust, Node.js, and pnpm, with nothing placed by hand: Tauri downloads NSIS itself.
   - Before building it refuses, naming the fix: an output folder outside `target/`; a `RELEASE_DRY_RUN` other than empty or `1`; for a release, a tree with uncommitted changes; another system; a missing tool; and a Rust, Node.js, or pnpm version other than the one `.tool-versions` pins, since no asdf checks it there.
   - It builds the CLI with `-C target-feature=+crt-static`, then the app and its installer with Tauri.
   - After building it refuses, writing nothing to publish: a CLI that reports another version; a binary that isn't x86-64; a binary that needs the Visual C++ runtime; an app that would open a console window; and an installer that Tauri named for another version or built without the CLI.
@@ -41,9 +43,9 @@ Out of scope, each listed for the orchestrator to file: a Windows CI job, code s
 - FR-013: **`scripts/release/publish-windows.sh <release out dir> <tag>`.** It attaches the two files to the tag's release under the rules `publish-linux.sh` follows: a clean, real Windows build of the tag's commit on GitHub, a public repository, a checksum file that gives the installer's digest, a release the Mac made, upload of only what's missing, a byte-for-byte check of each upload, never creating a release or replacing or deleting a file, and no change on a rerun. The steps both scripts share live in one file both use.
 - FR-014: **`publish-release.sh --publish`** publishes only when the draft also holds both Windows files, with the installer's digest the one its checksum file gives. A draft that lacks any Linux or Windows file is refused, naming each missing file and the scripts that build and attach it. There is no way to publish without them. `latest.json` keeps only its `darwin` keys.
 - FR-015: **The skill** says how Windows installs and updates Orc Notes, has a row for `UPDATES_FROM_INSTALLER`, and gives Windows' steps in the rows that name platforms.
-- FR-016: **Docs.** `operations/release.md` covers the new scripts, files, and refusals, and the order when Windows and Arch share one machine: the Mac's draft, the Windows files, one restart, the Linux files, then publish. `operations/install.md` gains Windows. `development/setup.md` says how to build on Windows, with the versions of `.tool-versions` installed by hand, and NSIS placed by hand with its hash. `design/desktop-app.md` and `product/overview.md` agree.
+- FR-016: **Docs.** `operations/release.md` covers this track's scripts, their files, and their refusals; `ci-release` rewrites how a release is cut. `operations/install.md` gains Windows. `development/setup.md` says how to build on Windows, with the versions of `.tool-versions` installed by hand, and NSIS placed by hand with its hash. `design/desktop-app.md` and `product/overview.md` agree.
 - FR-017: **The README's Windows section**, as a patch in `.scratch/`: installing, "Windows protected your PC", adding `%LOCALAPPDATA%\Orc Notes` to Path through Windows' own dialog, updating, where the data is, and uninstalling without "Delete app data", which deletes every note.
-- FR-018: **Version 0.7.1** in the root `Cargo.toml`, the workspace's own crates in `Cargo.lock`, and the setup-prompt fixture.
+- FR-018: **Version 0.8.0** in the root `Cargo.toml`, the workspace's own crates in `Cargo.lock`, and the setup-prompt fixture.
 
 ## Non-Functional Requirements
 
@@ -82,6 +84,7 @@ The build isn't marked with `ORCNOTES_RELEASE_BUILD`: the mark only lets an app 
 
 - Tauri's per-user NSIS installer puts both programs in `%LOCALAPPDATA%\Orc Notes`, registers the two link schemes the app opens, and adds Start menu and desktop shortcuts. Its uninstaller offers "Delete app data", unticked, which deletes every note.
 - Tauri 2.13.0 looks for NSIS 3.13 and a plugin at pinned hashes, and downloads them when they're missing. That download timed out on the owner's PC.
+- `ci-release` also edits `docs/operations/release.md` and may edit the publish scripts, so it takes this branch's scripts once T1.4 is pushed.
 - Risk: from this track on, no release can be published without a Windows build, a fix for one platform included. That is what the owner asked for, and the ADR says so.
 - `.cadre/product.md` and `.cadre/tech-stack.md` change only in a Cadre refresh, so their "Windows … later" lines stay until the next one; the decision entry says it replaces them.
 

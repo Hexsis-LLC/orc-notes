@@ -1,11 +1,11 @@
 # Plan: Release Orc Notes for Windows
 
 - Track: `windows-release`
-- Spec revision: 1
-- Plan revision: 1
+- Spec revision: 2
+- Plan revision: 2
 - Status: proposed
 
-The track runs on the branch `windows-release`, in its own worktree, and ships as one pull request into `main`. `main` comes into the branch by merge, never rebase. The orchestrator approves each commit group before it is committed, by the digest of its diff.
+The track runs on the branch `windows-release`, in its own worktree, and ships as one pull request into `main`. T1.4 follows T1.1, and the branch is pushed once T1.4 is committed, so that `ci-release` can call the scripts. `main` comes into the branch by merge, never rebase. The orchestrator approves each commit group before it is committed, by the digest of its diff.
 
 Rules for every task: write the failing test first, as Given/When/Then with the `gwt-tester` skill and `docs/development/writing-tests.md`; run `orcnotes` and tests only with a temporary `HOME`, `ORCNOTES_DATA_DIR`, and `CLAUDE_CONFIG_DIR`; run only the tests the change affects, one cargo command at a time, plus format, lint, and `scripts/check-names.sh` after `git add`.
 
@@ -15,7 +15,7 @@ Rules for every task: write the failing test first, as Given/When/Then with the 
 
 ### Outcome
 
-A person on Windows installs Orc Notes from one file, and the app, the CLI, and the skill tell them the truth about shortcuts, updates, and Path. The owner's machines can build, attach, and publish 0.7.1 for macOS, Windows, and Linux, and a release can't be published without all three.
+A person on Windows installs Orc Notes from one file, and the app, the CLI, and the skill tell them the truth about shortcuts, updates, and Path. The scripts can build, attach, and publish 0.8.0's Windows files, on the owner's PC or a clean GitHub Windows runner, and a release can't be published without all three.
 
 - [ ] T1.1 Bring in the preview's source from `origin/transfer/windows-preview-source` as changes of this branch, not a merge: review each file, add the tests that can run off Windows, and leave out what this track replaces. Add `.gitattributes` and check that no committed file changes (FR-002, FR-003).
   - Task dependencies: none
@@ -29,7 +29,7 @@ A person on Windows installs Orc Notes from one file, and the app, the CLI, and 
 - [ ] T1.4 Release tooling, tested with stand-ins: `build-windows.sh`; `publish-windows.sh`, with the steps it shares with `publish-linux.sh` moved to one file and `publish_linux.rs` passing unchanged; and `publish-release.sh --publish` requiring the Windows files (FR-012 to FR-014, AC-004, AC-005).
   - Task dependencies: none
   - Commit group: windows-release-scripts
-- [ ] T1.5 With the `docs-governance` skill: the decision and its Changed notes, ADR 0032 and the notes on older ADRs, and the docs FR-016 names, after an agreement search for Windows, Linux-only, asdf, tray, and package-manager text. Set version 0.7.1. Write the README patch into `.scratch/`, and list what is left to file (FR-001, FR-016 to FR-018).
+- [ ] T1.5 With the `docs-governance` skill: the decision and its Changed notes, ADR 0032 and the notes on older ADRs, and the docs FR-016 names, after an agreement search for Windows, Linux-only, asdf, tray, and package-manager text. Set version 0.8.0. Write the README patch into `.scratch/`, and list what is left to file (FR-001, FR-016 to FR-018).
   - Task dependencies: T1.2, T1.3, T1.4
   - Commit group: windows-docs-and-version
 - [ ] T1.6 User Manual Verification
