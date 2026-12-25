@@ -11,11 +11,15 @@
 # nobody's updater sees, and stops. With --publish it checks the draft holds
 # exactly those files, downloads each and compares it byte for byte with
 # this build's, then makes the draft the latest release. It publishes only
-# when the draft also holds all four Linux files scripts/release/publish-linux.sh
-# attaches: the tarball, the .deb, the .rpm, and SHA256SUMS-linux-x86_64,
-# each package's digest the one that file gives. There is no Mac-only path:
-# every release ships with its Linux files (the owner's "Always require
-# Linux", docs/product-decisions.md). If the tag's
+# when the draft also holds every other platform's files:
+#   - the four scripts/release/publish-linux.sh attaches: the tarball, the
+#     .deb, the .rpm, and SHA256SUMS-linux-x86_64;
+#   - the two scripts/release/publish-windows.sh attaches: the installer and
+#     SHA256SUMS-windows-x86_64;
+# with each package's digest the one its platform's checksum file gives. No
+# option publishes without them: every release ships for macOS, Linux, and
+# Windows together (docs/product-decisions.md). latest.json names only the
+# Mac's archive, since only the Mac app updates itself. If the tag's
 # release is already published with these files, it changes nothing and
 # succeeds, so it can be rerun.
 set -euo pipefail
@@ -112,23 +116,32 @@ if state=$(gh release view "$tag" --repo "$RELEASE_REPOSITORY" --json isDraft --
     grep -qxF "$(basename "$file")" <<<"$names" \
       || fail "the draft for $tag has no $(basename "$file"); delete it with \`gh release delete $tag --repo $RELEASE_REPOSITORY --yes\`, then upload again without --publish"
   done
-  # Beside the Mac's files, the draft must hold exactly the four Linux files
-  # scripts/release/publish-linux.sh attaches, and nothing else.
-  linux_tarball="Orc.Notes_${version}_linux_x86_64.tar.gz"
-  linux_deb=orc-notes_amd64.deb
-  linux_rpm=orc-notes.x86_64.rpm
+  # Beside the Mac's files, the draft must hold exactly the Linux files
+  # scripts/release/publish-linux.sh attaches and the Windows files
+  # scripts/release/publish-windows.sh does, and nothing else.
+  linux_packages=("Orc.Notes_${version}_linux_x86_64.tar.gz" orc-notes_amd64.deb orc-notes.x86_64.rpm)
   linux_sums=SHA256SUMS-linux-x86_64
-  linux_files=("$linux_tarball" "$linux_deb" "$linux_rpm" "$linux_sums")
-  extras=$(grep -vxF -e "$(basename "$archive")" -e "$(basename "$archive").sig" -e latest.json -e SHA256SUMS <<<"$names" || true)
-  others=$(grep -vxF -e "$linux_tarball" -e "$linux_deb" -e "$linux_rpm" -e "$linux_sums" <<<"$extras" || true)
+  windows_packages=(orc-notes_x64-setup.exe)
+  windows_sums=SHA256SUMS-windows-x86_64
+  attached=("${linux_packages[@]}" "$linux_sums" "${windows_packages[@]}" "$windows_sums")
+  others=$(grep -vxF -f <(printf '%s\n' "$(basename "$archive")" "$(basename "$archive").sig" latest.json SHA256SUMS "${attached[@]}") <<<"$names" || true)
   [ -z "$others" ] \
     || fail "the draft for $tag holds files beyond the release's own; delete it with \`gh release delete $tag --repo $RELEASE_REPOSITORY --yes\`, then upload again without --publish"
-  lacking=()
-  for name in "${linux_files[@]}"; do
-    grep -qxF "$name" <<<"$extras" || lacking+=("$name")
-  done
-  [ ${#lacking[@]} -eq 0 ] \
-    || fail "the draft for $tag lacks ${lacking[*]}, and every release is published with its Linux files; on the Arch machine, at the tag, build them with \`scripts/release/build-linux.sh\` and attach them with \`scripts/release/publish-linux.sh target/release-bundle-linux $tag\`, which uploads only what's missing, then run this again"
+  # Of the files named, those the draft lacks, on one line.
+  lacking() {
+    local name
+    for name in "$@"; do
+      grep -qxF "$name" <<<"$names" || printf '%s\n' "$name"
+    done | paste -sd ' ' -
+  }
+  linux_lacking=$(lacking "${linux_packages[@]}" "$linux_sums")
+  windows_lacking=$(lacking "${windows_packages[@]}" "$windows_sums")
+  advice=
+  [ -z "$linux_lacking" ] \
+    || advice="the draft for $tag lacks $linux_lacking, and every release is published with its Linux files; on the Arch machine, at the tag, build them with \`scripts/release/build-linux.sh\` and attach them with \`scripts/release/publish-linux.sh target/release-bundle-linux $tag\`, which uploads only what's missing"
+  [ -z "$windows_lacking" ] \
+    || advice="${advice:+$advice; }the draft for $tag lacks $windows_lacking, and every release is published with its Windows files; on Windows, at the tag, build them with \`scripts/release/build-windows.sh\` and attach them with \`scripts/release/publish-windows.sh target/release-bundle-windows $tag\`, which uploads only what's missing"
+  [ -z "$advice" ] || fail "$advice; then run this again"
   # The draft's files must be this build's, byte for byte, not only by name.
   draft=$(mktemp -d)
   for file in "${files[@]}"; do
@@ -139,24 +152,30 @@ if state=$(gh release view "$tag" --repo "$RELEASE_REPOSITORY" --json isDraft --
       fail "the draft for $tag holds a $name that isn't this build's; delete it with \`gh release delete $tag --repo $RELEASE_REPOSITORY --yes\`, then upload again without --publish"
     fi
   done
-  # Each Linux package must be the one its checksum file, and so the
-  # PKGBUILD and install.md, gives.
-  for name in "${linux_files[@]}"; do
+  # Each package must be the one its platform's checksum file gives, and so
+  # the PKGBUILD and install.md do.
+  for name in "${attached[@]}"; do
     gh release download "$tag" --repo "$RELEASE_REPOSITORY" --pattern "$name" --dir "$draft" >/dev/null 2>&1 \
       || { rm -rf "$draft"; fail "can't download the draft's $name; check the draft for $tag on GitHub"; }
   done
-  for name in "$linux_tarball" "$linux_deb" "$linux_rpm"; do
-    listed=$(awk -v name="$name" '$2 == name { print $1 }' "$draft/$linux_sums")
-    if command -v sha256sum >/dev/null; then
-      actual=$(sha256sum "$draft/$name" | awk '{ print $1 }')
-    else
-      actual=$(shasum -a 256 "$draft/$name" | awk '{ print $1 }')
-    fi
-    if [ "$listed" != "$actual" ]; then
-      rm -rf "$draft"
-      fail "the draft for $tag holds a $name whose digest $actual isn't the one its $linux_sums gives; delete both with \`gh release delete-asset $tag $name --repo $RELEASE_REPOSITORY --yes\` and \`gh release delete-asset $tag $linux_sums --repo $RELEASE_REPOSITORY --yes\`, attach them again with \`scripts/release/publish-linux.sh <release out dir> $tag\` on the Arch machine, then run this again"
-    fi
-  done
+  check_digests() {
+    local sums=$1 attach=$2 name listed actual
+    shift 2
+    for name in "$@"; do
+      listed=$(awk -v name="$name" '$2 == name { print $1 }' "$draft/$sums")
+      if command -v sha256sum >/dev/null; then
+        actual=$(sha256sum "$draft/$name" | awk '{ print $1 }')
+      else
+        actual=$(shasum -a 256 "$draft/$name" | awk '{ print $1 }')
+      fi
+      if [ "$listed" != "$actual" ]; then
+        rm -rf "$draft"
+        fail "the draft for $tag holds a $name whose digest $actual isn't the one its $sums gives; delete both with \`gh release delete-asset $tag $name --repo $RELEASE_REPOSITORY --yes\` and \`gh release delete-asset $tag $sums --repo $RELEASE_REPOSITORY --yes\`, attach them again with $attach, then run this again"
+      fi
+    done
+  }
+  check_digests "$linux_sums" "\`scripts/release/publish-linux.sh <release out dir> $tag\` on the Arch machine" "${linux_packages[@]}"
+  check_digests "$windows_sums" "\`scripts/release/publish-windows.sh <release out dir> $tag\`" "${windows_packages[@]}"
   rm -rf "$draft"
   gh release edit "$tag" --repo "$RELEASE_REPOSITORY" --draft=false --latest
   echo "Published $tag as the latest release."

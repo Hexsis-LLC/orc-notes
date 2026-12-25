@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# A stand-in for Node.js: the pinned version, or $STAND_IN_NODE's.
+echo "v${STAND_IN_NODE:-$(awk '$1 == "nodejs" { print $2 }' .tool-versions)}"
