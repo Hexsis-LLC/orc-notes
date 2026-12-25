@@ -50,6 +50,7 @@ fn with_a_copy_of_the_mac() -> Seeded {
                 arrived_at: None,
                 removed_at: None,
                 machines_seq: None,
+                drops_replaced: None,
             }),
             last_disconnect: None,
         })

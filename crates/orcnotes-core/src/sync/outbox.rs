@@ -177,31 +177,28 @@ pub fn all(tx: &Connection) -> Result<Vec<crate::sync::operation::Envelope>> {
 /// parts to send is put back together from them, since its row under `op`
 /// then holds only its first part (review of PR #210, H).
 pub fn whole(conn: &Connection, op: &str) -> Result<crate::sync::operation::Envelope> {
-    use crate::sync::operation::{Envelope, Operation};
-    let text: String = conn.query_row(
-        "SELECT envelope FROM sync_outbox WHERE op = ?1",
+    crate::sync::operation::Envelope::from_json(&whole_text(conn, op)?)
+}
+
+/// [`whole`] as the JSON recorded, whichever release wrote its body.
+pub(crate) fn whole_text(conn: &Connection, op: &str) -> Result<String> {
+    let (kind, text): (String, String) = conn.query_row(
+        "SELECT kind, envelope FROM sync_outbox WHERE op = ?1",
         [op],
-        |row| row.get(0),
+        |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
-    let envelope = Envelope::from_json(&text)?;
-    if !matches!(envelope.operation, Operation::OperationPart(_)) {
-        return Ok(envelope);
+    if kind != "operation.part" {
+        return Ok(text);
     }
     let mut stmt = conn.prepare(
-        "SELECT envelope FROM sync_outbox
+        "SELECT json_extract(envelope, '$.body.text') FROM sync_outbox
           WHERE kind = 'operation.part' AND json_extract(envelope, '$.body.of') = ?1
           ORDER BY machine_seq",
     )?;
     let parts = stmt
         .query_map([op], |row| row.get::<_, String>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    let mut whole = String::new();
-    for text in parts {
-        if let Operation::OperationPart(body) = Envelope::from_json(&text)?.operation {
-            whole.push_str(&body.args.text);
-        }
-    }
-    Envelope::from_json(&whole)
+    Ok(parts.concat())
 }
 
 /// An operation waiting to be sent: its ID and its envelope as recorded.
@@ -475,9 +472,13 @@ pub(crate) fn chunks(text: &str, limit: usize) -> Vec<String> {
 /// was restored from an earlier backup, and answered that it expects `from`
 /// next (review B M2 of PR #101). Returns how many it marked.
 pub fn resend_from(tx: &Connection, machine: &str, from: i64) -> Result<usize> {
-    Ok(tx.execute(
+    let marked = tx.execute(
         "UPDATE sync_outbox SET sent_at = NULL, seq = NULL
           WHERE machine = ?1 AND machine_seq >= ?2 AND sent_at IS NOT NULL",
         rusqlite::params![machine, from],
-    )?)
+    )?;
+    if marked > 0 {
+        crate::sync::full_copy::unconfirm(tx, machine)?;
+    }
+    Ok(marked)
 }

@@ -13,7 +13,7 @@
   "executionId": "2026-12-25T09-54-20-213Z",
   "trackId": "prune-old-work",
   "status": "in_progress",
-  "checkpoint": "P3:completed",
+  "checkpoint": "P4:running",
   "requestedMode": "parallel",
   "effectiveMode": "parallel",
   "approvalMode": "track",
@@ -431,7 +431,7 @@
       "dependencies": [
         "P1"
       ],
-      "status": "pending",
+      "status": "running",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,

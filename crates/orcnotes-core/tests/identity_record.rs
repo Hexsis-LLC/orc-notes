@@ -81,6 +81,7 @@ mod given_a_machine_whose_sync_json_names_a_connection {
                     arrived_at: None,
                     removed_at: None,
                     machines_seq: None,
+                    drops_replaced: None,
                 }),
                 last_disconnect: None,
             })

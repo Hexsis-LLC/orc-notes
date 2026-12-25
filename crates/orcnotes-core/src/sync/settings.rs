@@ -73,6 +73,11 @@ pub struct Connection {
     /// until the next hello (review round 3 of PR #142, N1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub machines_seq: Option<i64>,
+    /// Whether the service drops the changes a full copy replaces, as it
+    /// last said (prune-old-work FR-006). None until the first hello that
+    /// this build reads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drops_replaced: Option<bool>,
 }
 
 impl Connection {

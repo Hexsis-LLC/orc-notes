@@ -18,6 +18,7 @@ pub const SHARING: bool = cfg!(feature = "sharing");
 pub mod awaiting;
 pub mod conflicts;
 pub mod delete;
+pub mod full_copy;
 pub mod group;
 pub mod identity;
 pub mod later;

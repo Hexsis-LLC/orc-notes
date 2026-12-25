@@ -29,6 +29,7 @@ fn written_without_versions(dir: &std::path::Path) -> Files {
                 arrived_at: None,
                 removed_at: None,
                 machines_seq: Some(4),
+                drops_replaced: None,
             }),
             last_disconnect: None,
         })

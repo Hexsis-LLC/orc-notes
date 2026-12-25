@@ -507,6 +507,7 @@ pub fn connect_with(
         arrived_at: None,
         removed_at: None,
         machines_seq: Some(connected.service.last_seq),
+        drops_replaced: None,
     };
     // The share and the renumbering commit first, and the settings are
     // written only after, so a failure or a crash in between leaves this
@@ -1067,6 +1068,7 @@ mod tests {
                     arrived_at: None,
                     removed_at: None,
                     machines_seq: Some(4),
+                    drops_replaced: None,
                 }),
                 last_disconnect: None,
             })

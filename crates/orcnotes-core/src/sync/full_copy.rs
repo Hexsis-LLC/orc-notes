@@ -1,0 +1,870 @@
+//! Full copies of this machine's own work, which let the sync service drop
+//! the old changes they replace (prune-old-work FR-005 to FR-007, ADR 0017).
+//!
+//! In a round, a machine records a full copy of each workspace with many
+//! changes since its last one, and its machine share. They're sent as any
+//! operation is. Once they are, it asks the service to drop what they
+//! replace, and once the service confirms, it empties the same operations in
+//! its own outbox. Every step starts from what the database says, so a
+//! process stopped between two of them is finished by the next one.
+//!
+//! `orcnotes sync now` and the app run a round; an ordinary write never does.
+
+use crate::error::Result;
+use crate::semver::Version;
+use crate::store::Store;
+use crate::sync::operation::{Body, MachineInfo, Operation, Writer as WriterInfo};
+use crate::sync::settings::Connection;
+use crate::sync::{group, locate, outbox, receive, scope, settings, snapshot};
+use rusqlite::{Connection as Database, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// A workspace with this many of this machine's changes since its last full
+/// copy starts a round (FR-005).
+pub const STARTS_A_ROUND: u64 = 2_000;
+
+/// A round that starts also copies each workspace with this many changes
+/// since its last full copy, so a small one's changes don't stay for good.
+pub const JOINS_A_ROUND: u64 = 200;
+
+/// The least time between two rounds, and between two asks the service
+/// confirmed, in seconds.
+pub const ROUND_EVERY: i64 = 24 * 60 * 60;
+
+/// How long an emptied operation stays in the outbox, in seconds, so a
+/// service restored from a backup can be sent it again without a gap.
+pub const EMPTIED_KEPT: i64 = 30 * 24 * 60 * 60;
+
+/// The first release every other machine has to run before this one sends a
+/// full copy (FR-006). An earlier one reads a copy too, but stops at the next
+/// `--for` on an instruction the copy left out (#316). It was judged against
+/// [`READERS_JUDGED_AT_SCHEMA`]: a schema step needs it judged again.
+pub const READERS_SINCE: &str = "0.10.0";
+
+/// The database schema [`READERS_SINCE`] was last judged against.
+pub const READERS_JUDGED_AT_SCHEMA: i64 = 15;
+
+/// The kinds a full copy never replaces, so the service keeps each one a
+/// machine sent, however old (FR-002), and so does the outbox. A workspace's
+/// delete is its tombstone, and a machine's share carries no machine that
+/// `orcnotes machine add` named, which a later next step may run on: a copy
+/// that never met the name stops at it. Every other kind is replaced: a
+/// workspace's by the workspace's copy, one naming no workspace by the
+/// machine's share.
+pub const ALWAYS_KEPT: [&str; 2] = ["workspace.delete", "machine.add"];
+
+/// Whether this machine may send full copies and have the changes they
+/// replace dropped (FR-006).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Gate {
+    Open,
+    /// The service hasn't said yet whether it drops replaced changes.
+    Unknown,
+    /// The service doesn't drop replaced changes.
+    OldService,
+    /// These other machines don't read this build's copies, or have never
+    /// said which version they run.
+    Machines(Vec<Behind>),
+}
+
+/// A machine that keeps the old changes on the service.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Behind {
+    pub name: String,
+    /// The version it last reported; `None` when it has never connected.
+    pub version: Option<String>,
+}
+
+/// Judges the gate from what the service last said on `connection`.
+pub fn gate(connection: &Connection) -> Gate {
+    match connection.drops_replaced {
+        None => return Gate::Unknown,
+        Some(false) => return Gate::OldService,
+        Some(true) => {}
+    }
+    let since = Version::parse(READERS_SINCE);
+    let behind: Vec<Behind> = connection
+        .machines
+        .iter()
+        .filter(|machine| machine.id != connection.machine.id)
+        .filter(|machine| machine.version.as_deref().and_then(Version::parse) < since)
+        .map(|machine| Behind {
+            name: machine.name.clone(),
+            version: machine.version.clone(),
+        })
+        .collect();
+    if behind.is_empty() {
+        Gate::Open
+    } else {
+        Gate::Machines(behind)
+    }
+}
+
+/// What this machine knows about its full copies, under [`state_key`].
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct State {
+    /// When the last round was recorded.
+    recorded_at: Option<String>,
+    /// This machine's `machine_seq` at the end of the last round.
+    counter: i64,
+    /// The operation of the latest machine share.
+    share: Option<String>,
+    /// Each workspace's global ID, and the operation of its latest copy.
+    copies: BTreeMap<String, String>,
+    /// When the service last confirmed the drop, unless it has since lost
+    /// something or a newer round was recorded.
+    confirmed_at: Option<String>,
+    /// The service's refusal of the last round, until the next one.
+    refused: Option<Refused>,
+    /// What was emptied and when, until the emptied rows are deleted.
+    emptied: Vec<Emptied>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Refused {
+    code: String,
+    message: String,
+}
+
+/// The operations emptied `at`: those before each `machine_seq`, by the
+/// workspace they name, or `None` for those naming none.
+#[derive(Debug, Serialize, Deserialize)]
+struct Emptied {
+    at: String,
+    before: Vec<(Option<String>, i64)>,
+}
+
+/// The `sync_state` key of what the machine `machine` knows about its full
+/// copies. An identity keeps its own, as it does its `machine_seq`.
+pub fn state_key(machine: &str) -> String {
+    format!("full_copies:{machine}")
+}
+
+fn read_state(conn: &Database, machine: &str) -> Result<State> {
+    let text: Option<String> = conn
+        .query_row(
+            "SELECT value FROM sync_state WHERE key = ?1",
+            [state_key(machine)],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(match text {
+        Some(text) => serde_json::from_str(&text)?,
+        None => State::default(),
+    })
+}
+
+fn write_state(tx: &Database, machine: &str, state: &State) -> Result<()> {
+    tx.execute(
+        "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![state_key(machine), serde_json::to_string(state)?],
+    )?;
+    Ok(())
+}
+
+/// Whether `at` was less than `seconds` ago. A time ahead of the clock, which
+/// was set back since, counts as long ago, so nothing waits for it.
+fn within(at: Option<&str>, seconds: i64) -> bool {
+    at.and_then(crate::clock::seconds_since)
+        .is_some_and(|since| (0..seconds).contains(&since))
+}
+
+/// The first and last `machine_seq` of the operations a full copy was sent
+/// as: the same number for one sent whole.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Range {
+    pub first: i64,
+    pub last: i64,
+}
+
+/// Where the full copy recorded as the operation `op` is, if the outbox
+/// still holds it: a deleted workspace's is erased.
+fn range(conn: &Database, op: &str) -> Result<Option<Range>> {
+    Ok(conn
+        .query_row(
+            "SELECT machine_seq,
+                    CASE kind WHEN 'operation.part'
+                         THEN json_extract(envelope, '$.body.parts') ELSE 1 END
+               FROM sync_outbox
+              WHERE op = ?1
+                AND kind IN ('workspace.snapshot', 'machine.snapshot', 'operation.part')",
+            [op],
+            |row| {
+                let (first, parts): (i64, i64) = (row.get(0)?, row.get(1)?);
+                Ok(Range {
+                    first,
+                    last: first + parts - 1,
+                })
+            },
+        )
+        .optional()?)
+}
+
+/// This machine's own workspaces, by global ID, with each one's row.
+fn own_workspaces(conn: &Database) -> Result<BTreeMap<String, i64>> {
+    let mut stmt = conn.prepare("SELECT gid, id FROM workspaces WHERE received_at IS NULL")?;
+    Ok(stmt
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?)
+}
+
+/// The kinds that change nothing themselves, as a list for SQL's `IN`: a
+/// copy, a part, and an erased operation, with those no copy replaces.
+fn not_changes() -> String {
+    let mut kinds = vec![
+        "workspace.snapshot",
+        "machine.snapshot",
+        "operation.part",
+        "operation.erased",
+    ];
+    kinds.extend(ALWAYS_KEPT);
+    format!("'{}'", kinds.join("', '"))
+}
+
+/// The workspaces whose own changes start a round, whatever the time since
+/// the last one, and those that join one, each by global ID.
+struct Counted {
+    start: BTreeSet<String>,
+    join: BTreeSet<String>,
+    /// Where each workspace's last full copy ends.
+    copied: BTreeMap<String, i64>,
+}
+
+fn count(conn: &Database, machine: &str, state: &State) -> Result<Counted> {
+    let mut copied = BTreeMap::new();
+    for (gid, op) in &state.copies {
+        if let Some(range) = range(conn, op)? {
+            copied.insert(gid.clone(), range.last);
+        }
+    }
+    let mut counted = Counted {
+        start: BTreeSet::new(),
+        join: BTreeSet::new(),
+        copied,
+    };
+    // Most looks end here. A workspace the last round left out had fewer than
+    // `JOINS_A_ROUND` changes then, so it can't have enough to start one yet.
+    let counter: i64 = conn
+        .query_row(
+            "SELECT CAST(value AS INTEGER) FROM sync_state WHERE key = ?1",
+            [format!("machine_seq:{machine}")],
+            |row| row.get(0),
+        )
+        .optional()?
+        .unwrap_or(0);
+    if counter - state.counter < (STARTS_A_ROUND - JOINS_A_ROUND) as i64 && state.refused.is_none()
+    {
+        return Ok(counted);
+    }
+    let mut changes: BTreeMap<String, u64> = BTreeMap::new();
+    let mut stmt = conn.prepare(&format!(
+        "SELECT workspace, machine_seq FROM sync_outbox
+          WHERE machine = ?1 AND workspace IS NOT NULL AND kind NOT IN ({})",
+        not_changes()
+    ))?;
+    let mut rows = stmt.query([machine])?;
+    while let Some(row) = rows.next()? {
+        let gid = row.get_ref(0)?.as_str().unwrap_or_default();
+        if row.get::<_, i64>(1)? <= counted.copied.get(gid).copied().unwrap_or(0) {
+            continue;
+        }
+        match changes.get_mut(gid) {
+            Some(count) => *count += 1,
+            None => {
+                changes.insert(gid.to_owned(), 1);
+            }
+        }
+    }
+    let own = own_workspaces(conn)?;
+    for (gid, count) in changes {
+        if !own.contains_key(&gid) {
+            continue;
+        }
+        if count >= STARTS_A_ROUND {
+            counted.start.insert(gid.clone());
+        }
+        if count >= JOINS_A_ROUND {
+            counted.join.insert(gid);
+        }
+    }
+    Ok(counted)
+}
+
+/// The workspaces a round would copy now, by global ID; none when no round
+/// is due.
+fn due(conn: &Database, machine: &str) -> Result<BTreeSet<String>> {
+    let state = read_state(conn, machine)?;
+    if within(state.recorded_at.as_deref(), ROUND_EVERY) {
+        return Ok(BTreeSet::new());
+    }
+    let counted = count(conn, machine, &state)?;
+    if counted.start.is_empty() && state.refused.is_none() {
+        return Ok(BTreeSet::new());
+    }
+    let own = own_workspaces(conn)?;
+    let mut copying = counted.join.clone();
+    // A refused round is tried again with new copies of all it named.
+    if state.refused.is_some() {
+        copying.extend(
+            state
+                .copies
+                .keys()
+                .filter(|gid| own.contains_key(*gid))
+                .cloned(),
+        );
+    }
+    let since = since_copied(conn, machine, &counted.copied)?;
+    copying.extend(since.changed_global);
+    // A machine that hasn't read that far makes a workspace from the one it
+    // was made from, so that one's copy needs the copy of the other.
+    loop {
+        let made: Vec<String> = since
+            .made_from
+            .iter()
+            .filter(|(from, made)| copying.contains(from) && !copying.contains(made))
+            .map(|(_, made)| made.clone())
+            .collect();
+        if made.is_empty() {
+            break;
+        }
+        copying.extend(made);
+    }
+    copying.retain(|gid| own.contains_key(gid));
+    Ok(copying)
+}
+
+/// What this machine's changes since each workspace's last full copy say
+/// about which workspaces go together.
+#[derive(Default)]
+struct Since {
+    /// The workspaces whose sessions changed something outside them, such as
+    /// a global instruction. The share replaces that change, which may have
+    /// changed the session's workspace too (ADR 0017).
+    changed_global: BTreeSet<String>,
+    /// Each workspace made with `init --from`, after the one it's from.
+    made_from: Vec<(String, String)>,
+}
+
+fn since_copied(conn: &Database, machine: &str, copied: &BTreeMap<String, i64>) -> Result<Since> {
+    let mut since = Since::default();
+    let mut stmt = conn.prepare(&format!(
+        "SELECT op, workspace, machine_seq, kind,
+                CASE WHEN kind IN ('friction.settle', 'operation.part') THEN NULL
+                     ELSE json_extract(envelope, '$.body.session.gid') END,
+                CASE kind WHEN 'workspace.create'
+                     THEN json_extract(envelope, '$.body.source.copy_from.gid') END
+           FROM sync_outbox
+          WHERE machine = ?1
+            AND ((workspace IS NULL AND kind NOT IN ({}))
+                 OR kind IN ('friction.settle', 'workspace.create')
+                 OR (kind = 'operation.part' AND json_extract(envelope, '$.body.part') = 1
+                     AND json_extract(envelope, '$.body.workspace_name') IS NULL))",
+        not_changes()
+    ))?;
+    let mut rows = stmt.query([machine])?;
+    while let Some(row) = rows.next()? {
+        let op: String = row.get(0)?;
+        let workspace: Option<String> = row.get(1)?;
+        let at: i64 = row.get(2)?;
+        let mut kind: String = row.get(3)?;
+        let mut session: Option<String> = row.get(4)?;
+        let mut from: Option<String> = row.get(5)?;
+        if kind == "operation.part" {
+            let whole: Value = serde_json::from_str(&outbox::whole_text(conn, &op)?)?;
+            let text = |value: &Value| value.as_str().map(str::to_owned);
+            kind = text(&whole["kind"]).unwrap_or_default();
+            session = text(&whole["body"]["session"]["gid"]);
+            from = text(&whole["body"]["source"]["copy_from"]["gid"]);
+        }
+        let new = |gid: &str| at > copied.get(gid).copied().unwrap_or(0);
+        match workspace {
+            Some(gid) if !new(&gid) => {}
+            Some(gid) if kind == "friction.settle" => {
+                since.changed_global.insert(gid);
+            }
+            Some(gid) if kind == "workspace.create" => {
+                since.made_from.extend(from.map(|from| (from, gid)));
+            }
+            Some(_) => {}
+            None => {
+                let gid = session
+                    .map(|session| workspace_of(conn, &session))
+                    .transpose()?;
+                since
+                    .changed_global
+                    .extend(gid.flatten().filter(|gid| new(gid)));
+            }
+        }
+    }
+    Ok(since)
+}
+
+/// The global ID of the workspace the session `session` is in.
+fn workspace_of(conn: &Database, session: &str) -> Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT w.gid FROM sessions s JOIN workspaces w ON w.id = s.workspace_id
+              WHERE s.gid = ?1",
+            [session],
+            |row| row.get(0),
+        )
+        .optional()?)
+}
+
+/// Records a round when one is due and the gate is open, in one transaction,
+/// and returns how many workspaces it copied, or `None` when it recorded
+/// nothing. The operations wait to be sent, as any other.
+pub fn record_due(store: &mut Store, connection: &Connection) -> Result<Option<usize>> {
+    if gate(connection) != Gate::Open {
+        return Ok(None);
+    }
+    let machine = &connection.machine.id;
+    if store.read(|conn| due(conn, machine))?.is_empty() {
+        return Ok(None);
+    }
+    let writer = settings::writer_of(connection);
+    let before = store.writer().cloned();
+    store.set_writer(Some(writer.clone()));
+    // Another process may have recorded it since, so it's judged again under
+    // the write lock.
+    let recorded = store.write(|tx| {
+        let copying = due(tx, machine)?;
+        if copying.is_empty() {
+            return Ok(None);
+        }
+        record(tx, &writer, &copying)?;
+        Ok(Some(copying.len()))
+    });
+    store.set_writer(before);
+    recorded
+}
+
+/// Records the machine share, then a full copy of each workspace in
+/// `copying`, then where each is and what it's linked to, which a copy
+/// doesn't carry.
+fn record(tx: &Database, writer: &scope::Writer, copying: &BTreeSet<String>) -> Result<()> {
+    let machine = &writer.this.gid;
+    let own = own_workspaces(tx)?;
+    let mut state = read_state(tx, machine)?;
+    // Each is split as soon as it's recorded, so the ones after it are never
+    // renumbered.
+    let share = scope::new_gid();
+    let operation = Operation::MachineSnapshot(body(writer, snapshot::take_machine(tx)?));
+    outbox::record_with_op(tx, None, operation, share.clone())?;
+    outbox::split_oversized(tx, machine)?;
+    state.share = Some(share);
+    for gid in copying {
+        let Some(id) = own.get(gid) else { continue };
+        let op = scope::new_gid();
+        let mut operation = Operation::WorkspaceSnapshot(body(writer, snapshot::take(tx, *id)?));
+        operation.set_body_version();
+        outbox::record_with_op(tx, Some(gid.clone()), operation, op.clone())?;
+        outbox::split_oversized(tx, machine)?;
+        tx.execute(
+            "DELETE FROM sync_state WHERE key IN (?1, ?2)",
+            [locate::located_key(gid), group::sent_key(gid)],
+        )?;
+        state.copies.insert(gid.clone(), op);
+    }
+    locate::record_unlocated(tx)?;
+    group::record_unsent(tx)?;
+    state.counter = tx.query_row(
+        "SELECT MAX(machine_seq) FROM sync_outbox WHERE machine = ?1",
+        [machine],
+        |row| row.get(0),
+    )?;
+    state.copies.retain(|gid, _| own.contains_key(gid));
+    state.recorded_at = Some(crate::clock::now());
+    state.confirmed_at = None;
+    state.refused = None;
+    write_state(tx, machine, &state)
+}
+
+fn body<T>(writer: &scope::Writer, args: T) -> Body<T> {
+    Body {
+        v: crate::sync::operation::BODY_VERSION,
+        session: None,
+        carry_out: Vec::new(),
+        args,
+        new: Default::default(),
+        writer: WriterInfo {
+            name: writer.this.name.clone(),
+            slot: writer.this.slot,
+            known: writer
+                .known
+                .iter()
+                .map(|machine| MachineInfo {
+                    id: machine.gid.clone(),
+                    name: machine.name.clone(),
+                    slot: machine.slot,
+                })
+                .collect(),
+        },
+        expect: Default::default(),
+        effects: Default::default(),
+        scrubbed: None,
+    }
+}
+
+/// What this machine asks the service to drop: its own changes before each
+/// of these copies, and, for the share, those that name no workspace. As JSON
+/// it's the body of `POST /v1/replaced` (ADR 0016).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Ask {
+    pub copies: Vec<CopyOf>,
+    pub machine: Range,
+    /// The share's operation, which tells this round from a later one.
+    #[serde(skip)]
+    share: String,
+}
+
+/// Where the latest full copy of one workspace is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CopyOf {
+    pub workspace: String,
+    #[serde(flatten)]
+    pub range: Range,
+}
+
+impl Ask {
+    /// The last of the operations it names.
+    fn last(&self) -> i64 {
+        self.copies
+            .iter()
+            .map(|copy| copy.range.last)
+            .fold(self.machine.last, i64::max)
+    }
+
+    /// What it replaces: the operations with each label before each place.
+    fn replaces(&self) -> Vec<(Option<String>, i64)> {
+        self.copies
+            .iter()
+            .map(|copy| (Some(copy.workspace.clone()), copy.range.first))
+            .chain([(None, self.machine.first)])
+            .collect()
+    }
+}
+
+/// The ask that is due now: the last round is sent whole, the service hasn't
+/// confirmed it for a day, and the gate is open. It names the latest copy of
+/// every workspace still here, since a workspace's sessions may have changed
+/// what the share replaces before an earlier round (ADR 0017).
+pub fn next_ask(conn: &Database, connection: &Connection) -> Result<Option<Ask>> {
+    if gate(connection) != Gate::Open {
+        return Ok(None);
+    }
+    let machine = &connection.machine.id;
+    let state = read_state(conn, machine)?;
+    let Some(share) = state.share else {
+        return Ok(None);
+    };
+    if state.refused.is_some() || within(state.confirmed_at.as_deref(), ROUND_EVERY) {
+        return Ok(None);
+    }
+    let Some(shared) = range(conn, &share)? else {
+        return Ok(None);
+    };
+    let own = own_workspaces(conn)?;
+    let mut copies = Vec::new();
+    for (gid, op) in &state.copies {
+        if own.contains_key(gid)
+            && let Some(range) = range(conn, op)?
+        {
+            copies.push(CopyOf {
+                workspace: gid.clone(),
+                range,
+            });
+        }
+    }
+    let ask = Ask {
+        copies,
+        machine: shared,
+        share,
+    };
+    Ok(sent_up_to(conn, machine, ask.last())?.then_some(ask))
+}
+
+/// Whether the service took every operation of the machine `machine` up to
+/// its `machine_seq` `last`.
+fn sent_up_to(conn: &Database, machine: &str, last: i64) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT NOT EXISTS (SELECT 1 FROM sync_outbox
+                             WHERE machine = ?1 AND machine_seq <= ?2 AND sent_at IS NULL)",
+        params![machine, last],
+        |row| row.get(0),
+    )?)
+}
+
+/// Records that the service dropped what `ask` names, and empties the same
+/// operations in this machine's outbox in the same transaction, overwriting
+/// their text (FR-007). SQLite may still hold a few of them in the unused part
+/// of a page it had moved a row out of, until the page is reused. Each keeps
+/// its IDs and numbers for 30 days, so a service restored from a backup can be
+/// sent it again. Returns how many it emptied. When the service has lost something since, or a newer round was
+/// recorded, it changes nothing: the next ask settles it.
+pub fn confirm(store: &mut Store, connection: &Connection, ask: &Ask) -> Result<usize> {
+    let machine = &connection.machine.id;
+    let replaces = ask.replaces();
+    let any = store.read(|conn| {
+        for (workspace, before) in &replaces {
+            if !to_empty(conn, machine, workspace.as_deref(), *before)?.is_empty() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    })?;
+    let settle = |tx: &Database| {
+        let mut state = read_state(tx, machine)?;
+        if state.share.as_deref() != Some(ask.share.as_str())
+            || !sent_up_to(tx, machine, ask.last())?
+        {
+            return Ok(0);
+        }
+        let mut emptied = 0;
+        for (workspace, before) in &replaces {
+            for id in to_empty(tx, machine, workspace.as_deref(), *before)? {
+                empty(tx, id)?;
+                emptied += 1;
+            }
+        }
+        let now = crate::clock::now();
+        if emptied > 0 {
+            state.emptied.push(Emptied {
+                at: now.clone(),
+                before: replaces.clone(),
+            });
+        }
+        delete_emptied(tx, machine, &mut state)?;
+        state.confirmed_at = Some(now);
+        write_state(tx, machine, &state)?;
+        Ok(emptied)
+    };
+    if any {
+        receive::drop_securely(store, settle)
+    } else {
+        store.write_unscoped(settle)
+    }
+}
+
+/// The rows of the machine `machine`'s sent operations before its
+/// `machine_seq` `before` that name `workspace`, or none, and still hold
+/// something a copy replaces.
+fn to_empty(
+    conn: &Database,
+    machine: &str,
+    workspace: Option<&str>,
+    before: i64,
+) -> Result<Vec<i64>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT id FROM sync_outbox
+          WHERE machine = ?1 AND machine_seq < ?2 AND workspace IS ?3 AND sent_at IS NOT NULL
+            AND kind NOT IN ('operation.erased', '{}')",
+        ALWAYS_KEPT.join("', '")
+    ))?;
+    Ok(stmt
+        .query_map(params![machine, before, workspace], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?)
+}
+
+/// Turns the outbox row `id` into an erased operation with the same IDs and
+/// numbers.
+fn empty(tx: &Database, id: i64) -> Result<()> {
+    let text: String = tx
+        .prepare_cached("SELECT envelope FROM sync_outbox WHERE id = ?1")?
+        .query_row([id], |row| row.get(0))?;
+    let erased = crate::sync::delete::erased(&serde_json::from_str(&text)?);
+    tx.prepare_cached(
+        "UPDATE sync_outbox SET kind = 'operation.erased', envelope = ?2 WHERE id = ?1",
+    )?
+    .execute(params![id, erased.to_string()])?;
+    Ok(())
+}
+
+/// Deletes the rows emptied 30 days ago or longer.
+fn delete_emptied(tx: &Database, machine: &str, state: &mut State) -> Result<()> {
+    let (kept, old): (Vec<_>, Vec<_>) = std::mem::take(&mut state.emptied)
+        .into_iter()
+        .partition(|emptied| within(Some(&emptied.at), EMPTIED_KEPT));
+    state.emptied = kept;
+    for (workspace, before) in old.iter().flat_map(|emptied| &emptied.before) {
+        tx.execute(
+            "DELETE FROM sync_outbox
+              WHERE machine = ?1 AND machine_seq < ?2 AND workspace IS ?3
+                AND sent_at IS NOT NULL AND kind = 'operation.erased'",
+            params![machine, before, workspace],
+        )?;
+    }
+    Ok(())
+}
+
+/// Records that the service refused `ask`, saying `code` and `message`:
+/// nothing is emptied, and a day after the round a new one is due.
+pub fn refuse(
+    store: &mut Store,
+    connection: &Connection,
+    ask: &Ask,
+    code: &str,
+    message: &str,
+) -> Result<()> {
+    let machine = &connection.machine.id;
+    store.write_unscoped(|tx| {
+        let mut state = read_state(tx, machine)?;
+        if state.share.as_deref() == Some(ask.share.as_str()) {
+            state.refused = Some(Refused {
+                code: code.to_owned(),
+                message: message.to_owned(),
+            });
+            write_state(tx, machine, &state)?;
+        }
+        Ok(())
+    })
+}
+
+/// Forgets, in `tx`, that the service confirmed the machine `machine`'s last
+/// round: it lost something since, as when it was restored from a backup, so
+/// it may hold the replaced changes again.
+pub(crate) fn unconfirm(tx: &Database, machine: &str) -> Result<()> {
+    let mut state = read_state(tx, machine)?;
+    if state.confirmed_at.take().is_some() {
+        write_state(tx, machine, &state)?;
+    }
+    Ok(())
+}
+
+/// Why old changes stay on the service, though a full copy could replace
+/// them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "reason", rename_all = "snake_case")]
+pub enum HeldBack {
+    /// These machines don't read the copies yet.
+    Machines { machines: Vec<Behind> },
+    /// The service doesn't drop replaced changes.
+    Service,
+    /// The service refused, and a new round is due at `again_at`.
+    Refused {
+        code: String,
+        message: String,
+        again_at: String,
+    },
+}
+
+/// What keeps old changes on the service now, if anything does: a round is
+/// due or not yet confirmed, and the gate is closed, or the service refused.
+pub fn held_back(conn: &Database, connection: &Connection) -> Result<Option<HeldBack>> {
+    let machine = &connection.machine.id;
+    let state = read_state(conn, machine)?;
+    let reason = match (gate(connection), &state.refused, &state.recorded_at) {
+        (Gate::Machines(machines), ..) => HeldBack::Machines { machines },
+        (Gate::OldService, ..) => HeldBack::Service,
+        (Gate::Open, Some(refused), Some(recorded_at)) => {
+            return Ok(Some(HeldBack::Refused {
+                code: refused.code.clone(),
+                message: refused.message.clone(),
+                again_at: crate::clock::later(recorded_at, ROUND_EVERY)
+                    .unwrap_or_else(|| recorded_at.clone()),
+            }));
+        }
+        (Gate::Open | Gate::Unknown, ..) => return Ok(None),
+    };
+    let waiting = state.share.is_some() && state.confirmed_at.is_none();
+    if waiting || !count(conn, machine, &state)?.start.is_empty() {
+        Ok(Some(reason))
+    } else {
+        Ok(None)
+    }
+}
+
+impl HeldBack {
+    /// What stays, and why.
+    pub fn why(&self) -> String {
+        match self {
+            HeldBack::Machines { machines } => {
+                let (new, old) = by_connected(machines);
+                let mut until = Vec::new();
+                if !old.is_empty() {
+                    let verb = if old.len() == 1 { "updates" } else { "update" };
+                    until.push(format!("{} {verb} Orc Notes", listed(&old)));
+                }
+                if !new.is_empty() {
+                    let verb = if new.len() == 1 {
+                        "connects"
+                    } else {
+                        "connect"
+                    };
+                    until.push(format!(
+                        "{} {verb} with Orc Notes {READERS_SINCE} or later",
+                        listed(&new)
+                    ));
+                }
+                format!(
+                    "Old changes stay on the service until {}.",
+                    until.join(", and ")
+                )
+            }
+            HeldBack::Service => {
+                "Old changes stay on the service until the service is upgraded.".to_owned()
+            }
+            HeldBack::Refused { code, message, .. } => format!(
+                "The sync service refused to drop old changes ({code}: {}).",
+                message.trim_end_matches('.')
+            ),
+        }
+    }
+
+    /// What to do about it, if a person can do anything; `again` is when a
+    /// refused drop is tried again, as the reader reads times.
+    pub fn way_out(&self, again: impl FnOnce(&str) -> String) -> Option<String> {
+        match self {
+            HeldBack::Machines { machines } => {
+                let (new, old) = by_connected(machines);
+                let act = match (old.len(), new.len()) {
+                    (1, 0) => format!("Update it to {READERS_SINCE} or later"),
+                    (_, 0) => format!("Update each to {READERS_SINCE} or later"),
+                    (0, 1) => "Connect it".to_owned(),
+                    (0, _) => "Connect each".to_owned(),
+                    _ => format!(
+                        "Update {} to {READERS_SINCE} or later and connect {}",
+                        listed(&old),
+                        listed(&new)
+                    ),
+                };
+                Some(if machines.len() == 1 {
+                    format!("{act}, or, if it's gone, remove it from the service in its web UI.")
+                } else {
+                    format!("{act}, or remove any that's gone from the service in its web UI.")
+                })
+            }
+            HeldBack::Service => None,
+            HeldBack::Refused { again_at, .. } => Some(format!(
+                "Nothing is lost; this machine tries again with a new copy after {}.",
+                again(again_at)
+            )),
+        }
+    }
+}
+
+/// The names of the machines that have never connected, and of the others.
+fn by_connected(machines: &[Behind]) -> (Vec<&str>, Vec<&str>) {
+    let names = |connected: bool| {
+        machines
+            .iter()
+            .filter(|machine| machine.version.is_some() == connected)
+            .map(|machine| machine.name.as_str())
+            .collect()
+    };
+    (names(false), names(true))
+}
+
+/// `names` as a sentence lists them.
+fn listed(names: &[&str]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => (*one).to_owned(),
+        [one, two] => format!("{one} and {two}"),
+        [first @ .., last] => format!("{}, and {last}", first.join(", ")),
+    }
+}

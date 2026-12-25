@@ -236,6 +236,7 @@ fn connected_in(dir: &std::path::Path, url: &str) -> Files {
                 arrived_at: None,
                 removed_at: None,
                 machines_seq: None,
+                drops_replaced: None,
             }),
             last_disconnect: None,
         })
