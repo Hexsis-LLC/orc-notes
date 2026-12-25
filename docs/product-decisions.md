@@ -1253,7 +1253,7 @@ Accepted on 2026-12-25. Asked whether the sync service may forget old changes th
 
 This changes decision 13, "The service keeps every operation for now", in [Build sync to the approved plan](#build-sync-to-the-approved-plan).
 
-Decided, not built yet: today the service keeps every operation except a deleted workspace's.
+Built in part on 2026-12-25: the service drops replaced changes when a machine asks ([ADR 0017](adr/0017-sync-service-stores-and-relays.md)). No machine asks yet, so today it still keeps every operation except a deleted workspace's.
 
 ## Drop old log lines and settled checkpoints after 30 days
 

@@ -4,6 +4,11 @@
 //! scripts/release/build-linux-in-container.sh, which builds the Linux release
 //! on GitHub's runner. A stand-in `docker` records its arguments, one per
 //! line.
+//!
+//! Not on Windows, where Git Bash finds the stand-in only through how it
+//! happens to read a `PATH` joined with `:`. Were it missed, the real one
+//! would download an image and start a container.
+#![cfg(not(windows))]
 
 mod support;
 

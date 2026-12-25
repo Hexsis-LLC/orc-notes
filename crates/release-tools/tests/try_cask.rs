@@ -222,6 +222,10 @@ mod given_an_uninstall_that_removes_another_formula {
     }
 }
 
+// Not on Windows: Git Bash's `kill` counts processes its own way, so the ID
+// Windows gives for the script could be that of another program the person runs
+// in Git Bash.
+#[cfg(not(windows))]
 mod given_ctrl_c_during_the_install {
     use super::*;
 
