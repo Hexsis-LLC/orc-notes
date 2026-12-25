@@ -1,8 +1,9 @@
 //! Reading the operations machines send (sync-service FR-016, ADR 0017):
 //! the service parses each envelope with the core's types, refusing what it
-//! can't store as written, and never applies a body. It reads one thing
-//! from a body: a workspace's name, from the kinds that set it, for the web
-//! UI.
+//! can't store as written, and never applies a body. It reads a workspace's
+//! name from the bodies of the kinds that set it, for the web UI, and, when a
+//! machine asks it to drop what a full copy replaces, how a copy sent in
+//! parts is numbered and of what kind it is ([`Joining`]).
 
 use axum::http::StatusCode;
 use orcnotes_core::sync::operation::{ENVELOPE_VERSION, Envelope, Operation};
@@ -44,6 +45,12 @@ pub struct Incoming {
 /// machine's share.
 pub const ALWAYS_KEPT: [&str; 2] = ["workspace.delete", "machine.add"];
 
+/// The kinds that name a workspace and may change something its copy leaves
+/// out, which only the machine's share carries: settling friction may add a
+/// global, harness, or machine instruction. So a workspace's copy replaces
+/// one only together with a machine share sent after it.
+pub const NEEDS_SHARE: [&str; 1] = ["friction.settle"];
+
 /// What a machine asks the service to drop: its earlier operations of each
 /// workspace a full copy it sent replaces, and, when it names a machine
 /// share, those naming no workspace (prune-old-work FR-001).
@@ -70,6 +77,58 @@ pub struct WorkspaceCopy {
 pub struct CopyRange {
     pub first: i64,
     pub last: i64,
+}
+
+/// The operation that parts make up, read one part after another in their
+/// machine's order. It takes how each part is numbered, and the kind of the
+/// whole, and nothing of the work inside.
+#[derive(Debug, Default)]
+pub struct Joining {
+    of: String,
+    parts: i64,
+    held: i64,
+    text: String,
+}
+
+impl Joining {
+    /// Takes the next part, by its envelope's JSON: `false` when it isn't
+    /// the part that comes next of the same operation.
+    pub fn take(&mut self, envelope: &str) -> bool {
+        #[derive(serde::Deserialize)]
+        struct Part {
+            body: Numbered,
+        }
+        #[derive(serde::Deserialize)]
+        struct Numbered {
+            of: String,
+            part: i64,
+            parts: i64,
+            text: String,
+        }
+        let Ok(Part { body }) = serde_json::from_str(envelope) else {
+            return false;
+        };
+        if self.held == 0 {
+            self.of = body.of;
+            self.parts = body.parts;
+        } else if self.of != body.of || self.parts != body.parts {
+            return false;
+        }
+        self.held += 1;
+        self.text.push_str(&body.text);
+        self.held == body.part
+    }
+
+    /// The kind of the operation the parts taken make up, once they are all
+    /// of it.
+    pub fn kind(&self) -> Option<String> {
+        #[derive(serde::Deserialize)]
+        struct Whole {
+            kind: String,
+        }
+        let whole: Whole = serde_json::from_str(&self.text).ok()?;
+        (self.held == self.parts).then_some(whole.kind)
+    }
 }
 
 /// Why the service refused an operation, a send, a cursor, or an ask to

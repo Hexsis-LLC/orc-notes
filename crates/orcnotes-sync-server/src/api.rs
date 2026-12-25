@@ -741,13 +741,16 @@ pub async fn replaced(
         Ok(machine) => machine,
         Err(response) => return response,
     };
-    let Ok(asked) = serde_json::from_slice(&body) else {
+    let asked = serde_json::from_slice(&body)
+        .ok()
+        .filter(|asked: &crate::ops::Replaced| !asked.copies.is_empty() || asked.machine.is_some());
+    let Some(asked) = asked else {
         return tagged(
             &machine,
             error(
                 StatusCode::BAD_REQUEST,
                 "INVALID_REQUEST",
-                "Send the copies as a JSON object {\"copies\": [{\"workspace\": ID, \"first\": N, \"last\": N}], \"machine\": {\"first\": N, \"last\": N}}, each range in this machine's machine_seq.",
+                "Send the copies as a JSON object {\"copies\": [{\"workspace\": ID, \"first\": N, \"last\": N}], \"machine\": {\"first\": N, \"last\": N}}, naming at least one copy or the machine share, each range in this machine's machine_seq.",
             ),
         );
     };
@@ -761,7 +764,7 @@ pub async fn replaced(
     };
     if let Some(failure) = dropped.left_readable {
         state.log(&format!(
-            "couldn't write the database afresh after a drop, so dropped text may still be readable in its files until the next drop: {failure}"
+            "couldn't write the database afresh after a drop, so dropped text may still be readable in its files until this machine asks again or the service restarts: {failure}"
         ));
     }
     match service_view(&state) {

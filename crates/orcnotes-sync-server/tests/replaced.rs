@@ -7,13 +7,16 @@
 mod support;
 
 use orcnotes_core::sync::operation::{
-    MachineSnapshot, Operation, OperationPart, WorkspaceDelete, WorkspaceSnapshot,
+    FrictionSettle, InitSource, MachineSnapshot, Operation, OperationPart, Ref, WorkspaceCreate,
+    WorkspaceDelete, WorkspaceSnapshot,
 };
 use serde_json::{Value, json};
 use support::{Reply, TestService, body, envelope, machine_add};
 
 const NOTES: &str = "gid-ws-notes";
 const OTHER: &str = "gid-ws-other";
+const COPIED: &str = "gid-ws-copied";
+const COPIED_AGAIN: &str = "gid-ws-copied-again";
 
 mod given_a_machine_that_shared_a_workspace_in_full_after_its_changes {
     use super::*;
@@ -125,6 +128,183 @@ mod given_a_machine_that_shared_a_workspace_in_full_after_its_changes {
     }
 }
 
+#[tokio::test]
+async fn given_a_machine_share_sent_in_parts_when_the_machine_names_it_then_earlier_operations_go()
+{
+    let seeded = seeded_with(|machine| in_parts(&machine_share(machine, 8), 2)).await;
+    ask(&seeded, &json!({"machine": {"first": 8, "last": 9}})).await;
+    assert!(!held(&seeded).await.contains(&seeded.op_of_a(2)));
+}
+
+/// The database fails as the second copy's changes go.
+#[tokio::test]
+async fn given_two_copies_when_the_second_ones_drop_fails_then_nothing_is_dropped() {
+    let seeded = seeded_with(|machine| vec![whole_copy(machine, 8, OTHER)]).await;
+    let before = held(&seeded).await;
+    store(&seeded)
+        .execute_for_tests(&format!(
+            "CREATE TRIGGER fails BEFORE DELETE ON operations WHEN OLD.workspace = '{OTHER}'
+             BEGIN SELECT RAISE(ABORT, 'the disk is full'); END"
+        ))
+        .unwrap();
+    let mut asked = notes_copy(5, 6);
+    let second = json!({"workspace": OTHER, "first": 8, "last": 8});
+    asked["copies"].as_array_mut().unwrap().push(second);
+
+    ask(&seeded, &asked).await;
+
+    assert_eq!(held(&seeded).await, before);
+}
+
+/// Its numbers have gaps once changes are dropped.
+#[tokio::test]
+async fn given_dropped_changes_when_the_overview_is_read_then_a_machine_is_behind_by_what_is_left()
+{
+    let seeded = seeded().await;
+    ask_for_notes(&seeded).await;
+    let left = places(&seeded).await.len();
+    let session = seeded.service.sign_in().await;
+
+    let page = seeded.service.get("/", Some(&session.cookie)).await.body;
+
+    assert!(page.contains(&format!("{left} behind")), "{page}");
+}
+
+/// Settling friction may add an instruction for the whole machine, which
+/// the workspace's copy leaves out and only a machine share carries.
+mod given_a_copy_that_replaces_a_friction_settlement {
+    use super::*;
+
+    fn sent(machine: &str) -> Vec<Value> {
+        vec![
+            settlement(machine, 8),
+            whole_copy(machine, 9, NOTES),
+            machine_share(machine, 10),
+        ]
+    }
+
+    async fn act(share: Value) -> (Seeded, Reply) {
+        let seeded = seeded_with(sent).await;
+        let mut asked = notes_copy(9, 9);
+        asked["machine"] = share;
+        let reply = ask(&seeded, &asked).await;
+        (seeded, reply)
+    }
+
+    #[tokio::test]
+    async fn when_the_ask_names_no_machine_share_then_it_is_refused() {
+        let (_, reply) = act(Value::Null).await;
+        assert_eq!(
+            (reply.status, reply.code()),
+            (409, "REPLACED_NEEDS_SHARE".to_owned())
+        );
+    }
+
+    #[tokio::test]
+    async fn when_the_ask_names_an_older_machine_share_then_it_is_refused() {
+        let (_, reply) = act(json!({"first": 7, "last": 7})).await;
+        assert_eq!(
+            (reply.status, reply.code()),
+            (409, "REPLACED_NEEDS_SHARE".to_owned())
+        );
+    }
+
+    #[tokio::test]
+    async fn when_the_ask_is_refused_then_nothing_is_dropped() {
+        let (seeded, _) = act(json!({"first": 7, "last": 7})).await;
+        let held = held(&seeded).await;
+        assert!((1..=10).all(|n| held.contains(&seeded.op_of_a(n))));
+    }
+
+    #[tokio::test]
+    async fn when_the_ask_names_a_newer_machine_share_then_the_settlement_goes() {
+        let (seeded, _) = act(json!({"first": 10, "last": 10})).await;
+        assert!(!held(&seeded).await.contains(&seeded.op_of_a(8)));
+    }
+
+    #[tokio::test]
+    async fn when_the_settlement_was_sent_in_parts_and_the_ask_names_no_share_then_it_is_refused() {
+        let seeded = seeded_with(|machine| {
+            let mut sent = in_parts(&settlement(machine, 8), 2);
+            sent.push(whole_copy(machine, 10, NOTES));
+            sent
+        })
+        .await;
+        let reply = ask(&seeded, &notes_copy(10, 10)).await;
+        assert_eq!(reply.code(), "REPLACED_NEEDS_SHARE");
+    }
+
+    #[tokio::test]
+    async fn when_only_an_older_copy_in_parts_goes_too_then_no_share_is_needed() {
+        let seeded = seeded_with(|machine| vec![whole_copy(machine, 8, NOTES)]).await;
+        let reply = ask(&seeded, &notes_copy(8, 8)).await;
+        assert_eq!(reply.status, 200, "{}", reply.body);
+    }
+}
+
+/// `orcnotes init --from notes` made `copied`, and one from `copied` made
+/// another: another machine replays each from the workspace it was made from,
+/// as it was then.
+mod given_workspaces_made_from_the_one_a_copy_replaces {
+    use super::*;
+
+    fn sent(machine: &str) -> Vec<Value> {
+        vec![
+            made_from(machine, 8, COPIED, NOTES),
+            made_from(machine, 9, COPIED_AGAIN, COPIED),
+            whole_copy(machine, 10, NOTES),
+            whole_copy(machine, 11, COPIED),
+            whole_copy(machine, 12, COPIED_AGAIN),
+        ]
+    }
+
+    async fn act(copies: &[(&str, i64)]) -> (Seeded, Reply) {
+        let seeded = seeded_with(sent).await;
+        let copies: Vec<Value> = copies
+            .iter()
+            .map(|(gid, at)| json!({"workspace": gid, "first": at, "last": at}))
+            .collect();
+        let reply = ask(&seeded, &json!({ "copies": copies })).await;
+        (seeded, reply)
+    }
+
+    #[tokio::test]
+    async fn when_the_ask_leaves_out_the_one_made_from_it_then_it_is_refused() {
+        let (_, reply) = act(&[(NOTES, 10)]).await;
+        assert_eq!(
+            (reply.status, reply.code()),
+            (409, "REPLACED_NEEDS_COPY".to_owned())
+        );
+    }
+
+    #[tokio::test]
+    async fn when_the_ask_leaves_out_the_one_made_from_that_then_it_is_refused() {
+        let (_, reply) = act(&[(NOTES, 10), (COPIED, 11)]).await;
+        assert_eq!(reply.json()["error"]["details"]["workspace"], COPIED_AGAIN);
+    }
+
+    #[tokio::test]
+    async fn when_the_ask_is_refused_then_nothing_is_dropped() {
+        let (seeded, _) = act(&[(NOTES, 10), (COPIED, 11)]).await;
+        let held = held(&seeded).await;
+        assert!((1..=12).all(|n| held.contains(&seeded.op_of_a(n))));
+    }
+
+    #[tokio::test]
+    async fn when_the_ask_names_them_all_then_what_made_them_goes() {
+        let (seeded, _) = act(&[(NOTES, 10), (COPIED, 11), (COPIED_AGAIN, 12)]).await;
+        let held = held(&seeded).await;
+        assert!([8, 9].iter().all(|n| !held.contains(&seeded.op_of_a(*n))));
+    }
+
+    #[tokio::test]
+    async fn when_one_was_made_only_after_the_copy_then_the_ask_may_leave_it_out() {
+        let seeded = seeded_with(|machine| vec![made_from(machine, 8, COPIED, NOTES)]).await;
+        let reply = ask_for_notes(&seeded).await;
+        assert_eq!(reply.status, 200, "{}", reply.body);
+    }
+}
+
 /// Every ask that doesn't match what the service holds is refused and drops
 /// nothing.
 mod given_an_ask_that_doesnt_match_what_the_service_holds {
@@ -139,6 +319,15 @@ mod given_an_ask_that_doesnt_match_what_the_service_holds {
             .service
             .machine_post("/v1/replaced", machine(&seeded), &asked)
             .await;
+        assert_eq!(held(&seeded).await, before, "it dropped something");
+        reply
+    }
+
+    /// A's ask once it has also sent `more`, from its 8th operation on.
+    async fn act_after(more: impl Fn(&str) -> Vec<Value>, asked: Value) -> Reply {
+        let seeded = seeded_with(more).await;
+        let before = held(&seeded).await;
+        let reply = ask(&seeded, &asked).await;
         assert_eq!(held(&seeded).await, before, "it dropped something");
         reply
     }
@@ -186,9 +375,9 @@ mod given_an_ask_that_doesnt_match_what_the_service_holds {
     }
 
     #[tokio::test]
-    async fn when_it_names_another_workspaces_label_then_it_is_refused() {
-        let asked = json!({"copies": [{"workspace": OTHER, "first": 5, "last": 6}]});
-        let reply = act(a, asked).await;
+    async fn when_the_range_is_another_workspaces_whole_copy_then_it_is_refused() {
+        let sent = |machine: &str| vec![whole_copy(machine, 8, OTHER)];
+        let reply = act_after(sent, notes_copy(8, 8)).await;
         assert_eq!((reply.status, reply.code()), mismatch());
     }
 
@@ -210,6 +399,78 @@ mod given_an_ask_that_doesnt_match_what_the_service_holds {
         asked["machine"] = json!({"first": 6, "last": 7});
         let reply = act(a, asked).await;
         assert_eq!((reply.status, reply.code()), mismatch());
+    }
+
+    #[tokio::test]
+    async fn when_the_range_is_only_the_copys_last_part_then_it_is_refused() {
+        let reply = act(a, notes_copy(6, 6)).await;
+        assert_eq!((reply.status, reply.code()), mismatch());
+    }
+
+    #[tokio::test]
+    async fn when_the_range_is_only_the_copys_first_part_then_it_is_refused() {
+        let reply = act(a, notes_copy(5, 5)).await;
+        assert_eq!((reply.status, reply.code()), mismatch());
+    }
+
+    #[tokio::test]
+    async fn when_the_copys_last_part_never_came_then_it_is_refused() {
+        let sent = |machine: &str| {
+            let mut parts = in_parts(&whole_copy(machine, 8, NOTES), 3);
+            parts.pop();
+            parts
+        };
+        let reply = act_after(sent, notes_copy(8, 9)).await;
+        assert_eq!((reply.status, reply.code()), mismatch());
+    }
+
+    #[tokio::test]
+    async fn when_the_range_holds_two_copies_parts_then_it_is_refused() {
+        let sent = |machine: &str| {
+            let first = in_parts(&whole_copy(machine, 8, NOTES), 2);
+            let second = in_parts(&whole_copy(machine, 10, NOTES), 2);
+            [first, second].concat()
+        };
+        let reply = act_after(sent, notes_copy(8, 11)).await;
+        assert_eq!((reply.status, reply.code()), mismatch());
+    }
+
+    #[tokio::test]
+    async fn when_the_range_joins_one_copys_start_to_anothers_end_then_it_is_refused() {
+        let sent = |machine: &str| {
+            let mut parts = in_parts(&whole_copy(machine, 8, NOTES), 2);
+            parts[1]["body"]["of"] = json!("another-copy");
+            parts
+        };
+        let reply = act_after(sent, notes_copy(8, 9)).await;
+        assert_eq!((reply.status, reply.code()), mismatch());
+    }
+
+    #[tokio::test]
+    async fn when_the_range_is_the_parts_of_a_large_change_then_it_is_refused() {
+        let sent = |machine: &str| in_parts(&change(machine, 8, NOTES, "A long line"), 2);
+        let reply = act_after(sent, notes_copy(8, 9)).await;
+        assert_eq!((reply.status, reply.code()), mismatch());
+    }
+
+    #[tokio::test]
+    async fn when_the_machine_share_it_names_is_the_parts_of_a_large_change_then_it_is_refused() {
+        let sent = |machine: &str| in_parts(&machine_add(machine, 8, "buildbox"), 2);
+        let reply = act_after(sent, json!({"machine": {"first": 8, "last": 9}})).await;
+        assert_eq!((reply.status, reply.code()), mismatch());
+    }
+
+    #[tokio::test]
+    async fn when_it_names_neither_a_copy_nor_a_machine_share_then_it_is_refused() {
+        let reply = act(
+            a,
+            json!({"copy": [{"workspace": NOTES, "first": 5, "last": 6}]}),
+        )
+        .await;
+        assert_eq!(
+            (reply.status, reply.code()),
+            (400, "INVALID_REQUEST".to_owned())
+        );
     }
 
     #[tokio::test]
@@ -420,7 +681,10 @@ fn given_every_kind_of_operation_then_each_is_either_always_kept_or_replaced_by_
  {
     // The workspace's copy takes the place of everything a copy holds of
     // the workspace, so nothing before it counts after it. Its location and
-    // group are sent again after each copy.
+    // group are sent again after each copy. It leaves out a session's pending
+    // and acknowledged global, harness, and machine instructions, so what an
+    // `instructions.ack` said of one goes from the other machines' copies;
+    // the machine that acknowledged it keeps it.
     let by_its_workspaces_copy = [
         "checkpoint.run",
         "checkpoint.settle",
@@ -448,7 +712,6 @@ fn given_every_kind_of_operation_then_each_is_either_always_kept_or_replaced_by_
         "fog.move",
         "fog.promote",
         "friction.add",
-        "friction.settle",
         "instructions.ack",
         "log.add",
         "retro.record",
@@ -494,13 +757,57 @@ fn given_every_kind_of_operation_then_each_is_either_always_kept_or_replaced_by_
         "operation.erased",
         "operation.part",
     ];
+    // `NEEDS_SHARE` are those that name a workspace but may change something
+    // global, which its copy and a later machine share carry together. The
+    // others that change something global, such as `instructions.add`, name
+    // no workspace when they do (`acting_workspace` in the CLI's
+    // `operations/map.rs`).
     let mut placed: Vec<&str> = by_its_workspaces_copy
         .into_iter()
+        .chain(orcnotes_sync_server::ops::NEEDS_SHARE)
         .chain(by_the_machines_share)
         .chain(orcnotes_sync_server::ops::ALWAYS_KEPT)
         .collect();
     placed.sort_unstable();
     assert_eq!(placed, every_kind());
+}
+
+/// The drop stood, but the service stopped or failed before the database was
+/// written afresh.
+mod given_a_drop_whose_rewrite_is_still_owed {
+    use super::*;
+
+    async fn setup() -> Seeded {
+        let seeded = seeded().await;
+        let run = |sql: &str| {
+            let all: String = (0..10)
+                .map(|n| sql.replace("{n}", &n.to_string()))
+                .collect();
+            store(&seeded).execute_for_tests(&all).unwrap();
+        };
+        run("ATTACH ':memory:' AS full_{n};");
+        ask_for_notes(&seeded).await;
+        run("DETACH full_{n};");
+        assert!(
+            in_the_files(&seeded.service, "Replaced plan"),
+            "nothing is owed"
+        );
+        seeded
+    }
+
+    #[tokio::test]
+    async fn when_it_asks_again_then_the_dropped_text_is_in_no_file() {
+        let seeded = setup().await;
+        ask_for_notes(&seeded).await;
+        assert!(!in_the_files(&seeded.service, "Replaced plan"));
+    }
+
+    #[tokio::test]
+    async fn when_the_service_starts_again_then_the_dropped_text_is_in_no_file() {
+        let mut seeded = setup().await;
+        seeded.service.restart().await;
+        assert!(!in_the_files(&seeded.service, "Replaced plan"));
+    }
 }
 
 mod given_a_drop_whose_database_cant_be_written_afresh {
@@ -785,6 +1092,18 @@ impl Seeded {
     }
 }
 
+/// [`seeded`], after which A sent the operations `more` makes for its global
+/// ID.
+async fn seeded_with(more: impl Fn(&str) -> Vec<Value>) -> Seeded {
+    let seeded = seeded().await;
+    let reply = seeded
+        .service
+        .send_ops(&seeded.a.1, &more(&seeded.a.0))
+        .await;
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    seeded
+}
+
 async fn seeded() -> Seeded {
     let service = TestService::start().await;
     let session = service.sign_in().await;
@@ -818,12 +1137,17 @@ fn change(machine: &str, machine_seq: i64, gid: &str, text: &str) -> Value {
 
 /// A full copy of `notes`, sent in two parts from `first`.
 fn copy_in_two_parts(machine: &str, first: i64) -> Vec<Value> {
-    let whole = envelope(
+    in_parts(&whole_copy(machine, first, NOTES), 2)
+}
+
+/// A full copy of the workspace `gid`, sent whole.
+fn whole_copy(machine: &str, machine_seq: i64, gid: &str) -> Value {
+    envelope(
         machine,
-        first,
-        Some(NOTES.to_owned()),
+        machine_seq,
+        Some(gid.to_owned()),
         Operation::WorkspaceSnapshot(body(WorkspaceSnapshot {
-            name: "notes".to_owned(),
+            name: gid.trim_start_matches("gid-ws-").to_owned(),
             remote_url: None,
             tables: Vec::new(),
             linked: false,
@@ -833,26 +1157,70 @@ fn copy_in_two_parts(machine: &str, first: i64) -> Vec<Value> {
             left: None,
         })),
     )
-    .to_string();
-    let (start, end) = whole.split_at(whole.len() / 2);
-    [start, end]
-        .iter()
-        .zip(1..)
-        .map(|(text, part)| {
+}
+
+/// The operation `whole` as a machine sends one that is too large: in
+/// `count` parts from its own number on.
+fn in_parts(whole: &Value, count: usize) -> Vec<Value> {
+    let text = whole.to_string();
+    let name = (whole["kind"] == "workspace.snapshot").then(|| &whole["body"]["name"]);
+    let size = text.len().div_ceil(count);
+    let chunks: Vec<&[u8]> = text.as_bytes().chunks(size).collect();
+    chunks
+        .into_iter()
+        .zip(0..)
+        .map(|(chunk, index)| {
             envelope(
-                machine,
-                first + i64::from(part) - 1,
-                Some(NOTES.to_owned()),
+                whole["machine"].as_str().unwrap(),
+                whole["machine_seq"].as_i64().unwrap() + i64::from(index),
+                whole["workspace"].as_str().map(str::to_owned),
                 Operation::OperationPart(body(OperationPart {
-                    of: "whole-copy".to_owned(),
-                    part,
-                    parts: 2,
-                    workspace_name: Some("notes".to_owned()),
-                    text: (*text).to_owned(),
+                    of: whole["op"].as_str().unwrap().to_owned(),
+                    part: index + 1,
+                    parts: u32::try_from(count).unwrap(),
+                    workspace_name: name.and_then(Value::as_str).map(str::to_owned),
+                    text: String::from_utf8(chunk.to_vec()).unwrap(),
                 })),
             )
         })
         .collect()
+}
+
+/// A settlement of friction in `notes` with a global instruction.
+fn settlement(machine: &str, machine_seq: i64) -> Value {
+    envelope(
+        machine,
+        machine_seq,
+        Some(NOTES.to_owned()),
+        Operation::FrictionSettle(body(FrictionSettle {
+            key: "shell:quote".to_owned(),
+            outcome: "instruction".to_owned(),
+            note: None,
+            link: None,
+            add_instruction: Some("Quote it.".to_owned()),
+            layer: Some("global".to_owned()),
+            harness: None,
+            cadence: Some("start".to_owned()),
+            reason: None,
+        })),
+    )
+}
+
+/// The workspace `gid`, made from the workspace `from`.
+fn made_from(machine: &str, machine_seq: i64, gid: &str, from: &str) -> Value {
+    envelope(
+        machine,
+        machine_seq,
+        Some(gid.to_owned()),
+        Operation::WorkspaceCreate(body(WorkspaceCreate {
+            name: gid.trim_start_matches("gid-ws-").to_owned(),
+            remote_url: None,
+            source: InitSource::CopyFrom(Ref {
+                gid: from.to_owned(),
+                was: "notes".to_owned(),
+            }),
+        })),
+    )
 }
 
 fn machine_share(machine: &str, machine_seq: i64) -> Value {

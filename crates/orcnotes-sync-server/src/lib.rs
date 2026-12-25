@@ -216,6 +216,12 @@ pub async fn start(config: Config, options: Options) -> Result<Running, StartErr
         config.public_url
     ));
 
+    if state.store.rewrite_owed().unwrap_or(true) {
+        state.log(
+            "couldn't write the database afresh after an earlier drop, so dropped text may still be readable in its files until a machine asks for a drop again or the service restarts",
+        );
+    }
+
     tokio::spawn(nightly_backups(
         Arc::clone(&state),
         config.data_dir.clone(),

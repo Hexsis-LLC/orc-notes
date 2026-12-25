@@ -138,7 +138,8 @@ pub struct Dropped {
     /// How many operations that held a change it dropped.
     pub operations: usize,
     /// Why the database couldn't be written afresh after, if it couldn't, so
-    /// dropped text may still be readable in its files until the next drop.
+    /// dropped text may still be readable in its files until the next ask or
+    /// start does it.
     pub left_readable: Option<StoreError>,
 }
 
@@ -221,6 +222,10 @@ impl Store {
                 params![uuid::Uuid::now_v7().to_string(), clock::format(now)],
             )?;
         }
+        // A drop whose rewrite failed, or that the service stopped after,
+        // finishes now. One that fails again never stops the service from
+        // starting: it stays owed ([`Store::rewrite_owed`]).
+        let _ = finish_owed_rewrite(&conn, now);
         // An erase whose checkpoint a reader held off finishes now.
         finish_owed_checkpoint(&conn)?;
         Ok(Store {
@@ -488,14 +493,13 @@ impl Store {
 
     /// Drops the operations of the machine `machine` that the full copies it
     /// names in `asked` replace, in one transaction (prune-old-work FR-001,
-    /// FR-002). It reads labels only, never what an operation holds. An ask
-    /// that names anything but copies this machine sent is refused, and drops
-    /// nothing.
+    /// FR-002). An ask is refused, and drops nothing, when it names anything
+    /// but whole copies this machine sent ([`holds_copy`]), or leaves out one
+    /// that something it drops needs ([`needs_share`], [`needs_copy`]).
     ///
-    /// Once the drop has committed, the database is written afresh: deleting
-    /// a row overwrites it where it is, but SQLite leaves what a page held
-    /// when it moves rows to another, so a dropped operation's text could
-    /// stay readable in the file. The drop stands even if that fails.
+    /// Once the drop has committed, the database is written afresh
+    /// ([`finish_owed_rewrite`]). The drop stands even if that fails, and the
+    /// next ask, even one that drops nothing, tries it again.
     pub fn drop_replaced(
         &self,
         machine: &Machine,
@@ -510,16 +514,17 @@ impl Store {
             Ok(operations) => operations,
             Err(refusal) => return Ok(Err(refusal)),
         };
-        let rewritten = if operations > 0 {
-            conn.execute_batch("VACUUM").map_err(StoreError::from)
-        } else {
-            Ok(())
-        };
+        let rewritten = finish_owed_rewrite(&conn, now);
         let left_readable = rewritten.and(finish_owed_checkpoint(&conn)).err();
         Ok(Ok(Dropped {
             operations,
             left_readable,
         }))
+    }
+
+    /// Whether the database still has to be written afresh after a drop.
+    pub fn rewrite_owed(&self) -> Result<bool> {
+        rewrite_owed(&self.conn())
     }
 
     /// The detail of the latest event of the kind `kind`, for tests.
@@ -781,6 +786,14 @@ fn drop_replaced_in(
             }))));
         }
     }
+    for copy in &asked.copies {
+        if let Some(refusal) = needs_share(&tx, machine, copy, asked.machine)? {
+            return Ok(Err(refusal));
+        }
+        if let Some(refusal) = needs_copy(&tx, machine, copy, &asked.copies)? {
+            return Ok(Err(refusal));
+        }
+    }
     let mut dropped = 0;
     for (workspace, range) in &copies {
         dropped += drop_before(&tx, machine, *workspace, range.first)?;
@@ -788,22 +801,17 @@ fn drop_replaced_in(
     if dropped > 0 {
         let at = clock::format(now);
         let detail = serde_json::json!({ "dropped": dropped }).to_string();
-        insert_event(
-            &tx,
-            &at,
-            "replaced_dropped",
-            Some(machine.id),
-            None,
-            Some(&detail),
-        )?;
+        insert_event(&tx, &at, DROPPED, Some(machine.id), None, Some(&detail))?;
         owe_checkpoint(&tx, &at)?;
     }
     tx.commit()?;
     Ok(Ok(dropped))
 }
 
-/// Whether the machine's operations at `range` are all there, all labelled
-/// with `workspace`, and all of the kinds a full copy is sent as.
+/// Whether the machine's operations at `range` are one full copy of
+/// `workspace`, or one machine share without one: all there, all with that
+/// label, and either the copy itself or every one of its parts, in order,
+/// and nothing else.
 fn holds_copy(
     tx: &rusqlite::Transaction<'_>,
     machine: &Machine,
@@ -814,18 +822,119 @@ fn holds_copy(
         Some(_) => "workspace.snapshot",
         None => "machine.snapshot",
     };
-    let held: i64 = tx.query_row(
-        "SELECT COUNT(*) FROM operations
+    let (held, wholes): (i64, i64) = tx.query_row(
+        "SELECT COUNT(*), COUNT(*) FILTER (WHERE kind = ?5) FROM operations
           WHERE machine_id = ?1 AND machine_seq BETWEEN ?2 AND ?3
             AND workspace IS ?4 AND kind IN (?5, 'operation.part')",
         params![machine.id, range.first, range.last, workspace, whole],
-        |row| row.get(0),
+        |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
     let asked = range
         .last
         .checked_sub(range.first)
         .and_then(|span| span.checked_add(1));
-    Ok(held > 0 && asked == Some(held))
+    if held == 0 || asked != Some(held) {
+        return Ok(false);
+    }
+    if wholes > 0 {
+        return Ok(held == 1);
+    }
+    let mut stmt = tx.prepare(
+        "SELECT envelope FROM operations
+          WHERE machine_id = ?1 AND machine_seq BETWEEN ?2 AND ?3 ORDER BY machine_seq",
+    )?;
+    let mut rows = stmt.query(params![machine.id, range.first, range.last])?;
+    let mut copy = crate::ops::Joining::default();
+    while let Some(row) = rows.next()? {
+        if !copy.take(row.get_ref(0)?.as_str().unwrap_or_default()) {
+            return Ok(false);
+        }
+    }
+    Ok(copy.kind().as_deref() == Some(whole))
+}
+
+/// The refusal of an ask whose `copy` replaces a change that may have done
+/// something only the machine's share carries ([`crate::ops::NEEDS_SHARE`]),
+/// when `share`, the one the ask names, isn't later than it. A large one went
+/// in parts, which name no workspace's name as a copy's do.
+fn needs_share(
+    tx: &rusqlite::Transaction<'_>,
+    machine: &Machine,
+    copy: &crate::ops::WorkspaceCopy,
+    share: Option<crate::ops::CopyRange>,
+) -> Result<Option<crate::ops::Refusal>> {
+    let last: Option<i64> = tx.query_row(
+        &format!(
+            "SELECT MAX(machine_seq) FROM operations
+              WHERE machine_id = ?1 AND workspace = ?2 AND machine_seq < ?3
+                AND (kind IN ('{}')
+                     OR (kind = 'operation.part'
+                         AND json_extract(envelope, '$.body.workspace_name') IS NULL))",
+            crate::ops::NEEDS_SHARE.join("', '")
+        ),
+        params![machine.id, copy.workspace, copy.range.first],
+        |row| row.get(0),
+    )?;
+    let Some(last) = last.filter(|last| share.is_none_or(|share| share.first < *last)) else {
+        return Ok(None);
+    };
+    Ok(Some(
+        crate::ops::Refusal::conflict(
+            "REPLACED_NEEDS_SHARE",
+            format!(
+                "This machine's operation {last} of the workspace {} may have added an instruction that only a machine share carries; name a machine share sent after it too. Nothing was dropped.",
+                copy.workspace
+            ),
+        )
+        .with_details(serde_json::json!({
+            "workspace": copy.workspace,
+            "machine_seq": last,
+        })),
+    ))
+}
+
+/// The refusal of an ask that would leave a workspace's `workspace.create`
+/// standing without the workspace it was made from as it was then: one made
+/// with `init --from` the one `copy` is of, before the copy, that `copies`
+/// names no newer copy of. A machine that hasn't read it yet makes the
+/// workspace from the other, which it would only receive later.
+fn needs_copy(
+    tx: &rusqlite::Transaction<'_>,
+    machine: &Machine,
+    copy: &crate::ops::WorkspaceCopy,
+    copies: &[crate::ops::WorkspaceCopy],
+) -> Result<Option<crate::ops::Refusal>> {
+    let mut stmt = tx.prepare(
+        "SELECT workspace, machine_seq FROM operations
+          WHERE machine_id = ?1 AND kind = 'workspace.create' AND machine_seq < ?3
+            AND json_extract(envelope, '$.body.source.copy_from.gid') = ?2
+          ORDER BY machine_seq",
+    )?;
+    let made: Vec<(String, i64)> = stmt
+        .query_map(
+            params![machine.id, copy.workspace, copy.range.first],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?
+        .collect::<rusqlite::Result<_>>()?;
+    let left = made.into_iter().find(|(gid, made_at)| {
+        !copies
+            .iter()
+            .any(|copy| copy.workspace == *gid && copy.range.first > *made_at)
+    });
+    Ok(left.map(|(gid, made_at)| {
+        crate::ops::Refusal::conflict(
+            "REPLACED_NEEDS_COPY",
+            format!(
+                "The workspace {gid} was made from the workspace {}, by this machine's operation {made_at}; name a full copy of it sent after that too. Nothing was dropped.",
+                copy.workspace
+            ),
+        )
+        .with_details(serde_json::json!({
+            "workspace": gid,
+            "made_from": copy.workspace,
+            "machine_seq": made_at,
+        }))
+    }))
 }
 
 /// Drops the machine's operations labelled `workspace` before its
@@ -1052,13 +1161,44 @@ pub(crate) fn erase_workspace(
 
 /// Marks that the write-ahead log still holds what a transaction erased
 /// ([`finish_owed_checkpoint`]).
-fn owe_checkpoint(tx: &rusqlite::Transaction<'_>, at: &str) -> Result<()> {
+fn owe_checkpoint(tx: &Connection, at: &str) -> Result<()> {
     tx.execute(
         "INSERT INTO checkpoint_owed (id, since) VALUES (1, ?1)
          ON CONFLICT(id) DO NOTHING",
         [at],
     )?;
     Ok(())
+}
+
+/// The event a drop records in its own transaction, and the one that says
+/// the database was written afresh since.
+const DROPPED: &str = "replaced_dropped";
+const REWRITTEN: &str = "replaced_rewritten";
+
+/// Whether a drop is later than the last time the database was written
+/// afresh.
+fn rewrite_owed(conn: &Connection) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT IFNULL(MAX(id) FILTER (WHERE kind = ?1), 0)
+              > IFNULL(MAX(id) FILTER (WHERE kind = ?2), 0) FROM events",
+        [DROPPED, REWRITTEN],
+        |row| row.get(0),
+    )?)
+}
+
+/// Writes the database afresh when a drop owes it (NFR-002): deleting a row
+/// overwrites it where it is, but SQLite leaves what a page held when it
+/// moves rows to another, so a dropped operation's text could stay readable
+/// in the file. The new file reaches it with the checkpoint this leaves owed
+/// ([`finish_owed_checkpoint`]).
+fn finish_owed_rewrite(conn: &Connection, now: OffsetDateTime) -> Result<()> {
+    if !rewrite_owed(conn)? {
+        return Ok(());
+    }
+    let at = clock::format(now);
+    owe_checkpoint(conn, &at)?;
+    conn.execute_batch("VACUUM")?;
+    insert_event(conn, &at, REWRITTEN, None, None, None)
 }
 
 /// Turns the stored operation `seq`, whose envelope is `text`, into its
@@ -1147,6 +1287,21 @@ impl Store {
             .query_row("SELECT IFNULL(MAX(seq), 0) FROM operations", [], |row| {
                 row.get(0)
             })?)
+    }
+
+    /// How many operations each listed machine hasn't applied yet, by the
+    /// machine's row: those after its cursor. Their `seq`s have gaps once some
+    /// were dropped, so they are counted.
+    pub fn behind(&self) -> Result<std::collections::HashMap<i64, i64>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT id, (SELECT COUNT(*) FROM operations WHERE seq > cursor)
+               FROM machines WHERE removed_at IS NULL",
+        )?;
+        let rows = stmt
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(rows)
     }
 
     /// Records the last `seq` the machine applied. One past the last
@@ -1374,7 +1529,7 @@ fn insert_connect_token(
 }
 
 fn insert_event(
-    tx: &rusqlite::Transaction<'_>,
+    tx: &Connection,
     at: &str,
     kind: &str,
     machine_id: Option<i64>,
