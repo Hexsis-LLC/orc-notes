@@ -77,7 +77,7 @@ mod given_a_pending_item_about_the_unfinished_entry_e1 {
             let message = act();
             assert!(
                 message.contains(
-                    "an `entry` command on the entry a pending item is about, `entry delete` included"
+                    "an `entry` command on the entry a pending item is about, `entry delete` of it alone included"
                 ),
                 "{message}"
             );

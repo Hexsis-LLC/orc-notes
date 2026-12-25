@@ -99,6 +99,21 @@ mod given_a_session_held_over_212_old_entries {
     }
 
     #[test]
+    fn when_several_are_deleted_and_another_grows_old_then_the_hold_stays_lifted() {
+        let env = setup();
+        let refused = attempt(&env, &WRITE);
+        let [list, delete, _] = advised(&refused).try_into().unwrap();
+        let listed = follow(&env, &list, &[]);
+        follow(&env, &delete, &ids(&listed)[..13]);
+        finished_entries(&env, "s1", 1);
+        age_finished(&env);
+
+        let again = attempt(&env, &WRITE);
+
+        assert_eq!(again.code, 0, "{}", again.stdout);
+    }
+
+    #[test]
     fn when_a_write_is_refused_again_then_it_prints_one_line_with_the_commands() {
         let env = setup();
         attempt(&env, &WRITE);
@@ -124,11 +139,52 @@ mod given_a_session_held_over_212_old_entries {
     }
 }
 
+mod given_a_held_session_whose_name_has_a_space {
+    use super::*;
+
+    const NAME: &str = "Release 0.9";
+
+    fn setup() -> Env {
+        let env = Env::with_session();
+        env.ok(&["session", "start", NAME, "--harness", "claude-code"]);
+        env.ack_pending(NAME);
+        hold_in(&env, NAME, 212);
+        env
+    }
+
+    #[test]
+    fn when_the_three_printed_commands_run_then_each_works() {
+        let env = setup();
+        let refused = env.run(&["--json", "--session", NAME, "log", "add", "Carried on."]);
+        let [list, delete, keep] = advised(&refused).try_into().unwrap();
+
+        let listed = follow(&env, &list, &[]);
+        follow(&env, &delete, &ids(&listed)[..2]);
+        follow(&env, &keep, &[]);
+    }
+
+    #[test]
+    fn when_a_refused_write_carries_out_an_instruction_then_the_printed_acknowledgement_works() {
+        let env = setup();
+        env.ok(&["session", "resume", NAME, "--harness", "claude-code"]);
+        let pending = env.json(&["--session", NAME, "instructions", "pending"]);
+        let mut write = vec!["--json", "--session", NAME];
+        for instruction in pending["data"]["pending_instructions"].as_array().unwrap() {
+            write.extend(["--for", instruction["id"].as_str().unwrap()]);
+        }
+        write.extend(WRITE);
+        let refused = env.run(&write);
+
+        follow(&env, &advised(&refused)[0], &[]);
+    }
+}
+
 mod given_every_hold_on_one_session {
     use super::*;
 
     /// s1 held over old entries, with pending friction, an open checkpoint,
-    /// an overdue entry, and an instruction due after every write.
+    /// an overdue entry, an instruction due after every write, and its
+    /// context check due.
     fn setup() -> Env {
         let env = Env::with_session();
         env.write(&[
@@ -179,6 +235,11 @@ mod given_every_hold_on_one_session {
                 orcnotes_core::clock::seconds_ago(2 * 86_400)
             ),
         );
+        // 60 minutes of writing since its last context check.
+        sql(
+            &env,
+            "UPDATE sessions SET context_active_secs = 3600 WHERE name = 's1'",
+        );
         env
     }
 
@@ -195,6 +256,10 @@ mod given_every_hold_on_one_session {
             let refused = error(&run);
             let code = refused["code"].as_str().unwrap().to_owned();
             match code.as_str() {
+                // The refusal counts as the print the answer needs.
+                "CONTEXT_CHECK" => {
+                    follow(&env, "orcnotes session check --session s1 --have-all", &[]);
+                }
                 "INSTRUCTIONS_PENDING" => env.ack_pending("s1"),
                 "FRICTION_PENDING" => {
                     follow(
@@ -222,7 +287,8 @@ mod given_every_hold_on_one_session {
         panic!("still held after 40 steps: {codes:?}");
     }
 
-    const EVERY: [&str; 5] = [
+    const EVERY: [&str; 6] = [
+        "CONTEXT_CHECK",
         "INSTRUCTIONS_PENDING",
         "FRICTION_PENDING",
         "CHECKPOINT_PENDING",
@@ -357,19 +423,38 @@ const WRITE: [&str; 3] = ["log", "add", "Carried on."];
 /// Gives s1 `count` entries that finished 8 days ago and opens and settles a
 /// checkpoint, so its writes are held.
 fn hold(env: &Env, count: usize) {
-    finished_entries(env, "s1", count);
+    hold_in(env, "s1", count);
+}
+
+/// [`hold`] for `session`.
+fn hold_in(env: &Env, session: &str, count: usize) {
+    finished_entries(env, session, count);
+    age_finished(env);
+    let opened = env.json(&["--session", session, "checkpoint", "run"]);
+    for item in opened["data"]["checkpoint"]["items"].as_array().unwrap() {
+        if item["state"] == "pending" {
+            let id = item["id"].as_str().unwrap();
+            env.ok(&[
+                "--session",
+                session,
+                "checkpoint",
+                "settle",
+                id,
+                "--outcome",
+                "none",
+            ]);
+        }
+    }
+}
+
+/// Makes every finished entry one that finished 8 days ago.
+fn age_finished(env: &Env) {
     sql(
         env,
         "UPDATE entry_versions SET written_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-8 days')
           WHERE entry_id IN (SELECT e.id FROM entries e JOIN statuses st ON st.id = e.status_id
                               WHERE st.status_group = 'done')",
     );
-    let opened = env.write(&["checkpoint", "run"]);
-    for item in opened["data"]["checkpoint"]["items"].as_array().unwrap() {
-        if item["state"] == "pending" {
-            follow(env, item["settle"].as_str().unwrap(), &[]);
-        }
-    }
 }
 
 /// Runs a command as s1 with `--json`, whatever its outcome.
@@ -399,9 +484,10 @@ fn advised(run: &Run) -> Vec<String> {
 /// Runs `command` as printed, with a value for each placeholder and
 /// `entries` for `<entry>...`, requiring success.
 fn follow(env: &Env, command: &str, entries: &[String]) -> Value {
+    let printed = support::shell_words(command);
     let mut words = vec!["--json"];
-    for word in command.split_whitespace().skip(1) {
-        match word {
+    for word in &printed[1..] {
+        match word.as_str() {
             "<entry>..." => words.extend(entries.iter().map(String::as_str)),
             "<text>" => words.push("following the advice"),
             word => words.push(word),

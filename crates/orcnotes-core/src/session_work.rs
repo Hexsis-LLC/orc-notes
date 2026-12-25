@@ -71,8 +71,29 @@ pub enum Place {
     Alone,
     /// The first of several.
     First,
-    /// One after the first.
-    Later,
+    /// One between the first and the last.
+    Middle,
+    /// The last of several.
+    Last,
+}
+
+impl Place {
+    /// The place of the write `index`, from 0, of a command that makes
+    /// `count`.
+    pub fn of(index: usize, count: usize) -> Place {
+        match index {
+            _ if count == 1 => Place::Alone,
+            0 => Place::First,
+            _ if index + 1 == count => Place::Last,
+            _ => Place::Middle,
+        }
+    }
+
+    /// Whether it comes after the command's first write, which met the
+    /// holds.
+    pub fn is_later(self) -> bool {
+        matches!(self, Place::Middle | Place::Last)
+    }
 }
 
 /// What a hold's refusal says to do once the hold is settled, and what to
@@ -287,18 +308,19 @@ pub fn session_write<T>(
     options: &WriteOptions<'_>,
     work: impl FnOnce() -> Result<T>,
 ) -> Result<Written<T>> {
-    if options.place != Place::Later {
+    if !options.place.is_later() {
         ensure_not_held(conn, workspace, acting, options)?;
     }
     let marks = checkpoint::WriteMarks::read(conn)?;
     let value = work()?;
-    if options.clears_finished {
+    // Once for the command, since it counts every old finished entry.
+    if options.clears_finished && matches!(options.place, Place::Alone | Place::Last) {
         crate::finished::lift_if_cleared(conn, acting)?;
     }
     if options.place != Place::Alone {
         session::record_write(conn, acting.id)?;
         checkpoint::resolve_by_write(conn, &marks)?;
-        if options.place == Place::Later {
+        if options.place.is_later() {
             crate::context_check::leave_out_write(conn, workspace, acting)?;
         }
         return Ok(Written {

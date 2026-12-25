@@ -13,6 +13,7 @@ use crate::clock;
 use crate::deadline::FINISHED_AT_SQL;
 use crate::error::{Error, ErrorCode, Result};
 use crate::log::{self, Line, Logged};
+use crate::renamed::{flag, shell_word};
 use crate::session::{self, Session};
 use crate::session_work::Retry;
 use crate::types::Reason;
@@ -59,14 +60,15 @@ pub(crate) fn ensure_none_pending(
         return Ok(());
     };
     let name = &acting.name;
-    let list = format!("orcnotes entry list --finished-for {AGE_DAYS}d --session {name}");
-    let delete = format!("orcnotes entry delete <entry>... --reason <text> --session {name}");
-    let keep = format!("orcnotes entry keep-finished --reason <text> --session {name}");
+    let session = flag("session", name);
+    let list = format!("orcnotes entry list --finished-for {AGE_DAYS}d {session}");
+    let delete = format!("orcnotes entry delete <entry>... --reason <text> {session}");
+    let keep = format!("orcnotes entry keep-finished --reason <text> {session}");
     Err(Error::new(
         ErrorCode::FinishedEntriesPending,
         format!(
             "the session '{name}' holds {count} entries that finished more than {AGE_DAYS} days ago, so it can't write again until fewer than {LIMIT} are left or you keep them{}; list them with `{list}`, then delete at least {} whose record is no longer needed with `{delete}`, or keep them all with `{keep}`, which asks again only once {MORE} more have finished that long ago; {}",
-            retry.first(name),
+            retry.first(&shell_word(name)),
             count - LIMIT + 1,
             retry.then(name),
         ),
@@ -171,6 +173,8 @@ fn cutoff() -> String {
 /// How many live entries of `acting` finished more than [`AGE_DAYS`] days
 /// ago, and, with `after`, later than that time.
 fn count(conn: &Connection, acting: &Session, after: Option<&str>) -> Result<i64> {
+    #[cfg(test)]
+    COUNTS.with(|counts| counts.set(counts.get() + 1));
     Ok(conn.query_row(
         &format!(
             "SELECT COUNT(*) FROM (
@@ -199,4 +203,91 @@ fn stored(conn: &Connection, key: &str) -> Result<Option<String>> {
             r.get(0)
         })
         .optional()?)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many times this thread counted a session's old finished entries,
+    /// each of which reads every version of each finished entry.
+    static COUNTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::detect::Locator;
+    use crate::entry::{self, NewEntry};
+    use crate::next_step::NextStep;
+    use crate::session_work::{self, Place, WriteOptions};
+    use crate::store::Store;
+    use crate::workspace::{self, InitSource};
+
+    mod given_a_session_held_over_old_finished_entries {
+        use super::*;
+
+        /// How many counts deleting `deleted` entries in one command takes.
+        fn counts(deleted: usize) -> usize {
+            let dir = tempfile::tempdir().unwrap();
+            let mut store = Store::open(dir.path()).unwrap();
+            store
+                .write(|tx| {
+                    let locator = Locator::Repository("/repos/test".into());
+                    let workspace = workspace::init(tx, &locator, None, &InitSource::Baseline)?;
+                    let s1 = session::start(tx, &workspace, "s1", "claude-code")?;
+                    for pending in crate::instruction::pending(tx, &s1)? {
+                        crate::instruction::ack(
+                            tx,
+                            &workspace,
+                            &s1,
+                            &pending.instruction.id,
+                            None,
+                        )?;
+                    }
+                    let mut ids = Vec::new();
+                    for index in 0..deleted {
+                        let new = NewEntry {
+                            title: format!("Finished {index}"),
+                            workflow: "work".to_owned(),
+                            status: "doing".to_owned(),
+                            next_step: Some(NextStep::new("Go on.", "agent")?),
+                            ..Default::default()
+                        };
+                        let id = entry::add(tx, &workspace, &s1, &new)?.id;
+                        entry::set_status_with(
+                            tx,
+                            &workspace,
+                            &s1,
+                            &id,
+                            "done",
+                            Default::default(),
+                        )?;
+                        ids.push(id);
+                    }
+                    tx.execute(
+                        "UPDATE entry_versions SET written_at = ?1",
+                        [clock::seconds_ago((AGE_DAYS + 1) * 86_400)],
+                    )?;
+                    tx.execute(
+                        "INSERT INTO sync_state (key, value) VALUES (?1, 'now')",
+                        [hold_key(tx, &s1)?],
+                    )?;
+                    let why = Reason::new("Not needed.", "reason")?;
+                    COUNTS.with(|counts| counts.set(0));
+                    for (index, id) in ids.iter().enumerate() {
+                        let options = WriteOptions::deleting_several(Place::of(index, deleted));
+                        session_work::session_write(tx, &workspace, &s1, &options, || {
+                            entry::delete(tx, &workspace, &s1, id, &why)
+                        })?;
+                    }
+                    Ok(())
+                })
+                .unwrap();
+            COUNTS.with(std::cell::Cell::get)
+        }
+
+        #[test]
+        fn when_many_are_deleted_in_one_command_then_they_are_counted_once() {
+            assert_eq!(counts(210), 1);
+        }
+    }
 }

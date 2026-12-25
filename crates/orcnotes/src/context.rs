@@ -712,13 +712,13 @@ impl Context {
             let mut order: Vec<String> = Vec::new();
             let mut deleted = Vec::new();
             for index in 0..ids.len() {
-                let (place, carry_out) = match index {
-                    0 => (Place::First, carry_out.as_slice()),
-                    _ => (Place::Later, [].as_slice()),
-                };
-                if place == Place::Later {
+                let place = Place::of(index, ids.len());
+                let carry_out = if place.is_later() {
                     orcnotes_core::sync::scope::next_operation();
-                }
+                    [].as_slice()
+                } else {
+                    carry_out.as_slice()
+                };
                 let before = crate::operations::Before::capture(tx)?;
                 let mut drafted = None;
                 let named: Vec<&str> = carry_out.iter().map(String::as_str).collect();
