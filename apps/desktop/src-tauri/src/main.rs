@@ -1,3 +1,6 @@
+// A release build on Windows opens no console window beside the app's.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 fn main() {
     // WebKitGTK's DMABUF renderer crashes the window on some graphics setups,
     // so on Linux the app turns it off unless the person set the variable

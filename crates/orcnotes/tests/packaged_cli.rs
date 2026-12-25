@@ -7,6 +7,11 @@
 //! that counts as packaged from `ORCNOTES_TEST_PACKAGED_CLI`, so no test needs
 //! a file in `/usr/bin`. Every run has `HOME`, `XDG_DATA_HOME`, and
 //! `ASDF_DATA_DIR` inside the test's temporary root.
+//!
+//! Unix only: these runs leave `ORCNOTES_DATA_DIR` unset, and on Windows the
+//! app-data folder ignores `HOME`, so they would reach the real one.
+
+#![cfg(unix)]
 
 mod support;
 

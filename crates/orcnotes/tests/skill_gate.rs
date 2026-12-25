@@ -261,7 +261,7 @@ mod given_an_older_project_copy {
         #[test]
         fn then_the_message_names_the_copy() {
             let (env, run) = act();
-            let path = project_path(&env.repo.canonicalize().unwrap());
+            let path = project_path(&orcnotes_core::detect::canonical(&env.repo).unwrap());
             assert!(
                 message(&run).contains(&path.display().to_string()),
                 "{}",

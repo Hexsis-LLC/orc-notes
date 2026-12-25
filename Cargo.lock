@@ -3234,6 +3234,7 @@ name = "orcnotes-core"
 version = "0.7.0"
 dependencies = [
  "dirs",
+ "dunce",
  "libc",
  "nix",
  "percent-encoding",

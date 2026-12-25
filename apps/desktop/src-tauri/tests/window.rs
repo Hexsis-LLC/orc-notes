@@ -2,7 +2,8 @@
 //! keeps its app menu and unified title bar. Linux keeps the system's
 //! decorations and shows no in-window menu bar, and its WebKit data goes in a
 //! folder of its own inside the data folder, so the data folder holds only
-//! Orc Notes' own files beside the database (ADR 0014).
+//! Orc Notes' own files beside the database (ADR 0014). Windows does as Linux
+//! does.
 
 use orcnotes_desktop::{commands, menu, state};
 use std::path::Path;
@@ -61,6 +62,25 @@ mod given_linux {
         assert_eq!(
             state::webview_data_dir(Path::new("/data/com.hexsis.orcnotes")),
             Some(Path::new("/data/com.hexsis.orcnotes/webview").to_path_buf())
+        );
+    }
+}
+
+#[cfg(windows)]
+mod given_windows {
+    use super::*;
+
+    #[test]
+    fn then_no_app_menu_is_built() {
+        let built = menu::APP_MENU;
+        assert!(!built);
+    }
+
+    #[test]
+    fn then_the_webview_s_data_goes_in_the_data_folder_s_webview_folder() {
+        assert_eq!(
+            state::webview_data_dir(Path::new(r"C:\data\com.hexsis.orcnotes")),
+            Some(Path::new(r"C:\data\com.hexsis.orcnotes\webview").to_path_buf())
         );
     }
 }

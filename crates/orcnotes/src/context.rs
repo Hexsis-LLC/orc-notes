@@ -357,7 +357,7 @@ impl Context {
             return Ok(None);
         }
         match self.locator()? {
-            Locator::Named(_) => Ok(Some(self.cwd()?.canonicalize()?)),
+            Locator::Named(_) => Ok(Some(detect::canonical(&self.cwd()?)?)),
             _ => Ok(None),
         }
     }

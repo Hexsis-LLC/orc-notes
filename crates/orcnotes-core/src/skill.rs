@@ -8,6 +8,7 @@
 use crate::error::{Error, ErrorCode, Result};
 use crate::semver;
 use crate::whole_file;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -59,21 +60,33 @@ const fn content_hash() -> &'static str {
 
 /// Where the skill is installed: `<claude-config>/skills/orcnotes/SKILL.md`,
 /// where `<claude-config>` is `CLAUDE_CONFIG_DIR` when set and non-empty, and
-/// `$HOME/.claude` otherwise.
+/// `$HOME/.claude` otherwise. Windows seldom sets `HOME`, so there
+/// `%USERPROFILE%\.claude` stands in when it's missing.
 pub fn path() -> Result<PathBuf> {
     let config = match std::env::var_os(CONFIG_DIR_ENV).filter(|dir| !dir.is_empty()) {
         Some(dir) => PathBuf::from(dir),
-        None => std::env::var_os("HOME")
-            .filter(|home| !home.is_empty())
-            .map(|home| PathBuf::from(home).join(".claude"))
-            .ok_or_else(|| {
-                Error::new(
-                    ErrorCode::Io,
-                    "can't find Claude Code's folder: set CLAUDE_CONFIG_DIR or HOME",
-                )
-            })?,
+        None => home(
+            cfg!(windows),
+            std::env::var_os("HOME"),
+            std::env::var_os("USERPROFILE"),
+        )
+        .map(|home| PathBuf::from(home).join(".claude"))
+        .ok_or_else(|| {
+            Error::new(
+                ErrorCode::Io,
+                "can't find Claude Code's folder: set CLAUDE_CONFIG_DIR or HOME",
+            )
+        })?,
     };
     Ok(path_in(&config))
+}
+
+/// The person's home folder: `HOME`, or on Windows, where programs seldom
+/// set that, `USERPROFILE` when it's missing.
+fn home(windows: bool, home: Option<OsString>, user_profile: Option<OsString>) -> Option<OsString> {
+    let set = |dir: &OsString| !dir.is_empty();
+    home.filter(set)
+        .or_else(|| user_profile.filter(|dir| windows && set(dir)))
 }
 
 /// Where the skill is installed under the Claude Code folder `config`.
@@ -365,4 +378,44 @@ pub fn remove(path: &Path) -> Result<()> {
     // The folder goes too once nothing else is in it.
     let _ = std::fs::remove_dir(folder);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::home;
+    use std::ffi::OsString;
+
+    fn dir(path: &str) -> Option<OsString> {
+        Some(OsString::from(path))
+    }
+
+    mod given_windows {
+        use super::*;
+
+        #[test]
+        fn when_home_is_missing_then_the_user_profile_stands_in() {
+            assert_eq!(home(true, None, dir(r"C:\Users\ada")), dir(r"C:\Users\ada"));
+        }
+
+        #[test]
+        fn when_home_is_empty_then_the_user_profile_stands_in() {
+            assert_eq!(
+                home(true, dir(""), dir(r"C:\Users\ada")),
+                dir(r"C:\Users\ada")
+            );
+        }
+
+        #[test]
+        fn when_home_is_set_then_it_wins() {
+            assert_eq!(
+                home(true, dir(r"D:\home"), dir(r"C:\Users\ada")),
+                dir(r"D:\home")
+            );
+        }
+    }
+
+    #[test]
+    fn given_another_platform_when_home_is_missing_then_the_user_profile_is_ignored() {
+        assert_eq!(home(false, None, dir("/profile")), None);
+    }
 }

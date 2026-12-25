@@ -2331,6 +2331,7 @@ mod given_the_sync_refusals {
 /// A machine paused with its delete of `doomed` unsent, connecting to
 /// another service (workspace-delete FR-014): the app reads the refusal's
 /// details to say it in its own words, so their shape is pinned.
+#[cfg(unix)]
 mod given_a_paused_machine_with_a_delete_unsent {
     use super::*;
     use support::sync_service::SyncService;

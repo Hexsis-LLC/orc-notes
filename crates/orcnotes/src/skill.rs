@@ -103,7 +103,7 @@ fn project_paths_named(cwd: &Path, skill: &str) -> Vec<PathBuf> {
         start
             .ancestors()
             .find(|dir| dir.join(".git").exists())
-            .map(Path::to_path_buf)
+            .map(|root| detect::plain(root.to_path_buf()))
     });
     let main = detect::main_worktree_root(cwd).ok().flatten();
     let mut roots: Vec<PathBuf> = Vec::new();
