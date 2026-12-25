@@ -145,6 +145,51 @@ mod given_the_app_updater_s_delivery_on_macos {
     }
 }
 
+// Only the person can run the installer and change Path in Windows' own
+// dialog, so the texts are pinned, not run (windows-release FR-007).
+mod given_the_installer_s_delivery_on_windows {
+    use super::*;
+
+    fn windows() -> String {
+        prompt_for("claude-code", Delivery::Installer, LinuxFamily::Other)
+    }
+
+    #[test]
+    fn then_it_gives_the_newest_installer() {
+        assert!(windows().contains(
+            "https://github.com/Hexsis-LLC/orc-notes/releases/latest/download/orc-notes_x64-setup.exe"
+        ));
+    }
+
+    #[test]
+    fn then_it_says_what_to_click_when_windows_protected_the_pc() {
+        assert!(
+            windows()
+                .contains("\"Windows protected your PC\": they click More info, then Run anyway")
+        );
+    }
+
+    #[test]
+    fn then_it_says_how_to_add_the_folder_to_path() {
+        assert!(windows().contains(&updates::add_to_path_advice("%LOCALAPPDATA%\\Orc Notes")));
+    }
+
+    #[test]
+    fn then_it_lists_every_copy_with_where_exe() {
+        assert!(windows().contains("`where.exe orcnotes`"));
+    }
+
+    #[test]
+    fn then_it_names_no_other_platform_s_command() {
+        let text = windows();
+        let named: Vec<&str> = ["brew ", "makepkg", "sudo", "which -a", "task install"]
+            .into_iter()
+            .filter(|command| text.contains(command))
+            .collect();
+        assert!(named.is_empty(), "{named:?}");
+    }
+}
+
 mod given_the_package_manager_s_delivery_on_arch_linux {
     use super::*;
 
