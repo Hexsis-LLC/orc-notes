@@ -160,11 +160,11 @@
 			event.preventDefault();
 			void copyReference(currentView.target).catch(() => {});
 		} else if (shortcut === 'settings') {
-			// Where there's no app menu, as on Linux, Ctrl+, opens Settings.
+			// Where there's no app menu, as on Linux and Windows, Ctrl+, opens Settings.
 			event.preventDefault();
 			void goto(resolve('/about'));
 		} else if (shortcut === 'close') {
-			// Where there's no app menu, as on Linux, Ctrl+W closes the window,
+			// Where there's no app menu, as on Linux and Windows, Ctrl+W closes the window,
 			// which follows the close behaviour: ask, keep running, or quit
 			// (close-to-menu-bar FR-003, FR-008).
 			event.preventDefault();
@@ -172,7 +172,7 @@
 				.close()
 				.catch(() => {});
 		} else if (shortcut === 'quit') {
-			// Where there's no app menu, as on Linux, Ctrl+Q quits.
+			// Where there's no app menu, as on Linux and Windows, Ctrl+Q quits.
 			event.preventDefault();
 			void api.quitApp().catch(() => {});
 		}

@@ -28,7 +28,7 @@ mod given_a_version_2_database_holding_work {
         let conn = Connection::open(env.data.join(DATABASE_FILE)).unwrap();
         conn.pragma_update(None, "journal_mode", "WAL").unwrap();
         create_at_version(&conn, 2).unwrap();
-        let repo = env.repo.canonicalize().unwrap();
+        let repo = orcnotes_core::detect::canonical(&env.repo).unwrap();
         let hour_ago = clock::seconds_ago(3_600);
         let minute_ago = clock::seconds_ago(60);
         conn.execute_batch(&format!(
@@ -195,7 +195,7 @@ mod given_a_version_3_database_holding_a_pending_instruction {
         let conn = Connection::open(env.data.join(DATABASE_FILE)).unwrap();
         conn.pragma_update(None, "journal_mode", "WAL").unwrap();
         create_at_version(&conn, 3).unwrap();
-        let repo = env.repo.canonicalize().unwrap();
+        let repo = orcnotes_core::detect::canonical(&env.repo).unwrap();
         let hour_ago = clock::seconds_ago(3_600);
         conn.execute_batch(&format!(
             "INSERT INTO workspaces (id, name, repo_root, created_at) VALUES (1, 'kept', '{repo}', '{hour_ago}');

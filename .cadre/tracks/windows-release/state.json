@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 2,
+  "trackId": "windows-release",
+  "title": "Release Orc Notes for Windows",
+  "type": "feature",
+  "status": "in_progress",
+  "checkpoint": "ready",
+  "revision": 2,
+  "dependencies": [],
+  "commits": {
+    "spec": "op:revise-be7261d56157611f75416d6608771c69",
+    "plan": "op:revise-be7261d56157611f75416d6608771c69",
+    "dependencyContext": "op:revise-be7261d56157611f75416d6608771c69"
+  },
+  "artifactProgress": [],
+  "operation": null,
+  "lastExecution": {
+    "executionId": "2026-12-25T02-29-25-320Z",
+    "journal": "executions/execution-2026-12-25T02-29-25-320Z.json",
+    "decisionAuthority": {
+      "policyVersion": 1,
+      "policy": "ask",
+      "originExecutionId": "2026-12-25T02-29-25-320Z",
+      "authorizedAt": "2026-12-25T02:29:25.320Z",
+      "authorization": "Default ask policy",
+      "baseline": "621289dffa41d14af08504cbffded4c23f25b9e474be5e9c25c8e0772910947d"
+    },
+    "approvalMode": "governed",
+    "approvalPolicyVersion": 2,
+    "planRevision": 1,
+    "graphDigest": "59f5d7116e65ccfb0fe8455f5eef8c86831564c11700a4e20cd5d12a2fd12e8a"
+  },
+  "reviewCycles": [],
+  "history": [
+    {
+      "action": "track",
+      "commit": "op:track-b492fee0ab6c63d950c3322c80559bbc"
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-be7261d56157611f75416d6608771c69",
+      "previousExecution": {
+        "decisionAuthority": {
+          "policyVersion": 1,
+          "policy": "ask",
+          "originExecutionId": "2026-12-25T02-29-25-320Z",
+          "authorizedAt": "2026-12-25T02:29:25.320Z",
+          "authorization": "Default ask policy",
+          "baseline": "621289dffa41d14af08504cbffded4c23f25b9e474be5e9c25c8e0772910947d"
+        },
+        "action": "implement",
+        "checkpoint": "approved",
+        "baseCommit": "9e6c95bf45e74a0338d0d4d93dd60fef8a8da05e",
+        "expectedCommit": "cadre(implement): start windows-release",
+        "approvedArtifacts": [
+          "executions/execution-2026-12-25T02-29-25-320Z.json",
+          "state.json"
+        ],
+        "artifactProgress": [],
+        "approvedAt": "2026-12-25T02:29:25.320Z",
+        "executionId": "2026-12-25T02-29-25-320Z",
+        "journal": "executions/execution-2026-12-25T02-29-25-320Z.json",
+        "mode": "sequential",
+        "approvalMode": "governed",
+        "approvalPolicyVersion": 2,
+        "graphDigest": "59f5d7116e65ccfb0fe8455f5eef8c86831564c11700a4e20cd5d12a2fd12e8a",
+        "planRevision": 1
+      }
+    }
+  ]
+}

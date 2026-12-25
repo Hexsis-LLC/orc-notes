@@ -344,7 +344,14 @@ export type SkillStatus = {
 /** Everything the Settings screen shows about versions and the app (FR-021, FR-036). */
 export type AppVersions = {
 	app: { version: string };
-	cli: { found: boolean; version: string | null; path: string | null; matches?: boolean };
+	cli: {
+		found: boolean;
+		version: string | null;
+		path: string | null;
+		matches?: boolean;
+		/** Whether PATH finds it: false for one found only beside the app, on Windows. */
+		on_path?: boolean;
+	};
 	skills: SkillStatus[];
 	/** The skill the app bundles, and whether an agent has acknowledged it. */
 	skill?: { version: string; content: string; acknowledged: boolean | null };
@@ -381,8 +388,8 @@ export type Install =
 	| { state: 'installing'; downloaded: number; total: number | null }
 	| { state: 'installed'; version: string };
 
-/** The platform the app runs on (release-arch-linux FR-007, FR-008). */
-export type Platform = 'macos' | 'linux' | 'other';
+/** The platform the app runs on (release-arch-linux FR-007, FR-008; windows-release FR-008). */
+export type Platform = 'macos' | 'linux' | 'windows' | 'other';
 
 /** What closing the main window does (close-to-menu-bar FR-001). */
 export type CloseBehaviour = 'ask' | 'keep_running' | 'quit';
@@ -400,8 +407,11 @@ export type CloseSettings = {
 	can_keep_running: boolean;
 };
 
-/** How this platform gets each release: the app's updater, or the system's package manager. */
-export type UpdateDelivery = 'app_updater' | 'package_manager';
+/**
+ * How this platform gets each release: the app's updater, the system's
+ * package manager, or the installer the person downloads.
+ */
+export type UpdateDelivery = 'app_updater' | 'package_manager' | 'installer';
 
 /** Whether this build can update, and what the last check found (FR-037). */
 export type UpdateStatus = {
@@ -410,6 +420,8 @@ export type UpdateStatus = {
 	delivery: UpdateDelivery;
 	/** The commands that update the package, where the system's package manager does; empty otherwise. */
 	package_update_commands: string[];
+	/** The newest installer, where running it is what updates the app: Windows. */
+	installer_url: string | null;
 	reason: string | null;
 	settings: UpdateSettings;
 	settings_path: string;

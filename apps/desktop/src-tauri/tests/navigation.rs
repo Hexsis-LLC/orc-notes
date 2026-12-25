@@ -72,6 +72,12 @@ mod given_this_build {
     fn then_the_app_s_origin_is_tauri_localhost() {
         assert_eq!(app_url(), mac());
     }
+
+    #[test]
+    #[cfg(windows)]
+    fn then_the_app_s_origin_is_http_tauri_localhost() {
+        assert_eq!(app_url(), windows());
+    }
 }
 
 mod given_the_dev_server {

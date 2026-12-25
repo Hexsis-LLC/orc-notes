@@ -153,6 +153,8 @@ Changed on 2026-11-30: on Linux, `orcnotes update` and `orcnotes update checks` 
 
 Changed on 2026-11-30: a CLI on a connected machine sends each write to the owner's sync service after it commits, time-bounded, and queues it when the service doesn't answer; it also catches up before a command when no app holds the live connection. The CLI still keeps no state between calls and never needs the desktop app running: the queue is in the database ([decision](#sync-from-the-app-and-the-cli)).
 
+Changed on 2026-12-25: on Windows, `orcnotes update` and `orcnotes update checks` refuse with `UPDATES_FROM_INSTALLER` and give the installer's link, because the Windows app has no updater and checks for nothing ([decision](#release-orc-notes-for-windows-alongside-macos-and-linux)).
+
 ## Keep the desktop app read-only for work
 
 Accepted on 2026-11-28. In v1 the desktop app shows, live, what orchestrators are tracking, and lets people copy links; it changes no session or entry and sends no notifications. It may manage OR Notes itself: its skill, the CLI and app versions, and updates. This may change in a later version.
@@ -196,6 +198,8 @@ Changed on 2026-11-30: the bundle also ships for Linux x86_64, for Arch Linux, a
 Changed on 2026-11-30: the Linux build also ships as a `.deb` for Debian and Ubuntu and an `.rpm` for Fedora and RHEL, attached to the same GitHub Release ([decision](#release-deb-and-rpm-packages-as-downloads-from-each-github-release)).
 
 Changed on 2026-12-11: the owner no longer tests Homebrew releases, or any other; agents check each release headless ([decision](#let-agents-run-every-check-headless-never-the-owner)).
+
+Changed on 2026-12-25: from 0.8.0 the bundle also ships for Windows x86_64, as an installer attached to the same GitHub Release. The app doesn't update itself there: the person runs the newest installer, which updates the app and the CLI together ([decision](#release-orc-notes-for-windows-alongside-macos-and-linux)).
 
 ## License OR Notes under MIT
 
@@ -268,6 +272,8 @@ Accepted on 2026-11-29. Every tool needed to work on OR Notes comes through asdf
 Changed on 2026-11-30: GitHub CLI no longer comes through asdf; each machine installs it outside asdf ([decision](#install-github-cli-outside-asdf)).
 
 Changed on 2026-12-01: Docker, which the Linux release build needs, comes from outside asdf too ([decision](#require-docker-to-build-the-deb-and-rpm)).
+
+Changed on 2026-12-25: asdf doesn't run on Windows, so a machine that builds Orc Notes there installs the versions `.tool-versions` pins by hand, and `scripts/release/build-windows.sh` refuses any other version ([decision](#release-orc-notes-for-windows-alongside-macos-and-linux)).
 
 ## Make the CLI as strict as possible for agents
 
@@ -357,6 +363,8 @@ Changed on 2026-11-30: on Linux the refresh shortcut is Ctrl+R in place of ⌘R,
 
 Changed on 2026-12-13: the toolbar's time of the last update, and its exact time on hover, show in the person's local time zone, as every time in the app does ([decision](#show-every-time-in-the-persons-local-time-zone)).
 
+Changed on 2026-12-25: on Windows the refresh shortcuts are Ctrl+R and F5, and neither reloads the webview ([decision](#release-orc-notes-for-windows-alongside-macos-and-linux)).
+
 ## Design the desktop app functionally, with strict alignment
 
 Accepted on 2026-11-29. The owner said: "for the desktop app, we really should use the impeccable scale… I do not want fancy design. I want functional design that looks good, and I'm very, very pedantic on good alignment and good UI principles… minimal but not minimal in the extremities… Maybe some nice gradients, or I don't know if I want really neon colors or not. Probably want more prototypes… I don't want you to go through impeccable like 'give the user a design direction'…" So the desktop app is functional, clean, and uncluttered: minimal, but not stark. The owner is pedantic about alignment and UI principles, so the design keeps one spacing scale, shared edges and baselines, columns that line up across rows, and tabular numerals. The `impeccable` skill's design rules and craft floor guide the work, without its direction interview. Prototypes come first: the owner reviews prototype treatments, and the one the owner picks, with the owner's comments, becomes the design brief. The owner decided this for the desktop app track ([issue #17](https://github.com/exaby73/or-notes/issues/17)).
@@ -368,6 +376,8 @@ Accepted on 2026-11-29. Of three prototype treatments, the owner picked treatmen
 Changed on 2026-11-29: the window drops macOS's title bar and puts the traffic lights in the sidebar, as the prototypes show ([decision](#hide-the-desktop-apps-title-bar-and-put-the-traffic-lights-in-the-app)).
 
 Changed on 2026-11-30: the dropped title bar and the traffic lights in the sidebar hold for macOS. On Linux the window keeps the system's decorations ([decision](#release-orc-notes-for-arch-linux-through-the-aur)).
+
+Changed on 2026-12-25: on Windows, as on Linux, the window keeps the system's decorations ([decision](#release-orc-notes-for-windows-alongside-macos-and-linux)).
 
 ## Approve the desktop app's first built look
 
@@ -389,11 +399,15 @@ Changed on 2026-11-30: this holds for macOS. On Linux the window keeps the syste
 
 Changed on 2026-12-01: in a window narrower than 720 px the sidebar becomes a drawer, so while it's closed the traffic lights sit at the toolbar's leading edge, which leaves room for them, as Finder's toolbar does with its sidebar hidden. With the sidebar shown, they stay in its top band ([decision](#make-the-desktop-app-responsive-down-to-phone-width)).
 
+Changed on 2026-12-25: on Windows, as on Linux, the window keeps the system's decorations ([decision](#release-orc-notes-for-windows-alongside-macos-and-linux)).
+
 ## Make the map a canvas that pans and zooms
 
 Accepted on 2026-11-29. The owner asked: "In the map view, I want it to work like a canvas. I want to be able to pan and scroll like Figma, similar to how Glass Page does it. You can look at Glass Page's code if you want, since it's also Svelte, but I want there to be scrolling, panning, zooming in, and all that jazz." The workspace map, a session's map, and an entry's own map pan with two fingers, a drag on empty canvas, Space and a drag, and the arrow keys, and zoom between 10% and 400% with a pinch, Cmd and the wheel, Cmd +, Cmd −, and Cmd 0, and Shift 1 to fit. A zoom control in the corner shows the percentage. A map opens fitted, or centred on the entry a link names, and remembers its pan and zoom on this machine, outside any reference. Glass Page was studied for the approach only; OR Notes has its own implementation ([design](design/desktop-app.md#the-map-canvas), [track](https://github.com/exaby73/or-notes/issues/17)).
 
 Changed on 2026-11-30: on Linux, Ctrl takes Cmd's place: Ctrl and the wheel zoom, as do Ctrl +, Ctrl −, and Ctrl 0 ([decision](#release-orc-notes-for-arch-linux-through-the-aur)).
+
+Changed on 2026-12-25: on Windows, as on Linux, Ctrl takes Cmd's place ([decision](#release-orc-notes-for-windows-alongside-macos-and-linux)).
 
 ## Open an entry over its place, and come back to it
 
@@ -402,6 +416,8 @@ Accepted on 2026-11-29. After trying the app, the owner said: "On the 'Waiting f
 So every Waiting on you item, on its page and on the workspace list, opens its entry by way of the entry's card on the map, centred on it: Back returns to the map with the card highlighted, and Back again to the item, highlighted. Back is ⌘[, the toolbar's back control, or Esc on an entry. Entry detail has Show on map. Opening a card, row, or item grows the new page out of it, and going back shrinks the page into it, in about 220 ms; the place you come back to is highlighted for 1.5 s and announced. With reduced motion, pages switch instantly and the highlight still shows, still. Glass Page was studied for the approach only ([design](design/desktop-app.md#getting-back-to-a-place), [track](https://github.com/exaby73/or-notes/issues/17)).
 
 Changed on 2026-11-30: on Linux, Back is Alt+Left or Ctrl+[ in place of ⌘[, besides the toolbar's back control and Esc on an entry ([decision](#release-orc-notes-for-arch-linux-through-the-aur)).
+
+Changed on 2026-12-25: on Windows, Back is Alt+Left or Ctrl+[, as on Linux ([decision](#release-orc-notes-for-windows-alongside-macos-and-linux)).
 
 ## Show every update setting, built and switched off
 
@@ -414,6 +430,8 @@ Changed on 2026-11-30: the CLI this decision names is now `orcnotes`, and the re
 Changed on 2026-11-30: the updates are switched on, with the updater key the owner made: the app checks at most once a day while update checks are on, Update app installs the newest release and asks the person to restart, the CLI inside the app updates with it, and `orcnotes update` hands the update to the app. Settings gives a reason only while update checks are turned off ([decision](#release-orc-notes-unsigned-through-our-own-homebrew-tap), [ADR 0011](adr/0011-desktop-app-updater.md)).
 
 Changed on 2026-11-30: on Linux, Settings shows no update-check switch, Check now, or Update app, because the Linux app has no updater; its Updates group shows the commands that update the package, with Copy ([decision](#release-orc-notes-for-arch-linux-through-the-aur)).
+
+Changed on 2026-12-25: on Windows, Settings shows no update-check switch, Check now, or Update app either; its Updates group has a button that downloads the newest installer ([decision](#release-orc-notes-for-windows-alongside-macos-and-linux)).
 
 ## Hide the map's key, ring the canvas only for the keyboard, and dot its background
 
@@ -428,6 +446,8 @@ Accepted on 2026-11-29. The owner said: "There is no back button. I think that's
 So back and forward lead the toolbar, as in Finder, Notes, and Safari: ⌘[ and ⌘], the trackpad's two-finger swipe, tooltips naming where they go, and a return to exactly where you were, the map's pan and zoom and the list's scroll, shrinking into the item you left and highlighting it. The breadcrumb is a lineage, the workspace, the view, each parent in the "part of" chain, and the current entry or map, and every crumb but the last goes up a level, with the place you came from highlighted. A long trail folds its middle into a "…" menu. An entry's own map names its entry with a map glyph, and a card that opens a map says so before you click. The app menu gains Settings… (⌘,), and About OR Notes opens Settings at About ([design](design/desktop-app.md#getting-back-to-a-place), [track](https://github.com/exaby73/or-notes/issues/17)).
 
 Changed on 2026-11-30: on Linux the shortcuts use Ctrl in place of ⌘, and back and forward are Alt+Left and Alt+Right as well as Ctrl+[ and Ctrl+] ([decision](#release-orc-notes-for-arch-linux-through-the-aur)).
+
+Changed on 2026-12-25: on Windows the shortcuts are Linux's ([decision](#release-orc-notes-for-windows-alongside-macos-and-linux)).
 
 ## Surface what waits on you inside a nested map
 
@@ -740,6 +760,8 @@ Accepted on 2026-12-01. Asked whether the Linux release may need Docker to check
 
 Accepted on 2026-12-02. Asked whether a release may be published from the Mac before its Linux files are attached, which would leave the `.deb`'s and the `.rpm`'s update advice (`releases/latest/download/…`) failing until they were, the owner chose "Always require Linux", relayed by the orchestrator. So `publish-release.sh --publish` publishes a release only when its draft holds the Mac's files and all four Linux files (the tarball, the `.deb`, the `.rpm`, and `SHA256SUMS-linux-x86_64`), each with the digest its checksum file gives; there is no Mac-only path, and the draft waits for the Linux build. `publish-linux.sh` can still attach to a published release, but only for releases from before this rule. The Cadre track `release-deb-rpm` carries this out ([spec](../.cadre/tracks/release-deb-rpm/spec.md), [ADR 0020](adr/0020-deb-and-rpm-packages.md)). This narrows [Release Orc Notes for Arch Linux through the AUR](#release-orc-notes-for-arch-linux-through-the-aur), whose Linux files could be attached after the Mac had published.
 
+Changed on 2026-12-25: a release is published only with its Windows files too: the draft must also hold `orc-notes_x64-setup.exe` and `SHA256SUMS-windows-x86_64`, and the installer's digest must be the one that file gives, because the Windows update advice names `releases/latest/download/orc-notes_x64-setup.exe` ([decision](#release-orc-notes-for-windows-alongside-macos-and-linux)).
+
 ## Run retros on sessions continuously and build what they find
 
 Accepted on 2026-12-01. The owner asked the orchestrator to look back at its own session and said: "Do a retro on this session to find issues that Orc Notes can solve and slippages that should have been caught by Orc Notes. Propose and build features and fixes in Orc Notes to ensure that the experience is better. I want you to keep doing this sort of retro on the sessions while you're working, so that we can continuously improve how agents work with Orc Notes and keep agents on track."
@@ -833,6 +855,8 @@ So:
 
 `task check` still runs every check locally when someone wants a full run. CI checks Linux only, so code that builds only on macOS is checked before merge by the affected tests run on a Mac. This narrows [Run task check in CI on every pull request](#run-task-check-in-ci-on-every-pull-request), which kept a full `task check` on a Mac before every push.
 
+Changed on 2026-12-25: CI builds and tests nothing on Windows, so an agent on a Windows machine builds and tests a change to the Windows code before it merges ([decision](#release-orc-notes-for-windows-alongside-macos-and-linux)).
+
 ## Let agents rename a workspace
 
 Accepted on 2026-12-04. The owner said, relayed by the orchestrator: "Add rename workspace as a feature for agents". So an agent renames a workspace with `orcnotes workspace rename <new-name> --reason <text> --session <name>`, a session write, unlike `workspace delete`, which only a person runs. Asked whether a person can also rename a workspace in the app, the owner chose "Agents only (Recommended)": the app follows a rename and makes none, and its read-only boundary keeps its two exceptions, connecting and deleting ([decision](#keep-the-desktop-app-read-only-for-work)).
@@ -902,6 +926,8 @@ The orchestrator decided the rest under the owner's standing rules:
 - **Settings › General comes first,** above Updates, with this one row.
 
 The Cadre track `close-to-menu-bar` carries this out ([spec](../.cadre/tracks/close-to-menu-bar/spec.md), [ADR 0007](adr/0007-desktop-app-read-only-boundary.md), [ADR 0014](adr/0014-linux-release.md)). Writing `window.json` is Orc Notes managing itself, like its update switch, not a change to work, so it keeps to [Keep the desktop app read-only for work](#keep-the-desktop-app-read-only-for-work). This changes [Release Orc Notes for Arch Linux through the AUR](#release-orc-notes-for-arch-linux-through-the-aur), where closing the window always hid it to the tray icon.
+
+Changed on 2026-12-25: on Windows closing the window quits, because the app has no tray icon there to bring it back. Settings shows no General group, and the prompt never shows ([decision](#release-orc-notes-for-windows-alongside-macos-and-linux)).
 
 ## Share a workspace per checkout with workspace link
 
@@ -1094,6 +1120,20 @@ So 0.7.0 ships without them, and they come in a later release, not named yet. [#
 Accepted on 2026-12-23. The orchestrator asked: "If you restore Orc Notes from an old backup on a synced machine, its new changes stop syncing (0.6.0 does this too). How should 0.7.0 get that machine syncing again?" The owner chose "Small fix (Recommended)" over "Automatic fix". The small fix read: "The error tells you what to do: remove the machine in the sync service's web page, add it again, connect it. Your other machine keeps the old copy, read-only, so nothing is lost. Downside: afterwards that machine can't rename or delete the workspaces it had shared before; I'd fix that later."
 
 So 0.7.0 carries [#318](https://github.com/Hexsis-LLC/orc-notes/pull/318), and [#313](https://github.com/Hexsis-LLC/orc-notes/pull/313), the automatic fix, was closed unmerged. The sync service still refuses what the restored machine writes next, and `orcnotes sync now` and the app's Sync now name the steps, which the [operator guide](operations/sync-service.md#when-a-machines-own-database-is-restored) gives in full. [#319](https://github.com/Hexsis-LLC/orc-notes/issues/319) tracks the downside.
+
+## Release Orc Notes for Windows alongside macOS and Linux
+
+Accepted on 2026-12-25. The owner said: "Make a windows build. Add a new project in T3 and clone under ~/dev". An agent on the owner's Windows PC built a preview of 0.7.0, and the orchestrator reported what worked and what didn't. The owner then said: "Run the exe. Update the readme for windows and publish as a release alongside linux and mac". Both are relayed by the orchestrator.
+
+So from 0.8.0 each release also carries Orc Notes for Windows 10 and 11 on x86_64. The orchestrator approved the rest in the Cadre track `windows-release` under the owner's standing rules ([spec](../.cadre/tracks/windows-release/spec.md), [ADR 0032](adr/0032-windows-release.md)):
+
+- **One installer.** `orc-notes_x64-setup.exe` puts the app and the CLI in `%LOCALAPPDATA%\Orc Notes`, for the person who runs it, without an administrator. It isn't signed yet, so Windows may say "Windows protected your PC".
+- **PATH is the person's to change.** The installer adds nothing to PATH. The CLI, Settings, the setup prompt, and the docs give the steps in Windows' own dialog.
+- **No updater.** Nothing checks for updates, as on Linux. The person runs the newest installer over the installed copy, which keeps their data. `orcnotes update` and Settings give its link.
+- **Closing the window quits,** because the app has no tray icon there.
+- **Published together.** A release waits for its Windows files as it does for its Linux files.
+
+Left for later: a CI job that runs the tests on Windows, code signing, an updater, a tray icon, and an installer that adds PATH. This widens [Ship one bundle from GitHub Releases, macOS first](#ship-one-bundle-from-github-releases-macos-first) and [Publish each release only with its Linux files](#publish-each-release-only-with-its-linux-files).
 
 ## Open
 

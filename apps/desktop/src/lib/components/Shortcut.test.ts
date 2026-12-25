@@ -59,3 +59,20 @@ describe('Given a shortcut on Linux', () => {
 		expect(container.querySelector('kbd')!.textContent).toBe('Ctrl+L');
 	});
 });
+
+// Windows shows shortcuts as Linux does (windows-release FR-008).
+describe('Given a shortcut on Windows', () => {
+	it('When it goes in a tooltip, then Command reads as Ctrl, joined with +', () => {
+		expect(shortcutText('Cmd+Shift+c', 'windows')).toBe('Ctrl+Shift+C');
+	});
+
+	it('When it is spoken, then Command is spoken as Control', () => {
+		expect(shortcutName('Cmd+Shift+c', 'windows')).toBe('Control Shift C');
+	});
+
+	it('When it renders as a hint, then it shows the text with + between the keys', () => {
+		const { container } = render(Shortcut, { props: { keys: 'Cmd+L', platform: 'windows' } });
+
+		expect(container.querySelector('kbd')!.textContent).toBe('Ctrl+L');
+	});
+});

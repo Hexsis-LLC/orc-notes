@@ -18,7 +18,9 @@ use serde_json::json;
 /// macOS blocks the unsigned app the first time; on Linux, the family's
 /// package and commands from [`updates::linux_install_advice`], which the
 /// CLI's refusals give too (release-deb-rpm FR-007). Each ends with the build
-/// from a checkout, for contributors.
+/// from a checkout, for contributors. On Windows, the installer, with what to
+/// do while Windows warns about the unsigned file, and how to add its folder
+/// to Path (windows-release FR-007).
 pub fn install_cli(delivery: Delivery) -> String {
     install_cli_on(delivery, updates::linux_family())
 }
@@ -48,6 +50,28 @@ pub fn install_cli_on(delivery: Delivery, family: LinuxFamily) -> String {
         ),
         (Delivery::PackageManager, LinuxFamily::Other) => format!(
             "On this Linux system, {advice}. Installing a package needs the user's password, so ask the user to install it themselves and tell you when they're done. {from_checkout}"
+        ),
+        (Delivery::Installer, _) => format!(
+            "On Windows 10 or 11, ask the user to download {} and run it. Releases aren't signed yet, so Windows may say \"Windows protected your PC\": they click More info, then Run anyway. It puts the {PRODUCT} app and the `{CLI}` CLI in `{}`, and doesn't add that folder to Path. So ask the user, once it's installed, to {}, and give it this prompt again",
+            updates::INSTALLER_URL,
+            updates::WINDOWS_FOLDER,
+            updates::add_to_path_advice(updates::WINDOWS_FOLDER)
+        ),
+    }
+}
+
+/// What it means that the CLI isn't found, and the command that lists every
+/// copy on PATH, where `delivery` brings each release: the Windows installer
+/// leaves its folder off Path, and Windows has no `which`.
+fn missing_and_listing(delivery: Delivery) -> (String, String) {
+    match delivery {
+        Delivery::Installer => (
+            format!("{PRODUCT} isn't installed, or its folder isn't on Path"),
+            format!("where.exe {CLI}"),
+        ),
+        Delivery::AppUpdater | Delivery::PackageManager => (
+            format!("{PRODUCT} isn't installed"),
+            format!("which -a {CLI}"),
         ),
     }
 }
@@ -111,12 +135,13 @@ pub fn setup_prompt_on(
         .filter(|path| !path.is_empty());
     let harness = options.harness.as_str();
 
+    let (missing, list_copies) = missing_and_listing(delivery);
     let mut steps: Vec<String> = Vec::new();
     steps.push(format!(
         "## Check the CLI\n\n\
          Run `{CLI} --version`. Success: it prints `{CLI} {VERSION}`, the version of the {PRODUCT} app this prompt came from.\n\n\
-         If the command isn't found, {PRODUCT} isn't installed. {}. Then run `{CLI} --version` again.\n\n\
-         If it's found but prints another version, list every copy on your PATH with `which -a {CLI}`, and ask the user before you remove any.",
+         If the command isn't found, {missing}. {}. Then run `{CLI} --version` again.\n\n\
+         If it's found but prints another version, list every copy on your PATH with `{list_copies}`, and ask the user before you remove any.",
         install_cli_on(delivery, family)
     ));
     steps.push(format!(

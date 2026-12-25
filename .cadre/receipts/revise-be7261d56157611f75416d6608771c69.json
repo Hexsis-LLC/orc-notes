@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "operationId": "revise-be7261d56157611f75416d6608771c69",
+  "kind": "revise",
+  "status": "completed",
+  "approvalDigest": "8da1d51b80a9d11f311f1357b79c53925fa427f71b605f3a5fb945a347991dff",
+  "baseCommit": "9e6c95bf45e74a0338d0d4d93dd60fef8a8da05e",
+  "artifacts": [
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "c3459aa5e626da0a95fec140fa7fbe3a4b5504eba5d7aeb7b0fe6b5b56fc931a"
+    },
+    {
+      "path": ".cadre/tracks/windows-release/dependency-context.json",
+      "sha256": "968903ff410c44be9af2ea044d68d4d183cb5577000f4c9db6cf9d84c07db854"
+    },
+    {
+      "path": ".cadre/tracks/windows-release/executions/execution-2026-12-25T02-29-25-320Z.json",
+      "sha256": "eb224329b201ad507d9dd34d9cc784d7f145d5a39244220f9ebd9c0e53a554cd"
+    },
+    {
+      "path": ".cadre/tracks/windows-release/learning.md",
+      "sha256": "c23320eb5382448f52502f15543cd37ea3397588dd3240a990952e6b6b1cd30c"
+    },
+    {
+      "path": ".cadre/tracks/windows-release/plan.md",
+      "sha256": "e42874de1a89a17e01980c365232d29f76d593439ce7f53703b57c026a460ba6"
+    },
+    {
+      "path": ".cadre/tracks/windows-release/revisions/revision-2.md",
+      "sha256": "72dd4d606bb752620311d6ced2f8fbf1010bf1af78e34dfaf5eb0d5b35a9db40"
+    },
+    {
+      "path": ".cadre/tracks/windows-release/spec.md",
+      "sha256": "363c51f6822d58540bb976003a70ade0714f144d615afd979f5cf8591d7fd575"
+    },
+    {
+      "path": ".cadre/tracks/windows-release/state.json",
+      "sha256": "ba079379d6761b7fba990027f53b6743fc3caf2df564e6499b295f1f73d719a5"
+    }
+  ]
+}

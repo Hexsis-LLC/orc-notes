@@ -863,6 +863,7 @@ mod given_a_copy_being_rebuilt_on_a_machine_that_disconnected {
 /// The Mac deleted its `repo`, and the PC's copy received the delete
 /// (workspace-delete FR-008, FR-011): a read of the Mac's `repo` on the PC
 /// is refused as deleted there, and says nothing on the PC needs doing.
+#[cfg(unix)]
 mod given_the_mac_deleted_its_workspace_held_on_the_pc {
     use super::*;
     use support::terminal::{Stdout, run_at_terminal};

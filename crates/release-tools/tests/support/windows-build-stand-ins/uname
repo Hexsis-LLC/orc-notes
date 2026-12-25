@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# A stand-in for uname: Git Bash on Windows x86_64 unless $STAND_IN_UNAME_S or
+# _M says otherwise.
+case "${1:-}" in
+  -s) echo "${STAND_IN_UNAME_S:-MINGW64_NT-10.0-26200}" ;;
+  -m) echo "${STAND_IN_UNAME_M:-x86_64}" ;;
+  *) exec /usr/bin/uname "$@" ;;
+esac

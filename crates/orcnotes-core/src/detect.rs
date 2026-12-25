@@ -45,6 +45,27 @@ pub fn locate(cwd: &Path, workspace: Option<&str>) -> Result<Locator> {
 /// symlink that doesn't resolve, or is neither a folder nor a file, is
 /// refused with `GIT_LAYOUT_INVALID`, never skipped for an outer folder.
 pub fn main_worktree_root(start: &Path) -> Result<Option<PathBuf>> {
+    // The root is made plain, not `start`: a deep folder's path can be too
+    // long to be written plainly when the root's isn't.
+    Ok(canonical_root(start)?.map(plain))
+}
+
+/// The canonical `path`, as [`plain`] writes it.
+pub fn canonical(path: &Path) -> std::io::Result<PathBuf> {
+    path.canonicalize().map(plain)
+}
+
+/// A canonical path as people and other programs write it. Windows'
+/// `canonicalize` gives `\\?\C:\repo`, which is stored and shown as
+/// `C:\repo`; a path only the `\\?\` form can name keeps it. Every other
+/// platform's path is left as it is.
+pub fn plain(path: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    let path = dunce::simplified(&path).to_path_buf();
+    path
+}
+
+fn canonical_root(start: &Path) -> Result<Option<PathBuf>> {
     let start = start.canonicalize()?;
     for dir in start.ancestors() {
         let dot_git = dir.join(".git");
@@ -85,7 +106,10 @@ fn resolve_git_file(dir: &Path, dot_git: &Path) -> Result<PathBuf> {
     if !git_dir.join("HEAD").is_file() {
         return Err(invalid_layout(
             dot_git,
-            &format!("its gitdir {} isn't a Git folder", git_dir.display()),
+            &format!(
+                "its gitdir {} isn't a Git folder",
+                plain(git_dir.clone()).display()
+            ),
         ));
     }
     // A gitdir with a `commondir` is a linked worktree's; one without is the
@@ -99,7 +123,7 @@ fn resolve_git_file(dir: &Path, dot_git: &Path) -> Result<PathBuf> {
                     dot_git,
                     &format!(
                         "the commondir of its gitdir, {}, isn't a folder",
-                        common_dir.display()
+                        plain(common_dir.clone()).display()
                     ),
                 )
             })?
@@ -117,6 +141,7 @@ fn resolve_git_file(dir: &Path, dot_git: &Path) -> Result<PathBuf> {
 }
 
 fn invalid_layout(dot_git: &Path, why: &str) -> Error {
+    let dot_git = plain(dot_git.to_path_buf());
     Error::new(
         ErrorCode::GitLayoutInvalid,
         format!(

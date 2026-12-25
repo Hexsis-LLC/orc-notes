@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Writes a stand-in Windows program that this machine can run: a shell script
+# that prints a line, with the parts of a PE header build-windows.sh reads
+# after it.
+#
+#   make-exe <file> <line it prints> <machine: x64|arm64> <subsystem: console|gui> [text it holds]
+set -euo pipefail
+file=$1
+script=$(printf '#!/bin/sh\necho "%s"\nexit\n#' "$2")
+case "$3" in x64) machine='\144\206' ;; arm64) machine='\144\252' ;; esac
+case "$4" in console) subsystem='\003\000' ;; gui) subsystem='\002\000' ;; esac
+{
+  # The PE header's place, 128, is at byte 60, the machine is 4 bytes into the
+  # header, and the subsystem 92.
+  printf '%-60s' "$script"
+  printf '\200\000\000\000%64s' ''
+  printf 'PE\000\000'
+  printf '%b' "$machine"
+  printf '%86s' ''
+  printf '%b' "$subsystem"
+  printf '%s' "${5:-}"
+} >"$file"
+chmod +x "$file"

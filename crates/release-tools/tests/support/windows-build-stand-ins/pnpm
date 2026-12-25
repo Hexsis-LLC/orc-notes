@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# A stand-in for pnpm in build-windows.sh's tests, run from apps/desktop.
+# `tauri build` records what it saw in $STAND_IN_DIR/tauri-build, with the
+# config it was given, and makes a stand-in app, the installer, and the NSIS
+# script it came from. $STAND_IN_APP_SUBSYSTEM, _APP_HOLDS, and
+# _INSTALLER_VERSION change them, $STAND_IN_NO_CLI leaves the CLI out of the
+# installer, and $STAND_IN_TAURI_FAILS=app or =installer fails that step.
+set -euo pipefail
+dir=${STAND_IN_DIR:?}
+case "$1 ${2:-}" in
+  "--version ") echo "${STAND_IN_PNPM:-$(awk '$1 == "pnpm" { print $2 }' ../../.tool-versions)}" ;;
+  "install --frozen-lockfile") ;;
+  "tauri build")
+    config=
+    args="$*"
+    while [ $# -gt 0 ]; do
+      [ "$1" = --config ] && config=$2
+      shift
+    done
+    { printf 'ORCNOTES_RELEASE_BUILD=%s\nargs: %s\n' "${ORCNOTES_RELEASE_BUILD-unset}" "$args"; cat "$config"; } >"$dir/tauri-build"
+    # Tauri refuses a sidecar that isn't there, looking from src-tauri.
+    sidecar=$(sed -n 's/.*"externalBin": *\["\(.*\)"\].*/\1/p' "$config")
+    [ -f "src-tauri/$sidecar-x86_64-pc-windows-msvc.exe" ] || { echo "resource path $sidecar doesn't exist" >&2; exit 1; }
+    [ "${STAND_IN_TAURI_FAILS:-}" != app ] || { echo "error: could not compile" >&2; exit 1; }
+    release=../../target/release
+    mkdir -p "$release/bundle/nsis" "$release/nsis/x64"
+    "$(dirname "$0")/make-exe" "$release/orcnotes-desktop.exe" "" x64 "${STAND_IN_APP_SUBSYSTEM:-gui}" "${STAND_IN_APP_HOLDS:-}"
+    [ "${STAND_IN_TAURI_FAILS:-}" != installer ] || { echo "failed to bundle project: timeout" >&2; exit 1; }
+    [ -n "${STAND_IN_NO_CLI:-}" ] || printf '    File /a "/oname=orcnotes.exe" "C:\\repo\\orcnotes.exe"\n' >"$release/nsis/x64/installer.nsi"
+    touch "$release/nsis/x64/installer.nsi"
+    echo "the installer" >"$release/bundle/nsis/Orc Notes_${STAND_IN_INSTALLER_VERSION:-$("$RELEASE_TOOLS" version)}_x64-setup.exe"
+    ;;
+  *) echo "stand-in pnpm: unexpected call: $*" >&2; exit 2 ;;
+esac

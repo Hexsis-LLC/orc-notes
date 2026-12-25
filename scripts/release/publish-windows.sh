@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Attach the Windows release files to the tag's GitHub Release, with the `gh`
+# login of whoever runs it (docs/operations/release.md, ADR 0032).
+#
+#   scripts/release/publish-windows.sh <release out dir> <tag>
+#
+# It attaches only a clean, real Windows build (not a dry run) of the tag's
+# commit on GitHub, into a public repository. It adds orc-notes_x64-setup.exe
+# and SHA256SUMS-windows-x86_64 to the release the Mac flow made for the tag
+# (scripts/release/publish-release.sh), which publishes only once they're
+# attached. It never creates a release, never replaces or deletes a file,
+# checks each upload byte for byte, and can be rerun:
+# scripts/release/attach-files.sh has the steps, which publish-linux.sh
+# shares. It needs no Windows: it runs wherever the built files are.
+set -euo pipefail
+
+attach_script=publish-windows
+attach_system=Windows
+attach_platform=windows-x86_64
+attach_build=scripts/release/build-windows.sh
+attach_names() {
+  packages=(orc-notes_x64-setup.exe)
+  sums_name=SHA256SUMS-windows-x86_64
+}
+# shellcheck source=scripts/release/attach-files.sh
+. "$(dirname "$0")/attach-files.sh"
