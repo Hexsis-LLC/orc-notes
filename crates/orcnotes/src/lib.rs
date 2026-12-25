@@ -10,6 +10,7 @@ pub mod context;
 pub mod contract;
 pub mod copies;
 pub mod expect;
+pub mod group;
 pub mod holders;
 pub mod kept;
 pub mod link;
