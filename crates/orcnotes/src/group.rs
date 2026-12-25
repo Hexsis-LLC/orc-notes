@@ -237,13 +237,14 @@ impl Groups {
             take(Holder::Here, store.read(|tx| held_parts(tx, true))?);
         }
         for copy in &held.copies {
-            let Ok(mut store) = copy.open() else {
+            // One bad copy leaves out its own part, never every group.
+            let Ok(found) = copy
+                .open()
+                .and_then(|mut store| store.read(|tx| held_parts(tx, false)))
+            else {
                 continue;
             };
-            take(
-                Holder::Copy(copy.clone()),
-                store.read(|tx| held_parts(tx, false))?,
-            );
+            take(Holder::Copy(copy.clone()), found);
         }
         let mut groups = Vec::new();
         let mut alone = Vec::new();

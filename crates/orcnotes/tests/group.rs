@@ -87,6 +87,28 @@ mod given_the_same_repository_on_two_machines {
             assert_eq!(opened, ["Ship pc's parser", "Ship mac's parser"]);
         }
     }
+
+    #[test]
+    fn when_the_other_machines_links_cannot_be_read_then_only_its_part_is_left_out() {
+        let (_service, _mac, pc) = setup();
+        link(&pc);
+        break_copy(&pc);
+        let group = read(&pc).unwrap();
+        assert_eq!((group.parts.len(), group.not_here_yet), (1, 1));
+    }
+}
+
+/// Makes the links in `env`'s only copy unreadable.
+fn break_copy(env: &Env) {
+    let held = Holdings::read(&env.data).unwrap();
+    rusqlite::Connection::open(held.copies[0].dir.join("orcnotes.db"))
+        .unwrap()
+        .execute(
+            "INSERT OR REPLACE INTO sync_state (key, value)
+             SELECT 'group:' || gid, 'not JSON' FROM workspaces",
+            [],
+        )
+        .unwrap();
 }
 
 /// A machine named `name`, connected to `service`, whose `repo` has one
