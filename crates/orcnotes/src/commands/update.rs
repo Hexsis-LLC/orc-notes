@@ -1,28 +1,26 @@
 //! `orcnotes update`: hand the update to the Orc Notes app this CLI is
-//! inside, which checks, downloads, verifies, and installs it, then asks the
-//! person to restart (release-homebrew FR-011). The CLI never reaches the
+//! inside, or on Windows installed beside, which checks, downloads, verifies,
+//! and installs it, then asks the person to restart (release-homebrew FR-011,
+//! windows-updater FR-003). The CLI never reaches the
 //! network: it reads what the app's last check wrote to the shared
 //! `settings.json`. `orcnotes update checks on|off` turns update checks on or
 //! off, as Settings' switch does. Neither needs a workspace.
 
 use crate::cli::{Switch, UpdateArgs, UpdateCommand};
 use crate::output::{CommandResult, Output};
+use crate::skill;
 use orcnotes_core::names::{CLI, PRODUCT, UPDATE_LINK};
+use orcnotes_core::updates::Delivery;
 use orcnotes_core::{Error, ErrorCode, Result, semver, store, updates};
 use serde_json::json;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 pub fn run(args: &UpdateArgs) -> CommandResult {
-    // Where the system package manager updates Orc Notes, or the user does
-    // by running the newest installer, the app has no updater to hand off to
-    // and nothing checks for updates, so both refuse before reading the
-    // settings (release-arch-linux FR-006, windows-release FR-005).
-    let checks_asked = args.command.is_some();
-    match updates::DELIVERY {
-        updates::Delivery::PackageManager => return Err(from_package_manager(checks_asked).into()),
-        updates::Delivery::Installer => return Err(from_installer(checks_asked).into()),
-        updates::Delivery::AppUpdater => {}
+    // Where the system package manager updates Orc Notes, the app has no
+    // updater to hand off to and nothing checks for updates, so both refuse
+    // before reading the settings (release-arch-linux FR-006).
+    if updates::DELIVERY == Delivery::PackageManager {
+        return Err(from_package_manager(args.command.is_some()).into());
     }
     match &args.command {
         None => hand_off(),
@@ -64,23 +62,6 @@ fn from_package_manager(checks: bool) -> Error {
         .with_details(json!({ "commands": commands }))
 }
 
-/// `UPDATES_FROM_INSTALLER`, with the newest installer in the message and in
-/// `details.download`, which the user runs over the installed copy.
-fn from_installer(checks: bool) -> Error {
-    let advice = updates::newest_release_advice(updates::Delivery::Installer);
-    let message = if checks {
-        format!(
-            "on Windows nothing checks for updates, so there are no update checks to turn on or off. When the user wants the newest release, {advice}"
-        )
-    } else {
-        format!(
-            "on Windows the user updates {PRODUCT} with its installer, not `{CLI} update`: {advice}; then carry on with your work"
-        )
-    };
-    Error::new(ErrorCode::UpdatesFromInstaller, message)
-        .with_details(json!({ "download": updates::INSTALLER_URL }))
-}
-
 fn settings_path() -> Result<PathBuf> {
     Ok(updates::settings_path(&store::data_dir()?))
 }
@@ -98,7 +79,7 @@ fn checks(on: bool) -> CommandResult {
 }
 
 fn hand_off() -> CommandResult {
-    let app = bundle()?;
+    let app = installed_app()?;
     let settings = updates::read(&settings_path()?)?;
     if !settings.check_for_updates {
         return Err(Error::new(
@@ -138,9 +119,37 @@ fn hand_off() -> CommandResult {
         .into());
     }
     let link = UPDATE_LINK;
-    let opened = Command::new("open")
+    open_with(&app, link)?;
+    Ok(Output::new(
+        json!({ "handed_off": true, "from": current, "to": to }),
+        handed_off(updates::DELIVERY, current, to.as_deref()),
+    ))
+}
+
+/// What happens after the hand-off: on macOS the app installs the update and
+/// then asks to restart, and on Windows the restart installs it.
+fn handed_off(delivery: Delivery, current: &str, to: Option<&str>) -> String {
+    let steps = if delivery == Delivery::Installer {
+        "downloads and verifies it, then asks you to press Restart Orc Notes, which installs it; until then this CLI stays the old version"
+    } else {
+        "downloads, verifies, and installs it, then asks you to restart; the CLI updates with it"
+    };
+    match to {
+        Some(version) => {
+            format!("Handed the update from {current} to {version} to {PRODUCT}. The app {steps}.")
+        }
+        None => format!(
+            "Handed the update to {PRODUCT}, which checks for one now. If it finds one, it {steps}."
+        ),
+    }
+}
+
+/// Opens `link` with the app at `app`, starting it when it isn't running.
+#[cfg(not(windows))]
+fn open_with(app: &Path, link: &str) -> Result<()> {
+    let opened = std::process::Command::new("open")
         .arg("-a")
-        .arg(&app)
+        .arg(app)
         .arg(link)
         .status()
         .map_err(|error| Error::new(ErrorCode::Io, format!("couldn't run `open`: {error}")))?;
@@ -151,40 +160,69 @@ fn hand_off() -> CommandResult {
                 "`open` couldn't open {link} with {}; open the app and use Settings > Update app",
                 app.display()
             ),
-        )
-        .into());
+        ));
     }
-    let text = match &to {
-        Some(version) => format!(
-            "Handed the update from {current} to {version} to {PRODUCT}. The app downloads, verifies, and installs it, then asks you to restart; the CLI updates with it."
-        ),
-        None => format!(
-            "Handed the update to {PRODUCT}, which checks for one now. If it finds one, it downloads, verifies, and installs it, then asks you to restart; the CLI updates with it."
-        ),
-    };
-    Ok(Output::new(
-        json!({ "handed_off": true, "from": current, "to": to }),
-        text,
-    ))
+    Ok(())
 }
 
-/// The Orc Notes app this CLI is inside: `<…>/Orc Notes.app` when the CLI
-/// is `<…>/Orc Notes.app/Contents/MacOS/orcnotes`, through any link to it,
-/// such as Homebrew's.
-fn bundle() -> Result<PathBuf> {
-    let exe = std::env::current_exe()
-        .and_then(|exe| exe.canonicalize())
-        .map_err(|error| Error::new(ErrorCode::Io, format!("can't find this CLI: {error}")))?;
-    bundle_of(&exe).ok_or_else(|| {
+/// Opens `link` with the app at `app`, which passes it to the running copy
+/// when there is one. Windows' shell starts it, since a process this CLI
+/// started itself would hold the caller's output pipe open until the app
+/// closed (windows-updater FR-003).
+///
+/// The app starts in this process's working directory, and Windows won't
+/// delete or rename a folder a program runs in, so it starts from its own
+/// folder, not the caller's, which may be an agent's worktree. This process
+/// then goes back, since what follows may read a path relative to where it
+/// was called, such as the refusal log's.
+#[cfg(windows)]
+fn open_with(app: &Path, link: &str) -> Result<()> {
+    let opened = std::env::current_dir().and_then(|called_from| {
+        std::env::set_current_dir(app.parent().unwrap_or(app))?;
+        let opened = open::with_detached(link, app.display().to_string());
+        std::env::set_current_dir(called_from)?;
+        opened
+    });
+    opened.map_err(|error| {
         Error::new(
-            ErrorCode::NotBundledCli,
+            ErrorCode::Io,
             format!(
-                "this {CLI} at {} isn't inside the {PRODUCT} app, so there's no app to hand the update to; install {PRODUCT} with `{}` and run its `{CLI}`, or, for a build from a checkout, pull and run `task install`",
-                exe.display(),
-                updates::BREW_INSTALL
+                "couldn't open {link} with {}: {error}; open the app and use Settings > Update app",
+                app.display()
             ),
         )
     })
+}
+
+/// The Orc Notes app this CLI belongs to. On macOS it's inside it:
+/// `<…>/Orc Notes.app` when the CLI is
+/// `<…>/Orc Notes.app/Contents/MacOS/orcnotes`, through any link to it, such
+/// as Homebrew's. On Windows the installer puts it beside the CLI.
+fn installed_app() -> Result<PathBuf> {
+    let missing = |error| Error::new(ErrorCode::Io, format!("can't find this CLI: {error}"));
+    let exe = std::env::current_exe().map_err(missing)?;
+    if updates::DELIVERY == Delivery::Installer {
+        return skill::app_beside(&exe).ok_or_else(|| not_bundled(Delivery::Installer, &exe));
+    }
+    let exe = exe.canonicalize().map_err(missing)?;
+    bundle_of(&exe).ok_or_else(|| not_bundled(Delivery::AppUpdater, &exe))
+}
+
+/// `NOT_BUNDLED_CLI` for the CLI at `exe`, with how the user gets one that
+/// updates where `delivery` brings each release.
+fn not_bundled(delivery: Delivery, exe: &Path) -> Error {
+    let exe = exe.display();
+    let message = match delivery {
+        Delivery::Installer => format!(
+            "this {CLI} at {exe} isn't the one {PRODUCT}'s installer puts beside the app, so there's no app to hand the update to; run the installed `{CLI}`, or, where {PRODUCT} isn't installed, {}",
+            updates::install_advice(delivery)
+        ),
+        Delivery::AppUpdater | Delivery::PackageManager => format!(
+            "this {CLI} at {exe} isn't inside the {PRODUCT} app, so there's no app to hand the update to; install {PRODUCT} with `{}` and run its `{CLI}`, or, for a build from a checkout, pull and run `task install`",
+            updates::BREW_INSTALL
+        ),
+    };
+    Error::new(ErrorCode::NotBundledCli, message)
 }
 
 fn bundle_of(exe: &Path) -> Option<PathBuf> {
@@ -196,49 +234,45 @@ fn bundle_of(exe: &Path) -> Option<PathBuf> {
         .then(|| app.to_path_buf())
 }
 
-// The refusal `orcnotes update` gives on Windows, readable on any platform.
-// Only the user can run the installer, so its link is pinned, not run (the
-// `actionable-refusals` pattern's limit). `tests/update_windows.rs` runs the
-// command there.
 #[cfg(test)]
-mod given_the_windows_installer {
+mod given_an_update_handed_to_the_app {
     use super::*;
 
-    const DOWNLOAD: &str =
-        "https://github.com/Hexsis-LLC/orc-notes/releases/latest/download/orc-notes_x64-setup.exe";
-
-    mod when_an_update_is_refused {
-        use super::*;
-
-        fn act() -> Error {
-            from_installer(false)
-        }
-
-        #[test]
-        fn then_its_code_is_updates_from_installer() {
-            assert_eq!(act().code.as_str(), "UPDATES_FROM_INSTALLER");
-        }
-
-        #[test]
-        fn then_the_details_give_the_download() {
-            assert_eq!(act().details, Some(json!({ "download": DOWNLOAD })));
-        }
-
-        #[test]
-        fn then_the_message_says_to_run_it_over_the_installed_copy() {
-            let message = act().message;
+    #[test]
+    fn when_on_windows_then_the_text_says_the_restart_installs_it() {
+        for to in [Some("0.9.0"), None] {
+            let text = handed_off(Delivery::Installer, "0.8.1", to);
             assert!(
-                message.contains(&format!("{DOWNLOAD}, and run it over the installed copy")),
-                "{message}"
+                text.contains("press Restart Orc Notes, which installs it"),
+                "{text}"
             );
         }
     }
 
     #[test]
-    fn when_switching_update_checks_is_refused_then_the_message_says_nothing_checks() {
-        let message = from_installer(true).message;
+    fn when_on_macos_then_the_text_says_the_app_installs_it_then_asks_to_restart() {
+        for to in [Some("0.9.0"), None] {
+            let text = handed_off(Delivery::AppUpdater, "0.8.1", to);
+            assert!(
+                text.contains("installs it, then asks you to restart"),
+                "{text}"
+            );
+        }
+    }
+}
+
+// Only the user can run the installer, so its advice is pinned, not run (the
+// `actionable-refusals` pattern's limit), and readable on any platform.
+// `tests/update_windows.rs` runs the command on Windows.
+#[cfg(test)]
+mod given_a_cli_the_windows_installer_didnt_install {
+    use super::*;
+
+    #[test]
+    fn when_the_update_is_refused_then_the_advice_is_how_to_install_on_windows() {
+        let message = not_bundled(Delivery::Installer, Path::new("orcnotes.exe")).message;
         assert!(
-            message.contains("there are no update checks to turn on or off"),
+            message.contains(&updates::install_advice(Delivery::Installer)),
             "{message}"
         );
     }

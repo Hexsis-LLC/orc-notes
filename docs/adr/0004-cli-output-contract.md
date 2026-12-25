@@ -107,6 +107,8 @@ status: accepted
 
 > Amended on 2026-12-25: Windows adds the code `UPDATES_FROM_INSTALLER`, listed after `UPDATES_FROM_PACKAGE_MANAGER`. There, `orcnotes update` and `orcnotes update checks` refuse with it, and `details.download` is the newest installer's link. `NOT_INSTALLED_CLI` gains `details.add_to_path` on Windows, the installed CLI's folder when it isn't on PATH, and `details.shadowing` as on Linux ([decision](../product-decisions.md#release-orc-notes-for-windows-alongside-macos-and-linux), [ADR 0032](0032-windows-release.md)).
 
+> Amended on 2026-12-25: `UPDATES_FROM_INSTALLER` is no longer a code, because the Windows app updates itself from the release after 0.8.0. `orcnotes update` and `orcnotes update checks` return there what they return on macOS ([decision](../product-decisions.md#update-orc-notes-from-the-app-on-windows), [ADR 0032](0032-windows-release.md#updates)).
+
 Agents parse the `ornotes` CLI's output and branch on its exit codes, so its output is a contract that follows semantic versioning. A breaking change needs the owner's approval and a major version.
 
 ## Text

@@ -213,6 +213,23 @@ mod given_windows_s_tauri_config {
         assert_eq!(bundle()["windows"]["nsis"]["installMode"], "currentUser");
     }
 
+    // Without them, an update while an agent runs the CLI leaves half an
+    // install (windows-updater FR-004). try-windows-installer.sh checks what
+    // they do.
+    #[test]
+    fn then_its_hooks_run_before_an_install_and_before_an_uninstall() {
+        let hooks = bundle()["windows"]["nsis"]["installerHooks"]
+            .as_str()
+            .expect("the installer has hooks")
+            .to_owned();
+        let text =
+            std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(hooks))
+                .expect("the hooks' file is readable");
+        for hook in ["NSIS_HOOK_PREINSTALL", "NSIS_HOOK_PREUNINSTALL"] {
+            assert!(text.contains(&format!("!macro {hook}\n")), "{hook}");
+        }
+    }
+
     #[test]
     fn then_every_icon_it_names_exists() {
         let missing: Vec<String> = bundle()["icon"]

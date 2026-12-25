@@ -1172,9 +1172,9 @@ pub fn update_status(state: &AppState) -> CommandResult {
 
 /// Turns the update-check switch the CLI and the app share on or off. It
 /// writes only the settings file in the data folder, Orc Notes' own
-/// management (ADR 0007). Where the app has no updater, on Linux and Windows,
-/// nothing checks for updates, so it refuses and writes nothing, as `orcnotes
-/// update checks` does (release-arch-linux FR-006, windows-release FR-005).
+/// management (ADR 0007). Where the app has no updater, on Linux, nothing
+/// checks for updates, so it refuses and writes nothing, as `orcnotes update
+/// checks` does (release-arch-linux FR-006).
 pub fn set_update_check(state: &AppState, enabled: bool) -> CommandResult {
     crate::updater::refuse_without_updater(updates::DELIVERY)?;
     updates::set_check_for_updates(&settings_path(state), enabled)?;
@@ -1198,7 +1198,7 @@ pub fn check_for_updates_telling(
     tell: &dyn Fn(CheckEvent),
 ) -> CommandResult {
     // Where the app has no updater, there's nothing to check
-    // (release-arch-linux FR-006, windows-release FR-004).
+    // (release-arch-linux FR-006).
     crate::updater::refuse_without_updater(updates::DELIVERY)?;
     let path = settings_path(state);
     let check = match state.checks().begin() {

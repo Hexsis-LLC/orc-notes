@@ -14,6 +14,8 @@ status: accepted
 
 > Amended on 2026-12-25: what this record says of the app on Linux also holds on Windows where the app has no updater, no app menu, and Ctrl in ⌘'s place. Windows has no tray icon, so closing quits there. A release now also waits for its Windows files ([decision](../product-decisions.md#release-orc-notes-for-windows-alongside-macos-and-linux), [ADR 0032](0032-windows-release.md)).
 
+> Amended on 2026-12-25: Windows has an updater from the release after 0.8.0, so the note above holds there no more on that point. `latest.json` gains a `windows-x86_64` key beside the `darwin` ones, and still none for Linux ([decision](../product-decisions.md#update-orc-notes-from-the-app-on-windows), [ADR 0032](0032-windows-release.md#updates)).
+
 On 2026-11-30 the owner decided that Orc Notes ships for Arch Linux (x86_64) as the AUR package `orc-notes-bin`, with the app, the CLI, and the skill at one version. The package is built from a tarball attached to the same GitHub Release as the macOS build, made on the owner's Arch machine and uploaded with `gh`. On Linux the system package manager updates Orc Notes, and the app's updater is off. On Linux the app shows a tray icon, and closing its window hides it there ([decision](../product-decisions.md#release-orc-notes-for-arch-linux-through-the-aur)). Installed copies and published releases depend on the choices below, so they are hard to reverse. The Cadre track `release-arch-linux` builds them.
 
 ## The tarball

@@ -11,6 +11,14 @@ use tauri::test::{
 };
 use tauri::webview::InvokeRequest;
 
+// The app's own pages' address, which Tauri serves differently on Windows.
+// A command from any other address is refused.
+const APP_URL: &str = if cfg!(windows) {
+    "http://tauri.localhost"
+} else {
+    "tauri://localhost"
+};
+
 fn webview(
     state: orcnotes_desktop::state::AppState,
 ) -> (tauri::App<MockRuntime>, tauri::WebviewWindow<MockRuntime>) {
@@ -40,7 +48,7 @@ fn invoke(
             cmd: cmd.into(),
             callback: tauri::ipc::CallbackFn(0),
             error: tauri::ipc::CallbackFn(1),
-            url: "tauri://localhost".parse().unwrap(),
+            url: APP_URL.parse().unwrap(),
             body: tauri::ipc::InvokeBody::Json(body),
             headers: Default::default(),
             invoke_key: INVOKE_KEY.to_string(),
@@ -131,8 +139,8 @@ mod given_a_name_no_command_has {
 
 // An install that fails, here because a mock app has no updater plugin,
 // resets the install's state, so a second attempt is allowed (review round
-// 2). Only macOS installs updates itself.
-#[cfg(target_os = "macos")]
+// 2). Only macOS and Windows install updates themselves.
+#[cfg(any(target_os = "macos", windows))]
 #[test]
 fn given_an_install_that_failed_when_another_is_asked_for_then_it_is_tried_again_not_refused() {
     let seeded = support::seeded();
@@ -147,7 +155,7 @@ fn given_an_install_that_failed_when_another_is_asked_for_then_it_is_tried_again
 
 // Every open Settings, not only the one that asked, hears that an install
 // ended, so a reopened one leaves "Installing…" (review round 2, M).
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 #[test]
 fn given_an_install_that_fails_then_it_says_it_finished_with_its_failure() {
     use std::sync::{Arc, Mutex};
@@ -166,7 +174,7 @@ fn given_an_install_that_fails_then_it_says_it_finished_with_its_failure() {
 
 // Every open Settings hears that an install started, so one still showing an
 // earlier failure drops it during the retry (PR #76 review, Medium).
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 #[test]
 fn given_an_install_when_it_is_asked_for_then_it_says_it_started() {
     use std::sync::{Arc, Mutex};
@@ -185,7 +193,7 @@ fn given_an_install_when_it_is_asked_for_then_it_says_it_started() {
 // The sidebar's update offer follows the switch, so turning update checks
 // off hides it and turning them on shows a recorded release (PR #170 review,
 // Medium).
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 #[test]
 fn given_update_checks_on_when_they_are_switched_off_then_it_says_the_settings_changed() {
     use std::sync::{Arc, Mutex};

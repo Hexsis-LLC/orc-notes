@@ -3218,6 +3218,7 @@ dependencies = [
  "assert_cmd",
  "clap",
  "nix",
+ "open",
  "orcnotes-core",
  "orcnotes-sync-client",
  "orcnotes-sync-server",

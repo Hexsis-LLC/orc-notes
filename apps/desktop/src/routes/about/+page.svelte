@@ -6,9 +6,10 @@
 	one change to work the app makes (workspace-delete FR-018); the app's, the CLI's, and the skill's
 	versions with their update actions; and About. Update app downloads, verifies, and installs the newest
 	release, then asks the person to restart (release-homebrew FR-010); the
-	CLI inside the app updates with it. On Windows the person downloads and
-	runs the newest installer instead, and closing the window quits, so there
-	is no General group (windows-release FR-009, FR-010). `orcnotes update` opens Settings with
+	CLI inside the app updates with it. On Windows Update app downloads and
+	verifies the release, and the restart installs it (windows-updater FR-002),
+	and closing the window quits, so there is no General group (windows-release
+	FR-009). `orcnotes update` opens Settings with
 	`orcnotes://app/update`, which starts the install (FR-011). While update checks
 	are off, every update action is disabled and says why. While a check runs,
 	by hand from any window or automatically, Check now shows it working and
@@ -47,6 +48,8 @@
 	import { toasts } from '$lib/nav/toasts.svelte';
 	import { setCrumbs } from '$lib/nav/current.svelte';
 	import { currentPlatform } from '$lib/platform';
+
+	const windows = currentPlatform() === 'windows';
 
 	const versions = live(() => api.appVersions());
 	const updates = live(() => api.updateStatus());
@@ -114,6 +117,10 @@
 			: null
 	);
 	let installed = $derived(install.state === 'installed' ? install.version : null);
+	/** The verified update the restart installs, on Windows (windows-updater FR-002). */
+	let ready = $derived(install.state === 'downloaded' ? install.version : null);
+	/** Whether the update waits for the restart. */
+	let waiting = $derived(installed !== null || ready !== null);
 	/** Why this page's last install failed, until another starts. */
 	let failed = $state<string | null>(null);
 	let downloaded = $derived(
@@ -123,16 +130,20 @@
 	let stage = $derived(
 		installed
 			? `Orc Notes ${installed} is installed. Restart to use it.`
-			: installing
-				? downloaded
-					? 'Installing…'
-					: installing.downloaded > 0
-						? 'Downloading the update…'
-						: // Before the first byte: checking, or connecting to the download.
-							'Connecting to GitHub…'
-				: failed
-					? `The update failed: ${failed}`
-					: ''
+			: ready
+				? `Orc Notes ${ready} is downloaded. Restart to install it.`
+				: installing
+					? downloaded
+						? windows
+							? 'Verifying the update…'
+							: 'Installing…'
+						: installing.downloaded > 0
+							? 'Downloading the update…'
+							: // Before the first byte: checking, or connecting to the download.
+								'Connecting to GitHub…'
+					: failed
+						? `The update failed: ${failed}`
+						: ''
 	);
 	onMount(() => {
 		const stops = [
@@ -235,7 +246,9 @@
 			toasts.show(
 				result.installed
 					? `Orc Notes ${result.installed} is installed; restart to use it`
-					: 'Orc Notes is up to date'
+					: result.downloaded
+						? `Orc Notes ${result.downloaded} is downloaded; restart to install it`
+						: 'Orc Notes is up to date'
 			);
 		} catch (reason) {
 			// Only the Update row's live region announces the failure, once.
@@ -267,7 +280,6 @@
 	// gives the commands that update the package, and nothing checks or
 	// installs (release-arch-linux FR-007).
 	const linux = currentPlatform() === 'linux';
-	const windows = currentPlatform() === 'windows';
 	const showDataFolder = linux
 		? 'Show in Files'
 		: windows
@@ -279,14 +291,6 @@
 			? `Orc Notes ${versions.value.app.version} updates with your system.`
 			: 'Orc Notes updates with your system.'
 	);
-
-	// On Windows running the newest installer updates the app and the CLI
-	// together, and nothing checks (windows-release FR-010).
-	let installer = $derived(updates.value?.installer_url ?? null);
-
-	function download(url: string) {
-		openUrl(url).catch(() => toasts.error(`Couldn't open ${url}`));
-	}
 
 	/** The CLI's folder on Windows, which the person adds to Path themselves. */
 	function folderOf(path: string): string {
@@ -339,27 +343,6 @@
 							<div role="group" aria-label="Commands that update Orc Notes">
 								<pre class="commands">{packageCommands.join('\n')}</pre>
 							</div>
-						{/snippet}
-					</SettingsRow>
-				{:else if windows}
-					<SettingsRow label="Installer">
-						{#snippet value()}
-							{#if versions.value}<span class="v">{versions.value.app.version}</span>{/if}
-							<span class="line">
-								Orc Notes doesn't check for updates on Windows. To update, download and run the
-								newest installer: it updates the app and the <code>orcnotes</code> CLI together, and keeps
-								your data.
-							</span>
-						{/snippet}
-						{#snippet control()}
-							<ActionButton
-								disabled={!installer}
-								onclick={() => {
-									if (installer) download(installer);
-								}}
-							>
-								Download installer
-							</ActionButton>
 						{/snippet}
 					</SettingsRow>
 				{:else}
@@ -424,14 +407,19 @@
 									></progress>
 									{#if percent !== null}<span>{percent}%</span>{/if}
 								</span>
-							{:else if !installed && !installing && !failed}
+							{:else if !waiting && !installing && !failed}
 								<span>
-									Downloads, verifies, and installs the newest release, with the CLI inside it.
+									{#if windows}
+										Downloads and verifies the newest release. Restarting then installs it, with the
+										<code>orcnotes</code> CLI.
+									{:else}
+										Downloads, verifies, and installs the newest release, with the CLI inside it.
+									{/if}
 								</span>
 							{/if}
 						{/snippet}
 						{#snippet control()}
-							{#if installed}
+							{#if waiting}
 								<ActionButton primary onclick={() => void restart()}>
 									Restart Orc Notes
 								</ActionButton>
@@ -638,10 +626,6 @@
 	}
 	.installing progress {
 		width: 120px;
-	}
-	/* The version stands on its own line above what it says. */
-	.line {
-		display: block;
 	}
 	.v {
 		color: var(--text);

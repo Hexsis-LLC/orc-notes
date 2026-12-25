@@ -56,6 +56,8 @@ status: accepted
 
 > Amended on 2026-12-25: the app runs on Windows with the same commands and capabilities. `platform` can answer `windows`, `app_versions` gains `cli.on_path`, and `update_status` gains `installer_url` and the delivery `installer`. Settings opens that link in the browser through the opener the app already has ([decision](../product-decisions.md#release-orc-notes-for-windows-alongside-macos-and-linux), [ADR 0032](0032-windows-release.md)).
 
+> Amended on 2026-12-25: on Windows the app has the updater plugin too, whose requests run in Rust, as on macOS. `update_status` loses `installer_url` and can answer the install state `downloaded`, `install_update` returns `{installed, downloaded}`, and `restart_app` installs a downloaded update first ([decision](../product-decisions.md#update-orc-notes-from-the-app-on-windows), [ADR 0032](0032-windows-release.md#updates)).
+
 The desktop app is a read-only view for people: it changes no workspace, session, entry, fog item, workflow, or instruction ([decision](../product-decisions.md#keep-the-desktop-app-read-only-for-work)), and it makes no network connection ([decision](../product-decisions.md#keep-or-notes-offline-only-and-open-source)). A rule that only the views keep would break the first time a view gains a careless control, so the app enforces it in three layers, each of which holds on its own.
 
 ## The connection

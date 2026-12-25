@@ -1,0 +1,376 @@
+{
+  "decisionAuthority": {
+    "policyVersion": 1,
+    "policy": "ask",
+    "originExecutionId": "2026-12-25T06-34-29-977Z",
+    "authorizedAt": "2026-12-25T06:34:29.977Z",
+    "authorization": "Explicit implementation invocation",
+    "baseline": "2209fbfeb76ba2775788582dc11db53db4032a984ac80d242aa7a4f666b8b607"
+  },
+  "decisions": [],
+  "executionContract": "cohesive-v1",
+  "schemaVersion": 1,
+  "executionId": "2026-12-25T06-34-29-977Z",
+  "trackId": "windows-updater",
+  "status": "completed",
+  "checkpoint": "completed",
+  "requestedMode": "sequential",
+  "effectiveMode": "sequential",
+  "approvalMode": "track",
+  "approvalPolicyVersion": 2,
+  "maxWorkers": 3,
+  "planRevision": 1,
+  "planCommit": "a0e8691d57eee0e45b77afc022fd2e6bd0c1a6ba",
+  "planSource": ".cadre/tracks/windows-updater/plan.md",
+  "graphDigest": "aa192aa6e63751fdae5781a9dde47f66b8e7c87b0951bdaf7074eb794c4f29eb",
+  "baseCommit": "a0e8691d57eee0e45b77afc022fd2e6bd0c1a6ba",
+  "startedAt": "2026-12-25T06:34:29.977Z",
+  "completedAt": "2026-12-25T08:25:24.822Z",
+  "headCommit": "fdcd75bf2d5bbe843f2bec9f236a98480a198efc",
+  "nodes": {
+    "P1": {
+      "id": "P1",
+      "kind": "phase",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "e60e288f493059422a23bbb586d6edba6a760c44",
+      "mergeCommit": "e60e288f493059422a23bbb586d6edba6a760c44",
+      "verification": "T1.1 to T1.4 are done and verified as each records.",
+      "approval": "Track approval mode: spec and plan approved with digest 0564784eec534be41f22a5271a5f436e09806ce666119327a09e20254db549d3",
+      "blocker": null
+    },
+    "T1.1": {
+      "commitGroup": "updater-cli",
+      "id": "T1.1",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "e9d790dfa64cefcb82a109c1d515b411925be498",
+      "mergeCommit": null,
+      "verification": "On Windows: orcnotes lib 34, contract 39, not_installed_windows 2, skill_gate 24, skill_text 41, skills 55, update_windows 7, orcnotes-core lib 133, dependency_graph 6 passed; clippy with warnings denied and check-names clean. Starting the app directly in place of through the shell made the output-pipe test fail, as intended.",
+      "approval": "Track approval mode: spec and plan approved with digest 0564784eec534be41f22a5271a5f436e09806ce666119327a09e20254db549d3",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The CLI starts the app through ShellExecuteExW with the open crate, so the app never inherits the caller's output pipe"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "orcnotes-core's setup_prompt has one test that pins which -a and fails on Windows; not checked against the base commit"
+        ],
+        "nextAction": "T1.2",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/commands/update.rs",
+            "sha256": "454485d45c82db2773733ba8760ef31b7fd874a5c80848b3131b3adfd713a2bf"
+          },
+          {
+            "path": "crates/orcnotes-core/src/updates.rs",
+            "sha256": "ff49a698f5489f943c17d99c6802a5f10420a7ab60047cf94e1abb09d86e3c1b"
+          }
+        ]
+      }
+    },
+    "T1.2": {
+      "commitGroup": "updater-app",
+      "id": "T1.2",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "01f1c9ac8c186e96d5fbc7753ed255ab99b756a8",
+      "mergeCommit": null,
+      "verification": "On Windows: orcnotes-desktop lib 10, updates 37, ipc 9, updater_client 8, config 21 passed; vitest for about, nav, views and api 484 passed; svelte-check, eslint, prettier and clippy clean.",
+      "approval": "Track approval mode: spec and plan approved with digest 0564784eec534be41f22a5271a5f436e09806ce666119327a09e20254db549d3",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Update app downloads and verifies; Restart hands the download to the plugin, which exits the app"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.3",
+        "sources": [
+          {
+            "path": "apps/desktop/src-tauri/src/updater.rs",
+            "sha256": "a2471b215f0ee37466b347e774798bea96ed8951e13f522984102d547a3ecb6f"
+          },
+          {
+            "path": "apps/desktop/src/lib/nav/update-offer.svelte.ts",
+            "sha256": "dbd2155abca026f9e5f853cd15c9896861bc751b3ac85b19f454aa4f7bb01c38"
+          }
+        ]
+      }
+    },
+    "T1.3": {
+      "commitGroup": "updater-installer",
+      "id": "T1.3",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "a9cb2e07471744a59b9856bb5b3f05aea17c4e93",
+      "mergeCommit": null,
+      "verification": "The installer compiles with the hook on this PC (makensis through tauri build, exit 0) and was not run there; config tests 21 passed. The try-windows-installer.sh stand-in tests need Linux or macOS and have not run yet: they run on the trial branch in T2.3 and in CI.",
+      "approval": "Track approval mode: spec and plan approved with digest 0564784eec534be41f22a5271a5f436e09806ce666119327a09e20254db549d3",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The hook moves both programs aside before anything is written, retries 30 seconds, and puts them back if either is held"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "What the hook does on a real machine is proven only in T2.3"
+        ],
+        "nextAction": "T1.4",
+        "sources": [
+          {
+            "path": "apps/desktop/src-tauri/nsis/hooks.nsh",
+            "sha256": "574f33bfbc56cac05587422c44b755308a7a0b74837b9260d0fac2e00e16cf1b"
+          },
+          {
+            "path": "scripts/release/try-windows-installer.sh",
+            "sha256": "fa2fb1fde8fddb9b2414dd27242955c3c77e31c4d8c2d572445d5329a8ec4774"
+          }
+        ]
+      }
+    },
+    "T1.4": {
+      "id": "T1.4",
+      "kind": "manual-verification",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1",
+        "T1.2",
+        "T1.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "e60e288f493059422a23bbb586d6edba6a760c44",
+      "mergeCommit": null,
+      "verification": "Headless, by the building agent. Windows-only tests passed on the owner's PC with every personal folder moved to a temporary one, as T1.1 and T1.2 record; orcnotes-core lib 135 after the retry fix. On a GitHub Windows runner, https://github.com/Hexsis-LLC/orc-notes/actions/runs/51750956609, the installed app updated through Settings and through orcnotes update, and a held orcnotes.exe left both programs at the old version.",
+      "approval": "The orchestrator assigned T1.4, T2.4 and T3.1 to the building agent, headless, and approved the plan with digest 0564784eec534be41f22a5271a5f436e09806ce666119327a09e20254db549d3 in track approval mode",
+      "blocker": null
+    },
+    "P2": {
+      "id": "P2",
+      "kind": "phase",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "e60e288f493059422a23bbb586d6edba6a760c44",
+      "mergeCommit": "e60e288f493059422a23bbb586d6edba6a760c44",
+      "verification": "T2.1 to T2.4 are done and verified as each records.",
+      "approval": "Track approval mode: spec and plan approved with digest 0564784eec534be41f22a5271a5f436e09806ce666119327a09e20254db549d3",
+      "blocker": null
+    },
+    "T2.1": {
+      "commitGroup": "updater-release",
+      "id": "T2.1",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "5c25c16bcb2599630fe92b3231755194e4af604c",
+      "mergeCommit": null,
+      "verification": "release-tools: manifest 13 and cli 10 passed on Windows; every script test passed on Linux in https://github.com/Hexsis-LLC/orc-notes/actions/runs/51746501624. Clippy with warnings denied and check-names clean.",
+      "approval": "Track approval mode: spec and plan approved with digest 0564784eec534be41f22a5271a5f436e09806ce666119327a09e20254db549d3",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "One script, sign-updates.sh, signs both platforms' updates, since installed apps read one latest.json"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "The real sign and attach job first runs with the Windows build at the next release"
+        ],
+        "nextAction": "T2.2",
+        "sources": [
+          {
+            "path": "scripts/release/sign-updates.sh",
+            "sha256": "ede4bdcf09fe17981729075a3b4e64adfafc012a5d0d8c4855e9c82ee5f98d98"
+          },
+          {
+            "path": ".github/workflows/release.yml",
+            "sha256": "be77af2f6bccdbf3274d50adfd6aed7bed1b008c1a1b8c640f4fb37c296571e4"
+          }
+        ]
+      }
+    },
+    "T2.2": {
+      "commitGroup": "updater-docs",
+      "id": "T2.2",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "c553919964d5983171c901545aeda24f4bd14aa4",
+      "mergeCommit": null,
+      "verification": "Prettier clean on the docs; 766 links checked, none broken; check-names clean.",
+      "approval": "Track approval mode: spec and plan approved with digest 0564784eec534be41f22a5271a5f436e09806ce666119327a09e20254db549d3",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "README.md changes only with the release that has the updater, so its patch goes to the orchestrator"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T2.3",
+        "sources": [
+          {
+            "path": "docs/operations/release.md",
+            "sha256": "2f0af726271278dabfcb156641adce865bcec5dd9fdc0f01435ff37ca5f7fd96"
+          },
+          {
+            "path": "docs/operations/install.md",
+            "sha256": "2ee1b5598acce1707de067cafbbb6a173f1d3460b6eca60511a0df7726d3f007"
+          }
+        ]
+      }
+    },
+    "T2.3": {
+      "commitGroup": "updater-proof",
+      "id": "T2.3",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "e60e288f493059422a23bbb586d6edba6a760c44",
+      "mergeCommit": null,
+      "verification": "All six cases passed in https://github.com/Hexsis-LLC/orc-notes/actions/runs/51750956609, with builds of e60e288f from run 51746501624, whose installer check with a running orcnotes.exe passed. That run's own proof job failed through a mistake in the trial script. Both trial branches are deleted.",
+      "approval": "Track approval mode: spec and plan approved with digest 0564784eec534be41f22a5271a5f436e09806ce666119327a09e20254db549d3",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "A policy on the runner opens WebView2's debugging port, since WebView2 ignores the environment's arguments in an elevated program"
+        ],
+        "failedApproaches": [
+          "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS on the elevated runner",
+          "Finding the installer's message box through UI Automation"
+        ],
+        "openQuestions": [
+          "Once, a moved file was still there after a held install; the cause wasn't found, and it didn't happen again in two later runs"
+        ],
+        "nextAction": "T2.4",
+        "sources": [
+          {
+            "path": "scripts/release/try-windows-installer.sh",
+            "sha256": "244b66ca9ec574ff844d838623811ac446748f6ffa9909c68044f5863ee877fd"
+          },
+          {
+            "path": "crates/orcnotes-core/src/whole_file.rs",
+            "sha256": "3ab354d07773e61ded492820363d949b54bc85dd0687ee3e82973d5e2fcf8b6c"
+          }
+        ]
+      }
+    },
+    "T2.4": {
+      "id": "T2.4",
+      "kind": "manual-verification",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1",
+        "T2.2",
+        "T2.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "e60e288f493059422a23bbb586d6edba6a760c44",
+      "mergeCommit": null,
+      "verification": "Headless, by the building agent, from the logs of run 51750956609: each case of AC-005 passed and read the workspace and the entry back the same. The release scripts' tests passed on Linux in run 51746501624.",
+      "approval": "The orchestrator assigned T1.4, T2.4 and T3.1 to the building agent, headless, and approved the plan with digest 0564784eec534be41f22a5271a5f436e09806ce666119327a09e20254db549d3 in track approval mode",
+      "blocker": null
+    },
+    "P3": {
+      "id": "P3",
+      "kind": "phase",
+      "phaseId": "P3",
+      "dependencies": [
+        "P1",
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "fdcd75bf2d5bbe843f2bec9f236a98480a198efc",
+      "mergeCommit": "fdcd75bf2d5bbe843f2bec9f236a98480a198efc",
+      "verification": "T3.1 is done and verified as it records.",
+      "approval": "Track approval mode: spec and plan approved with digest 0564784eec534be41f22a5271a5f436e09806ce666119327a09e20254db549d3",
+      "blocker": null
+    },
+    "T3.1": {
+      "id": "T3.1",
+      "kind": "manual-verification",
+      "phaseId": "P3",
+      "dependencies": [
+        "P1",
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "fdcd75bf2d5bbe843f2bec9f236a98480a198efc",
+      "mergeCommit": null,
+      "verification": "Headless, by the building agent. AC-005: every case passed on a GitHub Windows runner in https://github.com/Hexsis-LLC/orc-notes/actions/runs/51750956609, with builds of e60e288f; it wasn't repeated after the review's fixes. AC-006: at fdcd75bf the Windows-only tests passed on the owner's PC (update_windows 8, not_installed_windows 2), with orcnotes lib 36, contract 39, skill_gate 24, skill_text 43 and skills 55, and all 7 checks of pull request #360, task check among them, passed. Not checked: signing a Windows build with the real key, which first happens at the next release.",
+      "approval": "The orchestrator assigned T1.4, T2.4 and T3.1 to the building agent, headless, and approved the plan with digest 0564784eec534be41f22a5271a5f436e09806ce666119327a09e20254db549d3 in track approval mode",
+      "blocker": null
+    }
+  }
+}

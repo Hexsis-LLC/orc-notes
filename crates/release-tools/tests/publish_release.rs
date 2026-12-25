@@ -3,11 +3,12 @@
 //! exactly every platform's files, each with the digest its checksum file
 //! gives, and an update installed apps can take, in a public repository
 //! (release-homebrew FR-007; release-arch-linux FR-014, AC-011;
-//! release-deb-rpm FR-009, AC-009; windows-release FR-014). There is no build folder: a stand-in `gh`
-//! and a stand-in release-tools answer, and nothing reaches GitHub.
+//! release-deb-rpm FR-009, AC-009; windows-release FR-014; windows-updater
+//! FR-007, AC-004). There is no build folder: a stand-in `gh` and a stand-in release-tools answer, and nothing reaches GitHub.
 
 mod support;
 
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use support::{Run, Sandbox, run, script};
 
@@ -18,10 +19,11 @@ const LINUX_DEB: &str = "orc-notes_amd64.deb";
 const LINUX_RPM: &str = "orc-notes.x86_64.rpm";
 const LINUX_SUMS: &str = "SHA256SUMS-linux-x86_64";
 const WINDOWS_INSTALLER: &str = "orc-notes_x64-setup.exe";
+const WINDOWS_SIGNATURE: &str = "orc-notes_x64-setup.exe.sig";
 const WINDOWS_SUMS: &str = "SHA256SUMS-windows-x86_64";
 
 /// Every file a release's draft must hold, in no order that matters.
-const FILES: [&str; 10] = [
+const FILES: [&str; 11] = [
     ARCHIVE,
     "Orc.Notes_0.3.0_universal.app.tar.gz.sig",
     "latest.json",
@@ -31,13 +33,48 @@ const FILES: [&str; 10] = [
     LINUX_RPM,
     LINUX_SUMS,
     WINDOWS_INSTALLER,
+    WINDOWS_SIGNATURE,
     WINDOWS_SUMS,
 ];
 
-fn manifest(version: &str, archive: &str, signature: &str) -> String {
-    format!(
-        r#"{{"version": "{version}", "platforms": {{"darwin-aarch64": {{"signature": "{signature}", "url": "https://github.com/Hexsis-LLC/orc-notes/releases/download/v0.3.0/{archive}"}}}}}}"#
-    )
+/// The files one run of sign-updates.sh decides, which are only ever replaced
+/// together: latest.json, among the Mac's, carries both signatures.
+const UPDATE_FILES: [&str; 7] = [
+    WINDOWS_INSTALLER,
+    WINDOWS_SIGNATURE,
+    WINDOWS_SUMS,
+    ARCHIVE,
+    "Orc.Notes_0.3.0_universal.app.tar.gz.sig",
+    "latest.json",
+    "SHA256SUMS",
+];
+
+/// latest.json as a release has it.
+fn manifest() -> Value {
+    let entry = |file: &str, signature: &str| {
+        json!({
+            "signature": signature,
+            "url": format!("https://github.com/Hexsis-LLC/orc-notes/releases/download/v0.3.0/{file}"),
+        })
+    };
+    let macos = entry(ARCHIVE, "signature");
+    json!({
+        "version": "0.3.0",
+        "platforms": {
+            "darwin-aarch64": macos,
+            "darwin-aarch64-app": macos,
+            "darwin-x86_64": macos,
+            "darwin-x86_64-app": macos,
+            "windows-x86_64": entry(WINDOWS_INSTALLER, "windows signature"),
+        },
+    })
+}
+
+/// The draft with latest.json's value at `pointer` replaced.
+fn drafted_with(pointer: &str, value: Value) -> Sandbox {
+    let mut manifest = manifest();
+    *manifest.pointer_mut(pointer).unwrap() = value;
+    drafted_with_manifest(&manifest.to_string())
 }
 
 /// A public repository with the tag on GitHub, and no release yet.
@@ -50,7 +87,7 @@ fn tagged() -> Sandbox {
 
 /// The tag's draft, holding every platform's files as they should be.
 fn drafted() -> Sandbox {
-    drafted_with_manifest(&manifest("0.3.0", ARCHIVE, "signature"))
+    drafted_with_manifest(&manifest().to_string())
 }
 
 /// The same, with `manifest` as its latest.json.
@@ -75,7 +112,13 @@ fn drafted_with_manifest(manifest: &str) -> Sandbox {
                 (LINUX_RPM, "linux rpm"),
             ],
         ),
-        (WINDOWS_SUMS, &[(WINDOWS_INSTALLER, "installer")]),
+        (
+            WINDOWS_SUMS,
+            &[
+                (WINDOWS_INSTALLER, "installer"),
+                (WINDOWS_SIGNATURE, "windows signature"),
+            ],
+        ),
     ];
     for (sums, packages) in platforms {
         let mut listed = String::new();
@@ -162,15 +205,17 @@ mod given_a_draft_with_every_platforms_files {
         }
 
         #[test]
-        fn then_it_checks_the_signature_with_the_key_the_app_embeds() {
+        fn then_it_checks_both_signatures_with_the_key_the_app_embeds() {
             let (sandbox, _) = act();
-            assert!(
-                sandbox.calls().contains(
-                    "release-tools verify-signature --public-key-file packaging/updater/update-key.pub"
-                ),
-                "{}",
-                sandbox.calls()
-            );
+            let calls = sandbox.calls();
+            for update in [ARCHIVE, WINDOWS_INSTALLER] {
+                assert!(
+                    calls.lines().any(|line| line.starts_with(
+                        "release-tools verify-signature --public-key-file packaging/updater/update-key.pub"
+                    ) && line.ends_with(&format!("/{update}"))),
+                    "{update}\n{calls}"
+                );
+            }
         }
     }
 
@@ -242,14 +287,48 @@ mod given_a_draft_that_lacks_files {
 
     #[test]
     fn when_it_lacks_the_windows_files_then_publishing_refuses_naming_them_and_publish_windows() {
-        let sandbox = lacking(&[WINDOWS_INSTALLER, WINDOWS_SUMS]);
+        let sandbox = lacking(&[WINDOWS_INSTALLER, WINDOWS_SIGNATURE, WINDOWS_SUMS]);
         refuses(
             &sandbox,
-            &format!("lacks {WINDOWS_INSTALLER} {WINDOWS_SUMS},"),
+            &format!("lacks {WINDOWS_INSTALLER} {WINDOWS_SIGNATURE} {WINDOWS_SUMS},"),
         );
         refuses(
             &sandbox,
             "`scripts/release/publish-windows.sh target/release-bundle-windows v0.3.0`",
+        );
+    }
+
+    #[test]
+    fn when_it_lacks_the_windows_signature_then_publishing_refuses_naming_it_and_sign_updates() {
+        let sandbox = lacking(&[WINDOWS_SIGNATURE]);
+        refuses(&sandbox, &format!("lacks {WINDOWS_SIGNATURE},"));
+        refuses(&sandbox, "`scripts/release/sign-updates.sh ");
+    }
+
+    // The upload stopped between the platforms. Signing again changes the
+    // Windows signature, so the Windows files there go too.
+    #[test]
+    fn when_it_lacks_only_the_macs_files_then_publishing_refuses_naming_the_windows_ones_to_delete()
+    {
+        let (windows, macos) = UPDATE_FILES.split_at(3);
+        let sandbox = lacking(macos);
+        refuses(&sandbox, &format!("lacks {},", macos.join(" ")));
+        refuses_replacing_both(&sandbox, windows);
+    }
+
+    #[test]
+    fn when_it_lacks_only_the_windows_files_then_publishing_refuses_naming_the_macs_to_delete() {
+        let (windows, macos) = UPDATE_FILES.split_at(3);
+        refuses_replacing_both(&lacking(windows), macos);
+    }
+
+    #[test]
+    fn when_it_lacks_both_platforms_files_then_publishing_refuses_with_nothing_to_delete() {
+        let result = publish(&lacking(&UPDATE_FILES), &["v0.3.0", "--publish"]);
+        assert!(
+            !result.success && !result.stderr.contains("delete"),
+            "{}",
+            result.stderr
         );
     }
 
@@ -275,15 +354,11 @@ mod given_a_draft_whose_files_are_wrong {
     }
 
     #[test]
-    fn when_the_archive_isnt_what_its_sums_give_then_publishing_refuses_naming_its_delete() {
+    fn when_the_archive_isnt_what_its_sums_give_then_publishing_refuses_replacing_both_updates() {
         let sandbox = drafted();
         sandbox.answer(&format!("release-files/{ARCHIVE}"), "another archive");
-        refuses(
-            &sandbox,
-            &format!(
-                "`gh release delete-asset v0.3.0 {ARCHIVE} --repo Hexsis-LLC/orc-notes --yes`"
-            ),
-        );
+        refuses(&sandbox, &format!("holds a {ARCHIVE} whose digest"));
+        refuses_replacing_both(&sandbox, &UPDATE_FILES);
     }
 
     #[test]
@@ -299,7 +374,7 @@ mod given_a_draft_whose_files_are_wrong {
     }
 
     #[test]
-    fn when_the_installer_isnt_what_its_sums_give_then_publishing_refuses_naming_its_delete() {
+    fn when_the_installer_isnt_what_its_sums_give_then_publishing_refuses_replacing_both_updates() {
         let sandbox = drafted();
         sandbox.answer(
             &format!("release-files/{WINDOWS_INSTALLER}"),
@@ -307,35 +382,133 @@ mod given_a_draft_whose_files_are_wrong {
         );
         refuses(
             &sandbox,
-            &format!(
-                "`gh release delete-asset v0.3.0 {WINDOWS_INSTALLER} --repo Hexsis-LLC/orc-notes --yes`"
-            ),
+            &format!("holds a {WINDOWS_INSTALLER} whose digest"),
+        );
+        refuses_replacing_both(&sandbox, &UPDATE_FILES);
+    }
+
+    #[test]
+    fn when_the_windows_signature_isnt_what_its_sums_give_then_publishing_refuses_naming_it() {
+        let sandbox = drafted();
+        sandbox.answer(
+            &format!("release-files/{WINDOWS_SIGNATURE}"),
+            "another signature",
+        );
+        refuses(
+            &sandbox,
+            &format!("holds a {WINDOWS_SIGNATURE} whose digest"),
         );
     }
 
     #[test]
-    fn when_the_signature_doesnt_verify_then_publishing_refuses_naming_the_apps_key() {
+    fn when_the_macs_signature_doesnt_verify_then_publishing_refuses_naming_the_apps_key() {
         let sandbox = drafted();
-        sandbox.answer("bad-signature", "");
+        sandbox.answer("bad-signature", ARCHIVE);
+        refuses(&sandbox, &format!("{ARCHIVE} that isn't signed by the key"));
         refuses(&sandbox, "packaging/updater/update-key.pub");
     }
 
     #[test]
-    fn when_the_manifest_names_another_version_then_publishing_refuses_naming_it() {
-        let sandbox = drafted_with_manifest(&manifest("9.9.9", ARCHIVE, "signature"));
-        refuses(&sandbox, "latest.json");
+    fn when_the_windows_signature_doesnt_verify_then_publishing_refuses_naming_the_apps_key() {
+        let sandbox = drafted();
+        sandbox.answer("bad-signature", WINDOWS_INSTALLER);
+        refuses(
+            &sandbox,
+            &format!("{WINDOWS_INSTALLER} that isn't signed by the key"),
+        );
+        refuses(&sandbox, "packaging/updater/update-key.pub");
     }
 
     #[test]
-    fn when_the_manifest_names_another_archive_then_publishing_refuses_naming_it() {
-        let sandbox = drafted_with_manifest(&manifest("0.3.0", "other.app.tar.gz", "signature"));
-        refuses(&sandbox, "latest.json");
+    fn when_either_signature_doesnt_verify_then_publishing_refuses_replacing_both_updates() {
+        for update in [ARCHIVE, WINDOWS_INSTALLER] {
+            let sandbox = drafted();
+            sandbox.answer("bad-signature", update);
+            refuses_replacing_both(&sandbox, &UPDATE_FILES);
+        }
+    }
+}
+
+// Each platform's updater reads its own entry, so one wrong entry leaves that
+// platform's installed apps unable to update.
+mod given_a_draft_whose_manifest_is_wrong {
+    use super::*;
+
+    #[test]
+    fn when_it_names_another_version_then_publishing_refuses_naming_it() {
+        let sandbox = drafted_with("/version", json!("9.9.9"));
+        refuses(&sandbox, "a latest.json that is wrong in version:");
     }
 
     #[test]
-    fn when_the_manifest_holds_another_signature_then_publishing_refuses_naming_it() {
-        let sandbox = drafted_with_manifest(&manifest("0.3.0", ARCHIVE, "another"));
-        refuses(&sandbox, "latest.json");
+    fn when_an_entry_names_another_file_then_publishing_refuses_naming_the_platform() {
+        for platform in ["darwin-aarch64", "windows-x86_64"] {
+            let sandbox = drafted_with(
+                &format!("/platforms/{platform}/url"),
+                json!("https://example.com/other"),
+            );
+            refuses(
+                &sandbox,
+                &format!("a latest.json that is wrong in {platform}:"),
+            );
+        }
+    }
+
+    #[test]
+    fn when_an_entry_holds_another_signature_then_publishing_refuses_naming_the_platform() {
+        for platform in ["darwin-x86_64-app", "windows-x86_64"] {
+            let sandbox = drafted_with(
+                &format!("/platforms/{platform}/signature"),
+                json!("another"),
+            );
+            refuses(
+                &sandbox,
+                &format!("a latest.json that is wrong in {platform}:"),
+            );
+        }
+    }
+
+    // As after signing again and attaching only the Mac's files.
+    #[test]
+    fn when_the_windows_signature_isnt_the_drafts_then_publishing_refuses_replacing_both_updates() {
+        let sandbox = drafted_with("/platforms/windows-x86_64/signature", json!("another"));
+        refuses_replacing_both(&sandbox, &UPDATE_FILES);
+    }
+
+    #[test]
+    fn when_windows_has_the_macs_entry_then_publishing_refuses_naming_it() {
+        let macos = manifest()["platforms"]["darwin-aarch64"].clone();
+        let sandbox = drafted_with("/platforms/windows-x86_64", macos);
+        refuses(&sandbox, "wrong in windows-x86_64:");
+    }
+
+    #[test]
+    fn when_it_has_no_windows_entry_then_publishing_refuses_naming_it() {
+        let mut manifest = manifest();
+        manifest["platforms"]
+            .as_object_mut()
+            .unwrap()
+            .remove("windows-x86_64");
+        let sandbox = drafted_with_manifest(&manifest.to_string());
+        refuses(&sandbox, "wrong in windows-x86_64:");
+    }
+
+    // On Linux the system package manager delivers updates.
+    #[test]
+    fn when_it_has_an_entry_for_linux_then_publishing_refuses_naming_it() {
+        let mut manifest = manifest();
+        let macos = manifest["platforms"]["darwin-aarch64"].clone();
+        manifest["platforms"]["linux-x86_64"] = macos;
+        let sandbox = drafted_with_manifest(&manifest.to_string());
+        refuses(&sandbox, "wrong in linux-x86_64:");
+    }
+
+    #[test]
+    fn when_it_isnt_json_then_publishing_refuses_naming_it() {
+        refuses(
+            &drafted_with_manifest("not JSON"),
+            "a latest.json that is wrong in its JSON:",
+        );
     }
 }
 
@@ -353,6 +526,23 @@ fn given_the_release_published_when_publishing_again_then_it_succeeds_changing_n
     sandbox.answer("release-state", "published");
     let result = publish(&sandbox, &["v0.3.0", "--publish"]);
     assert!(result.success && !published(&sandbox), "{}", result.stderr);
+}
+
+/// Publishing refuses, saying to delete `held`, the files of either update the
+/// draft holds, sign once, and attach both platforms' files.
+fn refuses_replacing_both(sandbox: &Sandbox, held: &[&str]) {
+    for step in [
+        format!(
+            "`for file in {}; do gh release delete-asset v0.3.0 \"$file\" --repo Hexsis-LLC/orc-notes --yes; done`",
+            held.join(" ")
+        ),
+        "rerun the release run's `sign and attach` job".to_owned(),
+        "sign once with `scripts/release/sign-updates.sh target/release-bundle target/release-bundle-windows`".to_owned(),
+        "`scripts/release/publish-windows.sh target/release-bundle-windows v0.3.0`".to_owned(),
+        "`scripts/release/publish-macos.sh target/release-bundle v0.3.0`".to_owned(),
+    ] {
+        refuses(sandbox, &step);
+    }
 }
 
 /// Publishing refuses, saying `reason`, and publishes nothing.

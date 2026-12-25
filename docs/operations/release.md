@@ -15,13 +15,13 @@ The `release.yml` workflow builds a tag's files for macOS, Linux, and Windows on
 
 | Part                                                                         | What it does                                                                                                                                                                                                                                                                                                                                                                                                               |
 | ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `.github/workflows/release.yml`                                              | Builds a tag's release for macOS, Linux, and Windows side by side, then, once an owner approves, signs the Mac's update and attaches every platform's files to the tag's draft release. Started by hand; never publishes.                                                                                                                                                                                                  |
+| `.github/workflows/release.yml`                                              | Builds a tag's release for macOS, Linux, and Windows side by side, then, once an owner approves, signs the Mac's and the Windows update and attaches every platform's files to the tag's draft release. Started by hand; never publishes.                                                                                                                                                                                  |
 | `scripts/release/build-macos.sh`                                             | Builds the universal app with the CLI inside it, ad-hoc signed and marked as a release build, checks it, and writes the update's archive, the rendered cask, and a build record to `target/release-bundle/`. Never needs the updater's key.                                                                                                                                                                                |
-| `scripts/release/sign-macos.sh`                                              | Signs that archive with the updater's key, checks the signature against the key the app embeds, and writes the signature, `latest.json`, and `SHA256SUMS`. Builds nothing.                                                                                                                                                                                                                                                 |
+| `scripts/release/sign-updates.sh`                                            | Signs that archive and the Windows installer with the updater's key, checks both signatures against the key the app embeds, and writes the signatures, `latest.json`, `SHA256SUMS`, and `SHA256SUMS-windows-x86_64`. Builds nothing.                                                                                                                                                                                       |
 | `scripts/release/build-linux.sh`                                             | On Arch Linux: builds the app and the CLI, marked as a release build, checks them and the package's `depends`, and writes the Linux tarball, the `.deb` and the `.rpm` made from the same files, their checksum file, the rendered PKGBUILD and `.SRCINFO`, and a build record to `target/release-bundle-linux/`. Before the build record, it checks the `.deb` and the `.rpm` in containers with `try-linux-packages.sh`. |
 | `scripts/release/build-linux-in-container.sh`                                | Runs `build-linux.sh` in an Arch Linux container pinned by digest, on any Linux x86_64 machine with Docker, as the workflow does.                                                                                                                                                                                                                                                                                          |
 | `scripts/release/build-windows.sh`                                           | In Git Bash on Windows: builds the CLI and the app, checks them, and writes the installer, its checksum file, and a build record to `target/release-bundle-windows/`.                                                                                                                                                                                                                                                      |
-| `scripts/release/try-windows-installer.sh`                                   | On a GitHub Actions runner only: installs that installer silently, makes a workspace and an entry with the installed CLI, installs again over it, and uninstalls it, checking the programs, the version, the `orcnotes://` links, and that the data stays. The workflow runs it on every Windows build.                                                                                                                    |
+| `scripts/release/try-windows-installer.sh`                                   | On a GitHub Actions runner only: installs that installer silently, makes a workspace and an entry with the installed CLI, installs again over it while an `orcnotes.exe` runs, and uninstalls it, checking the programs, the version, the `orcnotes://` links, that the running command finishes, and that the data stays. The workflow runs it on every Windows build.                                                    |
 | `scripts/release/try-linux-packages.sh`                                      | Installs the `.deb` and the `.rpm` in clean Docker containers of Debian 12 and 13, Ubuntu 22.04 and 24.04, Fedora 41 and the newest Fedora, and AlmaLinux 10, and checks each with `linux-package-check.sh`. `build-linux.sh` runs it on every build; it can also be run alone on a build's folder.                                                                                                                        |
 | `scripts/release/linux-package-check.sh`                                     | Runs inside each container: installs the package with its own package manager, checks its libraries (`ldd -r`), its desktop file, `orcnotes --version` and `orcnotes update`'s advice, installs a copy one release higher over it, and removes it, keeping the data folder.                                                                                                                                                |
 | `scripts/release/require-clean-build.sh`                                     | Fails when a build changed its own checkout, and prints what changed. The workflow runs it after every platform's build.                                                                                                                                                                                                                                                                                                   |
@@ -45,17 +45,18 @@ The `release.yml` workflow builds a tag's files for macOS, Linux, and Windows on
 
 - `Orc.Notes_<version>_universal.app.tar.gz`: the app, Apple silicon and Intel in one bundle, which both the cask and the updater download;
 - `Orc.Notes_<version>_universal.app.tar.gz.sig`: its update signature;
-- `latest.json`: the updater's manifest, listing the archive and signature for `darwin-aarch64` and `darwin-x86_64` (and their `-app` forms), which the app reads from `https://github.com/Hexsis-LLC/orc-notes/releases/latest/download/latest.json`;
+- `latest.json`: the updater's manifest, listing the archive and its signature for `darwin-aarch64` and `darwin-x86_64` (and their `-app` forms), and the Windows installer and its signature for `windows-x86_64`, which the app reads from `https://github.com/Hexsis-LLC/orc-notes/releases/latest/download/latest.json`;
 - `SHA256SUMS`, for the Mac's archive, its signature, and `latest.json`;
 - `Orc.Notes_<version>_linux_x86_64.tar.gz`: the Linux app and CLI, the desktop file, the icons, and the licence, under one folder, `orc-notes-<version>/`;
 - `orc-notes_amd64.deb` and `orc-notes.x86_64.rpm`: the same app and CLI, the desktop file, the icons, and the licence, for Debian and Ubuntu and for Fedora and RHEL. Their names carry no version, so `releases/latest/download/<name>`, which `orcnotes update`'s advice names, always gives the newest release's;
 - `SHA256SUMS-linux-x86_64`, for the tarball, the `.deb`, and the `.rpm`, beside the Mac's `SHA256SUMS`;
 - `orc-notes_x64-setup.exe`: the Windows installer, with the app and the CLI. Its name carries no version either, for the same reason as the `.deb`'s;
-- `SHA256SUMS-windows-x86_64`, for the installer;
+- `orc-notes_x64-setup.exe.sig`: its update signature;
+- `SHA256SUMS-windows-x86_64`, for the installer and its signature;
 - in the tap, `Casks/orc-notes.rb` with the new version and the archive's SHA-256;
 - and, in this repository, `packaging/aur/orc-notes-bin/` with the PKGBUILD and `.SRCINFO` for the Linux tarball's SHA-256.
 
-`latest.json` lists only the `darwin` keys, so no Linux or Windows copy could ever find an update there: only the Mac's app updates itself. On Linux the package manager updates Orc Notes, and on Windows the person runs the newest installer. The builds also write `orc-notes.rb` (the rendered cask), `aur/` (the rendered PKGBUILD and `.SRCINFO`), and `build-info` (the platform, the commit, whether the tree was clean, and whether it was a dry run) beside them. None of these is uploaded.
+`latest.json` lists no Linux key, so no Linux copy could ever find an update there: the package manager updates Orc Notes on Linux. Macs that run an older release read the same file, so its `darwin` entries keep their shape; `release-tools` pins them to what 0.8.0 published. The builds also write `orc-notes.rb` (the rendered cask), `aur/` (the rendered PKGBUILD and `.SRCINFO`), and `build-info` (the platform, the commit, whether the tree was clean, and whether it was a dry run) beside them. None of these is uploaded.
 
 ### What the scripts refuse
 
@@ -69,14 +70,15 @@ The workflow stops before it builds anything when it isn't started on a `v*` tag
 - the app or the CLI inside it isn't universal, the app's ad-hoc signature doesn't verify, or the CLI reports another version;
 - the cask template lacks a placeholder or holds an unknown one.
 
-`sign-macos.sh` stops, writing nothing to publish, when:
+`sign-updates.sh` stops, writing nothing to publish, when:
 
 - one of the workflow's secrets is empty, which is how GitHub passes a secret that isn't there, or, by hand, the private key or its password file is missing or unreadable;
 - `TAURI_SIGNING_PRIVATE_KEY` or its password is set in the shell;
-- the folder isn't a Mac build of this checkout's version;
-- for a release: the build came from a changed tree, or the public key isn't `packaging/updater/update-key.pub`;
+- the first folder isn't a Mac build of this checkout's version, or the second isn't a Windows build of the same commit;
+- for a release: the Windows build isn't named, since installed apps on both read one `latest.json`. Only a dry run may leave it out;
+- for a release: a build came from a changed tree, or the public key isn't `packaging/updater/update-key.pub`;
 - for a dry run's build: the public key is `packaging/updater/update-key.pub`, since every installed app would accept what its key signs;
-- the signature doesn't verify with the public key, which would leave every installed app unable to update.
+- a signature doesn't verify with the public key, which would leave every installed app unable to update.
 
 `publish-release.sh` checks a draft with no build folder. It stops, publishing nothing, when:
 
@@ -84,7 +86,7 @@ The workflow stops before it builds anything when it isn't started on a `v*` tag
 - the tag isn't on GitHub, or has no release;
 - the draft lacks any platform's file, naming those it lacks and how to build and attach them, or holds one that isn't the release's. There is no way to publish without a platform's files;
 - a file's digest isn't the one its platform's checksum file gives;
-- the update's signature doesn't verify with `packaging/updater/update-key.pub`, or `latest.json` doesn't name this version, its archive, and that signature.
+- the Mac's or the Windows update's signature doesn't verify with `packaging/updater/update-key.pub`, or `latest.json` doesn't name this version and give each platform its own file and signature.
 
 On a release already published it changes nothing and succeeds.
 
@@ -165,7 +167,7 @@ gh secret list --repo Hexsis-LLC/orc-notes --env release
 
 They are secrets of the environment only: never add them to the repository or the organisation, where any workflow could read them.
 
-By hand, `sign-macos.sh` reads the private key and password from the owner's files, or from the files `ORCNOTES_UPDATER_KEY_FILE` and `ORCNOTES_UPDATER_KEY_PASSWORD_FILE` name. Either way only Tauri's signer gets them, in its environment, when it signs the finished archive. Never print, paste, commit, or copy either: not into a chat, an issue, a log, or the repository.
+By hand, `sign-updates.sh` reads the private key and password from the owner's files, or from the files `ORCNOTES_UPDATER_KEY_FILE` and `ORCNOTES_UPDATER_KEY_PASSWORD_FILE` name. Either way only Tauri's signer gets them, in its environment, when it signs the finished files. Never print, paste, commit, or copy either: not into a chat, an issue, a log, or the repository.
 
 Back up the private key and its password, together, somewhere only the owner can reach, such as a password manager: GitHub can't give a secret back. If either is lost, no installed copy of Orc Notes can update again: a new key needs every person to reinstall with Homebrew. For the same reason, a new secret must always be the same key: the signing job refuses any other, because its signature doesn't verify with `packaging/updater/update-key.pub`.
 
@@ -389,8 +391,8 @@ The orchestrator runs these from the terminal with the owner's go, on any machin
 - **A build fails:** nothing was attached. When the cause is outside the code, such as a mirror that's down, run the failed jobs again with `gh run rerun <run id> --failed --repo Hexsis-LLC/orc-notes`. When a Linux container check fails, the log names the image and the step.
 - **The build needs a new commit:** the tag can't be moved, so release the next patch version: delete the draft with `gh release delete v0.8.0 --repo Hexsis-LLC/orc-notes --yes`, merge the fix with the new version, and start again from step 1. The unused tag stays.
 - **Signing fails:** nothing was attached. If a secret is missing or is another key, [set it again](#the-updaters-key), then rerun the failed job, which asks for approval again.
-- **Attaching fails, or the draft holds a wrong file:** rerun the failed job. It uploads only what's missing, but signing again makes a new signature, so if the Mac's files were already there it refuses them, naming the `gh release delete-asset` command for the first; delete the Mac's four, then rerun. Nobody's updater sees a draft.
-- **`publish-release.sh` refuses the draft:** it names each file and its fix. For a release published before every release needed every platform's files, `publish-linux.sh` and `publish-windows.sh` still add theirs and change nothing else.
+- **Attaching fails, or the draft holds a wrong file:** rerun the failed job. It uploads only what's missing, but signing again makes a new signature, so if the Windows or the Mac's files were already there it refuses them, naming the `gh release delete-asset` command for the first; delete the Windows three and the Mac's four, whichever are there, then rerun. Never replace only one platform's files: both updates are signed together, and `latest.json` carries both signatures. Nobody's updater sees a draft.
+- **`publish-release.sh` refuses the draft:** it names each file and its fix. For the Mac's or the Windows files the fix always replaces both platforms': delete the ones the draft holds, sign once, and attach both with `publish-windows.sh` and `publish-macos.sh`, or rerun the `sign and attach` job. For a release published before every release needed every platform's files, `publish-linux.sh` and `publish-windows.sh` still add theirs and change nothing else.
 - **The tap push fails:** fix the cause and push again; the published release stays as it is, and pushing the same cask twice changes nothing.
 - **Don't rebuild after publishing.** A rebuild makes other bytes. `update-tap.sh` and `update-aur.sh` take the digests from the published release, so neither needs one.
 
@@ -398,13 +400,22 @@ Never replace a published release's files: people may have installed it. Release
 
 ## Build a release by hand
 
-The fallback, when GitHub's runners can't build. Every step is a script the workflow also runs, and only step 3 changes: in place of the workflow, build and attach each platform from a checkout of the tag with nothing uncommitted.
+The fallback, when GitHub's runners can't build. Every step is a script the workflow also runs, and only step 3 changes: in place of the workflow, build and attach each platform from a checkout of the tag with nothing uncommitted. Build Windows first: the Mac signs both updates together, so `sign-updates.sh` refuses to go on without the Windows build.
 
-- **macOS**, on the owner's Mac, which holds the updater's key. It needs both Rust targets (`rustup target add aarch64-apple-darwin x86_64-apple-darwin`):
+- **Windows**, in Git Bash on a Windows PC ([setup.md](../development/setup.md#build-on-windows)):
+
+  ```sh
+  scripts/release/build-windows.sh
+  ```
+
+  Copy the whole folder it writes, `target/release-bundle-windows`, to the same place in the Mac's checkout. It holds the build record `sign-updates.sh` checks.
+
+- **macOS, and signing both**, on the owner's Mac, which holds the updater's key. It needs both Rust targets (`rustup target add aarch64-apple-darwin x86_64-apple-darwin`):
 
   ```sh
   scripts/release/build-macos.sh
-  scripts/release/sign-macos.sh target/release-bundle
+  scripts/release/sign-updates.sh target/release-bundle target/release-bundle-windows
+  scripts/release/publish-windows.sh target/release-bundle-windows v0.8.0
   scripts/release/publish-macos.sh target/release-bundle v0.8.0
   ```
 
@@ -413,13 +424,6 @@ The fallback, when GitHub's runners can't build. Every step is a script the work
   ```sh
   scripts/release/build-linux.sh
   scripts/release/publish-linux.sh target/release-bundle-linux v0.8.0
-  ```
-
-- **Windows**, in Git Bash on a Windows PC ([setup.md](../development/setup.md#build-on-windows)):
-
-  ```sh
-  scripts/release/build-windows.sh
-  scripts/release/publish-windows.sh target/release-bundle-windows v0.8.0
   ```
 
 ## Later: signing and notarisation

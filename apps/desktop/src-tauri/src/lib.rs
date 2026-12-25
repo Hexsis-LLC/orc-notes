@@ -70,11 +70,13 @@ pub fn run() {
         // The webview loads only the app's own pages (ADR 0007).
         .plugin(navigation::plugin());
     // The updater: the only part of the app that reaches the network, in
-    // Rust, never from the webview (ADR 0007, ADR 0011). Only macOS has one;
-    // on Linux the system package manager updates the app (ADR 0014).
-    #[cfg(target_os = "macos")]
+    // Rust, never from the webview (ADR 0007, ADR 0011). On Linux the
+    // app has none: the system package manager updates it (ADR 0014).
+    #[cfg(any(target_os = "macos", windows))]
     let builder = if orcnotes_core::updates::ENABLED {
-        builder.plugin(updater::plugin()).manage(updater::Loaded)
+        builder
+            .plugin(updater::plugin())
+            .manage(updater::Loaded::default())
     } else {
         builder
     };
@@ -198,8 +200,8 @@ pub fn run() {
             });
             // The automatic update check: it asks only while update checks
             // are on, at most once a day, never beside a check by hand, and
-            // only records what it found. Only macOS checks.
-            #[cfg(target_os = "macos")]
+            // only records what it found. On Linux nothing checks.
+            #[cfg(any(target_os = "macos", windows))]
             if orcnotes_core::updates::ENABLED {
                 let handle = app.handle().clone();
                 std::thread::spawn(move || {

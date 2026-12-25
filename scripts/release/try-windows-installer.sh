@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install the built Windows installer on a GitHub Actions runner, install it
-# again over itself, and uninstall it, checking each step
+# again over itself while its CLI runs, and uninstall it, checking each step
 # (docs/operations/release.md, ADR 0032). The release workflow's Windows job
 # runs it after build-windows.sh.
 #
@@ -11,8 +11,10 @@
 #     %LOCALAPPDATA%\Orc Notes, the CLI reports the version in Cargo.toml, and
 #     Windows opens orcnotes:// links with the installed app;
 #   - after the second install: the workspace and the entry the installed CLI
-#     made after the first are still there;
-#   - after the uninstall: the program's files are gone, and the data stays.
+#     made after the first are still there, and an orcnotes.exe that was
+#     running all along carries on and finishes its work;
+#   - after the uninstall: the program's files are gone, with the one the
+#     running orcnotes.exe was moved to, and the data stays.
 #
 # It installs for the user who runs it and writes to their real data folder,
 # so it refuses to run anywhere but on a GitHub Actions runner, which is
@@ -48,6 +50,7 @@ data=$(cygpath -u "$APPDATA")/com.hexsis.orcnotes
 programs="orcnotes.exe orcnotes-desktop.exe uninstall.exe"
 workspace="installer-check"
 title="Kept across an update"
+body="Written by a command that ran across the update"
 
 for folder in "$installed" "$data"; do
   [ ! -e "$folder" ] || fail "$folder is there before the first install, so this check could pass on what an earlier one left"
@@ -78,6 +81,8 @@ install() {
 # The installed CLI, first on PATH as it must be for a person, and in a folder
 # outside any repository, where --workspace names the workspace.
 outside=$(mktemp -d)
+# Lets the command that runs across the second install end with this script.
+trap 'touch "$outside/carry-on"' EXIT
 orcnotes() {
   (cd "$outside" && PATH="$installed:$PATH" "$installed/orcnotes.exe" "$@")
 }
@@ -92,6 +97,9 @@ orcnotes session start check --harness claude-code --workspace "$workspace" >/de
 orcnotes instructions ack i1 --session check --workspace "$workspace" >/dev/null
 orcnotes entry add "$title" --workflow work --status todo --next-step "Look for it" \
   --next-by agent --session check --workspace "$workspace" >/dev/null
+# The first write opens a checkpoint, which holds the next one until it's
+# settled.
+orcnotes checkpoint settle c1.1 --outcome none --session check --workspace "$workspace" >/dev/null
 
 # Fails unless the data folder and what it holds are there.
 entry_is_kept() {
@@ -106,8 +114,31 @@ entry_is_kept() {
 }
 entry_is_kept "first install"
 
+# Agents run the CLI at any moment, and Windows won't overwrite a running
+# program, so the installer moves it aside. This one waits for its text.
+{
+  while [ ! -e "$outside/carry-on" ]; do sleep 1; done
+  printf '%s\n' "$body"
+} | orcnotes entry edit e1 --body-file - --session check --workspace "$workspace" >/dev/null &
+running=$!
+sleep "${TRY_START_SECONDS:-5}"
+kill -0 "$running" 2>/dev/null \
+  || fail "the orcnotes.exe that was to run during the second install ended before it"
+
 install second
 entry_is_kept "second install"
+moved=$(find "$installed" -name '*.old*')
+[ -n "$moved" ] \
+  || fail "the second install moved no orcnotes.exe aside, so none was running and this checked nothing"
+kill -0 "$running" 2>/dev/null \
+  || fail "the second install ended the orcnotes.exe that was running"
+touch "$outside/carry-on"
+wait "$running" \
+  || fail "the orcnotes.exe that ran during the second install failed with exit code $?"
+case "$(orcnotes entry show e1 --workspace "$workspace")" in
+  *"$body"*) echo "a running orcnotes.exe carried on: $body" ;;
+  *) fail "the orcnotes.exe that ran during the second install didn't write its text" ;;
+esac
 
 echo "== uninstall =="
 before=$(sha256sum "$data/orcnotes.db" | awk '{ print $1 }')
@@ -122,6 +153,9 @@ while [ -n "$left" ] && [ "$waited" -lt "${TRY_UNINSTALL_SECONDS:-60}" ]; do
   for program in $programs; do
     [ ! -e "$installed/$program" ] || left="$left $program"
   done
+  for program in "$installed"/*.old*; do
+    [ ! -e "$program" ] || left="$left ${program##*/}"
+  done
 done
 [ -z "$left" ] || fail "$waited s after the uninstall these are still in $installed:$left"
 echo "removed: $programs"
@@ -129,4 +163,4 @@ echo "removed: $programs"
 [ "$(sha256sum "$data/orcnotes.db" | awk '{ print $1 }')" = "$before" ] \
   || fail "the uninstall changed $data/orcnotes.db"
 echo "kept: $data/orcnotes.db"
-echo "The installer for Orc Notes $version installs, updates over itself, and uninstalls."
+echo "The installer for Orc Notes $version installs, updates over itself while its CLI runs, and uninstalls."
