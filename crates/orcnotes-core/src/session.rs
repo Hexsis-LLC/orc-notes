@@ -6,6 +6,7 @@
 use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
 use crate::instruction::{self, Moment};
+use crate::renamed::shell_word;
 use crate::types::{Reason, UserSaid, validate_name};
 use crate::workspace::Workspace;
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -739,8 +740,8 @@ pub fn delete(
             return Err(Error::new(
                 ErrorCode::InvalidInput,
                 format!(
-                    "only the user decides to delete a session, so ask them first whether to delete '{name}', then pass what they answered: run {}",
-                    delete_advice(&crate::renamed::shell_word(name))
+                    "only the user decides to delete a session, so ask them first whether to delete '{name}'; only if they say yes, run {}",
+                    delete_advice(&shell_word(name))
                 ),
             )
             .with_details(json!({"session": session.name})));
@@ -798,9 +799,10 @@ pub fn restore(
             return Err(Error::new(
                 ErrorCode::InvalidInput,
                 format!(
-                    "{} deleted sessions are named '{name}', deleted at {}; pick one with `orcnotes session restore {name} --deleted-at <time> --reason <text>`, passing one of those times",
+                    "{} deleted sessions are named '{name}', deleted at {}; pick one with `orcnotes session restore {} --deleted-at <time> --reason <text>`, passing one of those times",
                     candidates.len(),
-                    deletion_times(&candidates)
+                    deletion_times(&candidates),
+                    shell_word(name)
                 ),
             )
             .with_details(json!({"session": name, "deleted": candidates})));
@@ -809,11 +811,13 @@ pub fn restore(
     };
     if let Some(other) = find_ignoring_case(conn, workspace, name)? {
         let other = other.name;
+        let quoted = shell_word(&other);
         return Err(Error::new(
             ErrorCode::SessionExists,
             format!(
-                "another session named '{other}' exists, and names are unique regardless of case; to restore this one, ask the user whether to delete that one; if so, run `orcnotes session close {other}` if it is open and {}, then `orcnotes session restore {name} --deleted-at {} --reason <text>`",
-                delete_advice(&crate::renamed::shell_word(&other)),
+                "another session named '{other}' exists, and names are unique regardless of case; to restore this one, ask the user whether to delete that one; if so, run `orcnotes session close {quoted}` if it is open and {}, then `orcnotes session restore {} --deleted-at {} --reason <text>`",
+                delete_advice(&quoted),
+                shell_word(name),
                 chosen.deleted_at
             ),
         )
@@ -904,7 +908,8 @@ fn shared_name_advice(name: &str, candidates: &[DeletedSession]) -> String {
         if tied == 1 {
             commands.push(format!(
                 "`orcnotes session restore {} --deleted-at {} --reason <text>`",
-                candidate.name, candidate.deleted_at
+                shell_word(&candidate.name),
+                candidate.deleted_at
             ));
         } else {
             ties.push(format!(

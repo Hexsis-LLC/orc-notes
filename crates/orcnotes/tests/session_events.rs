@@ -60,7 +60,7 @@ mod given_a_closed_session {
 
         assert_eq!(
             run.stderr.lines().next().unwrap(),
-            "error: only the user decides to delete a session, so ask them first whether to delete 's1', then pass what they answered: run `orcnotes session delete s1 --user-said \"<their words>\" --reason <text>`"
+            "error: only the user decides to delete a session, so ask them first whether to delete 's1'; only if they say yes, run `orcnotes session delete s1 --user-said \"<their words>\" --reason <text>`"
         );
     }
 

@@ -2065,13 +2065,14 @@ impl DeletedSession {
     /// The command that restores it, picking it by its deletion time when
     /// another deleted session shares its name.
     pub(crate) fn restore_command(&self) -> String {
+        let name = crate::renamed::shell_word(&self.name);
         if self.shared {
             format!(
-                "`orcnotes session restore {} --deleted-at {} --reason <text>`",
-                self.name, self.deleted_at
+                "`orcnotes session restore {name} --deleted-at {} --reason <text>`",
+                self.deleted_at
             )
         } else {
-            format!("`orcnotes session restore {} --reason <text>`", self.name)
+            format!("`orcnotes session restore {name} --reason <text>`")
         }
     }
 

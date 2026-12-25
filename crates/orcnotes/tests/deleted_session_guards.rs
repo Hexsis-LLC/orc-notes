@@ -27,6 +27,19 @@ mod given_a_blocker_whose_finished_dependent_is_in_a_deleted_session {
 
     const REOPEN: &[&str] = &["entry", "status", "e1", "doing", "--reason", "regression"];
 
+    #[test]
+    fn when_the_deleted_sessions_name_has_a_space_then_the_advised_restore_quotes_it() {
+        let env = setup();
+        env.sql("UPDATE sessions SET name = 'Release 0.9' WHERE name = 'a'");
+
+        let advice = advised(&attempt(&env, REOPEN));
+
+        assert_eq!(
+            advice[0],
+            "orcnotes session restore 'Release 0.9' --reason <text>"
+        );
+    }
+
     mod when_the_blocker_is_reopened {
         use super::*;
 
@@ -149,6 +162,19 @@ mod given_a_blocker_whose_finished_dependent_is_in_a_deleted_session_whose_name_
     }
 
     const REOPEN: &[&str] = &["entry", "status", "e1", "doing", "--reason", "regression"];
+
+    #[test]
+    fn when_the_shared_name_has_a_space_then_the_advised_restore_quotes_it() {
+        let env = setup();
+        env.sql("UPDATE sessions SET name = 'Release 0.9' WHERE name = 'a'");
+
+        let advice = advised(&attempt(&env, REOPEN));
+
+        assert_eq!(
+            advice[0],
+            format!("orcnotes session restore 'Release 0.9' --deleted-at {OLDER} --reason <text>")
+        );
+    }
 
     mod when_the_blocker_is_reopened {
         use super::*;

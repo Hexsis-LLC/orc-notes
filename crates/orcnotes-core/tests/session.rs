@@ -459,6 +459,49 @@ mod given_two_deleted_sessions_of_one_name {
         }
     }
 
+    /// Both renamed to a name a shell needs quoted.
+    fn setup_named_with_a_space() -> (TestWorkspace, Workspace) {
+        let (mut test, workspace, _, _) = setup();
+        rename(&mut test, "a1", "Release 0.9");
+        (test, workspace)
+    }
+
+    #[test]
+    fn when_their_name_has_a_space_then_a_refused_restore_quotes_it_in_its_command() {
+        let (mut test, workspace) = setup_named_with_a_space();
+
+        let error = test.write_err(|tx| {
+            let why = support::reason_of("back");
+            session::restore(tx, &workspace, "Release 0.9", None, &why)
+        });
+
+        assert!(
+            error
+                .message
+                .contains("`orcnotes session restore 'Release 0.9' --deleted-at <time>"),
+            "{}",
+            error.message
+        );
+    }
+
+    #[test]
+    fn when_their_name_has_a_space_then_a_refused_start_quotes_it_in_each_command() {
+        let (mut test, workspace) = setup_named_with_a_space();
+
+        let error =
+            test.write_err(|tx| session::start(tx, &workspace, "Release 0.9", "claude-code"));
+
+        assert!(
+            [OLDER, NEWER]
+                .iter()
+                .all(|time| error.message.contains(&format!(
+                    "`orcnotes session restore 'Release 0.9' --deleted-at {time} "
+                ))),
+            "{}",
+            error.message
+        );
+    }
+
     #[test]
     fn when_restored_with_the_older_deletion_time_then_the_older_is_restored() {
         let (mut test, workspace, older, _) = setup();
@@ -607,6 +650,25 @@ mod given_an_open_session_holding_a_deleted_sessions_name {
         (test, workspace, deleted.id)
     }
 
+    #[test]
+    fn when_their_name_has_a_space_then_a_refused_restore_quotes_it_in_each_command() {
+        let (mut test, workspace, _) = setup();
+        rename(&mut test, "a1", "Release 0.9");
+
+        let error = test.write_err(|tx| {
+            let why = support::reason_of("back");
+            session::restore(tx, &workspace, "Release 0.9", None, &why)
+        });
+
+        assert!(
+            ["close", "delete", "restore"].iter().all(|command| error
+                .message
+                .contains(&format!("`orcnotes session {command} 'Release 0.9'"))),
+            "{}",
+            error.message
+        );
+    }
+
     mod when_the_deleted_one_is_restored {
         use super::*;
 
@@ -666,6 +728,14 @@ mod given_an_open_session_holding_a_deleted_sessions_name {
             assert_eq!(restored.id, deleted);
         }
     }
+}
+
+/// Renames every session named `from`, deleted ones included, to `to`.
+fn rename(test: &mut TestWorkspace, from: &str, to: &str) {
+    test.write(|tx| {
+        tx.execute("UPDATE sessions SET name = ?2 WHERE name = ?1", [from, to])?;
+        Ok(())
+    });
 }
 
 trait Names {
