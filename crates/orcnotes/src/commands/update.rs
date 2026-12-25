@@ -14,11 +14,15 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 pub fn run(args: &UpdateArgs) -> CommandResult {
-    // Where the system package manager updates Orc Notes, the app has no
-    // updater to hand off to and nothing checks for updates, so both refuse
-    // before reading the settings (release-arch-linux FR-006).
-    if updates::DELIVERY == updates::Delivery::PackageManager {
-        return Err(from_package_manager(args.command.is_some()).into());
+    // Where the system package manager updates Orc Notes, or the user does
+    // by running the newest installer, the app has no updater to hand off to
+    // and nothing checks for updates, so both refuse before reading the
+    // settings (release-arch-linux FR-006, windows-release FR-005).
+    let checks_asked = args.command.is_some();
+    match updates::DELIVERY {
+        updates::Delivery::PackageManager => return Err(from_package_manager(checks_asked).into()),
+        updates::Delivery::Installer => return Err(from_installer(checks_asked).into()),
+        updates::Delivery::AppUpdater => {}
     }
     match &args.command {
         None => hand_off(),
@@ -58,6 +62,23 @@ fn from_package_manager(checks: bool) -> Error {
     };
     Error::new(ErrorCode::UpdatesFromPackageManager, message)
         .with_details(json!({ "commands": commands }))
+}
+
+/// `UPDATES_FROM_INSTALLER`, with the newest installer in the message and in
+/// `details.download`, which the user runs over the installed copy.
+fn from_installer(checks: bool) -> Error {
+    let advice = updates::newest_release_advice(updates::Delivery::Installer);
+    let message = if checks {
+        format!(
+            "on Windows nothing checks for updates, so there are no update checks to turn on or off. When the user wants the newest release, {advice}"
+        )
+    } else {
+        format!(
+            "on Windows the user updates {PRODUCT} with its installer, not `{CLI} update`: {advice}; then carry on with your work"
+        )
+    };
+    Error::new(ErrorCode::UpdatesFromInstaller, message)
+        .with_details(json!({ "download": updates::INSTALLER_URL }))
 }
 
 fn settings_path() -> Result<PathBuf> {
@@ -173,4 +194,52 @@ fn bundle_of(exe: &Path) -> Option<PathBuf> {
     let named = |path: &Path, name: &str| path.file_name().is_some_and(|n| n == name);
     (named(macos, "MacOS") && named(contents, "Contents") && named(app, &format!("{PRODUCT}.app")))
         .then(|| app.to_path_buf())
+}
+
+// The refusal `orcnotes update` gives on Windows, readable on any platform.
+// Only the user can run the installer, so its link is pinned, not run (the
+// `actionable-refusals` pattern's limit). `tests/update_windows.rs` runs the
+// command there.
+#[cfg(test)]
+mod given_the_windows_installer {
+    use super::*;
+
+    const DOWNLOAD: &str =
+        "https://github.com/Hexsis-LLC/orc-notes/releases/latest/download/orc-notes_x64-setup.exe";
+
+    mod when_an_update_is_refused {
+        use super::*;
+
+        fn act() -> Error {
+            from_installer(false)
+        }
+
+        #[test]
+        fn then_its_code_is_updates_from_installer() {
+            assert_eq!(act().code.as_str(), "UPDATES_FROM_INSTALLER");
+        }
+
+        #[test]
+        fn then_the_details_give_the_download() {
+            assert_eq!(act().details, Some(json!({ "download": DOWNLOAD })));
+        }
+
+        #[test]
+        fn then_the_message_says_to_run_it_over_the_installed_copy() {
+            let message = act().message;
+            assert!(
+                message.contains(&format!("{DOWNLOAD}, and run it over the installed copy")),
+                "{message}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_switching_update_checks_is_refused_then_the_message_says_nothing_checks() {
+        let message = from_installer(true).message;
+        assert!(
+            message.contains("there are no update checks to turn on or off"),
+            "{message}"
+        );
+    }
 }

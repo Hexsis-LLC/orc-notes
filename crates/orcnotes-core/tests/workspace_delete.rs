@@ -1821,7 +1821,6 @@ mod given_a_data_folder_that_cannot_be_written {
     }
 }
 
-#[cfg(unix)]
 mod given_the_record_locked_by_another_holder {
     use super::*;
 
@@ -1834,7 +1833,13 @@ mod given_the_record_locked_by_another_holder {
             .write(true)
             .open(seeded.dir.path().join(deletion::RECORD_LOCK))
             .unwrap();
+        #[cfg(unix)]
         let held = nix::fcntl::Flock::lock(lock, nix::fcntl::FlockArg::LockExclusive).unwrap();
+        #[cfg(not(unix))]
+        let held = {
+            lock.lock().unwrap();
+            lock
+        };
         let Seeded { dir, mut store, .. } = seeded;
         let watcher = Connection::open(dir.path().join("orcnotes.db")).unwrap();
         let deleting = std::thread::spawn(move || workspace::delete(&mut store, "doomed").unwrap());

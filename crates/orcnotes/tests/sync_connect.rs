@@ -81,6 +81,7 @@ mod given_a_machine_added_on_the_service {
             );
         }
 
+        #[cfg(unix)]
         #[test]
         fn then_its_token_is_in_a_file_only_its_user_can_read() {
             use std::os::unix::fs::PermissionsExt;

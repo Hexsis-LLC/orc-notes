@@ -8,7 +8,9 @@
 //! On Linux the system package manager updates Orc Notes, so the plugin
 //! isn't built in: nothing here reaches the network, and the check and the
 //! install refuse with `UPDATES_FROM_PACKAGE_MANAGER` (release-arch-linux
-//! FR-006, ADR 0014).
+//! FR-006, ADR 0014). On Windows the person runs the newest installer, so the
+//! plugin isn't built in there either, and both refuse with
+//! `UPDATES_FROM_INSTALLER` (windows-release FR-004).
 
 use crate::error::CommandError;
 use orcnotes_core::updates;
@@ -21,6 +23,27 @@ pub use with_plugin::{
 };
 #[cfg(not(target_os = "macos"))]
 pub use without_plugin::{NoReleaseSource, install};
+
+/// Refuses an update action where the app has no updater, with how
+/// `delivery` brings each release instead.
+pub fn refuse_without_updater(delivery: updates::Delivery) -> Result<(), CommandError> {
+    match delivery {
+        updates::Delivery::AppUpdater => Ok(()),
+        updates::Delivery::PackageManager => Err(from_package_manager()),
+        updates::Delivery::Installer => Err(from_installer()),
+    }
+}
+
+/// The refusal of every update action on Windows: its reason, and the newest
+/// installer, which the person runs over the installed copy.
+fn from_installer() -> CommandError {
+    let mut error = CommandError::new(
+        orcnotes_core::ErrorCode::UpdatesFromInstaller.as_str(),
+        updates::INSTALLER_REASON,
+    );
+    error.details = Some(serde_json::json!({ "download": updates::INSTALLER_URL }));
+    error
+}
 
 /// The refusal of every update action where the system package manager
 /// updates Orc Notes: its reason, and the commands that update the package
@@ -492,30 +515,37 @@ mod with_plugin {
     }
 }
 
-/// Where the system package manager updates Orc Notes: no plugin, no
-/// release source that reaches the network, and an install that refuses.
+/// Where the system package manager or the person's own download updates Orc
+/// Notes: no plugin, no release source that reaches the network, and an
+/// install that refuses.
 #[cfg(not(target_os = "macos"))]
 mod without_plugin {
     use crate::error::CommandError;
-    use orcnotes_core::updates::{Release, ReleaseSource};
+    use orcnotes_core::ErrorCode;
+    use orcnotes_core::updates::{DELIVERY, Delivery, Release, ReleaseSource};
     use tauri::{AppHandle, Runtime};
 
     /// A release source that never reaches the network. The core refuses a
-    /// check before it asks one where the package manager delivers updates,
-    /// so this is never asked.
+    /// check before it asks one where the app has no updater, so this is
+    /// never asked.
     pub struct NoReleaseSource;
 
     impl ReleaseSource for NoReleaseSource {
         fn latest(&self) -> orcnotes_core::Result<Release> {
             Err(orcnotes_core::Error::new(
-                orcnotes_core::ErrorCode::UpdatesFromPackageManager,
-                orcnotes_core::updates::PACKAGE_MANAGER_REASON,
+                match DELIVERY {
+                    Delivery::Installer => ErrorCode::UpdatesFromInstaller,
+                    Delivery::PackageManager | Delivery::AppUpdater => {
+                        ErrorCode::UpdatesFromPackageManager
+                    }
+                },
+                DELIVERY.no_updater_reason().unwrap_or_default(),
             ))
         }
     }
 
-    /// Refuses: the system package manager installs each release.
+    /// Refuses: the app installs no release here.
     pub async fn install<R: Runtime>(_app: &AppHandle<R>) -> Result<Option<String>, CommandError> {
-        Err(super::from_package_manager())
+        super::refuse_without_updater(DELIVERY).map(|()| None)
     }
 }

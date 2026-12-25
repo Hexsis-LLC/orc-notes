@@ -13,9 +13,9 @@ import {
 
 /**
  * The newer release to offer, or null: none while nothing is recorded, this
- * version is the newest, updates can't run here (Linux, where the package
- * manager updates the app and nothing checks), update checks are off, or the
- * update is installed and waits for a restart.
+ * version is the newest, updates can't run here (Linux and Windows, where the
+ * app has no updater and nothing checks), update checks are off, or the update
+ * is installed and waits for a restart.
  */
 export function offeredUpdate(status: UpdateStatus | undefined): string | null {
 	if (!status || status.reason !== null || status.install.state === 'installed') return null;

@@ -141,6 +141,7 @@ mod given_a_repository_whose_workspace_is_repo {
     }
 }
 
+#[cfg(unix)]
 mod given_a_folder_whose_git_is_a_symlink_that_doesnt_resolve {
     use super::*;
 

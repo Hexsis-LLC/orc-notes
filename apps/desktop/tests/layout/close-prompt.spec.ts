@@ -9,7 +9,9 @@ import { height, openView, platforms, settle, widths } from './support/open';
 
 test.use({ reducedMotion: 'reduce' });
 
-for (const platform of platforms) {
+// Closing quits on Windows, so the prompt never shows there (windows-release
+// FR-009).
+for (const platform of platforms.filter((it) => it !== 'windows')) {
 	test.describe(`Given the list on ${platform} with closing set to ask`, () => {
 		test.beforeEach(async ({ page }) => openView(page, '/', platform, 360));
 

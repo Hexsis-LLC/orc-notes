@@ -33,6 +33,11 @@ uuid = { version = "1.29.3", features = ["v5", "v7"] }
 libc = "0.2.191"
 nix = { version = "0.32.0", features = ["fs"] }
 
+# Paths without the `\\?\` prefix Windows' `canonicalize` adds, which the
+# database stores and people read (src/detect.rs).
+[target.'cfg(windows)'.dependencies]
+dunce = "1.0.5"
+
 [lints]
 workspace = true
 

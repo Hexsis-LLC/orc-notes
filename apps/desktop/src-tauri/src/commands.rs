@@ -1018,13 +1018,11 @@ pub fn update_status(state: &AppState) -> CommandResult {
 
 /// Turns the update-check switch the CLI and the app share on or off. It
 /// writes only the settings file in the data folder, Orc Notes' own
-/// management (ADR 0007). Where the system package manager updates the app,
+/// management (ADR 0007). Where the app has no updater, on Linux and Windows,
 /// nothing checks for updates, so it refuses and writes nothing, as `orcnotes
-/// update checks` does (release-arch-linux FR-006).
+/// update checks` does (release-arch-linux FR-006, windows-release FR-005).
 pub fn set_update_check(state: &AppState, enabled: bool) -> CommandResult {
-    if updates::DELIVERY == updates::Delivery::PackageManager {
-        return Err(crate::updater::from_package_manager());
-    }
+    crate::updater::refuse_without_updater(updates::DELIVERY)?;
     updates::set_check_for_updates(&settings_path(state), enabled)?;
     update_status(state)
 }
@@ -1045,11 +1043,9 @@ pub fn check_for_updates_telling(
     source: &dyn ReleaseSource,
     tell: &dyn Fn(CheckEvent),
 ) -> CommandResult {
-    // Where the system package manager updates the app, there's nothing to
-    // check (release-arch-linux FR-006).
-    if updates::DELIVERY == updates::Delivery::PackageManager {
-        return Err(crate::updater::from_package_manager());
-    }
+    // Where the app has no updater, there's nothing to check
+    // (release-arch-linux FR-006, windows-release FR-004).
+    crate::updater::refuse_without_updater(updates::DELIVERY)?;
     let path = settings_path(state);
     let check = match state.checks().begin() {
         Some(checking) => {
@@ -1090,7 +1086,7 @@ pub fn automatic_check_telling(
     let check = || updates::check(&path, source, orcnotes_core::VERSION, false, now);
     // Where the core refuses every check before it reads anything, it
     // answers alone.
-    if updates::DELIVERY == updates::Delivery::PackageManager || !updates::ENABLED {
+    if updates::DELIVERY.no_updater_reason().is_some() || !updates::ENABLED {
         return value(check()?);
     }
     // Off and not due are answered from this one read, so they always agree
@@ -1161,17 +1157,19 @@ pub fn data_move_record(state: &AppState) -> CommandResult {
     }
 }
 
-/// The platform the app runs on: `macos`, `linux`, or `other`.
+/// The platform the app runs on: `macos`, `linux`, `windows`, or `other`.
 pub const PLATFORM: &str = if cfg!(target_os = "macos") {
     "macos"
 } else if cfg!(target_os = "linux") {
     "linux"
+} else if cfg!(windows) {
+    "windows"
 } else {
     "other"
 };
 
 /// The platform, for the front end's shortcuts and Settings
-/// (release-arch-linux FR-007, FR-008).
+/// (release-arch-linux FR-007, FR-008; windows-release FR-008).
 pub fn platform() -> Value {
     json!({ "platform": PLATFORM })
 }

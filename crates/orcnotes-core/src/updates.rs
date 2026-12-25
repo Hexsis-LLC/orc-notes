@@ -38,10 +38,28 @@ pub enum Delivery {
     /// The system package manager installs it, the app and the CLI
     /// together: Linux, where the app has no updater and checks for nothing.
     PackageManager,
+    /// The user downloads the newest installer and runs it over the installed
+    /// copy, which updates the app and the CLI together: Windows, where the
+    /// app has no updater and checks for nothing (windows-release FR-004).
+    Installer,
+}
+
+impl Delivery {
+    /// Why the app checks for no update and installs none where releases
+    /// come this way; `None` where its updater does both.
+    pub const fn no_updater_reason(self) -> Option<&'static str> {
+        match self {
+            Delivery::AppUpdater => None,
+            Delivery::PackageManager => Some(PACKAGE_MANAGER_REASON),
+            Delivery::Installer => Some(INSTALLER_REASON),
+        }
+    }
 }
 
 /// How this build gets each release.
-pub const DELIVERY: Delivery = if cfg!(target_os = "linux") {
+pub const DELIVERY: Delivery = if cfg!(windows) {
+    Delivery::Installer
+} else if cfg!(target_os = "linux") {
     Delivery::PackageManager
 } else {
     Delivery::AppUpdater
@@ -96,6 +114,13 @@ pub const DEB_URL: &str = latest_download!("orc-notes_amd64.deb");
 
 /// The newest release's `.rpm`.
 pub const RPM_URL: &str = latest_download!("orc-notes.x86_64.rpm");
+
+/// The newest release's Windows installer.
+pub const INSTALLER_URL: &str = latest_download!("orc-notes_x64-setup.exe");
+
+/// The folder the Windows installer puts the app and the CLI in, as the user
+/// adds it to Path. The installer doesn't add it.
+pub const WINDOWS_FOLDER: &str = "%LOCALAPPDATA%\\Orc Notes";
 
 /// The commands that install the newest `.deb`: download it into a new
 /// temporary folder, which no other user can write to, then install it with
@@ -303,7 +328,7 @@ pub fn listed(commands: &[&str]) -> String {
 
 /// How a user installs Orc Notes where `delivery` brings each release, for
 /// a message's advice: the Homebrew cask, or the Linux package's commands
-/// for this system's family. Never `task install`, which builds the CLI from
+/// for this system's family, or the Windows installer. Never `task install`, which builds the CLI from
 /// a checkout, for contributors.
 pub fn install_advice(delivery: Delivery) -> String {
     match delivery {
@@ -311,7 +336,21 @@ pub fn install_advice(delivery: Delivery) -> String {
             format!("install {} with `{BREW_INSTALL}`", crate::names::PRODUCT)
         }
         Delivery::PackageManager => linux_install_advice(linux_family()),
+        Delivery::Installer => format!(
+            "ask the user to download {}'s installer, {INSTALLER_URL}, and run it, then to {}",
+            crate::names::PRODUCT,
+            add_to_path_advice(WINDOWS_FOLDER)
+        ),
     }
+}
+
+/// How a user puts `folder` on Path on Windows, through Windows' own dialog,
+/// and has their agent see it: a program keeps the Path it started with. Only
+/// the user can follow it.
+pub fn add_to_path_advice(folder: &str) -> String {
+    format!(
+        "open \"Edit environment variables for your account\" from the Start menu, select Path in the upper list, click Edit, click New, enter `{folder}`, and click OK in both windows; then open a new terminal and start the agent again from it"
+    )
 }
 
 /// How a user installs Orc Notes on a Linux system of `family`.
@@ -327,7 +366,7 @@ pub fn linux_install_advice(family: LinuxFamily) -> String {
 /// `delivery` brings each release, for a message's advice: `orcnotes update`,
 /// or the Homebrew cask where Orc Notes isn't installed, or the Linux
 /// package's commands for this system's family, which install its newest
-/// release.
+/// release, or the newest Windows installer.
 pub fn newest_release_advice(delivery: Delivery) -> String {
     match delivery {
         Delivery::AppUpdater => format!(
@@ -336,6 +375,9 @@ pub fn newest_release_advice(delivery: Delivery) -> String {
             crate::names::CLI
         ),
         Delivery::PackageManager => linux_newest_release_advice(linux_family()),
+        Delivery::Installer => format!(
+            "ask the user to download the newest installer, {INSTALLER_URL}, and run it over the installed copy, which updates the app and the CLI together and keeps their data"
+        ),
     }
 }
 
@@ -359,6 +401,10 @@ fn other_system_advice(commands: &str) -> String {
 /// Why a build whose system package manager delivers updates checks for none.
 pub const PACKAGE_MANAGER_REASON: &str =
     "Orc Notes updates with your system's package manager, so the app checks for nothing.";
+
+/// Why a build updated by running the newest installer checks for none.
+pub const INSTALLER_REASON: &str =
+    "Orc Notes doesn't check for updates on Windows: running the newest installer updates it.";
 
 /// The GitHub repository whose releases carry each bundle: the app, the CLI,
 /// and the skill at one version.
@@ -604,7 +650,7 @@ pub enum Check {
 
 /// Checks for a newer release than `current`: by hand when `by_hand`, or
 /// automatically, at most once a day. While [`ENABLED`] is false, or where
-/// the system package manager delivers updates ([`DELIVERY`]), it returns
+/// the app has no updater ([`DELIVERY`]), it returns
 /// [`Check::Disabled`] and never asks `source`.
 pub fn check(
     path: &Path,
@@ -626,10 +672,8 @@ pub fn check_delivered(
     by_hand: bool,
     now: OffsetDateTime,
 ) -> Result<Check> {
-    if delivery == Delivery::PackageManager {
-        return Ok(Check::Disabled {
-            reason: PACKAGE_MANAGER_REASON,
-        });
+    if let Some(reason) = delivery.no_updater_reason() {
+        return Ok(Check::Disabled { reason });
     }
     check_when(ENABLED, path, source, current, by_hand, now)
 }
@@ -704,6 +748,8 @@ pub struct Status {
     /// The commands that update the package, where the system package
     /// manager delivers updates; empty otherwise.
     pub package_update_commands: &'static [&'static str],
+    /// The newest installer, where running it is what updates Orc Notes.
+    pub installer_url: Option<&'static str>,
     /// Why nothing will be checked or installed, when nothing will: the
     /// build can't update, or the person turned update checks off.
     pub reason: Option<&'static str>,
@@ -736,17 +782,17 @@ pub fn status_on(
     current: &str,
 ) -> Result<Status> {
     let settings = read(path)?;
-    let by_package = delivery == Delivery::PackageManager;
+    let no_updater = delivery.no_updater_reason();
     Ok(Status {
-        enabled: ENABLED && !by_package,
+        enabled: ENABLED && no_updater.is_none(),
         delivery,
-        package_update_commands: if by_package {
-            family.update_commands()
-        } else {
-            &[]
+        package_update_commands: match delivery {
+            Delivery::PackageManager => family.update_commands(),
+            Delivery::AppUpdater | Delivery::Installer => &[],
         },
-        reason: if by_package {
-            Some(PACKAGE_MANAGER_REASON)
+        installer_url: (delivery == Delivery::Installer).then_some(INSTALLER_URL),
+        reason: if no_updater.is_some() {
+            no_updater
         } else if !ENABLED {
             Some(DISABLED_REASON)
         } else if !settings.check_for_updates {
@@ -1133,6 +1179,79 @@ mod tests {
 mod install_advice {
     use super::*;
 
+    // Only the user can run an installer and change Path in Windows' dialog,
+    // so the advice is pinned, not run (windows-release FR-005, FR-006).
+    mod given_the_windows_installer {
+        use super::*;
+
+        /// What each platform's own advice names, and Windows' never does.
+        const OTHERS: [&str; 5] = ["brew", "makepkg", "sudo", "task install", "package"];
+
+        mod when_install_advice_is_read {
+            use super::*;
+
+            fn act() -> String {
+                install_advice(Delivery::Installer)
+            }
+
+            #[test]
+            fn then_it_gives_the_newest_installer() {
+                assert!(
+                    act().contains(
+                        "https://github.com/Hexsis-LLC/orc-notes/releases/latest/download/orc-notes_x64-setup.exe"
+                    ),
+                    "{}",
+                    act()
+                );
+            }
+
+            #[test]
+            fn then_it_says_how_to_add_the_folder_to_path() {
+                assert!(
+                    act().contains(&add_to_path_advice("%LOCALAPPDATA%\\Orc Notes")),
+                    "{}",
+                    act()
+                );
+            }
+
+            #[test]
+            fn then_it_names_no_other_platforms_advice() {
+                let named: Vec<&str> = OTHERS.into_iter().filter(|it| act().contains(it)).collect();
+                assert!(named.is_empty(), "{named:?} in {}", act());
+            }
+        }
+
+        mod when_newest_release_advice_is_read {
+            use super::*;
+
+            fn act() -> String {
+                newest_release_advice(Delivery::Installer)
+            }
+
+            #[test]
+            fn then_it_says_to_run_the_newest_installer_over_the_installed_copy() {
+                assert!(
+                    act().contains(
+                        "https://github.com/Hexsis-LLC/orc-notes/releases/latest/download/orc-notes_x64-setup.exe, and run it over the installed copy"
+                    ),
+                    "{}",
+                    act()
+                );
+            }
+
+            #[test]
+            fn then_it_says_the_users_data_is_kept() {
+                assert!(act().contains("keeps their data"), "{}", act());
+            }
+
+            #[test]
+            fn then_it_names_no_other_platforms_advice() {
+                let named: Vec<&str> = OTHERS.into_iter().filter(|it| act().contains(it)).collect();
+                assert!(named.is_empty(), "{named:?} in {}", act());
+            }
+        }
+    }
+
     mod given_the_apps_updater {
         use super::*;
 
@@ -1485,6 +1604,12 @@ mod delivery {
         assert_eq!(DELIVERY, Delivery::AppUpdater);
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn given_windows_then_the_installer_delivers_updates() {
+        assert_eq!(DELIVERY, Delivery::Installer);
+    }
+
     #[test]
     fn given_the_package_on_the_aur_when_its_update_commands_are_read_then_they_upgrade_it_with_yay()
      {
@@ -1506,6 +1631,88 @@ mod delivery {
         #[test]
         fn when_its_update_commands_are_read_then_the_last_builds_and_installs_the_pkgbuild() {
             assert_eq!(act().last(), Some(&"makepkg -si"));
+        }
+    }
+}
+
+// Where the user runs the newest installer to update, nothing is checked and
+// the status gives the installer (windows-release FR-004).
+#[cfg(test)]
+mod installer {
+    use super::*;
+    use std::cell::Cell;
+
+    /// A release source that counts how often it's asked.
+    struct Counting(Cell<usize>);
+
+    impl ReleaseSource for Counting {
+        fn latest(&self) -> Result<Release> {
+            self.0.set(self.0.get() + 1);
+            Ok(Release {
+                version: "99.0.0".to_owned(),
+            })
+        }
+    }
+
+    mod given_installer_delivery_when_a_check_is_asked_for_by_hand {
+        use super::*;
+
+        fn act() -> (Check, usize) {
+            let dir = tempfile::tempdir().unwrap();
+            let source = Counting(Cell::new(0));
+            let outcome = check_delivered(
+                Delivery::Installer,
+                &settings_path(dir.path()),
+                &source,
+                "0.3.0",
+                true,
+                OffsetDateTime::now_utc(),
+            )
+            .unwrap();
+            (outcome, source.0.get())
+        }
+
+        #[test]
+        fn then_no_source_is_asked() {
+            assert_eq!(act().1, 0);
+        }
+
+        #[test]
+        fn then_it_is_disabled_with_the_installers_reason() {
+            assert_eq!(
+                act().0,
+                Check::Disabled {
+                    reason: INSTALLER_REASON
+                }
+            );
+        }
+    }
+
+    mod given_installer_delivery_when_the_status_is_read {
+        use super::*;
+
+        fn act() -> Status {
+            let dir = tempfile::tempdir().unwrap();
+            status_delivered(Delivery::Installer, &settings_path(dir.path()), "0.3.0").unwrap()
+        }
+
+        #[test]
+        fn then_the_app_cannot_update_itself_and_says_why() {
+            let status = act();
+            assert_eq!(
+                (status.enabled, status.reason),
+                (false, Some(INSTALLER_REASON))
+            );
+        }
+
+        #[test]
+        fn then_it_gives_the_newest_installer() {
+            assert_eq!(act().installer_url, Some(INSTALLER_URL));
+        }
+
+        #[test]
+        fn then_it_lists_no_package_commands() {
+            assert!(act().package_update_commands.is_empty());
         }
     }
 }

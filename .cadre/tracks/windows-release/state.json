@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 2,
+  "trackId": "windows-release",
+  "title": "Release Orc Notes for Windows",
+  "type": "feature",
+  "status": "ready_for_review",
+  "checkpoint": "ready_for_review",
+  "revision": 2,
+  "dependencies": [],
+  "commits": {
+    "spec": "op:revise-be7261d56157611f75416d6608771c69",
+    "plan": "op:revise-be7261d56157611f75416d6608771c69",
+    "dependencyContext": "op:revise-be7261d56157611f75416d6608771c69"
+  },
+  "artifactProgress": [],
+  "operation": null,
+  "lastExecution": {
+    "executionId": "2026-12-25T02-39-20-948Z",
+    "journal": "executions/execution-2026-12-25T02-39-20-948Z.json",
+    "decisionAuthority": {
+      "policyVersion": 1,
+      "policy": "ask",
+      "originExecutionId": "2026-12-25T02-39-20-948Z",
+      "authorizedAt": "2026-12-25T02:39:20.948Z",
+      "authorization": "Default ask policy",
+      "baseline": "db45c411de402e12f7bc3e372b4a374916d0959d74d1020110476d17c816a4e4"
+    },
+    "approvalMode": "governed",
+    "approvalPolicyVersion": 2,
+    "planRevision": 2,
+    "graphDigest": "2872d2facc05d70ee840088b0154cc2bdf868c30c275acd47ebbd4104604a14c",
+    "headCommit": "5dd4a8894819d7430b67679a0813b0b6735b9a1e",
+    "completedAt": "2026-12-25T04:16:04.640Z"
+  },
+  "reviewCycles": [],
+  "history": [
+    {
+      "action": "track",
+      "commit": "op:track-b492fee0ab6c63d950c3322c80559bbc"
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-be7261d56157611f75416d6608771c69",
+      "previousExecution": {
+        "decisionAuthority": {
+          "policyVersion": 1,
+          "policy": "ask",
+          "originExecutionId": "2026-12-25T02-29-25-320Z",
+          "authorizedAt": "2026-12-25T02:29:25.320Z",
+          "authorization": "Default ask policy",
+          "baseline": "621289dffa41d14af08504cbffded4c23f25b9e474be5e9c25c8e0772910947d"
+        },
+        "action": "implement",
+        "checkpoint": "approved",
+        "baseCommit": "9e6c95bf45e74a0338d0d4d93dd60fef8a8da05e",
+        "expectedCommit": "cadre(implement): start windows-release",
+        "approvedArtifacts": [
+          "executions/execution-2026-12-25T02-29-25-320Z.json",
+          "state.json"
+        ],
+        "artifactProgress": [],
+        "approvedAt": "2026-12-25T02:29:25.320Z",
+        "executionId": "2026-12-25T02-29-25-320Z",
+        "journal": "executions/execution-2026-12-25T02-29-25-320Z.json",
+        "mode": "sequential",
+        "approvalMode": "governed",
+        "approvalPolicyVersion": 2,
+        "graphDigest": "59f5d7116e65ccfb0fe8455f5eef8c86831564c11700a4e20cd5d12a2fd12e8a",
+        "planRevision": 1
+      }
+    },
+    {
+      "action": "implement",
+      "commit": "op:implement-1bcde8d296e09582c3821404007ec034"
+    }
+  ]
+}

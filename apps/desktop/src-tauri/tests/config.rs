@@ -193,3 +193,39 @@ mod given_the_icon_composer_file {
         assert_eq!(images, ["mark-light.svg", "mark-dark.svg"]);
     }
 }
+
+// Windows' own config, which Tauri merges over `tauri.conf.json` there
+// (ADR 0032).
+mod given_windows_s_tauri_config {
+    fn bundle() -> serde_json::Value {
+        let text = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tauri.windows.conf.json"
+        ))
+        .expect("tauri.windows.conf.json is readable");
+        let config: serde_json::Value =
+            serde_json::from_str(&text).expect("tauri.windows.conf.json is JSON");
+        config["bundle"].clone()
+    }
+
+    #[test]
+    fn then_the_installer_needs_no_administrator() {
+        assert_eq!(bundle()["windows"]["nsis"]["installMode"], "currentUser");
+    }
+
+    #[test]
+    fn then_every_icon_it_names_exists() {
+        let missing: Vec<String> = bundle()["icon"]
+            .as_array()
+            .expect("the bundle names its icons")
+            .iter()
+            .map(|icon| icon.as_str().unwrap().to_owned())
+            .filter(|icon| {
+                !std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join(icon)
+                    .exists()
+            })
+            .collect();
+        assert_eq!(missing, Vec::<String>::new());
+    }
+}

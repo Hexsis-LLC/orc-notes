@@ -101,6 +101,8 @@ status: accepted
 
 > Amended on 2026-12-12: schema 10 adds `orcnotes harness add <id> --name <display name>`, a write that takes no session, which returns `{harness: {id, name, built_in, machine}, added}` (`added` false for a no-op repeat), and `orcnotes harness list`, which returns `{harnesses: {id, name, built_in, machine: {id, name} | null}[]}`. `session resume` requires `--harness`. Two codes join before `STALE_SESSIONS`: `HARNESS_REQUIRED`, for a resume without `--harness`, with `details: {session, recorded, harnesses}`, and `HARNESS_EXISTS`, for an ID registered with another name or a name another harness has, with `details: {id, name, machine}` of the harness held. `HARNESS_UNKNOWN`'s advice now registers the harness ([ADR 0026](0026-registered-harnesses.md)).
 
+> Amended on 2026-12-25: Windows adds the code `UPDATES_FROM_INSTALLER`, listed after `UPDATES_FROM_PACKAGE_MANAGER`. There, `orcnotes update` and `orcnotes update checks` refuse with it, and `details.download` is the newest installer's link. `NOT_INSTALLED_CLI` gains `details.add_to_path` on Windows, the installed CLI's folder when it isn't on PATH, and `details.shadowing` as on Linux ([decision](../product-decisions.md#release-orc-notes-for-windows-alongside-macos-and-linux), [ADR 0032](0032-windows-release.md)).
+
 Agents parse the `ornotes` CLI's output and branch on its exit codes, so its output is a contract that follows semantic versioning. A breaking change needs the owner's approval and a major version.
 
 ## Text
