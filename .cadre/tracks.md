@@ -17,7 +17,7 @@ Generated from track-local `state.json` files by the Cadre MCP server.
 | `retro-findings` Retro findings of 2026-12-01 | feature | ready_for_review | 6 |
 | `session-overview-harness` Session overview and registered harnesses | feature | completed | 2 |
 | `strict-cli` Strict CLI for agents | feature | archived | 4 |
-| `sync-service` Sync the owner's machines through a self-hosted service | feature | in_progress | 29 |
+| `sync-service` Sync the owner's machines through a self-hosted service | feature | in_progress | 30 |
 | `tracking-health` Tracking health | feature | completed | 3 |
 | `wake-triggers-deadlines` Wake triggers, deadlines, and the waiting view | feature | completed | 2 |
 | `workspace-delete` Let a person delete a workspace | feature | completed | 18 |

@@ -2,7 +2,7 @@
 
 - Track: `sync-service`
 - Type: `feature`
-- Revision: 26
+- Revision: 27
 - Status: proposed
 
 ## Goal and scope
@@ -47,17 +47,20 @@ The track follows the plan's build phases up to phase 5. Phase 6 was the plan's 
 | 4 | — | Every machine's work in the main views and the CLI, read-only, with references that open on any machine. No schema change. | L |
 | 5 | — | Global, harness, and machine instructions that apply across the owner's machines. Schema 9, in 0.5.1. | M |
 | 6 | 4a | The first build of shared workspaces, on `main` and never released; what's left of the phase deletes it. | L |
-| 7 | — | Groups: linking, unlinking, and connecting afresh. | M |
-| 8 | — | One list from every part, in the CLI, then the app. | M |
-| 9 | — | Links across parts, the name and thresholds, rename included, and adopting workflows. | M |
-| 10 | — | Taking over another machine's session in a new one. | S |
-| 11 | — | Delete from any member. | M |
-| 12 | — | A generated test of the whole feature. | M |
+| 7 | — | Linking in a smaller first version, and consolidating two linked projects. Ships in 0.8.0. | M |
+| 8 | — | Groups: what the first version leaves, and connecting afresh. | M |
+| 9 | — | One list from every part, finished. | M |
+| 10 | — | Links across parts, the name and thresholds, rename included, and adopting workflows. | M |
+| 11 | — | Taking over another machine's session in a new one. | S |
+| 12 | — | Delete from any member. | M |
+| 13 | — | A generated test of the whole feature. | M |
 | — | 5 | Optional end-to-end encryption: not scheduled, the owner's decision. | — |
 
 The plan put `orcnotes sync connect/status/disconnect` and the app's Settings › Sync in its phase 1. This track moves them to phase 2, so phase 1 is the service alone and adds no client code to the CLI or the app; phase 2 starts with them. The plan says to build phases 1 to 3, measure, then go on: phase 3's manual gate holds the measurements.
 
-Phases 6 to 12 follow the owner's decision of 2026-12-23 (below, before FR-037). Each leaves `main` releasable.
+Phases 6 to 13 follow the owner's decision of 2026-12-23 (below, before FR-037). Each leaves `main` releasable.
+
+Phase 7 comes first of these, by the owner's decision of 2026-12-25 ([decision](../../../docs/product-decisions.md#ship-linking-first-in-a-smaller-form-in-080)), and doesn't wait for phase 6. Phases 8 to 13 were phases 7 to 12 before revision 27; the approval lines below keep the old numbers.
 
 Phase 4 ships in 0.5.1 with no schema change. Phase 5 ships in 0.5.1 too, as the owner said on 2026-12-04: "Everything in 0.5.1." It needs a schema change, and a schema change strands an older snapshot until it can be migrated on arrival, which `workspace-rename` builds with its schema 8 (its FR-016), also in 0.5.1. So phase 5 takes schema 9 on top of it, adds the step from 8 to 9, and starts once `workspace-rename`'s migration is on `main` (FR-033).
 
@@ -114,7 +117,7 @@ Out of scope: writing to another machine's workspace or part, in any phase; merg
 - FR-011: **The client.** A new client crate, shared by the CLI and the app, makes every request with `ureq` over rustls with the platform verifier, with a time limit for the whole request and for connecting, and refuses an `http://` address except on `localhost`. Every new crate's licence is checked as MIT-compatible.
 - FR-012: **Connecting from the CLI.** `orcnotes sync connect <url> --token <connect-token>`, `orcnotes sync status`, and `orcnotes sync disconnect --reason <text>`. Connecting refuses an `http://` address (`SYNC_URL_NOT_HTTPS`), a used, expired, or unknown token (`SYNC_TOKEN_INVALID`), an unreachable service (`SYNC_SERVICE_UNREACHABLE`, with no queueing), and a machine already connected (`SYNC_ALREADY_CONNECTED`). The service's address and ID and the machine's ID, name, and slot go in `sync.json` in the data folder, and the machine token in `sync-token`, readable only by the user (0600). A machine the admin removed refuses writes with `SYNC_MACHINE_REMOVED` until it disconnects or connects again. Disconnecting it leaves sync rather than pausing: the machine then writes on its own and records nothing to send, and a later connect sends its work whole. `sync status` shows the service, this machine, the others, and what's queued. The skill documents the commands and codes, and ADR 0004 is amended. Until a machine connects there is no address and no token, and no network code runs.
 - FR-013: **Connecting from the app.** Settings › Sync shows the connection and connects and disconnects through the same core code as the CLI. A sync worker in the app's Rust side holds the live stream, reconnecting after 1, 2, 4 … up to 30 seconds and after 40 seconds of silence, and the app shows each machine's status. The webview gains only `sync_status`, `sync_connect`, and `sync_disconnect`, added to ADR 0007's pinned lists; the content security policy and the front end's ban on network APIs don't change, because every request is made in Rust.
-- FR-014: **Identity and the data model (schema 6).** Global IDs on every synced row beside the local numbers; a portable workspace ID; `orcnotes workspace link` and the `WORKSPACE_NOT_LINKED` refusal, deferred to phase 7 (FR-054); slots for `e`, `f`, and `i` short IDs with `instructions.number`; `sessions.machine_id`; `entries.runs_on` and `--runs-on`, with `MACHINE_UNKNOWN`; name-only machines with `orcnotes machine add <name> --reason`; `written_on`, `applied_at`, and the operation's ID on history rows; idle-after changes in `workspace_setting_events`; and core writes given their time instead of reading the clock. The migration backs up first and invents nothing. ADRs 0002, 0003, 0005, and 0010 are amended.
+- FR-014: **Identity and the data model (schema 6).** Global IDs on every synced row beside the local numbers; a portable workspace ID; `orcnotes workspace link` and the `WORKSPACE_NOT_LINKED` refusal, deferred to phase 8 (FR-054); slots for `e`, `f`, and `i` short IDs with `instructions.number`; `sessions.machine_id`; `entries.runs_on` and `--runs-on`, with `MACHINE_UNKNOWN`; name-only machines with `orcnotes machine add <name> --reason`; `written_on`, `applied_at`, and the operation's ID on history rows; idle-after changes in `workspace_setting_events`; and core writes given their time instead of reading the clock. The migration backs up first and invents nothing. ADRs 0002, 0003, 0005, and 0010 are amended.
 - FR-015: **The operation catalogue.** Every CLI write records its operation, with its kind, body version, `expect`, and `effects`, in the outbox in the write's own transaction, not yet sent. Nothing on the machine-local list (FR-022) ever enters the outbox.
 
 ### Phase 3: a live, read-only view of the other machines
@@ -219,29 +222,29 @@ Every requirement below was the first build's. None is in force. "Nothing" means
 
 | Withdrawn | What it required | Replaced by |
 | --- | --- | --- |
-| FR-012, its last clause on linked workspaces | What a removed machine wrote becomes a sync conflict | FR-055, phase 7 |
-| FR-014, `workspace link` and `WORKSPACE_NOT_LINKED` | Linking a checkout; refusing writes in an unlinked checkout of a synced workspace | Deferred to FR-054, phase 7 |
-| FR-019 | Replay into each linking machine's database in the service's order; the undo log, rewinding, `sync rebuild`, `SYNC_WORKSPACE_STOPPED`, `final: false` | FR-053, phase 7, for where work is held. Nothing for the rest |
-| FR-020 | Sync conflicts, `sync show`, `sync settle`, `SYNC_CONFLICT_PENDING` | FR-058, phase 9, for the name and thresholds. Nothing for the rest |
-| FR-021, moving a session | `session resume --reason` moving a session here | FR-060, phase 10 |
-| FR-021, the notice for a workspace instruction another machine changed | Replay into a linked workspace | FR-053, phase 7 |
-| FR-023 | Configuration operations replayed with `expect` | FR-058 and FR-059, phase 9 |
-| FR-039 | `workspace link` moving a workspace into this machine's database, and its refusals | FR-054, phase 7 |
-| FR-040 | Routing a linked workspace's operations into each linking machine's database | FR-053, phase 7; FR-056, phase 8 |
-| FR-041 | Linked workspaces on a fresh connect: `SYNC_LINKED_UNSENT`, `--abandon-unsent`, waiting for another machine's snapshot, `WORKSPACE_SHARED_FIRST`, "Settle first" | FR-055, phase 7, for leaving, returning, and changing service. Nothing for the rest |
-| FR-042 | The app showing linked workspaces, conflicts, and stopped workspaces | FR-056, phase 8. Nothing for conflicts and stops |
+| FR-012, its last clause on linked workspaces | What a removed machine wrote becomes a sync conflict | FR-055, phase 8 |
+| FR-014, `workspace link` and `WORKSPACE_NOT_LINKED` | Linking a checkout; refusing writes in an unlinked checkout of a synced workspace | Deferred to FR-054, phase 8 |
+| FR-019 | Replay into each linking machine's database in the service's order; the undo log, rewinding, `sync rebuild`, `SYNC_WORKSPACE_STOPPED`, `final: false` | FR-053, phase 8, for where work is held. Nothing for the rest |
+| FR-020 | Sync conflicts, `sync show`, `sync settle`, `SYNC_CONFLICT_PENDING` | FR-058, phase 10, for the name and thresholds. Nothing for the rest |
+| FR-021, moving a session | `session resume --reason` moving a session here | FR-060, phase 11 |
+| FR-021, the notice for a workspace instruction another machine changed | Replay into a linked workspace | FR-053, phase 8 |
+| FR-023 | Configuration operations replayed with `expect` | FR-058 and FR-059, phase 10 |
+| FR-039 | `workspace link` moving a workspace into this machine's database, and its refusals | FR-054, phase 8 |
+| FR-040 | Routing a linked workspace's operations into each linking machine's database | FR-053, phase 8; FR-056, phase 9 |
+| FR-041 | Linked workspaces on a fresh connect: `SYNC_LINKED_UNSENT`, `--abandon-unsent`, waiting for another machine's snapshot, `WORKSPACE_SHARED_FIRST`, "Settle first" | FR-055, phase 8, for leaving, returning, and changing service. Nothing for the rest |
+| FR-042 | The app showing linked workspaces, conflicts, and stopped workspaces | FR-056, phase 9. Nothing for conflicts and stops |
 | FR-043, four tables of schema 11 | `workspace_links`, `sync_applied`, `sync_undo`, `sync_conflicts` | Dropped by FR-052, phase 6 |
-| FR-044 | Conflicts over the owner's words | FR-058, phase 9 |
-| FR-045 | Rename and delete from any linked machine | FR-058, phase 9, for rename; FR-061, phase 11, for delete |
-| FR-046, FR-047, FR-048 | Merging two workspaces | FR-054, phase 7: they join as a group |
-| FR-049 | The app's part of merging, unlinking, and deleting | FR-056, phase 8; FR-061, phase 11 |
+| FR-044 | Conflicts over the owner's words | FR-058, phase 10 |
+| FR-045 | Rename and delete from any linked machine | FR-058, phase 10, for rename; FR-061, phase 12, for delete |
+| FR-046, FR-047, FR-048 | Merging two workspaces | FR-054, phase 8: they join as a group |
+| FR-049 | The app's part of merging, unlinking, and deleting | FR-056, phase 9; FR-061, phase 12 |
 | FR-050, `MACHINE_UPDATE_REQUIRED` and the new operation kinds | Refusing a link while a machine is before 0.7.0 | FR-063, every phase |
-| FR-051 | Unlinking into a fork | FR-054, phase 7 |
+| FR-051 | Unlinking into a fork | FR-054, phase 8 |
 | AC-017, AC-019, AC-034 to AC-037, AC-039 to AC-045 | Their checks | AC-046 to AC-057 |
 
 #### Not settled
 
-- **Which release carries shared workspaces** is with the owner ([open](../../../docs/product-decisions.md#open)). Until they answer, their decision of 2026-12-12 stands as recorded, and this spec assumes no answer.
+- **Settled on 2026-12-25:** 0.8.0 carries the first version of shared workspaces, phase 7 ([decision](../../../docs/product-decisions.md#ship-linking-first-in-a-smaller-form-in-080)). Which releases carry the rest isn't settled.
 - **For the builders,** each settled in the pull request that builds it and recorded in ADR 0031: how a group's ID is agreed, joined reads and their speed, how references show the machine, and how the service takes a delete from any member.
 
 ### What stands from the first build of phase 6
@@ -262,20 +265,41 @@ Every requirement below was the first build's. None is in force. "Nothing" means
   - A new schema step drops the four tables, backing up first. A database from 0.6.0 and one from any schema `main` has had both upgrade, one in which a development build linked a workspace included.
   - Each retired term leaves `GLOSSARY.md` with its code, and every doc and ADR that describes the first build says it's gone.
 
-### Phase 7: groups, linking, and unlinking
+### Phase 7: linking, the first version
+
+The owner said on 2026-12-25: "What I want you to do is get out project linking as soon as possible. All the different bugs and shit that you are finding are not relevant for what it needs to do. These are edge cases. You have probably solved the 99th percentile of issues, and don't get held up on the 1% of rare cases where things might break. We can fix that when we need to. Get it out as soon as possible. I want it yesterday." So phase 7 builds FR-053, FR-054, and FR-056 for ordinary use, and phases 8 and 9 finish them. Where this phase's requirements and those differ, these hold until then.
+
+- FR-064: **Linking, for ordinary use.**
+  - `orcnotes workspace link <workspace> [--machine <name>] --reason <text>` in a checkout groups this machine's workspace with the other machine's, or makes this machine's part when the checkout has none. A part it makes starts with the built-in workflows; T8.2 has it take the group's. A third machine can join. Linking on one machine is enough for all of them, and it survives a disconnect and reconnect.
+  - **The remote is the checkout's as it is now,** whatever either workspace recorded, and a workspace here that recorded none records it. When the remotes match, or only one is known, it links. When both are known and differ, it needs the owner's words (`--user-said`), and the refusal says so. Names may differ.
+  - It also needs the owner's words when both sides hold work.
+  - `orcnotes workspace unlink --reason <text>` on any member takes this machine's part out. Each machine keeps its own.
+  - **Joined reads:** `entry list` and `show`, `session list` and `show`, `log`, `changes`, human notes, and `waiting`, and the app's main views, search, and Waiting on you, show every part as one list. Another machine's item always shows its machine, and its machine-qualified reference opens it on every machine. Each other part shows how old it is. An entry in a workflow or status this machine lacks shows under its own names.
+  - A write to another machine's entry or session is refused, saying what to do. `workspace rename` and `workspace delete` are refused in a group, change nothing, and say to unlink first.
+  - Workspace instructions apply only to their own machine's sessions until T8.5, and the docs say so.
+  - A machine on 0.6.0 or 0.7.0 that receives a link stops there until it updates, and loses nothing.
+- FR-065: **Consolidating two linked projects.** The owner said on 2026-12-25: "there are duplicate projects right now in my sync service across my machines, so ensure that there's a way for an agent to consolidate things. I don't want the platform itself to do it. [...] essentially we tell Orc Notes, 'Hey, these two projects are getting merged.' Then the agent consolidates any duplicate tasks, timelines, connections, whatever it is, or relationships between the two projects, fixes all of those things, and it's just synced between machines." Orc Notes never decides what is a duplicate. An agent does it with two commands, each a write to this machine's own part.
+  - **Merging:** an agent marks one or more entries, from any part, as merged into another, with a reason. Every joined read then shows the kept entry, which names what was merged into it, and a link to the duplicate reads as one to the kept entry. A matching command undoes it.
+  - **Adopting:** an agent brings one or more of another machine's entries into a session of its own, as new entries with the original's title, body, status where this part has it, next step, checklist, human note, and deadline, each pointing back to its original, which is marked as merged into it. Links between entries adopted together come along.
+  - Work is never hidden: a duplicate that changes on its own machine after it was merged shows again, marked as changed since, and two entries merged into each other both show.
+  - The machine that owns a merged entry is told once, with the command that finishes its own copy.
+  - After an unlink the marks stop applying.
+  - There's no automatic matching and no command that merges everything, and only a person deletes a workspace.
+
+### Phase 8: groups, linking, and unlinking
 
 - FR-053: **Parts.** A shared workspace is a group of parts, one per machine that shares it.
   - A part is an ordinary workspace in its own machine's database, with its own sessions, entries, log, workflows, and short IDs. Only that machine writes it, for as long as it lives.
   - A write is final once it commits, online or offline. It's then queued and sent as every write is. Nothing is undone, applied twice, or renumbered.
   - Every other machine holds the part in its read-only copy of that machine, as 0.6.0 does. A copy always equals what its writer had after one of its own writes.
   - **Workspace instructions** work for the group as global ones do for every machine. One written on any member applies to every member's sessions, is read from that member's copy and never copied into another part, and changes only on the machine that made it, with FR-021's notices. A machine that unlinks stops applying the others' instructions, and they stop applying its own.
-  - **Two instructions with the same number:** when two members each have an `i1`, both apply. Each is named with its machine wherever it's listed, held, or acknowledged, so an acknowledgement always says which. None is ever dropped for sharing a number, unlike FR-035's clash. The syntax is for T7.5's builder, following ADR 0025.
+  - **Two instructions with the same number:** when two members each have an `i1`, both apply. Each is named with its machine wherever it's listed, held, or acknowledged, so an acknowledgement always says which. None is ever dropped for sharing a number, unlike FR-035's clash. The syntax is for T8.5's builder, following ADR 0025.
   - Global, harness, and machine instructions are outside every part and work as in phase 5. A global change written in a part's session applies on every machine, whether or not that session is there.
 - FR-054: **Joining and leaving a group.**
   - **Linking:** `orcnotes workspace link <workspace> [--machine <name>] --reason <text>`, in a checkout for the same Git remote, puts this machine's part in a group with the other machine's workspace. A checkout with no workspace here gets a part, with the group's workflows copied into it. Neither machine's rows move or change.
   - **Both sides have work:** when this checkout's own workspace holds work, linking needs the owner's words (`--user-said`), kept with the link, and says what it will do first.
-  - **Name and settings:** a part that joins takes the group's name, thresholds, idle-after rule, and workspace friction policies, not the other way round. From then on the idle-after rule and the policies are the part's own, as its workflows are (FR-059). Until phase 9 builds FR-058, the thresholds copied at linking stay as they are too.
-  - **Rename and delete, until a group has its own:** `workspace rename`, and `workspace delete` from the CLI or Settings › Workspaces, are refused on a workspace in a group, change nothing, and say to unlink first, so nobody takes one part's delete for the whole workspace's. FR-058 lifts the refusal for rename in phase 9, and FR-061 for delete in phase 11.
+  - **Name and settings:** a part that joins takes the group's name, thresholds, idle-after rule, and workspace friction policies, not the other way round. From then on the idle-after rule and the policies are the part's own, as its workflows are (FR-059). Until phase 10 builds FR-058, the thresholds copied at linking stay as they are too.
+  - **Rename and delete, until a group has its own:** `workspace rename`, and `workspace delete` from the CLI or Settings › Workspaces, are refused on a workspace in a group, change nothing, and say to unlink first, so nobody takes one part's delete for the whole workspace's. FR-058 lifts the refusal for rename in phase 10, and FR-061 for delete in phase 12.
   - **Unlinking:** `orcnotes workspace unlink --reason <text>` takes this machine's part out of the group. This machine keeps only its own part. The other machines keep theirs, and read this one as a separate workspace of this machine again. Any member can unlink, the machine that first shared the workspace included. Linking again joins it again.
   - **Unlinked workspaces** stay as they are in 0.6.0, and writes to one are refused with `WORKSPACE_ON_OTHER_MACHINE`. In a checkout with no workspace here whose Git remote matches another machine's, a write is refused with `WORKSPACE_NOT_LINKED`, advising the exact `workspace link`, or `orcnotes init` for a separate workspace, and `init` there gives a notice naming the link.
   - Every refusal follows `actionable-refusals`, and a test follows its advice.
@@ -284,29 +308,29 @@ Every requirement below was the first build's. None is in force. "Nothing" means
   - Other machines' parts reappear in the group as those machines join the same service.
   - Nothing waits for another machine's snapshot and nothing has to be settled first. A waiting `workspace.delete` still refuses the switch with `SYNC_DELETE_UNSENT`.
 
-### Phase 8: one list from every part
+### Phase 9: one list from every part
 
 - FR-056: **Joined reads.** Every read of a shared workspace, in the CLI and the app, joins the parts this machine holds into one list: entries, sessions, logs, maps, human notes, `orcnotes waiting`, and Waiting on you.
-  - **Every entry of every part shows,** whatever workflow it's in. One whose workflow or status this machine's part lacks appears under its own workflow and status names, in every list and view, Kanban and `orcnotes waiting` included. How the Kanban lays it out is for T8.2's builder.
+  - **Every entry of every part shows,** whatever workflow it's in. One whose workflow or status this machine's part lacks appears under its own workflow and status names, in every list and view, Kanban and `orcnotes waiting` included. How the Kanban lays it out is for T9.2's builder.
   - **Another member's workspace instructions** show in the app in a session's Overview, as pending when they hold the session, and in the workspace's Instructions tab, read-only and labelled with their machine.
   - Each entry and session shows the machine it belongs to, wherever it's listed or named. Two entries with the same short ID in two parts can always be told apart, and a reference built from either opens that one on every machine.
   - Each other machine's part shows how old it is. All of it works offline.
   - A write to another machine's entry or session is refused, naming the machine and what an agent can do instead.
   - ADR 0007's pinned commands change only by what this needs. The app's changes come with headless screenshots over fixtures, in light and dark, at 360 and 1200 pixels, and `svelte-autofixer` passes on every changed component.
 
-### Phase 9: links, the name and thresholds, and workflows across parts
+### Phase 10: links, the name and thresholds, and workflows across parts
 
 - FR-057: **Links to another machine's entry.** An entry can link to an entry in another part: "part of", "blocked by", or "related to". The link holds the other entry's global ID and a label. When that entry isn't here, it shows "not here yet", and no command and no copy fails over it. Finishing a blocked entry is judged by what this machine has, so it can finish while its blocker has just been reopened elsewhere, which the owner accepted.
 - FR-058: **The name and thresholds** are the only values that can clash.
   - Each change carries a counter and which other values its writer had seen, never a clock's time, so every machine picks the same one whatever order they arrive in. The later one applies.
-  - Every name and threshold change records both from T7.2 on, before anything applies the rule, so no value lacks them: one set before that counts as the first. Phase 9 starts applying it. Where a group's thresholds drifted apart in phases 7 and 8, the later one then applies and the other is shown, as below.
+  - Every name and threshold change records both from T8.2 on, before anything applies the rule, so no value lacks them: one set before that counts as the first. Phase 10 starts applying it. Where a group's thresholds drifted apart in phases 8 and 9, the later one then applies and the other is shown, as below.
   - When its writer hadn't seen the other, every session is told once, with both values. When either was set in the owner's words, it also shows in Waiting on you. There's nothing to settle.
   - A clash in Waiting on you stays there until someone sets that value again having seen both, on any member, even to the value that already applies, which is then recorded rather than refused as no change. It shows the command an agent runs once the owner has answered: `orcnotes workspace set` with the threshold's flag and the owner's answer in `--user-said`. A rename carries no owner's words, so a clash over the name is told to sessions and never waits there.
   - Changing a threshold still needs the owner's words, as today.
   - **Rename:** an agent on any member renames the shared workspace, by a write to its own part, and its former names answer on every machine. A machine that isn't a member is refused with `WORKSPACE_ON_OTHER_MACHINE`.
 - FR-059: **Workflows, the idle-after rule, and workspace friction policies belong to each part.** They're copied when a machine links and are its own from then on. When another machine changes one, sessions here get a notice naming the change and the command that adopts it. Adopting makes the change here as a write of this machine's, under the same rules as making it by hand. Nothing changes until an agent adopts it. Adopting a friction policy carries the owner's words it was set with, so the agent doesn't ask the owner again: the adopted change records them and the machine and change they came from.
 
-### Phase 10: taking over a session
+### Phase 11: taking over a session
 
 - FR-060: **Takeover.** An agent takes over another machine's session in a shared workspace, explicitly and with a reason. It gets a new session here that says which session it continues.
   - Each unfinished entry becomes a new entry here, with a new ID, that points back to its original. The old session and its entries stay in their part.
@@ -314,14 +338,14 @@ Every requirement below was the first build's. None is in force. "Nothing" means
   - When two machines take over the same session, both show.
   - The new session is this machine's under any identity it later has.
 
-### Phase 11: delete from any member
+### Phase 12: delete from any member
 
 - FR-061: **Delete.** A person on any member deletes the shared workspace, at a terminal by typing its name or from Settings › Workspaces.
   - A delete erases the workspace everywhere: every member's part, every copy, and the service's operations of every part, with the record of deletions on each machine. It always wins, over writes made before or after it and over a machine that was away.
   - A global change that arrives late from a deleted part still applies.
   - The service takes a delete from any member, runs no rule, and still answers a 0.6.0 machine as before. A machine that isn't a member is refused with `WORKSPACE_ON_OTHER_MACHINE`, by the CLI and the service.
 
-### Phase 12: a generated test of the whole feature
+### Phase 13: a generated test of the whole feature
 
 - FR-062: **One test drives everything, in any order.** It runs the real CLI and the real service, on three or more temporary machines and two services, and generates:
   - every kind of action: every write the CLI has, drawn from the operation catalogue, so a kind with no generator fails the test; workflow changes, links, takeovers, renames, deletes, and global changes included;
@@ -339,7 +363,7 @@ Every requirement below was the first build's. None is in force. "Nothing" means
 - NFR-001: **No real data, no secrets.** No test, build, or check touches `~/Library/Application Support/com.hexsis.orcnotes`, `~/.local/share/com.hexsis.orcnotes`, `~/.claude`, or `~/.local/bin`. Every test uses temporary folders; service tests start the service in process on a random port with a temporary database. No secret, token, or password is in code, tests, commits, or pull requests: tests generate them at runtime.
 - NFR-002: **Opt-in and offline.** Until a machine connects, no network code runs, the CLI never sends, the app never connects, and every existing test passes unchanged. An unreachable service never refuses a write: the write commits and says it's queued.
 - NFR-003: **Security.** Tokens and the secret are random, at least 256 bits for tokens, stored only as SHA-256 hashes, compared in constant time, and never logged. The web UI runs no script. Clients refuse plain HTTP except on localhost. The service listens only; it makes no outbound request.
-- NFR-004: **Speed.** A write shows in the other machine's app within one second, measured in phase 3 on the owner's server (the plan estimates 0.2 to 0.6 seconds). A CLI write takes at most 1.5 seconds longer than today when the service doesn't answer, counting every network step the command takes (FR-038). A machine offline for a day catches up in seconds. Measured on 2026-12-12 (T3.10): 128 to 169 ms to the other machine's app; a day of 729 operations in 5.4 s through the app and 2.3 s through `sync now`; about 9 ms for a refused connection; and 1.51 to 1.53 s for a service that never answers, over the limit by 9 to 26 ms until FR-038 ([#202](https://github.com/Hexsis-LLC/orc-notes/issues/202)). The track's last check measures them again and records the new figures beside these, against these limits: a write shows in the other machine's app within one second; a day of operations catches up within 10 seconds through the app and within 5 seconds through `sync now`; a refused connection adds at most 50 ms to a write; a service that never answers adds at most 1.5 seconds (FR-038). Phase 8 sets and measures the limit for a joined read.
+- NFR-004: **Speed.** A write shows in the other machine's app within one second, measured in phase 3 on the owner's server (the plan estimates 0.2 to 0.6 seconds). A CLI write takes at most 1.5 seconds longer than today when the service doesn't answer, counting every network step the command takes (FR-038). A machine offline for a day catches up in seconds. Measured on 2026-12-12 (T3.10): 128 to 169 ms to the other machine's app; a day of 729 operations in 5.4 s through the app and 2.3 s through `sync now`; about 9 ms for a refused connection; and 1.51 to 1.53 s for a service that never answers, over the limit by 9 to 26 ms until FR-038 ([#202](https://github.com/Hexsis-LLC/orc-notes/issues/202)). The track's last check measures them again and records the new figures beside these, against these limits: a write shows in the other machine's app within one second; a day of operations catches up within 10 seconds through the app and within 5 seconds through `sync now`; a refused connection adds at most 50 ms to a write; a service that never answers adds at most 1.5 seconds (FR-038). Phase 9 sets and measures the limit for a joined read.
 - NFR-005: **The same everywhere.** Once every machine has synced, every copy of a machine's work equals that machine's own, and every member of a group shows the same shared workspace, whatever order operations, syncs, and moves came in, local IDs aside.
 - NFR-006: **Dependencies.** Every new crate's licence is MIT-compatible, recorded in the phase learning with its version. The service stays out of the CLI's and the app's dependency graphs, checked by a test. Changes to the workspace's root `Cargo.toml` and `Cargo.lock` stay minimal.
 - NFR-007: **The image.** Multi-stage, with a static binary on a distroless base, no shell or package manager, running as a non-root user; its size is recorded. It builds from the repository with no registry.
@@ -402,11 +426,16 @@ Every check below runs headless, with temporary machines (each its own `HOME`, `
 - AC-038: Each schema step backs up first and invents nothing; a schema 9 snapshot applies on arrival; recorded 0.6.0 operations still replay and the service accepts and answers them as before (NFR-011).
 - AC-046: No command, flag, message, app screen, or table of the first build is left, and `GLOSSARY.md` has no retired term. A database from 0.6.0, one from each schema `main` has had, and one a development build linked a workspace in each upgrade after a backup, and the machine's own entries, sessions, and logs read as before. `SYNC_UPDATE_REQUIRED` and deadlines over sync are tested over read-only copies (FR-052).
 
-### Phases 7 to 12
+### Phase 7
+
+- AC-058: Three machines, each with a workspace for one repository, show one project after two links. One side holding many entries records no Git remote, and the link is made from either machine. Writes made offline reach the others after a sync. Two entries with one short ID open separately by reference on every machine. Unlinking leaves each machine its own part, linking again joins them, and a disconnect and reconnect keeps the link. A checkout with no workspace gets a part. A 0.7.0 machine in the mix loses nothing and catches up once updated, and the service answers 0.6.0 and 0.7.0 machines as before (FR-064).
+- AC-059: After a merge, every machine's joined lists and the app show the kept entry and not the duplicate, until the duplicate changes, the merge is undone, or a part unlinks. Entries adopted together appear in this machine's part with their fields and the links between them, each pointing back to its original (FR-065).
+
+### Phases 8 to 13
 
 Each runs headless as phase 6's checks do, through the built `orcnotes` and the service.
 
-- AC-047: On B, `workspace link` in a checkout for A's repository makes a group: B gets a part with A's workflows, name, thresholds, idle-after rule, and workspace friction policies, both write offline and online, and each one's writes reach the other's copy and never its database. With work on both sides it's refused without the owner's words. Two machines that link at the same time, to each other or to a third, end in one group. An unlinked workspace behaves as in 0.6.0. A workspace instruction written on either applies to both machines' sessions, is in only its writer's database, is refused an edit on the other, and stops applying across them once one unlinks. Until phases 9 and 11, `workspace rename`, and a delete from the CLI and from Settings, are refused in a group and change nothing on any machine. With an `i1` on each, set up before they connected, both apply on both machines, each is named with its machine wherever it's listed, held, or acknowledged, and acknowledging one leaves the other pending. A test follows the advice of each refusal (FR-053, FR-054).
+- AC-047: On B, `workspace link` in a checkout for A's repository makes a group: B gets a part with A's workflows, name, thresholds, idle-after rule, and workspace friction policies, both write offline and online, and each one's writes reach the other's copy and never its database. With work on both sides it's refused without the owner's words. Two machines that link at the same time, to each other or to a third, end in one group. An unlinked workspace behaves as in 0.6.0. A workspace instruction written on either applies to both machines' sessions, is in only its writer's database, is refused an edit on the other, and stops applying across them once one unlinks. Until phases 10 and 12, `workspace rename`, and a delete from the CLI and from Settings, are refused in a group and change nothing on any machine. With an `i1` on each, set up before they connected, both apply on both machines, each is named with its machine wherever it's listed, held, or acknowledged, and acknowledging one leaves the other pending. A test follows the advice of each refusal (FR-053, FR-054).
 - AC-048: On B, `workspace unlink` leaves B with only its own part and A with only its own, each reads the other as a separate workspace, and linking again joins them again, with nothing lost. The machine that first shared the workspace can unlink too (FR-054).
 - AC-049: A member that pauses, is removed and returns under a new identity, returns under its old one, or moves to another service and back, alone or with another member, loses no write of its own or anyone else's. A removed one's writes are refused with `SYNC_MACHINE_REMOVED` until it disconnects or connects again, and it writes its part from then on. No part shows twice, nothing asks an agent to settle anything, and `sync now` works on every machine afterwards (FR-055).
 - AC-050: On each member, with the service stopped, the CLI's lists and the app's views show every part's entries, sessions, logs, and waiting items as one list, each marked with its machine, with each other part's age. Two entries with the same short ID open separately, by reference, on every machine. With parts whose workflows differ, an entry in a workflow or a status the reading machine's part lacks shows under its own names in every list and view, Kanban and `orcnotes waiting` included. Another member's workspace instruction shows in the app's Overview of a session here, as pending while it holds that session, and in the Instructions tab, read-only and labelled with its machine. A write to another machine's entry is refused and changes nothing. A joined read of a workspace the size of the recorded day meets the limit the phase sets (FR-056).
@@ -430,10 +459,10 @@ None. The track declares no Cadre dependencies. Phase 4 builds on `workspace-loc
 - **Names are proposals.** Commands, flags, codes, table names, and the crate name `orcnotes-sync-server` (binary `orcnotes-sync`) come from the plan's proposals and may be refined by an ADR in the phase that builds them, without changing behaviour.
 - **Not verified yet.** Every time and size estimate; Traefik flushing a streamed response by default; whether Dokploy's plain Compose type builds with `build:`; whether Coolify's volume backups cover a compose service's named volume; Docker volume ownership with the distroless user; Keychain prompts; `ureq` reading the stream line by line. Phase 1's manual gate checks the first ones on the owner's server.
 - **Risks.** A schema 6 migration touches every synced row; it backs up first. An operation-format mistake after machines connect is costly, so the envelope is versioned from the first operation. The service sees everything agents write in plain text on the owner's server; HTTPS protects it on the way, and end-to-end encryption stays the owner's later choice. Parallel ADR numbering with other tracks could collide; the phase checks `docs/adr/` on `main` before numbering.
-- **Risks of phases 6 to 12.**
-  - The design's model kept its rules over 34,261 random histories, but it covers no SQLite, short IDs, operations sent in parts, crashes, restored backups, real checkpoint rules, or workflow changes. Phase 12 tests those, and each earlier phase tests its own.
+- **Risks of phases 6 to 13.**
+  - The design's model kept its rules over 34,261 random histories, but it covers no SQLite, short IDs, operations sent in parts, crashes, restored backups, real checkpoint rules, or workflow changes. Phase 13 tests those, and each earlier phase tests its own.
   - Deleting the first build removes about 15,000 lines of source and 30,000 of tests, by the design's estimate. A test that links a workspace may be the only one that checks something else, so T6.14 comes first.
-  - Joined reads open several databases for one list. Their speed is unmeasured, and phase 8 sets the limit.
+  - Joined reads open several databases for one list. Their speed is unmeasured, and phase 9 sets the limit.
   - Schema numbers race other tracks; whichever lands second renumbers its step and its snapshot step.
 - **References.** ADRs 0001 to 0014; `docs/product/overview.md`; `crates/orcnotes-core/src/store.rs`; `apps/desktop/src-tauri/src/lib.rs`; axum, tokio, askama, SQLite `VACUUM INTO`, the WHATWG Server-Sent Events standard, OWASP's session and CSRF guidance, Docker multi-stage builds, distroless, and Coolify's and Dokploy's Docker Compose docs.
 
@@ -448,7 +477,7 @@ None. The track declares no Cadre dependencies. Phase 4 builds on `workspace-loc
 - Issue #114's fix: phase 4 shows its plain-words reason for a stopped copy and reads a stopped copy as it stands.
 - `session-overview-harness` (on `main` since [PR #205](https://github.com/Hexsis-LLC/orc-notes/pull/205)): its `harness.add` operation, registered harnesses kept from other machines, `HARNESS_REQUIRED` on resume, and schema 10. `harness.add` stays a machine-level operation, outside every part. Its schema 10 reached `main` first, so phase 6's schemas are 11 and 12.
 - `wake-triggers-deadlines` (planned): it also plans a schema step; the same rule applies.
-- `workspace-rename`, `workspace-delete` (completed): phase 9 widens who may rename a shared workspace (FR-058), and phase 11 who may delete it (FR-061); their codes and the record of deletions carry over.
+- `workspace-rename`, `workspace-delete` (completed): phase 10 widens who may rename a shared workspace (FR-058), and phase 12 who may delete it (FR-061); their codes and the record of deletions carry over.
 - `workspace-locations` (in progress): its impact note expects this track to fold copies into the main database and stamp the rows from before a machine connected. No fold happens, so those rows go on belonging to the machine whose database or copy holds them, as its FR-007 already shows them. Its plan doesn't change.
 - `harness-agent-skills` (planned): it starts once this track's phases 6 and 7 have merged, and those now hold other work. Which phases it waits for is the orchestrator's to settle, in a revision of that track.
 - Later releases: the service and Orc Notes share the version; each release's notes say whether to upgrade the service first.
@@ -460,6 +489,7 @@ Pending. The owner pre-approved the plan on 2026-11-30 (decision 6 above); the o
 - Revision 2, 2026-11-30: sign-in never locks, as the owner answered "No lock" after review rounds 1 and 2 of PR #68 found that a lock on everyone let anyone keep the owner out and a lock per address could be dodged. FR-003, FR-004, FR-005, FR-008, FR-009, AC-003, AC-004, and AC-008 follow: a secret of at least 64 characters, per-day counts of wrong tries kept for 30 days, a sign-in rate limit per address, and `X-Forwarded-For` trusted only from a private peer. The owner's answer approves the substance; the orchestrator approves the revision under the owner's standing rule 2.
 - Revision 8, 2026-12-12: phases 6 and 7 follow the owner's six decisions of 2026-12-12 (quoted before FR-037): sharing per checkout with `workspace link` (#193), merging two workspaces now, rename and delete from any linked machine, agents settling ordinary conflicts and only conflicts over the owner's words reaching Waiting on you, the measurements done, and phases 6 and 7 together as 0.7.0. FR-019 to FR-023 are rewritten for linked workspaces; FR-037 to FR-051, NFR-011, and AC-032 to AC-044 are new, FR-051 unlinking a checkout ("Build unlink now."), with the owner's answers "Agents, with your words." and "Backups are enough." for merging; AC-017 to AC-020 are rewritten, and AC-020 runs headless; NFR-004 cites the measurements and counts every network step of a command (#202). Approved by the orchestrator under the owner's standing rules.
 - Revision 10, 2026-12-12: the round-1 review fixes of PRs #209, #210, and #212, and the orchestrator's answer on a rewind that can't be made. FR-039's advice for a same-named workspace renames the other machine's one on that machine, since this machine's former name stays reserved. FR-019 runs a rewind, the arrival, and applying own operations again as one step, setting aside a row outside the rewound operations that names one they take back and putting it back by its global ID; a rewind that still can't be made rebuilds the workspace from the service, refusing writes to it with `SYNC_WORKSPACE_STOPPED` (new) meanwhile, and a rebuild that fails too stops that workspace's sync, shown in `sync status` and Settings › Sync with `orcnotes sync rebuild` (new), so a machine never drops an arrival or carries on with a workspace that differs; FR-042 and AC-037 show it in the app, and AC-045 is new. An own operation judged ahead of the service's number is judged again at every rewind. Approved by the orchestrator under the owner's standing rules.
+- Revision 27, 2026-12-25: linking ships first, in a smaller form, in 0.8.0, and an agent can consolidate two linked projects, both the owner's decisions of 2026-12-25 ([decision](../../../docs/product-decisions.md#ship-linking-first-in-a-smaller-form-in-080)). FR-064, FR-065, AC-058, and AC-059 are new, as phase 7. The old phases 7 to 12 are 8 to 13. Approved by the orchestrator under the owner's standing rules.
 - Revision 26, 2026-12-23: the round-2 review of [PR #312](https://github.com/Hexsis-LLC/orc-notes/pull/312). Two members' workspace instructions with one number both apply, each named with its machine (FR-053, AC-047); the app shows another member's workspace instructions (FR-056, AC-050); and every name and threshold change records its counter and what its writer had seen from T7.2 on, so thresholds that drift apart before phase 9 follow the same rule (FR-058). Approved by the orchestrator under the owner's standing rules.
 - Revision 25, 2026-12-23: the round-1 review of [PR #312](https://github.com/Hexsis-LLC/orc-notes/pull/312). A workspace in a group can't be renamed until phase 9 or deleted until phase 11 (FR-054); how workspace instructions, the idle-after rule, and workspace friction policies behave in a group is settled, as the orchestrator's engineering choice (FR-053, FR-059); FR-055 keeps `SYNC_MACHINE_REMOVED`; a joined read shows entries whose workflow this machine lacks (FR-056); a clash over the owner's words stays in Waiting on you until it's answered (FR-058); and rename moves from FR-061 to FR-058, since it needs nothing of the service. AC-047, AC-049, AC-050, AC-052, AC-053, and AC-055 follow. Approved by the orchestrator under the owner's standing rules.
 - Revision 24, 2026-12-23: the owner had shared workspaces rebuilt from parts, each written by one machine, and approved the plan for it ([decision](../../../docs/product-decisions.md#rebuild-shared-workspaces-from-parts-each-written-by-one-machine)). The first build's requirements are withdrawn or deferred, in the table before FR-037 (FR-019, FR-020, FR-023, FR-039 to FR-042, FR-044 to FR-051, and parts of FR-012, FR-014, FR-021, and FR-043), and FR-052 to FR-063 and AC-046 to AC-057 replace them; AC-017, AC-019, AC-034 to AC-037, and AC-039 to AC-045 go, AC-018, AC-020, and AC-038 follow, as do NFR-004, NFR-005, and NFR-011. Switching sharing off is a separate Quick change, whose outcome is stated. Which release carries shared workspaces stays open. Approved by the orchestrator under the owner's standing rules.
