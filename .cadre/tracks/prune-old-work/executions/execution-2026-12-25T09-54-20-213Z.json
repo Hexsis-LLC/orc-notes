@@ -13,7 +13,7 @@
   "executionId": "2026-12-25T09-54-20-213Z",
   "trackId": "prune-old-work",
   "status": "in_progress",
-  "checkpoint": "P2:completed",
+  "checkpoint": "P3:completed",
   "requestedMode": "parallel",
   "effectiveMode": "parallel",
   "approvalMode": "track",
@@ -325,15 +325,15 @@
       "dependencies": [
         "P2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "5221d0e32fff10dcf9980c8bcd258cdf326978ee",
+      "mergeCommit": "5221d0e32fff10dcf9980c8bcd258cdf326978ee",
+      "verification": "T3.1 and T3.2 delivered in a96022f2 and 6d68960e with the review fixes c5b11097, a5a96081 and a966a910, merged in pull request #373 as 23dc4fe6, and verified by T3.3 at this commit.",
+      "approval": "Track approval mode, which verifies each phase without a human pause, started by the orchestrator's message in T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116.",
       "blocker": null
     },
     "T3.1": {
@@ -344,16 +344,31 @@
       "dependencies": [
         "P2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "a96022f22d8e3215112b6a668d58e7bd9ee7b059",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Recorded from pull request #373, merged as 23dc4fe6, and the orchestrator's evidence for T3.3. It reports, all passed: core stale_sessions 48, session 44, session_events 22, closed_session 10, delete_guards 18, workspace_settings 31, workspace_delete 94 (1 ignored); CLI stale_sessions 41, session 44, session_events 15, workspace_settings 25, replay 40, copies_replay 38 (1 ignored); CI 7 of 7 green at its head a966a910. Run again by this lane at 03ca4b48, whose tree is main 5221d0e3's: stale_sessions 41 in the CLI and 48 in the core, session_events 15 and 22.",
+      "approval": "Track approval mode, started by the orchestrator's message in T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116, which has phase 3's tasks recorded from pull request #373.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "A keep of a closed session, or of an open one where no idle-after rule is set, stays on the machine that made it, as a sync_state key, since an older release would find nothing to keep and 0.6.0 stops its copy there (fix c5b11097).",
+          "An open session kept under a rule is recorded as session.keep, as before."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.2: session delete with the user's words.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/tests/stale_sessions.rs",
+            "sha256": "a7f57b2fe383b8a1873d19a67fc8fb53ee95311e265bfc33110c5ffab9641acb"
+          }
+        ]
+      }
     },
     "T3.2": {
       "commitGroup": "delete-user-said",
@@ -364,16 +379,30 @@
         "P2",
         "T3.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "6d68960e658ed02b65cd592ef51137ba3784765d",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Recorded from pull request #373, merged as 23dc4fe6, and the orchestrator's evidence for T3.3. It reports, all passed: CLI deleted_session_guards 26, operations 108, contract 40, strict_loop 26, skill_text 43, with the suites named under T3.1; CI 7 of 7 green at its head a966a910. This commit was made before T3.1's a96022f2, though the plan orders them the other way.",
+      "approval": "Track approval mode, started by the orchestrator's message in T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116, which has phase 3's tasks recorded from pull request #373.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The user's words go in the operation's reason, so session.delete stays the operation 0.8.0 reads, and a replay skips the refusal for missing words."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.3: verify the phase.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/tests/deleted_session_guards.rs",
+            "sha256": "285d9300cb055b25c64013ca7c24c1fa5ac603aecd811c6a988ba8f057620e0d"
+          }
+        ]
+      }
     },
     "T3.3": {
       "id": "T3.3",
@@ -384,15 +413,15 @@
         "T3.1",
         "T3.2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "5221d0e32fff10dcf9980c8bcd258cdf326978ee",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "From the orchestrator's evidence: 23dc4fe6's tree is identical to a966a910's, where CI was 7 of 7 green and the suites named under T3.1 and T3.2 passed. They cover FR-010's default, its rule, workspace show and clearing; FR-011's refusal text and a kept closed session; FR-012's refusal, the words in the reason and the body 0.8.0 reads; AC-008, running the advised commands; AC-009, both sides of 14 days, open and closed. The trial with the real 0.6.0 and 0.8.0 ran on c5b11097; since then the pull request changed only refusal wording, name quoting, one comment and docs, and merged #369. Three reviews' findings were fixed. At this commit, main with #378 merged after it, this lane ran stale_sessions (41 and 48), session_events (15 and 22), replay 40 and copies_replay 53 (1 ignored) on the same tree, all passed.",
+      "approval": "Track approval mode, which verifies each phase without a human pause, started by the orchestrator's message in T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116.",
       "blocker": null
     },
     "P4": {
