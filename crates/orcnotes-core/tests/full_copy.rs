@@ -691,7 +691,6 @@ fn connection(version: Option<&str>) -> Connection {
         machine: this.clone(),
         machines: vec![this, machine("box-id", "box", 2, version)],
         connected_at: "2026-12-16T10:00:00.000Z".to_owned(),
-        arrived_at: None,
         removed_at: None,
         machines_seq: None,
         drops_replaced: Some(true),

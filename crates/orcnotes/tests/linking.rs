@@ -1,8 +1,6 @@
 //! `orcnotes workspace link` and `unlink` between machines on one sync
 //! service, each with its own checkout of one repository (sync-service
 //! FR-064).
-#![cfg(not(feature = "sharing"))]
-
 mod support;
 
 use support::Env;
@@ -295,8 +293,10 @@ mod given_a_second_clone_on_a_machine_that_is_linked {
     fn when_a_read_runs_there_then_its_refusal_names_the_first_clone_and_not_the_link() {
         let (_service, _mac, pc, clone) = setup();
         let message = refused(&pc.run_with(&clone, &["--json", "entry", "list"], &[]));
+        // The path the CLI records: the repository's canonical root.
+        let first = orcnotes_core::detect::canonical(&pc.repo).unwrap();
         assert!(
-            message.contains(&*pc.repo.to_string_lossy()) && !message.contains("workspace link"),
+            message.contains(&*first.to_string_lossy()) && !message.contains("workspace link"),
             "{message}"
         );
     }

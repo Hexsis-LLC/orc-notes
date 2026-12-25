@@ -369,61 +369,29 @@ mod given_a_workspace_received_from_another_machine {
         (test, snapshot)
     }
 
-    fn gid(snapshot: &WorkspaceSnapshot) -> String {
-        snapshot.workspace_gid().unwrap().to_owned()
-    }
-
     #[test]
-    fn when_it_is_removed_then_only_this_machines_workspace_is_left() {
+    fn when_a_newer_snapshot_replaces_it_then_it_is_back() {
         let (mut test, snapshot) = setup();
 
-        test.write(|tx| snapshot::remove_received(tx, &gid(&snapshot)));
-
-        assert_eq!(workspace_names(&mut test), ["test"]);
-    }
-
-    #[test]
-    fn when_it_is_removed_then_this_machines_entry_is_kept() {
-        let (mut test, snapshot) = setup();
-
-        test.write(|tx| snapshot::remove_received(tx, &gid(&snapshot)));
-
-        let titles: Vec<String> = test.read(|tx| {
-            let mut stmt = tx.prepare("SELECT title FROM entries ORDER BY id")?;
-            let titles = stmt
-                .query_map([], |row| row.get(0))?
-                .collect::<rusqlite::Result<_>>()?;
-            Ok(titles)
-        });
-        assert_eq!(titles, ["Mine"]);
-    }
-
-    #[test]
-    fn when_it_is_removed_and_its_snapshot_applied_again_then_it_is_back() {
-        let (mut test, snapshot) = setup();
-
-        test.write(|tx| {
-            snapshot::remove_received(tx, &gid(&snapshot))?;
-            snapshot::apply(tx, &snapshot)
-        });
+        test.write(|tx| snapshot::replace_received(tx, &snapshot));
 
         assert_eq!(workspace_names(&mut test), ["test", "theirs"]);
     }
 
     #[test]
-    fn when_this_machines_own_workspace_is_named_then_it_is_refused() {
-        let (mut test, _) = setup();
-        let own: String = test.read(|tx| {
+    fn when_a_newer_snapshot_replaces_it_then_this_machines_entry_is_kept() {
+        let (mut test, snapshot) = setup();
+
+        test.write(|tx| snapshot::replace_received(tx, &snapshot));
+
+        let mine: i64 = test.read(|tx| {
             Ok(tx.query_row(
-                "SELECT gid FROM workspaces WHERE name = 'test'",
+                "SELECT COUNT(*) FROM entries WHERE title = 'Mine'",
                 [],
                 |row| row.get(0),
             )?)
         });
-
-        let refused = test.write_err(|tx| snapshot::remove_received(tx, &own));
-
-        assert_eq!(refused.code.as_str(), "STORAGE");
+        assert_eq!(mine, 1);
     }
 }
 

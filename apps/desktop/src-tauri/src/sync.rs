@@ -671,48 +671,6 @@ impl SyncWorker {
             }
         };
         // Once this stream has applied everything the service held at its
-        // hello, this machine records what waited for it to catch up on a
-        // service it returned to, as `sync now` does, and sends it (the
-        // owner's decision of 2026-12-17).
-        // A share that keeps failing is logged once for each reason, not on
-        // every keep-alive (round 4 of #268's review, N7).
-        let mut hello_seq: Option<i64> = None;
-        let share_failed: std::cell::RefCell<Option<String>> = std::cell::RefCell::new(None);
-        let share_due = |hello_seq: Option<i64>| {
-            if !orcnotes_core::sync::SHARING {
-                return;
-            }
-            let caught_up =
-                hello_seq.is_some_and(|seq| copies::cursor(dir).is_ok_and(|cursor| cursor >= seq));
-            // What this machine wrote after it left sync goes in a share
-            // before anything arrives (issue #285).
-            let recorded = orcnotes::linked::rejoin(dir).and_then(|rejoined| {
-                Ok(rejoined
-                    + if caught_up {
-                        orcnotes::linked::share_due(dir)?
-                    } else {
-                        0
-                    })
-            });
-            match recorded {
-                Ok(recorded) => {
-                    share_failed.replace(None);
-                    if recorded > 0 {
-                        send_queued();
-                    }
-                }
-                Err(error) => {
-                    if share_failed.borrow().as_deref() != Some(error.message.as_str()) {
-                        crate::applog::line(format!(
-                            "sync: couldn't share what waited for this machine to catch up: {}",
-                            error.message
-                        ));
-                        share_failed.replace(Some(error.message));
-                    }
-                }
-            }
-        };
-        // Once this stream has applied everything the service held at its
         // hello, this machine sends a full copy when one is due and has the
         // old changes it replaces dropped, as `sync now` does (prune-old-work
         // FR-005). A failure is logged once for each reason.
@@ -767,7 +725,6 @@ impl SyncWorker {
         }
         // What this machine queued goes first, as `sync now` sends it, so it
         // doesn't wait for a long catch-up.
-        share_due(None);
         send_queued();
         // The stop at an operation this build can't read, once logged: the
         // stream brings that operation again.
@@ -841,6 +798,8 @@ impl SyncWorker {
         // operations after it: a list of machines from a service that gives
         // no seq of its own was read no earlier (review of PR #142, M1).
         let mut stream_seq: Option<i64> = None;
+        // The last operation the service held at this stream's hello.
+        let mut hello_seq: Option<i64> = None;
         loop {
             if self.generation() != seen {
                 return Ended::SettingsChanged;
@@ -856,7 +815,6 @@ impl SyncWorker {
             };
             match item {
                 Ok(Some(Item::KeepAlive)) => {
-                    share_due(hello_seq);
                     send_queued();
                     report();
                     run_round(hello_seq);
@@ -874,7 +832,6 @@ impl SyncWorker {
                             self.restart_stopped_copies(dir);
                             self.take_hello(&files, connection, hello, on_change);
                         }
-                        share_due(hello_seq);
                         send_queued();
                         report();
                         run_round(hello_seq);
@@ -913,7 +870,6 @@ impl SyncWorker {
                                 if applied.applied > 0 {
                                     on_change();
                                 }
-                                share_due(hello_seq);
                                 if pace.allows(std::time::Instant::now()) {
                                     report();
                                 }

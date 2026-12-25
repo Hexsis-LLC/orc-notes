@@ -1049,7 +1049,6 @@ fn connect(dir: &Path, others: &[&str]) {
                 machine: machine(PC, 1),
                 machines,
                 connected_at: "2026-12-04T10:00:00.000Z".to_owned(),
-                arrived_at: None,
                 removed_at: None,
                 machines_seq: None,
                 drops_replaced: None,

@@ -4,6 +4,8 @@ status: accepted
 
 # Enforce the desktop app's read-only boundary in three layers
 
+> Amended on 2026-12-25: the first build of shared workspaces, which no release had, is deleted ([decision](../product-decisions.md#rebuild-shared-workspaces-from-parts-each-written-by-one-machine), [ADR 0031](0031-shared-workspaces-from-parts.md)). The sync worker no longer records a share kept due or shares a workspace again after its catch-up, as the note of 2026-12-17 has it do, and `orcnotes::linked::share_due` is gone: Connect and share records every snapshot. The readable schema range is unchanged, since the first build's tables stay until a later schema version drops them.
+
 > Amended on 2026-12-17: back on a sync service it was on before, a machine shares its workspaces only once it has caught up there ([decision](../product-decisions.md#share-every-workspace-when-a-machine-connects)). So once its live stream has applied everything the service held at its `hello`, the sync worker records the shares a connect kept due, and shares again a workspace whose share the service numbered after another machine's operation of it, through `orcnotes::linked::share_due`, which `sync now` runs too, then sends them. That finishes the share Connect and share started; people still change no work in the app.
 
 > Amended on 2026-12-14: at schema 14 (the Cadre track `agent-friction`, phase 3) the app reads a schema 14 database directly and schemas 3 to 13 through the copy migrated in memory. Schema 14 only adds `log_lines.no_promise` and `entry_versions.human_note_unchanged`, which an older database reads as 0 ([ADR 0002](0002-storage-location-and-schema-shape.md)). The readable range is pinned at 3 to 14.

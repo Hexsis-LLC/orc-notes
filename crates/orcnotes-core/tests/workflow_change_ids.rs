@@ -1,6 +1,5 @@
 //! What a workflow change records of the rows it touches: their global
-//! IDs, as `ids` beside the names, so a later share's redo matches them by
-//! ID (ADR 0030, round 11 of #268's review).
+//! IDs, as `ids` beside the names (ADR 0030, round 11 of #268's review).
 
 mod support;
 
@@ -219,61 +218,13 @@ mod given_a_workflow_deleted_by_no_operation {
         (test, waiting)
     }
 
-    /// Logs an unconfirmed operation whose undo log is `undo`.
-    fn log_undo(test: &TestWorkspace, undo: &str) {
-        orcnotes_core::sync::undo::log_unconfirmed(
-            test.test.store.connection(),
-            "op",
-            "workspace",
-            "machine",
-            "workflow.delete",
-            "2026-12-22T00:00:00Z",
-            undo,
-        )
-        .unwrap();
-    }
-
-    fn is_final(test: &TestWorkspace, gid: &str) -> bool {
-        workflow::final_removal_of(test.test.store.connection(), gid)
-            .unwrap()
-            .is_some()
-    }
-
     #[test]
-    fn then_its_removal_is_final() {
+    fn then_its_removal_is_found() {
         let (test, waiting) = act();
 
-        assert!(is_final(&test, &waiting));
-    }
+        let removal = workflow::removal_of(test.test.store.connection(), &waiting).unwrap();
 
-    #[test]
-    fn when_an_undo_log_takes_its_history_row_back_then_its_removal_is_not_final() {
-        let (test, waiting) = act();
-        let row: i64 = test
-            .test
-            .store
-            .connection()
-            .query_row("SELECT MAX(id) FROM workflow_changes", [], |row| row.get(0))
-            .unwrap();
-
-        log_undo(
-            &test,
-            &serde_json::json!([format!(
-                "DELETE FROM main.\"workflow_changes\" WHERE rowid = {row}"
-            )])
-            .to_string(),
-        );
-
-        assert!(!is_final(&test, &waiting));
-    }
-
-    #[test]
-    fn when_an_undo_log_cannot_be_read_then_its_removal_is_final() {
-        let (test, waiting) = act();
-
-        log_undo(&test, "not JSON");
-
-        assert!(is_final(&test, &waiting));
+        assert!(removal.is_some());
     }
 }
 

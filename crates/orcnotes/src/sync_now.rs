@@ -4,7 +4,6 @@
 //! couldn't. `orcnotes sync now` and Settings › Sync's Sync now both run it.
 
 use crate::copies::{self, Retrying, Stopped};
-use orcnotes_core::sync::SHARING;
 use orcnotes_core::sync::outbox;
 use orcnotes_core::sync::settings::{self, Files};
 use orcnotes_core::{Error, ErrorCode, Result};
@@ -158,11 +157,6 @@ pub fn sync_now(files: &Files, timeouts: Timeouts) -> Result<Synced> {
         &connection.machine.id,
         &connection.machine.name,
     )?;
-    // What this machine wrote after it left sync goes in a share before
-    // anything arrives (issue #285).
-    if SHARING {
-        crate::linked::rejoin(files.dir())?;
-    }
     // What the service lost, as after a restore from an earlier backup, is
     // sent again, even with nothing new queued (review round 2 of PR #101).
     let resent = send::recover_lost(files, timeouts)
@@ -189,52 +183,9 @@ pub fn sync_now(files: &Files, timeouts: Timeouts) -> Result<Synced> {
     if let Some(stop) = &caught.update_required {
         return Err(update_required(files, stop));
     }
-    // Caught up, this machine shares what waited for it to catch up on a
-    // service it returned to (the owner's decision of 2026-12-17).
-    let shared = if SHARING {
-        crate::linked::share_due(files.dir())?
-    } else {
-        0
-    };
-    // What the catch-up recorded goes now too, as a linked workspace's
-    // `workspace.link` once another service's first snapshot of it replaced
-    // it here (sync-service FR-041), and counts as sent. The catch-up went
-    // through, so a send that fails here only leaves it waiting, for the
-    // next send, as a write's own send does (#251's review, L4).
-    let recorded = waiting(files)?;
-    let mut sent_after = 0;
-    if recorded > queued {
-        send::send(files, timeouts, true);
-        let left = waiting(files)?;
-        sent_after += recorded.saturating_sub(left);
-        // The shares it just sent come back once more, so this one `sync
-        // now` takes back its own share of a workspace it links, which a
-        // write to it waits for, and the refusal's "run `orcnotes sync
-        // now`, then write again" holds even when the next command skips
-        // its catch-up, as while an app is live or within 30 seconds of a
-        // failed request (round 4 of #268's review, N4). What that records
-        // goes too.
-        if shared > 0 && left < recorded {
-            let again = copies::catch_up(files, timeouts)?;
-            if let Some(stop) = &again.update_required {
-                return Err(update_required(files, stop));
-            }
-            caught.received += again.received;
-            caught.applied += again.applied;
-            caught.cursor = again.cursor;
-            caught.rebuilt |= again.rebuilt;
-            caught.ignored.extend(again.ignored);
-            let before = waiting(files)?;
-            if before > left {
-                send::send(files, timeouts, true);
-            }
-            sent_after += before.saturating_sub(waiting(files)?);
-        }
-    }
     // A round the service refuses or doesn't answer fails nothing here: the
     // next run goes on with it, and `sync status` says what holds it back.
     let round = orcnotes_sync_client::full_copies::run(files, timeouts)?;
-    sent_after += round.sent;
     // The copies it just sent come back, as every operation does. Taken now,
     // they don't use up the next command's 1.5 seconds; if this fails, the
     // next commands and syncs go on with it.
@@ -249,7 +200,7 @@ pub fn sync_now(files: &Files, timeouts: Timeouts) -> Result<Synced> {
     }
     let waiting = waiting(files)?;
     Ok(Synced {
-        sent: waiting_before.saturating_sub(queued) + sent_after,
+        sent: waiting_before.saturating_sub(queued) + round.sent,
         received: caught.received,
         applied: caught.applied,
         waiting,

@@ -749,7 +749,6 @@ fn given_every_kind_of_operation_then_each_is_either_always_kept_or_replaced_by_
         "session.restore",
         "session.resume",
         "session.start",
-        "sync.settle",
         "workflow.create",
         "workflow.delete",
         "workflow.move-entries",
@@ -764,7 +763,6 @@ fn given_every_kind_of_operation_then_each_is_either_always_kept_or_replaced_by_
         "workflow.transition.set",
         "workspace.create",
         "workspace.group",
-        "workspace.link",
         "workspace.locate",
         "workspace.rename",
         "workspace.set",
@@ -1211,11 +1209,6 @@ fn whole_copy(machine: &str, machine_seq: i64, gid: &str) -> Value {
             name: gid.trim_start_matches("gid-ws-").to_owned(),
             remote_url: None,
             tables: Vec::new(),
-            linked: false,
-            prior: Vec::new(),
-            conflicts: Vec::new(),
-            ops: Vec::new(),
-            left: None,
         })),
     )
 }

@@ -94,25 +94,6 @@ pub enum ErrorCode {
     /// A name several other machines' copies hold, given to `workspace link`
     /// without `--machine` (sync-service FR-039).
     WorkspaceAmbiguous,
-    /// The copy `workspace link` would move the workspace from stopped
-    /// (sync-service FR-039).
-    SyncCopyStopped,
-    /// A sync conflict holds the acting session (sync-service FR-020):
-    /// settle it with `sync settle` first.
-    SyncConflictPending,
-    /// No sync conflict has the ID given to `sync show` or `sync settle`.
-    SyncConflictNotFound,
-    /// A linked workspace's sync stopped here, at a rewind this machine
-    /// couldn't make (sync-service FR-019).
-    SyncWorkspaceStopped,
-    /// A sync conflict's code, never a refusal: a machine's share of a
-    /// workspace came after another machine's share of the same switch of
-    /// service, which decided it, and holds rows the workspace lacks or
-    /// holds differently (sync-service FR-041; the owner's decision of
-    /// 2026-12-17). Or a machine's share of what it wrote after it left
-    /// sync does, now that it has joined the same service again (the
-    /// owner's decision of 2026-12-22).
-    WorkspaceSharedFirst,
     /// This machine stopped at the first operation the sync service relayed
     /// that this build can't read: an unknown kind, or an envelope or body
     /// version newer than it reads (sync-service FR-021). It applies nothing
@@ -149,9 +130,8 @@ pub enum ErrorCode {
     /// read-only copy (sync-service FR-028), or this machine first shared it
     /// under an earlier identity, so only its owner may change or delete it.
     WorkspaceOnOtherMachine,
-    /// The session runs on another machine: only that machine writes in it,
-    /// until `session resume --reason --harness` moves it here
-    /// (sync-service FR-021).
+    /// The session runs on another machine: only that machine writes in it
+    /// (sync-service FR-056).
     SessionOnOtherMachine,
     /// The entry is in another machine's part of a linked workspace
     /// (sync-service FR-056): only that machine writes it.
@@ -169,14 +149,6 @@ pub enum ErrorCode {
     /// A step would drop a workspace's delete that hasn't reached its sync
     /// service yet.
     SyncDeleteUnsent,
-    /// A fresh connect would drop writes to linked workspaces that haven't
-    /// reached the sync service yet (sync-service FR-041).
-    SyncLinkedUnsent,
-    /// A machine the sync service lists that owns or links the workspace
-    /// last reported a version of Orc Notes before the one linked
-    /// workspaces need, or one whose version this machine doesn't know
-    /// (sync-service FR-050): update it, or sync, first.
-    MachineUpdateRequired,
     /// `session resume` without `--harness` (ADR 0026).
     HarnessRequired,
     /// `harness add` for an ID registered with another name (ADR 0026).
@@ -285,11 +257,6 @@ impl ErrorCode {
         ErrorCode::WorkspaceNotLinked,
         ErrorCode::WorkspaceLinked,
         ErrorCode::WorkspaceAmbiguous,
-        ErrorCode::SyncCopyStopped,
-        ErrorCode::SyncConflictPending,
-        ErrorCode::SyncConflictNotFound,
-        ErrorCode::SyncWorkspaceStopped,
-        ErrorCode::WorkspaceSharedFirst,
         ErrorCode::SyncUpdateRequired,
         ErrorCode::MachineUnknown,
         ErrorCode::InstructionRenumbered,
@@ -310,8 +277,6 @@ impl ErrorCode {
         ErrorCode::WorkspaceDeleted,
         ErrorCode::WorkspaceCopySource,
         ErrorCode::SyncDeleteUnsent,
-        ErrorCode::SyncLinkedUnsent,
-        ErrorCode::MachineUpdateRequired,
         ErrorCode::HarnessRequired,
         ErrorCode::HarnessExists,
         ErrorCode::WakeOnFinished,
@@ -412,11 +377,6 @@ impl ErrorCode {
             ErrorCode::WorkspaceNotLinked => "WORKSPACE_NOT_LINKED",
             ErrorCode::WorkspaceLinked => "WORKSPACE_LINKED",
             ErrorCode::WorkspaceAmbiguous => "WORKSPACE_AMBIGUOUS",
-            ErrorCode::SyncCopyStopped => "SYNC_COPY_STOPPED",
-            ErrorCode::SyncConflictPending => "SYNC_CONFLICT_PENDING",
-            ErrorCode::SyncConflictNotFound => "SYNC_CONFLICT_NOT_FOUND",
-            ErrorCode::SyncWorkspaceStopped => "SYNC_WORKSPACE_STOPPED",
-            ErrorCode::WorkspaceSharedFirst => "WORKSPACE_SHARED_FIRST",
             ErrorCode::SyncUpdateRequired => "SYNC_UPDATE_REQUIRED",
             ErrorCode::MachineUnknown => "MACHINE_UNKNOWN",
             ErrorCode::InstructionRenumbered => "INSTRUCTION_RENUMBERED",
@@ -437,8 +397,6 @@ impl ErrorCode {
             ErrorCode::WorkspaceDeleted => "WORKSPACE_DELETED",
             ErrorCode::WorkspaceCopySource => "WORKSPACE_COPY_SOURCE",
             ErrorCode::SyncDeleteUnsent => "SYNC_DELETE_UNSENT",
-            ErrorCode::SyncLinkedUnsent => "SYNC_LINKED_UNSENT",
-            ErrorCode::MachineUpdateRequired => "MACHINE_UPDATE_REQUIRED",
             ErrorCode::HarnessRequired => "HARNESS_REQUIRED",
             ErrorCode::HarnessExists => "HARNESS_EXISTS",
             ErrorCode::WakeOnFinished => "WAKE_ON_FINISHED",

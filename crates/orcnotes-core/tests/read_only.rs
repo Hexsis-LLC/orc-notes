@@ -248,6 +248,8 @@ mod given_a_database_at_this_schema {
 mod given_a_database_open_read_only_whose_file_is_replaced {
     use super::*;
 
+    // Windows lets nobody rename over a database that is open, or delete it.
+    #[cfg(not(windows))]
     mod when_another_database_is_renamed_over_it {
         use super::*;
 
@@ -267,6 +269,7 @@ mod given_a_database_open_read_only_whose_file_is_replaced {
         }
     }
 
+    #[cfg(not(windows))]
     mod when_it_is_deleted {
         use super::*;
 

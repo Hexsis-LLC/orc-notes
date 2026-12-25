@@ -144,15 +144,6 @@ pub fn resolve(conn: &Connection, name: &str) -> Result<i64> {
     .with_details(json!({ "machine": name, "machines": names })))
 }
 
-/// The name of the machine `row`.
-pub fn name_of(conn: &Connection, row: i64) -> Result<String> {
-    Ok(
-        conn.query_row("SELECT name FROM machines WHERE id = ?1", [row], |r| {
-            r.get(0)
-        })?,
-    )
-}
-
 /// Adds a name-only machine, which never connects, so a next step can run
 /// on it. A name another machine has, ignoring case, is refused.
 pub fn add_named(conn: &Connection, name: &str, reason: &Reason) -> Result<Machine> {

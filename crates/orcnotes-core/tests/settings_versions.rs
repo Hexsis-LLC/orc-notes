@@ -26,7 +26,6 @@ fn written_without_versions(dir: &std::path::Path) -> Files {
                 machine: machine("pc", "pc", 2, None),
                 machines: vec![machine("mac", "mac", 1, Some("0.7.0"))],
                 connected_at: "2026-12-16T10:00:00.000Z".to_owned(),
-                arrived_at: None,
                 removed_at: None,
                 machines_seq: Some(4),
                 drops_replaced: None,

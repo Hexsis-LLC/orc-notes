@@ -1681,9 +1681,6 @@ pub fn sync_connect(
         token,
         orcnotes_sync_client::connection::Share::Shown(shown),
         abandoning(&files, abandon_deletes)?,
-        // Dropping a linked workspace's unsent writes is a person's at a
-        // terminal only (sync-service FR-041).
-        orcnotes_sync_client::connection::UnsentWrites::Refuse,
     )?;
     state.sync().settings_changed(true);
     sync_status(state)

@@ -386,8 +386,7 @@ fn add_tables(
             let columns = table.columns.iter().zip(row);
             columns
                 .filter(|(column, _)| !column.ends_with("applied_at"))
-                // A machine share brings no operation of its rows, which
-                // only sharing a workspace between machines reads.
+                // A machine share brings no operation of its rows.
                 .filter(|(column, _)| {
                     of != "machine" || !["id", "op", "written_on"].contains(&column.as_str())
                 })

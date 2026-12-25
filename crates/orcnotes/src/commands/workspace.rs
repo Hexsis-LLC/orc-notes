@@ -82,11 +82,8 @@ pub fn run(command: &WorkspaceCommand, ctx: &mut Context) -> CommandResult {
             let data_dir = orcnotes_core::store::data_dir()?;
             let held = crate::holders::Holdings::read(&data_dir)?;
             let mut workspaces: Vec<serde_json::Value> = Vec::new();
-            let here = crate::holders::Holder::Here;
             let own = match orcnotes_core::read_only::open(&data_dir)? {
-                orcnotes_core::read_only::Opened::Ready(mut store) => {
-                    store.read(|tx| linked_rows(tx, &held, &here))?
-                }
+                orcnotes_core::read_only::Opened::Ready(mut store) => store.read(listed_rows)?,
                 orcnotes_core::read_only::Opened::Unavailable(_) => Vec::new(),
             };
             let mut text = own
@@ -95,6 +92,7 @@ pub fn run(command: &WorkspaceCommand, ctx: &mut Context) -> CommandResult {
                 .collect::<Vec<_>>()
                 .join("\n");
             for (_, mut value) in own {
+                value["linked"] = serde_json::Value::Null;
                 value["machine"] = json!(held.this);
                 workspaces.push(value);
             }
@@ -102,8 +100,7 @@ pub fn run(command: &WorkspaceCommand, ctx: &mut Context) -> CommandResult {
                 let Ok(mut store) = copy.open() else {
                     continue;
                 };
-                let holder = crate::holders::Holder::Copy(copy.clone());
-                let theirs = store.read(|tx| linked_rows(tx, &held, &holder))?;
+                let theirs = store.read(listed_rows)?;
                 if !theirs.is_empty() {
                     text.push_str(&format!(
                         "\n\nOn {}, read-only (read with --machine {}):\n{}",
@@ -117,6 +114,7 @@ pub fn run(command: &WorkspaceCommand, ctx: &mut Context) -> CommandResult {
                     ));
                 }
                 for (_, mut value) in theirs {
+                    value["linked"] = serde_json::Value::Null;
                     value["machine"] = json!(copy.machine);
                     workspaces.push(value);
                 }
@@ -168,7 +166,7 @@ pub fn run(command: &WorkspaceCommand, ctx: &mut Context) -> CommandResult {
             machine,
             reason,
             user_said,
-        } if !orcnotes_core::sync::SHARING => {
+        } => {
             let linked =
                 crate::linking::link(ctx, name, machine.as_deref(), reason, user_said.as_deref())?;
             let mut text = linked.text();
@@ -189,37 +187,6 @@ pub fn run(command: &WorkspaceCommand, ctx: &mut Context) -> CommandResult {
                     left.with()
                 ),
             ))
-        }
-        // The first build of sharing (feature `sharing`).
-        WorkspaceCommand::Link {
-            name,
-            machine,
-            reason,
-            ..
-        } => {
-            let outcome = crate::link::link(ctx, name, machine.as_deref(), reason)?;
-            let this = orcnotes_core::store::data_dir()
-                .ok()
-                .and_then(|data| crate::holders::this_machine(&data));
-            let text = match (&outcome.linked, outcome.already) {
-                (Some(linked), true) => format!(
-                    "This checkout is already linked to {}'s workspace '{}', shared with {}; nothing changed.",
-                    linked.owning_machine.name,
-                    outcome.workspace.name,
-                    linked.others(this.as_ref())
-                ),
-                (Some(linked), false) => format!(
-                    "Linked this checkout to {}'s workspace '{}'. Agents here now write it, shared with {}.",
-                    linked.owning_machine.name,
-                    outcome.workspace.name,
-                    linked.others(this.as_ref())
-                ),
-                (None, _) => format!(
-                    "Linked this checkout to the workspace '{}'. Orc Notes here now reads and writes it.",
-                    outcome.workspace.name
-                ),
-            };
-            Ok(Output::new(outcome.data(), text))
         }
         WorkspaceCommand::Show => {
             let (found, views, renames, location) = ctx.read(|tx, workspace| {
@@ -700,38 +667,6 @@ pub fn rename_line(rename: &workspace::Rename) -> String {
 /// Each workspace in a database as its line and its JSON row. The row gains
 /// the names it had before (workspace-rename FR-006) and where it lives on
 /// the machine read (workspace-locations FR-001).
-/// [`listed_rows`], each with the machines that link it, held by `holder`
-/// (sync-service FR-040): `linked` is null for a workspace no other machine
-/// links.
-fn linked_rows(
-    tx: &rusqlite::Connection,
-    held: &crate::holders::Holdings,
-    holder: &crate::holders::Holder,
-) -> orcnotes_core::Result<Vec<(String, serde_json::Value)>> {
-    let rows = listed_rows(tx)?;
-    let found = workspace::list(tx)?;
-    rows.into_iter()
-        .zip(found)
-        .map(|((mut line, mut value), found)| {
-            let linked = held.linked(tx, holder, found.id)?;
-            if let Some(linked) = &linked {
-                let names: Vec<&str> = linked
-                    .machines
-                    .iter()
-                    .map(|machine| machine.name.as_str())
-                    .collect();
-                line.push_str(&format!(
-                    " (shared by {} with {})",
-                    linked.owning_machine.name,
-                    names.join(", ")
-                ));
-            }
-            value["linked"] = json!(linked);
-            Ok((line, value))
-        })
-        .collect()
-}
-
 fn listed_rows(
     tx: &rusqlite::Connection,
 ) -> orcnotes_core::Result<Vec<(String, serde_json::Value)>> {

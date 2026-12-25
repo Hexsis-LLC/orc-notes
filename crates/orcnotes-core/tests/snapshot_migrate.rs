@@ -9,10 +9,6 @@ use orcnotes_core::sync::snapshot::{OLDEST_MIGRATABLE, migrate};
 
 fn snapshot(tables: &[&str]) -> WorkspaceSnapshot {
     WorkspaceSnapshot {
-        prior: Vec::new(),
-        conflicts: Vec::new(),
-        ops: Vec::new(),
-        left: None,
         name: "repo".to_owned(),
         remote_url: None,
         tables: tables
@@ -23,7 +19,6 @@ fn snapshot(tables: &[&str]) -> WorkspaceSnapshot {
                 rows: Vec::new(),
             })
             .collect(),
-        linked: false,
     }
 }
 

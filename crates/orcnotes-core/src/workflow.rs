@@ -426,8 +426,7 @@ pub fn get_by_id(conn: &Connection, id: i64) -> Result<Workflow> {
 /// The global IDs of the rows a workflow change touches, by the field of
 /// the change that names each: `rows` gives each field's table and row ID,
 /// none for a field the change leaves out. A history row records them as
-/// `ids` beside the names, so a later share's redo matches the rows a
-/// change touched by ID rather than by a name another row may hold since
+/// `ids` beside the names, since another row may hold a name later
 /// ([ADR 0030](../../../docs/adr/0030-workflow-changes-name-rows-by-global-id.md)).
 fn ids(conn: &Connection, rows: &[(&str, &str, Option<i64>)]) -> Result<Value> {
     let mut found = serde_json::Map::new();
@@ -451,9 +450,8 @@ fn ids(conn: &Connection, rows: &[(&str, &str, Option<i64>)]) -> Result<Value> {
 }
 
 /// `ids` with `transitions`, the global IDs of the transitions `removed`
-/// that a status's removal or merge takes away with it, so a later share's
-/// redo knows them from a transition the other side added since to the
-/// same status ([ADR 0030](../../../docs/adr/0030-workflow-changes-name-rows-by-global-id.md)).
+/// that a status's removal or merge takes away with it
+/// ([ADR 0030](../../../docs/adr/0030-workflow-changes-name-rows-by-global-id.md)).
 fn with_transitions(conn: &Connection, mut ids: Value, removed: &[i64]) -> Result<Value> {
     let mut gids = Vec::new();
     for id in removed {
@@ -505,29 +503,6 @@ pub struct Removal {
 /// one no history row's `ids` name, such as one this machine hasn't
 /// received.
 pub fn removal_of(conn: &Connection, gid: &str) -> Result<Option<Removal>> {
-    find_removal(conn, gid, |_| Ok(true))
-}
-
-/// [`removal_of`] once it's final: one no rewind here would take back. This
-/// machine's own removal may itself conflict where the service orders it,
-/// and the row is then back (review round 1 of PR #290, M). A removal no
-/// operation made here, such as one a share brought, is final.
-pub fn final_removal_of(conn: &Connection, gid: &str) -> Result<Option<Removal>> {
-    find_removal(conn, gid, |change| {
-        Ok(!crate::sync::undo::takes_back(
-            conn,
-            "workflow_changes",
-            change,
-        )?)
-    })
-}
-
-/// The newest removal of `gid` whose history row `counts` accepts.
-fn find_removal(
-    conn: &Connection,
-    gid: &str,
-    counts: impl Fn(i64) -> Result<bool>,
-) -> Result<Option<Removal>> {
     let here: bool = conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM workflows WHERE gid = ?1)
              OR EXISTS (SELECT 1 FROM statuses WHERE gid = ?1)",
@@ -538,19 +513,15 @@ fn find_removal(
         return Ok(None);
     }
     let mut stmt = conn.prepare(
-        "SELECT id, workflow_name, change FROM workflow_changes
+        "SELECT workflow_name, change FROM workflow_changes
           WHERE instr(change, ?1) > 0 ORDER BY id DESC",
     )?;
     let rows = stmt
         .query_map([gid], |row| {
-            Ok((
-                row.get::<_, i64>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-            ))
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    for (id, workflow, text) in rows {
+    for (workflow, text) in rows {
         let Ok(change) = serde_json::from_str::<Value>(&text) else {
             continue;
         };
@@ -592,9 +563,7 @@ fn find_removal(
             ),
             _ => continue,
         };
-        if counts(id)? {
-            return Ok(Some(Removal { code, what }));
-        }
+        return Ok(Some(Removal { code, what }));
     }
     Ok(None)
 }
@@ -631,8 +600,7 @@ fn with_ids(mut change: Value, ids: Value) -> Value {
 /// status's ID back to its old name, and a status's addition, or its
 /// removal or merge, leaves its name naming no row known before it. A name
 /// it can't resolve stays without an ID, and so do the rows of a deleted
-/// workflow and every transition, which a later share's redo holds back as
-/// unsure where it needs one, never matching by name ([ADR 0030](../../../docs/adr/0030-workflow-changes-name-rows-by-global-id.md)).
+/// workflow and every transition ([ADR 0030](../../../docs/adr/0030-workflow-changes-name-rows-by-global-id.md)).
 pub(crate) fn backfill_change_ids(conn: &Connection) -> Result<()> {
     let workflows: Vec<(i64, Option<String>)> = {
         let mut stmt = conn.prepare("SELECT id, gid FROM workflows ORDER BY id")?;
@@ -2078,8 +2046,7 @@ pub fn merge_status_with(
     )?;
     let mut kept_marks: Vec<String> = Vec::new();
     // The global IDs of the transitions whose mark the merge kept, beside
-    // their names, so a later share's redo knows which marks it changed
-    // (round 13 of #268's review).
+    // their names (ADR 0030).
     let mut kept_gids: Vec<Value> = Vec::new();
     // Moving into the merged status needed a reason while the target's
     // doesn't, so each transition redirected into the target carries that

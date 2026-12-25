@@ -1,63 +1,12 @@
-//! What a build that shares no workspace between machines does
-//! (`orcnotes_core::sync::SHARING`): it refuses the commands that share one
-//! and records nothing of it. A copy an older version stopped catches up.
-#![cfg(not(feature = "sharing"))]
-
+//! What a machine does with what an earlier build left in its database: rows
+//! a development build linked a workspace with, and a copy an older version
+//! stopped; and that every version of an entry is final at once, as no build
+//! rewinds one.
 mod support;
 
 use orcnotes::copies;
 use support::Env;
 use support::sync_service::SyncService;
-
-/// The commands of use only with shared workspaces.
-const SHARING: [&[&str]; 5] = [
-    &["sync", "show"],
-    &["sync", "settle", "sc1", "--drop", "--reason", "Not needed."],
-    &["sync", "rebuild", "repo", "--reason", "It stopped."],
-    &[
-        "sync",
-        "connect",
-        "http://localhost:1",
-        "--token",
-        "x",
-        "--abandon-unsent",
-    ],
-    &[
-        "session",
-        "resume",
-        "s1",
-        "--harness",
-        "codex",
-        "--reason",
-        "It goes on here.",
-    ],
-];
-
-/// The same commands with arguments missing, left over, or written another
-/// way.
-const OTHER_FORMS: [&[&str]; 11] = [
-    &["sync", "settle", "sc1", "--no-such-flag"],
-    &["sync", "settle", "--help"],
-    &["sync", "--session", "s1", "settle", "sc1"],
-    &["--no-such-flag", "sync", "settle", "sc1"],
-    &["sync", "show", "sc1", "sc2"],
-    &["sync", "settle"],
-    &["sync", "rebuild"],
-    &["sync", "connect", "--abandon-unsent"],
-    &["session", "resume", "--reason"],
-    &["session", "resume", "s1", "--reason=It goes on here."],
-    &[
-        "session",
-        "resume",
-        "--reason",
-        "It goes on here.",
-        "s1",
-        "s2",
-    ],
-];
-
-const REFUSAL: &str =
-    "error: workspaces aren't shared between machines in this release, so nothing was done";
 
 mod given_a_connected_machine_with_a_workspace {
     use super::*;
@@ -66,59 +15,6 @@ mod given_a_connected_machine_with_a_workspace {
         let service = SyncService::start();
         let mac = writer(&service, "mac");
         (service, mac)
-    }
-
-    #[test]
-    fn when_each_command_that_shares_a_workspace_runs_then_it_is_refused_as_usage() {
-        let (_service, mac) = setup();
-        for command in SHARING {
-            let refused = mac.json(command);
-            assert_eq!(
-                refused["error"]["code"], "USAGE",
-                "{command:?} gave {refused}"
-            );
-        }
-    }
-
-    #[test]
-    fn when_each_command_that_shares_a_workspace_runs_then_it_exits_2() {
-        let (_service, mac) = setup();
-        for command in SHARING {
-            assert_eq!(mac.run(command).code, 2, "{command:?}");
-        }
-    }
-
-    #[test]
-    fn when_one_runs_with_arguments_missing_or_left_over_then_it_gives_the_same_refusal() {
-        let (_service, mac) = setup();
-        for command in SHARING.into_iter().chain(OTHER_FORMS) {
-            let refused = mac.run(command);
-            assert_eq!(
-                (refused.code, refused.stderr.trim()),
-                (2, REFUSAL),
-                "{command:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn when_an_options_value_and_the_command_spell_one_out_then_the_command_runs() {
-        let (_service, mac) = setup();
-        let refused = mac.json(&["--workspace", "sync", "entry", "show", "e1"]);
-        assert_eq!(refused["error"]["code"], "WORKSPACE_MISMATCH", "{refused}");
-    }
-
-    #[test]
-    fn when_each_command_that_shares_a_workspace_runs_then_nothing_is_recorded() {
-        let (_service, mac) = setup();
-        let count = |sql: &str| -> i64 { open(&mac).query_row(sql, [], |row| row.get(0)).unwrap() };
-        let recorded = "SELECT (SELECT COUNT(*) FROM sync_outbox)
-                             + (SELECT COUNT(*) FROM session_events)";
-        let before = count(recorded);
-        for command in SHARING {
-            mac.run(command);
-        }
-        assert_eq!(count(recorded), before);
     }
 
     #[test]
@@ -136,13 +32,6 @@ mod given_a_connected_machine_with_a_workspace {
         let id = added["data"]["entry"]["id"].as_str().unwrap();
         let history = mac.json(&["entry", "history", id]);
         assert_eq!(history["data"]["versions"][0]["final"], true, "{history}");
-    }
-
-    #[test]
-    fn when_the_help_for_sync_is_read_then_it_names_no_command_for_sync_conflicts() {
-        let (_service, mac) = setup();
-        let help = mac.ok(&["sync", "--help"]).stdout;
-        assert!(!help.contains("conflict"), "{help}");
     }
 }
 

@@ -3,9 +3,6 @@
 //! FR-007). A test binary of its own, since the app's log is one for the
 //! whole process.
 
-// A build that shares workspaces sends no full copy of a linked one yet.
-#![cfg(not(feature = "sharing"))]
-
 mod support;
 
 use orcnotes_core::sync::operation::{BODY_VERSION, Body, LogAdd, Operation, Writer};

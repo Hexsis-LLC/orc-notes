@@ -52,16 +52,6 @@ pub struct Connection {
     #[serde(default)]
     pub machines: Vec<Machine>,
     pub connected_at: String,
-    /// When this machine came to this service: the `connected_at` of its
-    /// first connect here since it was on another service or on none ever.
-    /// A pause and resume here, a new identity here, or leaving sync and
-    /// connecting here again keeps it, as each keeps the copies, so what a
-    /// copy took during this stay on the service stays decided
-    /// ([`Connection::arrived`], [`Settings::stay`], rounds 16 and 17 of
-    /// #268's review). None for a connection that began the stay, or one
-    /// written before 0.7.0.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub arrived_at: Option<String>,
     /// When the service said the admin removed this machine. While it's
     /// set, writes are refused with `SYNC_MACHINE_REMOVED` until the
     /// machine disconnects or connects again.
@@ -80,13 +70,6 @@ pub struct Connection {
     pub drops_replaced: Option<bool>,
 }
 
-impl Connection {
-    /// When this machine came to this service ([`Connection::arrived_at`]).
-    pub fn arrived(&self) -> &str {
-        self.arrived_at.as_deref().unwrap_or(&self.connected_at)
-    }
-}
-
 /// The last disconnect, kept so `sync status` can say why the machine
 /// isn't connected.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -102,20 +85,6 @@ pub struct Disconnect {
     /// every write to send when it connects again to the same service.
     #[serde(default)]
     pub paused: Option<Connection>,
-    /// The stay on a service this machine left sync from, after the admin
-    /// removed it there, which connecting to that service again keeps
-    /// ([`Settings::stay`], round 17 of #268's review). None for a pause,
-    /// whose connection keeps it, and for a disconnect written before 0.7.0.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub left: Option<Stay>,
-}
-
-/// A machine's stay on a service: the service, by its ID, and when the
-/// machine came to it ([`Connection::arrived`]).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Stay {
-    pub service_id: String,
-    pub arrived_at: String,
 }
 
 /// Everything `sync.json` holds.
@@ -125,28 +94,6 @@ pub struct Settings {
     pub connection: Option<Connection>,
     #[serde(default)]
     pub last_disconnect: Option<Disconnect>,
-}
-
-impl Settings {
-    /// This machine's stay on the service it's connected to, paused on, or
-    /// last left sync from: what a connect to that service again keeps as
-    /// its [`Connection::arrived_at`], since the copies stay too. A connect
-    /// to another service begins a new stay, as the copies are rebuilt
-    /// there (rounds 16 and 17 of #268's review).
-    pub fn stay(&self) -> Option<Stay> {
-        let disconnect = self.last_disconnect.as_ref();
-        match self
-            .connection
-            .as_ref()
-            .or(disconnect.and_then(|disconnect| disconnect.paused.as_ref()))
-        {
-            Some(connection) => Some(Stay {
-                service_id: connection.service.id.clone(),
-                arrived_at: connection.arrived().to_owned(),
-            }),
-            None => disconnect.and_then(|disconnect| disconnect.left.clone()),
-        }
-    }
 }
 
 /// `sync.json` and `sync-token` in one data folder.

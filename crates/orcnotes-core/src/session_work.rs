@@ -731,21 +731,7 @@ pub fn resume(
     name: &str,
     harness: Option<&str>,
 ) -> Result<Resumption> {
-    resume_with(conn, workspace, name, harness, None, false)
-}
-
-/// Resumes a session with a reason, which may move it to this machine (see
-/// [`session::resume_with`]), and reads where it stands.
-pub fn resume_with(
-    conn: &Connection,
-    workspace: &Workspace,
-    name: &str,
-    harness: Option<&str>,
-    reason: Option<&crate::types::Reason>,
-    replayed_move: bool,
-) -> Result<Resumption> {
-    let (resumed, harness_changed) =
-        session::resume_with(conn, workspace, name, harness, reason, replayed_move)?;
+    let (resumed, harness_changed) = session::resume(conn, workspace, name, harness)?;
     Ok(Resumption {
         view: view(conn, workspace, &resumed)?,
         harness_changed,

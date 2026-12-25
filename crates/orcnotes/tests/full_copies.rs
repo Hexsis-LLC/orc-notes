@@ -2,9 +2,6 @@
 //! they replace, and `orcnotes sync status` says what holds that back
 //! (prune-old-work FR-005 to FR-007).
 
-// A build that shares workspaces sends no full copy of a linked one yet.
-#![cfg(not(feature = "sharing"))]
-
 mod support;
 
 use serde_json::{Value, json};

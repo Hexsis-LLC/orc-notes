@@ -1,7 +1,5 @@
 //! Reading the parts of a linked workspace as one project, and refusing to
 //! write another machine's (sync-service FR-056).
-#![cfg(not(feature = "sharing"))]
-
 mod support;
 
 use serde_json::Value;

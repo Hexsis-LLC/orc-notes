@@ -2,14 +2,11 @@
 //! a service restored from a backup, loses no work (prune-old-work AC-004,
 //! AC-005).
 
-// A build that shares workspaces sends no full copy of a linked one yet, and
-// deleting a workspace needs a terminal.
-#![cfg(all(unix, not(feature = "sharing")))]
-
 mod support;
 
 use support::machines::{Machine, assert_same, enough_changes, held, number, reports};
 use support::sync_service::SyncService;
+#[cfg(unix)]
 use support::terminal::{Stdout, run_at_terminal};
 
 /// How many operations the service holds at most once a round is done.
@@ -243,6 +240,7 @@ fn given_a_round_the_service_confirmed_when_it_is_asked_again_a_day_later_then_i
 /// A machine away since before the mac made `second` from `repo`. A full copy
 /// of `second` replaced its making, so nothing keeps `repo` any more, and the
 /// mac's person deletes it.
+#[cfg(unix)]
 mod given_a_workspace_made_from_one_deleted_after_the_drop {
     use super::*;
 

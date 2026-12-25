@@ -1,12 +1,9 @@
 //! The service's drop, end to end (prune-old-work FR-001 to FR-004, AC-001,
 //! AC-003): a machine records a full copy of its work and asks its service
 //! to drop what the copy replaces, and every other machine, wherever it had
-//! read to, still ends with the same work. No command asks yet, so the
-//! tests do, through `support::full_copy`.
-
-// A build that shares workspaces sends no full copy of a linked one yet,
-// and the service's own tests cover what it drops of one.
-#![cfg(not(feature = "sharing"))]
+//! read to, still ends with the same work. Most tests ask at a moment of
+//! their own, through `support::full_copy`; the others let the machine run its
+//! round.
 
 mod support;
 

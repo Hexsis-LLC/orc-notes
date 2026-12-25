@@ -104,12 +104,6 @@ pub enum Operation {
     /// repository's root or its folder (workspace-locations FR-003).
     #[serde(rename = "workspace.locate")]
     WorkspaceLocate(Body<WorkspaceLocate>),
-    /// The sending machine linked a checkout to another machine's workspace
-    /// (sync-service FR-039): from then on it writes the workspace too, and
-    /// every machine counts it among the workspace's linked machines
-    /// (FR-040). Its envelope's `workspace` names the workspace.
-    #[serde(rename = "workspace.link")]
-    WorkspaceLink(Body<WorkspaceLink>),
     /// Which other workspaces the sending machine's part is linked to now
     /// (sync-service FR-054, ADR 0031): the whole of it, which replaces
     /// what it said before.
@@ -259,12 +253,6 @@ pub enum Operation {
     CheckpointRun(Body<Nothing>),
     #[serde(rename = "checkpoint.settle")]
     CheckpointSettle(Body<CheckpointSettle>),
-    /// A session's agent settled a sync conflict holding it (sync-service
-    /// FR-020): with `redo`, the operations it held apply again in order;
-    /// with `drop`, they never apply. Its envelope's `workspace` names the
-    /// workspace, and its `session` the session the conflict held.
-    #[serde(rename = "sync.settle")]
-    SyncSettle(Body<SyncSettle>),
 }
 
 /// What every kind's body carries beside its own fields.
@@ -541,13 +529,11 @@ impl Operation {
     /// 4: 2 added `revisit`, 3 the wake trigger and the park reason, and 4
     /// `still_current` (agent-friction FR-020). `entry.edit` is at 2, which
     /// added `human_note_unchanged` (FR-022), `checkpoint.settle` is at 2,
-    /// which added `friction` (agent-friction NFR-003), `session.resume` is at
-    /// 2, which added `reason` and `moves` (sync-service FR-021), and
+    /// which added `friction` (agent-friction NFR-003), and
     /// `log.add` is at 3: 2 added `next`, and 3 `no_promise` (agent-friction
-    /// FR-025). `entry.add` is at 2, which added `deadline`,
+    /// FR-025). `entry.add` is at 2, which added `deadline`, and
     /// `workspace.set` at 3, which added the deadline warning
-    /// (wake-triggers-deadlines FR-032), and `workspace.link` at 2, which
-    /// added `former` (sync-service FR-041).
+    /// (wake-triggers-deadlines FR-032).
     pub fn body_version(&self) -> u32 {
         match self {
             Operation::EntryNext(_) => 4,
@@ -555,12 +541,7 @@ impl Operation {
             | Operation::EntryTouch(_)
             | Operation::EntryStatus(_)
             | Operation::WorkspaceSet(_) => 3,
-            Operation::EntryEdit(_)
-            | Operation::EntryAdd(_)
-            | Operation::CheckpointSettle(_)
-            | Operation::SessionResume(_)
-            | Operation::WorkspaceLink(_)
-            | Operation::WorkspaceSnapshot(_) => 2,
+            Operation::EntryEdit(_) | Operation::EntryAdd(_) | Operation::CheckpointSettle(_) => 2,
             Operation::InstructionAdd(_) | Operation::InstructionEdit(_) => {
                 INSTRUCTIONS_BODY_VERSION
             }
@@ -633,12 +614,8 @@ impl Operation {
     /// wake trigger or reason, and at 2 otherwise, `entry.touch` and
     /// `entry.status` at 3 with a wake trigger and at 2 otherwise, `entry.add`
     /// at 2 with a deadline, and `workspace.set` at 3 with the deadline
-    /// warning and at 2 otherwise (wake-triggers-deadlines FR-032),
-    /// `entry.edit` with `human_note_unchanged` (FR-022), and `session.resume`
-    /// with a reason or a move (sync-service FR-021), `workspace.link` at
-    /// 2 with `former` and at 1 otherwise (FR-041), and `workspace.snapshot`
-    /// at 2 for a workspace linked on another service or one naming its
-    /// switch of service (`prior`) and at 1 otherwise (FR-041, #266).
+    /// warning and at 2 otherwise (wake-triggers-deadlines FR-032), and
+    /// `entry.edit` with `human_note_unchanged` (FR-022).
     pub fn set_body_version(&mut self) {
         let version = self.body_version();
         match self {
@@ -649,16 +626,6 @@ impl Operation {
             Operation::LogAdd(body) if body.args.next.is_some() => body.v = 2,
             Operation::EntryNext(body) if body.args.still_current.is_some() => body.v = version,
             Operation::EntryEdit(body) if body.args.human_note_unchanged => body.v = version,
-            Operation::SessionResume(body) if body.args.reason.is_some() || body.args.moves => {
-                body.v = version;
-            }
-            Operation::WorkspaceLink(body) => {
-                body.v = if body.args.former.is_empty() {
-                    version - 1
-                } else {
-                    version
-                };
-            }
             // Version 3 adds only the wake trigger and `entry.next`'s reason
             // (wake-triggers-deadlines FR-032), and 4 only `still_current`,
             // matched above.
@@ -693,14 +660,6 @@ impl Operation {
                 let a = &body.args;
                 let new = a.deadline_warning.is_some() || a.clear_deadline_warning;
                 body.v = if new { version } else { version - 1 };
-            }
-            Operation::WorkspaceSnapshot(body) => {
-                let args = &body.args;
-                body.v = if args.linked || !args.prior.is_empty() || args.left.is_some() {
-                    version
-                } else {
-                    version - 1
-                };
             }
             Operation::InstructionAdd(body) => body.v = version,
             Operation::InstructionEdit(body) => body.v = version,
@@ -769,15 +728,6 @@ impl Operation {
                 effects: &body.effects,
             }),
             Operation::WorkspaceLocate(body) => f(&Common {
-                v: body.v,
-                session: &body.session,
-                carry_out: &body.carry_out,
-                new: &body.new,
-                writer: &body.writer,
-                expect: &body.expect,
-                effects: &body.effects,
-            }),
-            Operation::WorkspaceLink(body) => f(&Common {
                 v: body.v,
                 session: &body.session,
                 carry_out: &body.carry_out,
@@ -1344,15 +1294,6 @@ impl Operation {
                 expect: &body.expect,
                 effects: &body.effects,
             }),
-            Operation::SyncSettle(body) => f(&Common {
-                v: body.v,
-                session: &body.session,
-                carry_out: &body.carry_out,
-                new: &body.new,
-                writer: &body.writer,
-                expect: &body.expect,
-                effects: &body.effects,
-            }),
         }
     }
 
@@ -1386,12 +1327,6 @@ impl Operation {
                 body.effects = effects;
             }
             Operation::WorkspaceLocate(body) => {
-                body.new = new;
-                body.writer = writer;
-                body.expect = expect;
-                body.effects = effects;
-            }
-            Operation::WorkspaceLink(body) => {
                 body.new = new;
                 body.writer = writer;
                 body.expect = expect;
@@ -1769,12 +1704,6 @@ impl Operation {
                 body.expect = expect;
                 body.effects = effects;
             }
-            Operation::SyncSettle(body) => {
-                body.new = new;
-                body.writer = writer;
-                body.expect = expect;
-                body.effects = effects;
-            }
         }
     }
 }
@@ -1811,20 +1740,6 @@ pub struct WorkspaceLocate {
     pub workspace: Ref,
     pub path: String,
     pub kind: crate::workspace::LocationKind,
-}
-
-/// A machine's link of a checkout to another machine's workspace, and why
-/// (sync-service FR-039). A fresh connect to the same service records it
-/// again under the machine's new identity, naming in `former` the machine's
-/// earlier identities there, so every machine takes the new identity's
-/// writes as the same machine's (FR-041, issue #235); a body with `former`
-/// is at version 2, and one without it at 1.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct WorkspaceLink {
-    pub workspace: Ref,
-    pub reason: String,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub former: Vec<String>,
 }
 
 /// What a machine says of its own part: the workspaces it's linked to, with
@@ -1880,92 +1795,6 @@ pub struct WorkspaceSnapshot {
     pub name: String,
     pub remote_url: Option<String>,
     pub tables: Vec<SnapshotTable>,
-    /// Whether it's the share of a workspace linked on another service, at
-    /// version 2: the first such snapshot of a workspace this service
-    /// numbers decides where every machine holds it, and a later one applies
-    /// as nothing (sync-service FR-041, AC-036). Any other snapshot replaces
-    /// a copy's workspace as before.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub linked: bool,
-    /// For a share a connect from another service sends, linked or not, the
-    /// switches of service its machine held the workspace by, oldest first:
-    /// the workspace's global ID, then the operation ID of each share that
-    /// set it up on a service ([`crate::sync::switch`]). The share is of a
-    /// switch made from the last of them. A machine holding the workspace,
-    /// waiting for it, linking it, or holding it in a copy, takes the share
-    /// only when one of them is the switch it holds the workspace by, so a
-    /// share of an earlier switch, numbered before on a service machines
-    /// return to, never decides where the workspace is held now
-    /// (sync-service FR-041, issue #266; the extra round of #268's review).
-    /// Leaving it out, as an older share does, names no switch.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub prior: Vec<String>,
-    /// For a share a connect from another service sends, the workspace's
-    /// sync conflicts its machine raised on this service as it caught up
-    /// on what it missed there, before it shared: a write of a machine
-    /// that stayed that clashes with what this one wrote away. A machine
-    /// that takes the share logs each as it is, holding what it holds, so
-    /// every machine holds the same conflict, and the writes it holds wait
-    /// for a settle there too (the owner's decision of 2026-12-17).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub conflicts: Vec<SharedConflict>,
-    /// For a share a connect from another service sends, the operations of
-    /// the workspace its machine applied since the switch it holds the
-    /// workspace by, oldest first: what the share holds that a service
-    /// numbered. A later share's redo, or its drop, logs each on every
-    /// machine, so a catch-up on a service that numbered them, as machines
-    /// return to it, passes them by rather than applying them again over
-    /// what the workspace holds since (round 10 of #268's review, R10-H1).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub ops: Vec<SharedOp>,
-    /// For the share of what a machine wrote after it left sync, once it
-    /// joined the same service again, the switch it held the workspace by
-    /// when it left. The share never replaces the workspace or decides where
-    /// a machine holds it: it applies as nothing, and what it holds beyond
-    /// the workspace is a sync conflict (sync-service FR-041, issue #285).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub left: Option<String>,
-}
-
-/// An operation a share holds ([`WorkspaceSnapshot::ops`]).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SharedOp {
-    pub op: String,
-    pub kind: String,
-}
-
-/// A sync conflict a share carries ([`WorkspaceSnapshot::conflicts`]).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SharedConflict {
-    /// `N` of `sc<N>`: the service's `seq` of the conflicting operation.
-    pub number: i64,
-    /// The conflicting operation.
-    pub op: String,
-    /// The session it holds, by global ID.
-    pub session: Option<String>,
-    pub code: String,
-    pub message: String,
-    /// The operations it holds, the conflicting one first.
-    pub held: Vec<crate::sync::conflicts::Held>,
-    pub raised_at: String,
-    /// How it was settled, for one settled on this service, so a machine
-    /// that takes the share holds it settled, as every machine there does;
-    /// a share that leaves it out carries only unsettled ones (round 14 of
-    /// #268's review, M-A).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub settled: Option<SharedSettlement>,
-}
-
-/// How a sync conflict a share carries was settled
-/// ([`SharedConflict::settled`]).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SharedSettlement {
-    pub settled_at: String,
-    /// The settle operation.
-    pub by_op: Option<String>,
-    /// `redo` or `drop`.
-    pub settlement: Option<String>,
-    pub reason: Option<String>,
 }
 
 impl WorkspaceSnapshot {
@@ -2037,15 +1866,6 @@ pub struct SessionStart {
 pub struct SessionResume {
     pub target: Ref,
     pub harness: Option<String>,
-    /// Why it resumes, from body version 2, written only when given
-    /// (sync-service FR-021).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reason: Option<String>,
-    /// Whether it moves the session to the writing machine, as that machine
-    /// judged it before the resume ran, from body version 2, written only
-    /// when it does.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub moves: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2599,19 +2419,6 @@ pub struct SettleFriction {
     pub friction_kind: String,
     pub key: String,
     pub note: Option<String>,
-}
-
-/// How a sync conflict was settled, and why (sync-service FR-020).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SyncSettle {
-    /// The conflicting operation, by its ID.
-    pub conflict: String,
-    /// The conflict's number, the `N` of `sc<N>`: the service's sequence
-    /// number of the conflicting operation.
-    pub number: i64,
-    /// `redo` or `drop`.
-    pub settlement: String,
-    pub reason: String,
 }
 
 #[cfg(test)]

@@ -675,23 +675,13 @@ fn find_live(conn: &Connection, locator: &Locator) -> Result<Workspace> {
     match locator {
         Locator::Repository(root) => match find_by_root(conn, root)? {
             Some(found) => Ok(found),
-            None => Err(match unlinked_for(conn, root)?.filter(|_| crate::sync::SHARING) {
-                Some(name) => Error::new(
-                    ErrorCode::WorkspaceNotLinked,
-                    format!(
-                        "the repository at {} isn't linked to a workspace here, but the synced workspace '{name}' is for the same Git remote; link this checkout to it with `orcnotes workspace link {name} --reason '<why>'`",
-                        root.display()
-                    ),
-                )
-                .with_details(serde_json::json!({"workspace": name, "repo_root": path_text(root)})),
-                None => Error::new(
-                    ErrorCode::WorkspaceNotInitialised,
-                    format!(
-                        "the repository at {} has no Orc Notes workspace yet; run `orcnotes init`",
-                        root.display()
-                    ),
+            None => Err(Error::new(
+                ErrorCode::WorkspaceNotInitialised,
+                format!(
+                    "the repository at {} has no Orc Notes workspace yet; run `orcnotes init`",
+                    root.display()
                 ),
-            }),
+            )),
         },
         Locator::Named(name) => find_by_name(conn, name),
         Locator::RepositoryNamed { root, name } => {
@@ -708,91 +698,6 @@ fn find_live(conn: &Connection, locator: &Locator) -> Result<Workspace> {
             }
         }
     }
-}
-
-/// The synced workspace with no checkout on this machine whose Git remote
-/// is the repository's at `root`, if there is one: another machine's
-/// workspace for the same repository, which this checkout must be linked
-/// to before it can be written (sync-service FR-014).
-fn unlinked_for(conn: &Connection, root: &Path) -> Result<Option<String>> {
-    let Some(remote) = crate::detect::git_remote(root) else {
-        return Ok(None);
-    };
-    Ok(conn
-        .query_row(
-            "SELECT name FROM workspaces WHERE repo_root IS NULL AND remote_url = ?1 ORDER BY id LIMIT 1",
-            [remote],
-            |row| row.get(0),
-        )
-        .optional()?)
-}
-
-/// Links the checkout at `root` to the synced workspace `name`, which has
-/// no checkout on this machine (sync-service FR-014). A checkout that
-/// already has a workspace here keeps it: the two stay separate until the
-/// owner chooses, so the link is refused. A workspace whose Git remote isn't
-/// the checkout's is refused too.
-pub fn link(conn: &Connection, root: &Path, name: &str) -> Result<Workspace> {
-    if let Some(own) = find_by_root(conn, root)? {
-        return Err(Error::new(
-            ErrorCode::WorkspaceExists,
-            format!(
-                "the repository at {} already has the workspace '{}' on this machine, which stays separate from '{name}'; linking it to another workspace needs the owner to choose which one this checkout keeps, so ask them",
-                root.display(),
-                own.name
-            ),
-        )
-        .with_details(serde_json::json!({"workspace": own.name, "requested": name})));
-    }
-    let target = find_by_name(conn, name)?;
-    if let Some(linked) = &target.repo_root {
-        return Err(Error::new(
-            ErrorCode::WorkspaceExists,
-            format!(
-                "the workspace '{name}' is already linked to the checkout at {linked} on this machine; run Orc Notes there"
-            ),
-        ));
-    }
-    let (stored_remote, received): (Option<String>, Option<String>) = conn.query_row(
-        "SELECT remote_url, received_at FROM workspaces WHERE id = ?1",
-        [target.id],
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    )?;
-    if received.is_none() {
-        return Err(Error::new(
-            ErrorCode::InvalidInput,
-            format!(
-                "the workspace '{name}' was made on this machine, not received from another, so there's no checkout to link it to; a workspace made here with `orcnotes init --workspace` stays outside any repository"
-            ),
-        ));
-    }
-    let remote = crate::detect::git_remote(root);
-    match (&stored_remote, &remote) {
-        (Some(stored), Some(here)) if stored != here => {
-            return Err(Error::new(
-                ErrorCode::InvalidInput,
-                format!(
-                    "the workspace '{name}' is for the Git remote {stored}, but this checkout's is {here}; run `orcnotes workspace link {name} --reason '<why>'` in a checkout of {stored}"
-                ),
-            ));
-        }
-        (Some(stored), None) => {
-            return Err(Error::new(
-                ErrorCode::InvalidInput,
-                format!(
-                    "the workspace '{name}' is for the Git remote {stored}, but this checkout has no `origin`; run `orcnotes workspace link {name} --reason '<why>'` in a checkout of {stored}"
-                ),
-            ));
-        }
-        _ => {}
-    }
-    // Only this machine's checkout changes: the workspace's Git remote is
-    // the writer's, which a link here never changes.
-    conn.execute(
-        "UPDATE workspaces SET repo_root = ?2 WHERE id = ?1",
-        params![target.id, path_text(root)],
-    )?;
-    reread(conn, &target)
 }
 
 /// The workspace whose checkout on this machine is `root`, if one is.

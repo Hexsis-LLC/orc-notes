@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-921961f89f30fb1e3bc9533403769272",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "b4d33644aa533b111d63b9e8aa8d608e44213188774d70eb81bf439f90651ed8",
+  "baseCommit": "64fa2c78559310581faccd344b7a75aafd5a0560",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/windows-tests-in-ci-review.json",
+      "sha256": "6089be704bd7f3c4caa5eb65bb313a09d27716014e775055509307fe6bc29c00"
+    }
+  ]
+}
