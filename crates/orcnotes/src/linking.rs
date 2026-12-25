@@ -353,7 +353,7 @@ fn target<'g>(
 ) -> Result<(&'g Part, Option<&'g Group>)> {
     let on = match machine {
         // It names a machine this one doesn't know, as every read does.
-        Some(machine) => Some(held.machine_for(machine, Some(name))?),
+        Some(machine) => Some(held.machine(machine)?),
         None => None,
     };
     if on == Some(Holder::Here) {

@@ -2769,9 +2769,8 @@ pub struct VersionInfo {
     /// The machine that wrote it, by name, or `None` for a version written
     /// before the machine connected (sync-service FR-019).
     pub written_on: Option<String>,
-    /// Whether its number is settled: `false` while its operation, or one
-    /// before it, waits for the sync service's order, which may still
-    /// renumber it (sync-service FR-019, ADR 0028).
+    /// Whether its number is settled: always `true`, since a write is final
+    /// once it's made (ADR 0031).
     #[serde(rename = "final")]
     pub is_final: bool,
     pub session: String,
@@ -2799,9 +2798,8 @@ pub struct VersionDetail {
     /// The machine that wrote it, by name, or `None` for a version written
     /// before the machine connected (sync-service FR-019).
     pub written_on: Option<String>,
-    /// Whether its number is settled: `false` while its operation, or one
-    /// before it, waits for the sync service's order, which may still
-    /// renumber it (sync-service FR-019, ADR 0028).
+    /// Whether its number is settled: always `true`, since a write is final
+    /// once it's made (ADR 0031).
     #[serde(rename = "final")]
     pub is_final: bool,
     pub session: String,
@@ -2815,16 +2813,6 @@ pub struct VersionDetail {
     pub human_note_unchanged: bool,
     pub snapshot: Snapshot,
 }
-
-/// The first version of the entry's history up to `v`, the version row in
-/// the query, whose operation waits for the sync service's order, or NULL
-/// when none does: confirmed operations always come before unconfirmed
-/// ones, so a version is final exactly when this is NULL (sync-service
-/// FR-019, ADR 0028).
-const UNSETTLED: &str = "(SELECT w.version FROM entry_versions w
-      JOIN sync_applied a ON a.op = w.op
-     WHERE w.entry_id = v.entry_id AND w.version <= v.version AND a.state = 'unconfirmed'
-     LIMIT 1)";
 
 /// The name of the machine that wrote `v`, the version row in the query:
 /// as the machines this one knows name it, or, for this machine, which may
@@ -2840,7 +2828,6 @@ fn version_rows(conn: &Connection, row: i64, only: Option<i64>) -> Result<Vec<Ve
         "SELECT v.version, v.written_at, s.name, v.changed, v.snapshot, v.reason,
                 v.human_note IS NOT NULL,
                 {WRITTEN_ON},
-                {UNSETTLED} IS NULL,
                 v.human_note_unchanged
            FROM entry_versions v
            JOIN sessions s ON s.id = v.session_id
@@ -2857,7 +2844,6 @@ fn version_rows(conn: &Connection, row: i64, only: Option<i64>) -> Result<Vec<Ve
             r.get::<_, bool>(6)?,
             r.get::<_, Option<String>>(7)?,
             r.get::<_, bool>(8)?,
-            r.get::<_, bool>(9)?,
         ))
     })?;
     let mut versions = Vec::new();
@@ -2871,14 +2857,13 @@ fn version_rows(conn: &Connection, row: i64, only: Option<i64>) -> Result<Vec<Ve
             reason,
             has_human_note,
             written_on,
-            is_final,
             human_note_unchanged,
         ) = item?;
         versions.push(VersionInfo {
             version,
             written_at,
             written_on,
-            is_final,
+            is_final: true,
             session,
             changed: serde_json::from_str(&changed)?,
             reason,
@@ -3617,13 +3602,11 @@ pub fn changes_since(
     let mut changes = Vec::new();
     for (row, (_, fields, reasons, confirmed)) in ordered {
         let entry = load(conn, row)?;
-        let (written_at, is_final): (String, bool) = conn.query_row(
-            &format!(
-                "SELECT v.written_at, {UNSETTLED} IS NULL FROM entry_versions v
-                  WHERE v.entry_id = ?1 ORDER BY v.version DESC LIMIT 1"
-            ),
+        let written_at: String = conn.query_row(
+            "SELECT v.written_at FROM entry_versions v
+              WHERE v.entry_id = ?1 ORDER BY v.version DESC LIMIT 1",
             [row],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| r.get(0),
         )?;
         changes.push(Change {
             id: entry.id,
@@ -3639,7 +3622,7 @@ pub fn changes_since(
             drifting: entry.drifting,
             version: entry.version,
             written_at,
-            is_final,
+            is_final: true,
             changed: fields,
             reasons,
             confirmed,

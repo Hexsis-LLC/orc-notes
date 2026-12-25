@@ -12,10 +12,6 @@ fn main() -> ExitCode {
     let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
     let json = args.iter().any(|arg| arg == "--json");
     let words = words_of(&args);
-    if let Some(refusal) = cli::sharing_refused(&words) {
-        log_usage_error(&words);
-        return output::usage_error(refusal, json);
-    }
     let parsed = cli::Cli::command()
         .try_get_matches_from(&args)
         .and_then(|matches| Ok((cli::Cli::from_arg_matches(&matches)?, matches)))
@@ -149,8 +145,7 @@ fn main() -> ExitCode {
     let mut reader = orcnotes::holders::this_machine(&data_dir);
     if let Some(machine) = &cli.machine {
         let chosen = if cli.command.takes_machine() {
-            orcnotes::holders::Holdings::read(&data_dir)
-                .and_then(|held| held.machine_for(machine, cli.workspace.as_deref()))
+            orcnotes::holders::Holdings::read(&data_dir).and_then(|held| held.machine(machine))
         } else {
             Err(orcnotes_core::Error::new(
                 orcnotes_core::ErrorCode::InvalidInput,

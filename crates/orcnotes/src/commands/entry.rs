@@ -273,14 +273,7 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
         } => {
             let reason = Reason::new(reason, "reason")?;
             let options = WriteOptions::resolving(id);
-            let replaying = ctx.is_replaying();
             entry_write(ctx, options, id, "Moved", |tx, workspace, session| {
-                // The session it moves to, as the one it acts in, isn't one
-                // this machine's held start also names (review round 2 of
-                // PR #212, M).
-                if !replaying {
-                    crate::context::ensure_no_conflicting_start(tx, workspace, to_session)?;
-                }
                 entry::move_to_session(tx, workspace, session, id, to_session, &reason)
             })
         }
@@ -360,29 +353,10 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             )
         }
         EntryCommand::History { entry: id } => {
-            let (history, linked) = ctx.read(|tx, workspace| {
-                let linked = !orcnotes_core::sync::links::of(tx, workspace.id)?.is_empty();
-                Ok((entry::history(tx, workspace, id)?, linked))
-            })?;
+            let history = ctx.read(|tx, workspace| entry::history(tx, workspace, id))?;
             let text = history
                 .iter()
                 .map(|version| {
-                    // The machine that wrote it, and a version the sync
-                    // service may still renumber, in a workspace another
-                    // machine links (sync-service FR-019); elsewhere the
-                    // text reads as before machines synced, and the JSON
-                    // says both everywhere.
-                    let on = version
-                        .written_on
-                        .as_deref()
-                        .filter(|_| linked)
-                        .map(|machine| format!(" on {machine}"))
-                        .unwrap_or_default();
-                    let unsettled = if version.is_final || !linked {
-                        ""
-                    } else {
-                        "  not final"
-                    };
                     // A confirmation names its note in its change, so it
                     // isn't repeated as the reason.
                     let reason = if only_confirms(&version.changed) {
@@ -391,7 +365,7 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                         format!("  ({})", reason_text(version.reason.as_deref()))
                     };
                     format!(
-                        "v{}  {}  by {}{on}  {}{reason}{unsettled}",
+                        "v{}  {}  by {}  {}{reason}",
                         version.version,
                         clock::age(&version.written_at),
                         version.session,

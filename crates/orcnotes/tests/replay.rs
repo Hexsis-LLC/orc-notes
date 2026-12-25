@@ -6,9 +6,8 @@
 
 mod support;
 
-// Deleting a workspace, which the history has, needs a terminal; and links
-// are refused where workspaces are shared.
-#[cfg(all(unix, not(feature = "sharing")))]
+// Deleting a workspace, which the history has, needs a terminal.
+#[cfg(unix)]
 #[path = "replay/pages.rs"]
 mod pages;
 

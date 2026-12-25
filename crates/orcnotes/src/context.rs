@@ -10,7 +10,7 @@ use orcnotes_core::session::{self, Session};
 use orcnotes_core::session_work::{self, WriteOptions};
 use orcnotes_core::workspace::{self, Workspace};
 use orcnotes_core::{Error, ErrorCode, Result, Store};
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::Connection;
 use std::path::PathBuf;
 
 /// The environment variable that once named the acting session. It is never
@@ -162,19 +162,6 @@ impl Context {
         }
     }
 
-    /// Takes the store out, opening it first, for work that holds it
-    /// whole, as replaying an operation does; [`Context::put_store`] gives
-    /// it back.
-    pub fn take_store(&mut self) -> Result<Store> {
-        self.store()?;
-        Ok(self.store.take().expect("opened above"))
-    }
-
-    /// Gives back the store [`Context::take_store`] took.
-    pub fn put_store(&mut self, store: Store) {
-        self.store = Some(store);
-    }
-
     /// The store, given back after a replay.
     pub fn into_store(self) -> Store {
         self.store.expect("a replaying context holds its store")
@@ -268,23 +255,6 @@ impl Context {
                 }
                 _ => None,
             };
-            // A write to a linked workspace whose sync stopped here would
-            // land on one that differs from the other machines', so it's
-            // refused until `sync rebuild` (sync-service FR-019).
-            if let Some(gid) = draft.as_ref().and_then(|draft| draft.workspace.as_deref())
-                && let Some(refusal) = orcnotes_core::sync::stopped::refusal(tx, gid)?
-            {
-                return Err(refusal);
-            }
-            // On another service, a write to a linked workspace waits for
-            // the snapshot that decides its owning machine there
-            // (sync-service FR-041, AC-036).
-            if let Some(gid) = draft.as_ref().and_then(|draft| draft.workspace.as_deref())
-                && let Some(refusal) =
-                    orcnotes_core::sync::awaiting::refusal(tx, gid, files.connection()?.is_some())?
-            {
-                return Err(refusal);
-            }
             let value = f(tx)?;
             if let Some(draft) = draft {
                 crate::operations::record(tx, draft)?;
@@ -735,42 +705,17 @@ impl Context {
     ) -> Result<T> {
         let name = self.acting_name()?;
         let locator = self.locator()?;
-        let replaying = self.is_replaying();
         let mut known = None;
         let result = self.store_write(|tx| {
             let workspace = workspace::find(tx, &locator)?;
-            let acting = acting_session(tx, &workspace, &name, replaying)?;
-            known = Some((acting.id, acting.name.clone()));
+            let acting = session::acting(tx, &workspace, &name)?;
+            known = Some(acting.name.clone());
             f(tx, &workspace, &acting)
         });
-        if let Some((id, name)) = known {
+        if let Some(name) = known {
             self.act_in(name);
-            // What other machines changed of the session is said once, on
-            // its next write, even one that's refused (sync-service FR-021).
-            // The command's own write has committed by now, so a failure
-            // here leaves the notices for the next write and says so,
-            // never failing the command (review round 1 of PR #240, L3).
-            if !replaying {
-                match self.take_sync_notices(id) {
-                    Ok(taken) => self.notices.extend(taken),
-                    Err(error) => self.notices.push(format!(
-                        "this machine couldn't take this session's sync notices ({}); they wait for its next write",
-                        error.message
-                    )),
-                }
-            }
         }
         result
-    }
-
-    /// Takes the sync notices kept for the session `id`, writing only when
-    /// there are some.
-    fn take_sync_notices(&mut self, id: i64) -> Result<Vec<String>> {
-        let store = self.store()?;
-        if !crate::sync_notices::any(store.connection(), id)? {
-            return Ok(Vec::new());
-        }
-        store.write_unscoped(|tx| crate::sync_notices::take(tx, id))
     }
 
     /// Runs `session check` in the acting session, in one transaction: held
@@ -785,53 +730,18 @@ impl Context {
 
     /// Runs a `session` subcommand's write against the session it names,
     /// which is the session it acts in: once that session is found, the
-    /// output names it, even when the command is refused. One that runs on
-    /// another machine is refused with `SESSION_ON_OTHER_MACHINE`
-    /// (sync-service FR-021).
+    /// output names it, even when the command is refused.
     pub fn session_command<T>(
         &mut self,
         name: &str,
         f: impl FnOnce(&Connection, &Workspace) -> Result<T>,
     ) -> Result<T> {
-        self.session_command_in(name, true, f)
-    }
-
-    /// Runs `session resume` as [`Context::session_command`] runs a
-    /// subcommand, on a session wherever it runs: the resume judges a move
-    /// itself.
-    pub fn resume_command<T>(
-        &mut self,
-        name: &str,
-        f: impl FnOnce(&Connection, &Workspace) -> Result<T>,
-    ) -> Result<T> {
-        self.session_command_in(name, false, f)
-    }
-
-    fn session_command_in<T>(
-        &mut self,
-        name: &str,
-        on_this_machine: bool,
-        f: impl FnOnce(&Connection, &Workspace) -> Result<T>,
-    ) -> Result<T> {
         let locator = self.locator()?;
-        let replaying = self.is_replaying();
         let mut known = None;
         let result = self.store_write(|tx| {
             let workspace = workspace::find(tx, &locator)?;
-            // The name may find another machine's session while this
-            // machine's own start of one by that name is held (review round
-            // 2 of PR #212, M).
-            if !replaying {
-                ensure_no_conflicting_start(tx, &workspace, name)?;
-            }
             let found = session::find(tx, &workspace, name).ok();
             known = found.as_ref().map(|found| found.name.clone());
-            if !replaying && let Some(found) = &found {
-                ensure_no_conflict(tx, found)?;
-            }
-            if on_this_machine && let Some(found) = &found {
-                session::ensure_on_this_machine(tx, found)?;
-            }
             f(tx, &workspace)
         });
         if let Some(name) = known {
@@ -839,133 +749,4 @@ impl Context {
         }
         result
     }
-}
-
-/// The acting session `name` of a session write in `workspace`, refused
-/// with `SYNC_CONFLICT_PENDING` while a sync conflict holds it (sync-service
-/// FR-020): every session write finds its session here, so none applies
-/// here while it's held everywhere else (review of PR #212, H2). A replay
-/// applies what was written, so it isn't refused.
-pub(crate) fn acting_session(
-    tx: &Connection,
-    workspace: &Workspace,
-    name: &str,
-    replaying: bool,
-) -> Result<Session> {
-    if !replaying {
-        ensure_no_conflicting_start(tx, workspace, name)?;
-    }
-    let acting = session::acting(tx, workspace, name)?;
-    if !replaying {
-        ensure_no_conflict(tx, &acting)?;
-    }
-    session::ensure_on_this_machine(tx, &acting)?;
-    Ok(acting)
-}
-
-/// Refuses a write naming the session `name` while an unsettled conflict
-/// holds this machine's own start of a session by that name: rewound, it's
-/// gone, and the name would find another machine's session of that name
-/// (review of PR #212, M1).
-pub(crate) fn ensure_no_conflicting_start(
-    tx: &Connection,
-    workspace: &Workspace,
-    name: &str,
-) -> Result<()> {
-    let this_machine: Option<String> = tx
-        .query_row(
-            "SELECT value FROM sync_state WHERE key = 'this_machine'",
-            [],
-            |row| row.get(0),
-        )
-        .optional()?;
-    let Some(this_machine) = this_machine else {
-        return Ok(());
-    };
-    let gid: Option<String> = tx.query_row(
-        "SELECT gid FROM workspaces WHERE id = ?1",
-        [workspace.id],
-        |row| row.get(0),
-    )?;
-    let held = orcnotes_core::sync::conflicts::unsettled(tx)?
-        .into_iter()
-        .find(|conflict| {
-            !conflict.earlier_service
-                && Some(&conflict.workspace) == gid.as_ref()
-                && conflict.kind == "session.start"
-                && conflict.machine_now == this_machine
-                && conflict.session_name.as_deref() == Some(name)
-        });
-    match held {
-        Some(conflict) => Err(held_by(name, &conflict)),
-        None => Ok(()),
-    }
-}
-
-/// Refuses a write in `session` while a sync conflict holds it, with
-/// `SYNC_CONFLICT_PENDING` and the exact commands that settle it
-/// (sync-service FR-020): reads, `sync show`, `sync settle`, and the other
-/// `sync` commands still run (ADR 0006).
-fn ensure_no_conflict(tx: &Connection, session: &Session) -> Result<()> {
-    match orcnotes_core::sync::conflicts::pending_in(tx, session.id)? {
-        Some(conflict) => Err(held_by(&session.name, &conflict)),
-        None => Ok(()),
-    }
-}
-
-/// The refusal of a write in the session `session` the conflict `conflict`
-/// holds.
-fn held_by(session: &str, conflict: &orcnotes_core::sync::conflicts::Conflict) -> Error {
-    let held = conflict.held.len();
-    let together = match held {
-        1 => String::new(),
-        n => format!(
-            ", with the session's {} later operations held together",
-            n - 1
-        ),
-    };
-    let message = match conflict.id() {
-        Some(id) if conflict.is_taken_name() => format!(
-            "the session '{}' is held by the sync conflict {id}: its {} was refused where the sync service ordered it ({}: {}){together}; let the held operations go with `orcnotes sync settle {id} --drop --reason <why>`, then start the session under another name (reads and the sync commands still work)",
-            session,
-            conflict.kind,
-            conflict.code,
-            conflict.refusal()
-        ),
-        Some(id) if conflict.is_moved_session() => format!(
-            "the session '{}' is held by the sync conflict {id}: its {} was refused where the sync service ordered it ({}: {}){together}; the session moved to another machine first, so let the held operations go with `orcnotes sync settle {id} --drop --reason <why>` (reads and the sync commands still work)",
-            session, conflict.kind, conflict.code, conflict.message
-        ),
-        Some(id) if conflict.session_moved_away() => format!(
-            "the session '{}' is held by the sync conflict {id}: its {} was refused where the sync service ordered it ({}: {}){together}; the session has since moved to another machine, where the held operations never apply, so let them go with `orcnotes sync settle {id} --drop --reason <why>` (reads and the sync commands still work)",
-            session, conflict.kind, conflict.code, conflict.message
-        ),
-        Some(id) if conflict.removed.is_some() => {
-            let why = match conflict.removed_unsaid() {
-                Some(removed) => format!("it holds an operation that names {removed}, and that"),
-                None => "what it names".to_owned(),
-            };
-            format!(
-                "the session '{}' is held by the sync conflict {id}: its {} was refused where the sync service ordered it ({}: {}){together}; {why} never comes back, so let the held operations go with `orcnotes sync settle {id} --drop --reason <why>`, then make the change again on what's there now (reads and the sync commands still work)",
-                session, conflict.kind, conflict.code, conflict.message
-            )
-        }
-        Some(id) => format!(
-            "the session '{}' is held by the sync conflict {id}: its {} was refused where the sync service ordered it ({}: {}){together}; read it with `orcnotes sync show {id}`, then put right what refused it and run `orcnotes sync settle {id} --redo --reason <why>`, or let the held operations go with `orcnotes sync settle {id} --drop --reason <why>` (reads and the sync commands still work)",
-            session, conflict.kind, conflict.code, conflict.message
-        ),
-        None => format!(
-            "the session '{}' is held by a sync conflict: its {} was refused when this machine applied it again after another machine's work ({}: {}){together}; run `orcnotes sync now`, which gives the conflict its ID, then `orcnotes sync show` for the commands that settle it (reads and the sync commands still work)",
-            session,
-            conflict.kind,
-            conflict.code,
-            conflict.refusal()
-        ),
-    };
-    Error::new(ErrorCode::SyncConflictPending, message).with_details(serde_json::json!({
-        "conflict": conflict.id(),
-        "session": session,
-        "code": conflict.code,
-        "held": held,
-    }))
 }

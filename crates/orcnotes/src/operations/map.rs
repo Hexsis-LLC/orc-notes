@@ -12,7 +12,7 @@ use crate::cli::{
     HumanNoteArgs, HumanNoteCommand, HumanNoteFlags, HumanNotesArgs, InitArgs, InstructionsArgs,
     InstructionsCommand, LinkArgs, LinkTarget, LogArgs, LogCommand, MachineCommand, NextStepFlags,
     PolicyArgs, PolicyCommand, RequiredNextStep, RetroArgs, RetroCommand, SessionCommand,
-    StatusCommand, SyncCommand, TransitionCommand, UnlinkArgs, WorkflowCommand, WorkspaceCommand,
+    StatusCommand, TransitionCommand, UnlinkArgs, WorkflowCommand, WorkspaceCommand,
 };
 use orcnotes_core::adopt::Adopting;
 use orcnotes_core::next_step::NextStep;
@@ -450,27 +450,10 @@ pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Ope
                     harness: harness.clone(),
                 })?)
             }
-            SessionCommand::Resume {
-                name,
-                harness,
-                reason,
-                ..
-            } => {
-                let target = n.session(name)?;
-                // Whether it moves the session, judged as the resume judges
-                // it, before it runs (review round 1 of #234, M2).
-                let runs_on: Option<String> = n.conn.query_row(
-                    "SELECT m.gid FROM sessions s LEFT JOIN machines m ON m.id = s.machine_id
-                      WHERE s.gid = ?1",
-                    [&target.gid],
-                    |row| row.get(0),
-                )?;
-                let moves = !orcnotes_core::session::is_here(n.conn, runs_on.as_deref())?;
+            SessionCommand::Resume { name, harness } => {
                 Operation::SessionResume(n.body(op::SessionResume {
-                    target,
+                    target: n.session(name)?,
                     harness: harness.clone(),
-                    reason: reason.clone(),
-                    moves,
                 })?)
             }
             SessionCommand::Close { name } => Operation::SessionClose(n.body(op::SessionOnly {
@@ -756,17 +739,6 @@ pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Ope
                     .collect(),
             })?,
         ),
-        Command::Sync(SyncCommand::Settle {
-            id, redo, reason, ..
-        }) => {
-            let conflict = orcnotes_core::sync::conflicts::find_by_id(n.conn, id)?;
-            Operation::SyncSettle(n.body(op::SyncSettle {
-                conflict: conflict.op,
-                number: conflict.number,
-                settlement: if *redo { "redo" } else { "drop" }.to_owned(),
-                reason: reason.clone(),
-            })?)
-        }
         _ => return Ok(None),
     };
     let mut operation = operation;
@@ -1561,7 +1533,6 @@ pub fn command_of(
         Operation::WorkspaceSnapshot(_)
         | Operation::MachineSnapshot(_)
         | Operation::WorkspaceLocate(_)
-        | Operation::WorkspaceLink(_)
         | Operation::WorkspaceGroup(_)
         | Operation::OperationPart(_)
         // An erased operation applies as nothing; a delete is applied by
@@ -1618,8 +1589,6 @@ pub fn command_of(
         Operation::SessionResume(b) => Command::Session(SessionCommand::Resume {
             name: n.session(&b.args.target)?,
             harness: b.args.harness.clone(),
-            reason: b.args.reason.clone(),
-            moves: b.args.moves,
         }),
         Operation::SessionClose(b) => Command::Session(SessionCommand::Close {
             name: n.session(&b.args.target)?,
@@ -2085,12 +2054,6 @@ pub fn command_of(
                     Vec::new()
                 },
             }),
-        }),
-        Operation::SyncSettle(b) => Command::Sync(SyncCommand::Settle {
-            id: format!("sc{}", b.args.number),
-            redo: b.args.settlement == "redo",
-            drop: b.args.settlement == "drop",
-            reason: b.args.reason.clone(),
         }),
     };
     // A scrubbed operation's session no longer exists anywhere, so it

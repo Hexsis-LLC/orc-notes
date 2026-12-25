@@ -63,9 +63,6 @@ pub struct Store {
     /// Whether a catch-up's transaction is open ([`Store::begin_catch_up`]),
     /// so each write runs in a savepoint of it.
     catching_up: bool,
-    /// The changesets of the writes made since [`Store::capture_undo`], when
-    /// they're kept for an undo log.
-    captured: Option<Vec<Vec<String>>>,
 }
 
 impl Store {
@@ -115,7 +112,6 @@ impl Store {
             path,
             writer: None,
             catching_up: false,
-            captured: None,
         })
     }
 
@@ -184,18 +180,10 @@ impl Store {
     /// write takes one time, this machine's clock when it begins, which
     /// every row it writes carries ([`crate::sync::scope`]). During a
     /// catch-up it runs in a savepoint of the catch-up's transaction
-    /// instead. With workspaces shared ([`crate::sync::SHARING`]), a
-    /// connected machine's own write to one held here keeps an undo log of
-    /// what it changed (sync-service FR-019).
+    /// instead.
     pub fn write<T>(&mut self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
         let writer = self.writer.clone();
         let replaying = crate::sync::scope::time().is_some();
-        let own = crate::sync::SHARING && writer.is_some() && !replaying;
-        let mut session = if own || self.captured.is_some() {
-            Some(crate::sync::undo::record(&self.conn)?)
-        } else {
-            None
-        };
         let value = self.in_transaction(|tx| {
             // A replay sets its own scope, the operation's, around its writes.
             if replaying {
@@ -203,21 +191,11 @@ impl Store {
                 crate::sync::scope::store_cursor(tx)?;
                 return Ok(value);
             }
-            let (value, _) = crate::sync::scope::record(clock::system_now(), writer, || {
-                let value = f(tx)?;
-                if let Some(session) = session.as_mut() {
-                    crate::sync::undo::keep_own(tx, session)?;
-                }
-                Ok(value)
-            });
+            let (value, _) = crate::sync::scope::record(clock::system_now(), writer, || f(tx));
             let value = value?;
             crate::sync::scope::store_cursor(tx)?;
             Ok(value)
         })?;
-        let changes = captured_changes(session, self.captured.is_some())?;
-        if let (Some(changes), Some(captured)) = (changes, self.captured.as_mut()) {
-            captured.push(changes);
-        }
         Ok(value)
     }
 
@@ -258,20 +236,11 @@ impl Store {
     /// its own, for a replay that sets its own ([`crate::sync::replay`]),
     /// or in a savepoint during a catch-up.
     pub fn write_unscoped<T>(&mut self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
-        let session = if self.captured.is_some() {
-            Some(crate::sync::undo::record(&self.conn)?)
-        } else {
-            None
-        };
         let value = self.in_transaction(|tx| {
             let value = f(tx)?;
             crate::sync::scope::store_cursor(tx)?;
             Ok(value)
         })?;
-        let changes = captured_changes(session, self.captured.is_some())?;
-        if let (Some(changes), Some(captured)) = (changes, self.captured.as_mut()) {
-            captured.push(changes);
-        }
         Ok(value)
     }
 
@@ -308,9 +277,8 @@ impl Store {
     }
 
     /// Opens a catch-up's transaction: until [`Store::end_catch_up`], every
-    /// write runs in a savepoint of it, so the whole catch-up, the rewinding,
-    /// the arrivals, the own operations applied again, and the cursor,
-    /// commits as one, or not at all (sync-service FR-019).
+    /// write runs in a savepoint of it, so the whole catch-up, the arrivals and the
+    /// cursor, commits as one, or not at all.
     pub fn begin_catch_up(&mut self) -> Result<()> {
         self.conn.execute_batch("BEGIN IMMEDIATE")?;
         self.catching_up = true;
@@ -335,28 +303,20 @@ impl Store {
     /// replay runs its command's writes in one, since it knows whether they
     /// did what the operation recorded only once they're done (#227).
     pub fn begin_atomic(&mut self) -> Result<Atomic> {
-        let captured = self.captured.as_ref().map(Vec::len);
         if self.catching_up {
             self.conn.execute_batch("SAVEPOINT orcnotes_atomic")?;
             return Ok(Atomic {
                 own_transaction: false,
-                captured,
             });
         }
         self.begin_catch_up()?;
         Ok(Atomic {
             own_transaction: true,
-            captured,
         })
     }
 
-    /// Commits `atomic` when `commit`, and otherwise rolls it back, with
-    /// what [`Store::capture_undo`] kept of its writes, so an undo log
-    /// holds nothing they changed.
+    /// Commits `atomic` when `commit`, and otherwise rolls it back.
     pub fn end_atomic(&mut self, atomic: Atomic, commit: bool) -> Result<()> {
-        if !commit && let (Some(kept), Some(captured)) = (atomic.captured, self.captured.as_mut()) {
-            captured.truncate(kept);
-        }
         if atomic.own_transaction {
             return self.end_catch_up(commit);
         }
@@ -388,18 +348,6 @@ impl Store {
     pub fn catching_up(&self) -> bool {
         self.catching_up
     }
-
-    /// Keeps what every later write changes, until [`Store::take_undo`].
-    pub fn capture_undo(&mut self) {
-        self.captured = Some(Vec::new());
-    }
-
-    /// The undo log of the writes made since [`Store::capture_undo`]: the
-    /// changeset that takes them all back.
-    pub fn take_undo(&mut self) -> Result<String> {
-        let captured = self.captured.take().unwrap_or_default();
-        crate::sync::undo::undo_of(&captured)
-    }
 }
 
 /// A unit of writes [`Store::begin_atomic`] opened, which
@@ -410,20 +358,6 @@ pub struct Atomic {
     /// Whether it's a transaction of its own, rather than a savepoint of a
     /// catch-up's.
     own_transaction: bool,
-    /// How many writes' changes were captured for an undo log when it
-    /// began, if any were being.
-    captured: Option<usize>,
-}
-
-/// What `session` recorded of a write that succeeded, when `capturing`.
-fn captured_changes(
-    recording: Option<crate::sync::undo::Recording<'_>>,
-    capturing: bool,
-) -> Result<Option<Vec<String>>> {
-    match (recording, capturing) {
-        (Some(mut recording), true) => Ok(Some(recording.changes()?)),
-        _ => Ok(None),
-    }
 }
 
 fn create_private_dir(dir: &Path) -> Result<()> {

@@ -268,17 +268,6 @@ pub fn stale_sessions(
     workspace: &Workspace,
     except: Option<i64>,
 ) -> Result<Vec<StaleSession>> {
-    stale(conn, workspace, except, false)
-}
-
-/// The workspace's stale sessions as [`stale_sessions`] finds them; with
-/// `here_only`, only those that run on this machine.
-fn stale(
-    conn: &Connection,
-    workspace: &Workspace,
-    except: Option<i64>,
-    here_only: bool,
-) -> Result<Vec<StaleSession>> {
     let Some(rule) = idle_after(conn, workspace)? else {
         return Ok(Vec::new());
     };
@@ -286,25 +275,17 @@ fn stale(
         "SELECT s.name, MAX(s.last_activity_at, COALESCE(
                 (SELECT MAX(ev.at) FROM session_events ev
                   WHERE ev.session_id = s.id AND ev.kind = 'kept'),
-                s.last_activity_at)),
-                (SELECT m.gid FROM machines m WHERE m.id = s.machine_id)
+                s.last_activity_at))
            FROM sessions s
           WHERE s.workspace_id = ?1 AND s.closed_at IS NULL AND s.deleted_at IS NULL
             AND (?2 IS NULL OR s.id != ?2)",
     )?;
     let rows = stmt.query_map(params![workspace.id, except], |row| {
-        Ok((
-            row.get::<_, String>(0)?,
-            row.get::<_, String>(1)?,
-            row.get::<_, Option<String>>(2)?,
-        ))
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
     })?;
     let mut stale = Vec::new();
     for row in rows {
-        let (name, latest, machine) = row?;
-        if here_only && !session::is_here(conn, machine.as_deref())? {
-            continue;
-        }
+        let (name, latest) = row?;
         if let Some(idle_for) = clock::seconds_since(&latest)
             && idle_for > rule.secs()
         {
@@ -316,10 +297,8 @@ fn stale(
 }
 
 /// Refuses starting or resuming a session with `STALE_SESSIONS` while
-/// another session of the workspace that runs on this machine is stale,
-/// listing each (spec FR-041): another machine's stale sessions are its own
-/// to settle (sync-service FR-021). `except` is the session being resumed,
-/// which doesn't count. Called before the start or resume writes anything.
+/// another session of the workspace is stale, listing each (spec FR-041).
+/// `except` is the session being resumed, which doesn't count. Called before the start or resume writes anything.
 pub fn ensure_no_stale_sessions(
     conn: &Connection,
     workspace: &Workspace,
@@ -330,7 +309,7 @@ pub fn ensure_no_stale_sessions(
     if crate::sync::scope::replaying() {
         return Ok(());
     }
-    let stale = stale(conn, workspace, except, true)?;
+    let stale = stale_sessions(conn, workspace, except)?;
     let Some(rule) = idle_after(conn, workspace)?.filter(|_| !stale.is_empty()) else {
         return Ok(());
     };

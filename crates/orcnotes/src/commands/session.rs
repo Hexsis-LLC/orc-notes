@@ -25,14 +25,7 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
     match command {
         SessionCommand::Start { name, harness } => {
             let folder = ctx.named_folder()?;
-            let replaying = ctx.is_replaying();
             let (started, due) = ctx.write(|tx, workspace| {
-                // While this machine's start of a session by that name is
-                // held, its next step is to drop it, not to start it again
-                // (review round 3 of PR #212, L).
-                if !replaying {
-                    crate::context::ensure_no_conflicting_start(tx, workspace, name)?;
-                }
                 let started = session::start(tx, workspace, name, harness)?;
                 if let Some(folder) = &folder {
                     orcnotes_core::workspace::record_folder(tx, workspace, folder)?;
@@ -47,26 +40,10 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
             );
             Ok(Output::new(json!({"session": to_value(&started)}), text).with_instructions(due))
         }
-        SessionCommand::Resume {
-            name,
-            harness,
-            reason,
-            moves,
-        } => {
-            let reason = reason
-                .as_deref()
-                .map(|reason| Reason::new(reason, "reason"))
-                .transpose()?;
+        SessionCommand::Resume { name, harness } => {
             let folder = ctx.named_folder()?;
-            let (resumption, due) = ctx.resume_command(name, |tx, workspace| {
-                let resumption = session_work::resume_with(
-                    tx,
-                    workspace,
-                    name,
-                    harness.as_deref(),
-                    reason.as_ref(),
-                    *moves,
-                )?;
+            let (resumption, due) = ctx.session_command(name, |tx, workspace| {
+                let resumption = session_work::resume(tx, workspace, name, harness.as_deref())?;
                 if let Some(folder) = &folder {
                     orcnotes_core::workspace::record_folder(tx, workspace, folder)?;
                 }

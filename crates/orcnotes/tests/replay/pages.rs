@@ -417,7 +417,6 @@ fn apply_in_pages(env: &Env, size: usize) -> Page {
         let page = copies::apply_relayed(&env.data, &history.receiver_id, page, 0).unwrap();
         said.received += page.received;
         said.applied += page.applied;
-        said.replays += page.replays;
         said.stopped.extend(page.stopped);
         said.ignored.extend(page.ignored);
         said.retrying.extend(page.retrying);
@@ -448,8 +447,6 @@ fn finished(env: &Env) -> (Held, Value) {
 mod given_a_history_of_every_kind_of_operation {
     use super::*;
 
-    /// The kinds left out are recorded only where workspaces are shared,
-    /// which no release does.
     #[test]
     fn then_it_holds_every_kind_a_release_records() {
         let held: std::collections::BTreeSet<&str> = history()
@@ -461,7 +458,7 @@ mod given_a_history_of_every_kind_of_operation {
             .into_iter()
             .filter(|kind| !held.contains(kind.as_str()))
             .collect();
-        assert_eq!(missing, ["workspace.link", "sync.settle"]);
+        assert_eq!(missing, Vec::<String>::new());
     }
 
     fn act(size: usize) -> (Env, Page) {

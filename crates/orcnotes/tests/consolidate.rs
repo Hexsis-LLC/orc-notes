@@ -1,7 +1,5 @@
 //! An agent consolidating two linked projects: merging duplicates, and
 //! adopting another machine's entries (sync-service FR-065, AC-059).
-#![cfg(not(feature = "sharing"))]
-
 mod support;
 
 use serde_json::Value;

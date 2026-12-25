@@ -372,14 +372,6 @@ pub fn record(tx: &Connection, draft: Draft) -> Result<()> {
     let Some(writer) = scope::writer() else {
         return Ok(());
     };
-    // A paused machine writes while its share of the workspace is due: the
-    // share carries the write, as it carries every write made away, so
-    // sending the write too would make it twice (issue #279).
-    if let Some(gid) = &draft.workspace
-        && orcnotes_core::sync::switch::due(tx, gid)?.is_some()
-    {
-        return Ok(());
-    }
     let Recorded { gids, numbers } = scope::recorded_so_far().unwrap_or_default();
     let effects = draft.before.effects(tx)?;
     operation.fill(
@@ -431,18 +423,6 @@ pub enum Verdict {
     Moot,
     /// It no longer fits, for the reason the error gives.
     Conflict(Error),
-}
-
-impl Verdict {
-    /// The state `sync_applied` logs it in.
-    pub fn state(&self) -> &'static str {
-        match self {
-            Verdict::Applied => "applied",
-            Verdict::AlreadySo => "noop",
-            Verdict::Moot => "moot",
-            Verdict::Conflict(_) => "conflict",
-        }
-    }
 }
 
 /// The kinds of operation that clear a hold, each with the refusal a
@@ -743,146 +723,6 @@ pub fn replay_into_copy(
     replay_with(store, envelope, applied_at, Holds::Recorded)
 }
 
-/// Replaces the workspace a snapshot, `envelope`, is of, linked here, with
-/// it, keeping its checkout, as the first snapshot of it another service
-/// numbered (sync-service FR-041, AC-036): what this machine held that the
-/// snapshot lacks, counted first. A snapshot from an older schema is brought
-/// to this one first; one that can't apply leaves the workspace as it was.
-pub fn replace_linked(
-    mut store: orcnotes_core::Store,
-    envelope: &Envelope,
-    applied_at: &str,
-) -> (
-    orcnotes_core::Store,
-    Result<orcnotes_core::sync::snapshot::Lacked>,
-) {
-    let Operation::WorkspaceSnapshot(body) = &envelope.operation else {
-        return (
-            store,
-            Err(Error::new(
-                ErrorCode::Storage,
-                "the operation isn't a snapshot",
-            )),
-        );
-    };
-    let mut snapshot = body.args.clone();
-    if let Err(error) = orcnotes_core::sync::snapshot::migrate(&mut snapshot, envelope.schema) {
-        return (store, Err(error));
-    }
-    if body.args.workspace_gid() != envelope.workspace.as_deref() {
-        return (
-            store,
-            Err(Error::new(
-                ErrorCode::Storage,
-                "a snapshot's workspace isn't the one its operation names",
-            )),
-        );
-    }
-    let writer = scope::Writer {
-        this: scope::Machine {
-            gid: envelope.machine.clone(),
-            name: body.writer.name.clone(),
-            slot: body.writer.slot,
-        },
-        known: body
-            .writer
-            .known
-            .iter()
-            .map(|machine| scope::Machine {
-                gid: machine.id.clone(),
-                name: machine.name.clone(),
-                slot: machine.slot,
-            })
-            .collect(),
-        service: None,
-    };
-    let result = store.write_unscoped(|tx| {
-        let lacked = scope::replay(
-            envelope.op.clone(),
-            envelope.written_at.clone(),
-            applied_at.to_owned(),
-            Some(writer),
-            Recorded::default(),
-            || orcnotes_core::sync::snapshot::replace(tx, &snapshot),
-        )?;
-        // The switches the workspace is held by from now on, in the
-        // transaction that replaces it (the extra round of #268's review,
-        // F5).
-        if let Some(gid) = &envelope.workspace {
-            orcnotes_core::sync::switch::took(tx, gid, &snapshot.prior, &envelope.op)?;
-        }
-        Ok(lacked)
-    });
-    (store, result)
-}
-
-/// Merges into the workspace here what a later share of a switch,
-/// `envelope`, holds beyond it, as the `redo` of its sync conflict does
-/// ([`orcnotes_core::sync::later::merge`]; the owner's decision of
-/// 2026-12-17), `number` the number of that conflict, at `settled_at`, the
-/// time of the settle that redoes it, so what it writes never goes back to
-/// the share's time (round 6 of #268's review, L-2). A share from an older
-/// schema is brought to this one first. What it left, in words.
-pub fn merge_later_share(
-    mut store: orcnotes_core::Store,
-    envelope: &Envelope,
-    applied_at: &str,
-    settled_at: &str,
-    number: i64,
-) -> (orcnotes_core::Store, Result<Vec<String>>) {
-    let Operation::WorkspaceSnapshot(body) = &envelope.operation else {
-        return (
-            store,
-            Err(Error::new(
-                ErrorCode::Storage,
-                "the operation isn't a snapshot",
-            )),
-        );
-    };
-    let mut snapshot = body.args.clone();
-    if let Err(error) = orcnotes_core::sync::snapshot::migrate(&mut snapshot, envelope.schema) {
-        return (store, Err(error));
-    }
-    if body.args.workspace_gid() != envelope.workspace.as_deref() {
-        return (
-            store,
-            Err(Error::new(
-                ErrorCode::Storage,
-                "a snapshot's workspace isn't the one its operation names",
-            )),
-        );
-    }
-    let machine = scope::Machine {
-        gid: envelope.machine.clone(),
-        name: body.writer.name.clone(),
-        slot: body.writer.slot,
-    };
-    let writer = scope::Writer {
-        this: machine.clone(),
-        known: Vec::new(),
-        service: None,
-    };
-    let result = store.write_unscoped(|tx| {
-        scope::replay(
-            envelope.op.clone(),
-            settled_at.to_owned(),
-            applied_at.to_owned(),
-            Some(writer),
-            Recorded::default(),
-            || {
-                let left = orcnotes_core::sync::later::merge(tx, &snapshot, &machine, number)?;
-                // What an earlier replacement here logged as lacked may be
-                // back now (round 4 of #268's review, N3).
-                if let Some(gid) = &envelope.workspace {
-                    orcnotes_core::sync::awaiting::recount_replaced(tx, gid)?;
-                }
-                Ok(left)
-            },
-        )
-    });
-    (store, result)
-}
-
 fn replay_with(
     mut store: orcnotes_core::Store,
     envelope: &Envelope,
@@ -970,17 +810,8 @@ fn replay_with(
                     // A newer snapshot of a workspace received from another
                     // machine replaces it, in this one transaction, so a
                     // snapshot that can't apply leaves the old one (issue
-                    // #84, review B M1 of PR #101). The sync conflicts a
-                    // linked workspace's replacement keeps stay (round 14
-                    // of #268's review, M-A).
-                    orcnotes_core::sync::snapshot::replace_received(tx, &snapshot)?;
-                    // The switches the copy holds the workspace by, in the
-                    // transaction that makes it there, with the copy's
-                    // cursor (the extra round of #268's review, F5).
-                    if let Some(gid) = &envelope.workspace {
-                        orcnotes_core::sync::switch::took(tx, gid, &snapshot.prior, &envelope.op)?;
-                    }
-                    Ok(())
+                    // #84, review B M1 of PR #101).
+                    orcnotes_core::sync::snapshot::replace_received(tx, &snapshot)
                 },
             )
         });
@@ -1005,44 +836,6 @@ fn replay_with(
                             kind: body.args.kind,
                         },
                     )
-                },
-            )
-        });
-        return (store, result);
-    }
-    if let Operation::WorkspaceLink(body) = operation {
-        // Another machine links the workspace from now on (sync-service
-        // FR-040), applied through no command: a database that doesn't hold
-        // the workspace applies it as nothing. Its `former` identities are
-        // that machine from now on, here as on every machine (FR-041, issue
-        // #235).
-        let result = store.write_unscoped(|tx| {
-            orcnotes_core::sync::links::apply_former(
-                tx,
-                &envelope.machine,
-                &body.args.former,
-                &body.writer.known,
-            )?;
-            scope::replay(
-                envelope.op.clone(),
-                envelope.written_at.clone(),
-                applied_at.to_owned(),
-                Some(writer),
-                Recorded::default(),
-                || {
-                    let gid = envelope
-                        .workspace
-                        .as_deref()
-                        .unwrap_or(&body.args.workspace.gid);
-                    orcnotes_core::sync::links::apply(
-                        tx,
-                        gid,
-                        &envelope.machine,
-                        &body.args.reason,
-                        &envelope.written_at,
-                        &envelope.op,
-                    )
-                    .map(|_| ())
                 },
             )
         });
@@ -1118,8 +911,7 @@ fn replay_with(
     };
     // The command's writes commit as one with the check that they did what
     // the operation recorded, which runs once they're done: a replay that
-    // made more rows or fewer leaves nothing it wrote, in the database or
-    // in an undo log being kept (#227).
+    // made more rows or fewer leaves nothing it wrote (#227).
     let atomic = match store.begin_atomic() {
         Ok(atomic) => atomic,
         Err(error) => return (store, Err(error)),
@@ -1189,8 +981,8 @@ mod tests {
     }
 
     #[test]
-    // A link records its own `workspace.link` in its write, not one mapped
-    // from the command (sync-service FR-039).
+    // A link records what this machine's part is linked to in its own
+    // write, not an operation mapped from the command (sync-service FR-054).
     fn given_a_link_of_this_checkout_then_no_operation_is_mapped_from_it() {
         assert!(!map::records(&command(&[
             "workspace",

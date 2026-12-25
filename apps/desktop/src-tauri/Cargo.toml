@@ -15,9 +15,6 @@ path = "src/lib.rs"
 name = "orcnotes-desktop"
 path = "src/main.rs"
 
-[features]
-sharing = ["orcnotes/sharing", "orcnotes-core/sharing", "orcnotes-sync-client/sharing"]
-
 [build-dependencies]
 tauri-build = { version = "~2.8.0", features = [] }
 
