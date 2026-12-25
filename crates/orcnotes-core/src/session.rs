@@ -1002,11 +1002,11 @@ fn deleted_not_found(conn: &Connection, workspace: &Workspace, name: &str) -> Er
 }
 
 /// Keeps a stale session on purpose, with why, without counting a write. An
-/// open one records a `kept` event, which restarts its idle clock (spec
-/// FR-041). A closed one is marked kept on this machine alone, so it isn't
-/// stale again unless it's reopened: an older machine would refuse the event
-/// (prune-old-work FR-011). A session that isn't stale is refused with
-/// `NO_CHANGE`.
+/// open one's idle time restarts (spec FR-041); a closed one isn't stale
+/// again unless it's reopened (prune-old-work FR-011). It records a `kept`
+/// event, unless the keep stays on this machine
+/// ([`crate::staleness::keep_stays_here`]). A session that isn't stale is
+/// refused with `NO_CHANGE`.
 pub fn keep(
     conn: &Connection,
     workspace: &Workspace,
@@ -1014,8 +1014,8 @@ pub fn keep(
     reason: &Reason,
 ) -> Result<Session> {
     let session = find(conn, workspace, name)?;
-    let closed = session.state == SessionState::Closed;
-    if closed && crate::sync::scope::replaying() {
+    let replaying = crate::sync::scope::replaying();
+    if session.state == SessionState::Closed && replaying {
         return Err(Error::new(
             ErrorCode::SessionClosed,
             format!("the session '{}' is closed", session.name),
@@ -1032,9 +1032,12 @@ pub fn keep(
         )
         .with_details(json!({"session": session.name})));
     }
-    if closed {
-        crate::staleness::keep_closed(conn, &session, reason)?;
+    if !replaying && crate::staleness::keep_stays_here(conn, workspace.id, &session.name)? {
+        crate::staleness::keep_here(conn, &session, reason)?;
     } else {
+        if !replaying {
+            crate::staleness::forget_keep_here(conn, &session)?;
+        }
         record_event(
             conn,
             session.id,

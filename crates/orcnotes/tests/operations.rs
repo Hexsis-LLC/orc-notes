@@ -285,7 +285,7 @@ mod given_a_connected_machine {
     }
 
     #[test]
-    fn when_a_session_is_kept_then_it_records_it() {
+    fn when_a_session_is_kept_under_a_rule_then_it_records_it() {
         let connected = connected();
         connected.run(&[S1, "s1", "workspace", "set", "--idle-after", "3d"]);
         connected.start_s2();
@@ -297,6 +297,35 @@ mod given_a_connected_machine {
         connected.run(&["session", "keep", "s2", "--reason", "In use."]);
 
         assert_eq!(last(&connected.env)["kind"], "session.keep");
+    }
+
+    /// Older machines have no default, so they would find it isn't stale and
+    /// stop their copies (review round 1 of #373, H1).
+    #[test]
+    fn when_a_session_is_kept_without_a_rule_then_it_records_nothing() {
+        let connected = connected();
+        connected.start_s2();
+        age(&connected.env, "s2");
+        let before = outbox(&connected.env).len();
+
+        connected.run(&["session", "keep", "s2", "--reason", "In use."]);
+
+        assert_eq!(outbox(&connected.env).len(), before);
+    }
+
+    #[test]
+    fn when_several_are_kept_without_a_rule_then_it_records_nothing() {
+        let connected = connected();
+        connected.start_s2();
+        connected.run(&["session", "start", "s3", "--harness", "claude-code"]);
+        for name in ["s2", "s3"] {
+            age(&connected.env, name);
+        }
+        let before = outbox(&connected.env).len();
+
+        connected.run(&["session", "keep", "s2", "s3", "--reason", "In use."]);
+
+        assert_eq!(outbox(&connected.env).len(), before);
     }
 
     /// Older machines refuse to keep a closed session, so none is asked to.
@@ -314,8 +343,10 @@ mod given_a_connected_machine {
     }
 
     #[test]
-    fn when_open_and_closed_sessions_are_kept_together_then_it_records_the_open_ones_alone() {
+    fn when_open_and_closed_sessions_are_kept_together_under_a_rule_then_it_records_the_open_ones_alone()
+     {
         let connected = connected();
+        connected.run(&[S1, "s1", "workspace", "set", "--idle-after", "3d"]);
         connected.start_s2();
         for name in ["s3", "s4"] {
             connected.run(&["session", "start", name, "--harness", "claude-code"]);

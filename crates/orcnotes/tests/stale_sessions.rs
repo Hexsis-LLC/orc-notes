@@ -8,6 +8,7 @@ mod support;
 
 use orcnotes_core::clock;
 use serde_json::{Value, json};
+use support::sync_service::SyncService;
 use support::{Env, Run};
 
 const FOUR_DAYS: i64 = 4 * 86_400;
@@ -491,6 +492,21 @@ Kept the closed session api: it isn't stale again unless it's reopened.
     }
 
     #[test]
+    fn when_the_open_one_is_kept_then_the_session_list_says_why() {
+        let env = setup();
+        env.ok(&["session", "keep", "lead", "--reason", "Still used."]);
+
+        let run = env.ok(&["session", "list"]);
+
+        let lead = run.stdout.lines().find(|line| line.starts_with("lead "));
+        assert!(
+            lead.unwrap().ends_with("  kept: Still used."),
+            "{}",
+            run.stdout
+        );
+    }
+
+    #[test]
     fn when_a_closed_one_is_kept_then_the_session_list_says_why() {
         let env = setup();
         env.ok(&["session", "keep", "api", "--reason", "For the audit."]);
@@ -552,6 +568,85 @@ Kept the closed session api: it isn't stale again unless it's reopened.
     }
 }
 
+/// The box reads the mac's sessions from its copy. Only the mac knows which
+/// of them it kept without recording it, so the box marks none of those that
+/// it could have.
+mod given_a_copy_of_a_machine_whose_session_is_idle_for_15_days {
+    use super::*;
+
+    /// Whether the box marks the mac's session `old` stale, once `prepare`
+    /// ran on the mac.
+    fn marked_stale(prepare: impl FnOnce(&Env)) -> Value {
+        let service = SyncService::start();
+        let mac = Env::with_session();
+        mac.ok(&["session", "start", "old", "--harness", "claude-code"]);
+        mac.ack_pending("old");
+        prepare(&mac);
+        age_session(&mac, "old", 15 * 86_400);
+        connect(&mac, &service, "mac");
+        let bx = Env::new();
+        connect(&bx, &service, "box");
+        mac.ok(&["sync", "now"]);
+        bx.ok(&["sync", "now"]);
+
+        let envelope = bx.json(&[
+            "session",
+            "list",
+            "--all",
+            "--machine",
+            "mac",
+            "--workspace",
+            "repo",
+        ]);
+        session(&envelope, "old")["stale"].clone()
+    }
+
+    fn connect(env: &Env, service: &SyncService, name: &str) {
+        let (_, token) = service.add_machine(name);
+        env.ok(&[
+            "sync",
+            "connect",
+            &service.url(),
+            "--token",
+            &token,
+            "--share-workspaces",
+        ]);
+    }
+
+    fn close(mac: &Env) {
+        mac.ack_close("old");
+        mac.ok(&["session", "close", "old"]);
+    }
+
+    fn set_rule(mac: &Env) {
+        mac.ok(&["--session", "s1", "workspace", "set", "--idle-after", "3d"]);
+    }
+
+    #[test]
+    fn when_it_is_closed_then_it_isnt_marked_stale() {
+        assert_eq!(marked_stale(close), false);
+    }
+
+    #[test]
+    fn when_it_is_closed_under_a_rule_then_it_isnt_marked_stale() {
+        let stale = marked_stale(|mac| {
+            close(mac);
+            set_rule(mac);
+        });
+        assert_eq!(stale, false);
+    }
+
+    #[test]
+    fn when_it_is_open_without_a_rule_then_it_isnt_marked_stale() {
+        assert_eq!(marked_stale(|_| ()), false);
+    }
+
+    #[test]
+    fn when_it_is_open_under_a_rule_then_it_is_marked_stale() {
+        assert_eq!(marked_stale(set_rule), true);
+    }
+}
+
 /// Sets the session `name`'s last activity to `seconds` ago.
 fn age_session(env: &Env, name: &str, seconds: i64) {
     env.sql(&format!(
@@ -595,6 +690,6 @@ fn session(envelope: &Value, name: &str) -> Value {
         .unwrap()
         .iter()
         .find(|found| found["name"] == name)
-        .unwrap()
+        .unwrap_or_else(|| panic!("no session {name} in {envelope}"))
         .clone()
 }

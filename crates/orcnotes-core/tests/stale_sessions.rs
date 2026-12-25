@@ -8,6 +8,7 @@ mod support;
 
 use orcnotes_core::session;
 use orcnotes_core::staleness::{self, StaleSession};
+use orcnotes_core::sync::scope;
 use orcnotes_core::types::StalenessRule;
 use orcnotes_core::workspace::{self, Workspace};
 use orcnotes_core::{ErrorCode, clock};
@@ -301,6 +302,18 @@ mod given_old_idle_past_a_three_day_rule {
     }
 
     #[test]
+    fn when_the_rule_is_cleared_after_a_keep_then_the_keep_still_counts() {
+        let (mut test, workspace) = setup();
+        age_session(&mut test, "old", 20 * DAY);
+        test.write(|tx| session::keep(tx, &workspace, "old", &reason("parked")));
+        test.write(|tx| workspace::set_idle_after(tx, &workspace, None));
+
+        let stale = test.read(|tx| staleness::stale_sessions(tx, &workspace, None));
+
+        assert!(stale.is_empty());
+    }
+
+    #[test]
     fn when_fresh_is_kept_then_it_is_refused_as_no_change() {
         let (mut test, workspace) = setup();
 
@@ -432,6 +445,21 @@ mod given_a_closed_session_idle_past_the_rule {
         }
 
         #[test]
+        fn then_deleted_and_restored_it_isnt_stale_past_the_rule() {
+            let (mut test, workspace) = act();
+            days_ago(5, || {
+                test.write(|tx| {
+                    let words = support::words("Yes, delete it.");
+                    session::delete(tx, &workspace, "finished", &reason("old"), Some(&words))
+                });
+                test.write(|tx| {
+                    session::restore(tx, &workspace, "finished", None, &reason("needed"))
+                });
+            });
+            assert!(stale(&mut test, &workspace).is_empty());
+        }
+
+        #[test]
         fn then_reopened_and_closed_it_is_stale_past_the_rule_again() {
             let (mut test, workspace) = act();
             test.write(|tx| session::reopen(tx, &workspace, "finished", &reason("more to do")));
@@ -439,6 +467,157 @@ mod given_a_closed_session_idle_past_the_rule {
             support::close_session(&mut test, "finished").unwrap();
             age_session(&mut test, "finished", 4 * DAY);
             assert_eq!(stale(&mut test, &workspace), ["finished"]);
+        }
+    }
+}
+
+/// Without a rule, a keep is recorded nowhere but on this machine: an older
+/// machine has no default, so it would find nothing to keep and stop its
+/// copy (review round 1 of #373, H1).
+mod given_an_open_session_idle_past_the_default {
+    use super::*;
+
+    /// `old`, last active 60 days ago, with no rule.
+    fn setup() -> (TestWorkspace, Workspace) {
+        let mut test = TestWorkspace::new();
+        start_session(&mut test, "old");
+        ack_all(&mut test, "old");
+        age_session(&mut test, "old", 60 * DAY);
+        let workspace = test.workspace.clone();
+        (test, workspace)
+    }
+
+    /// Keeps `old` as someone did `days` ago.
+    fn keep(test: &mut TestWorkspace, workspace: &Workspace, days: i64) {
+        days_ago(days, || {
+            test.write(|tx| session::keep(tx, workspace, "old", &reason("in use")));
+        });
+    }
+
+    fn set_rule(test: &mut TestWorkspace, workspace: &Workspace) {
+        test.write(|tx| workspace::set_idle_after(tx, workspace, Some(three_days())));
+    }
+
+    fn stale(test: &mut TestWorkspace, workspace: &Workspace) -> Vec<String> {
+        names(&test.read(|tx| staleness::stale_sessions(tx, workspace, None)))
+    }
+
+    fn listed_reason(test: &mut TestWorkspace, workspace: &Workspace) -> Option<String> {
+        let mut listed = test.read(|tx| staleness::list_sessions(tx, workspace, true));
+        listed.remove(0).kept
+    }
+
+    fn last_event(test: &mut TestWorkspace, workspace: &Workspace) -> session::EventKind {
+        let events = test.read(|tx| {
+            let old = session::find(tx, workspace, "old")?;
+            session::recent_events(tx, &old, 1)
+        });
+        events[0].kind
+    }
+
+    mod when_it_is_kept {
+        use super::*;
+
+        fn act() -> (TestWorkspace, Workspace) {
+            let (mut test, workspace) = setup();
+            keep(&mut test, &workspace, 0);
+            (test, workspace)
+        }
+
+        #[test]
+        fn then_a_new_session_starts() {
+            let (mut test, workspace) = act();
+            let started = test.write(|tx| session::start(tx, &workspace, "new", "claude-code"));
+            assert_eq!(started.name, "new");
+        }
+
+        #[test]
+        fn then_no_event_is_recorded() {
+            let (mut test, workspace) = act();
+            assert_eq!(
+                last_event(&mut test, &workspace),
+                session::EventKind::Started
+            );
+        }
+
+        #[test]
+        fn then_the_session_list_gives_the_reason() {
+            let (mut test, workspace) = act();
+            assert_eq!(
+                listed_reason(&mut test, &workspace).as_deref(),
+                Some("in use")
+            );
+        }
+    }
+
+    #[test]
+    fn when_it_is_written_to_after_a_keep_then_the_session_list_gives_no_reason() {
+        let (mut test, workspace) = setup();
+        keep(&mut test, &workspace, 1);
+        test.write(|tx| {
+            let old = session::find(tx, &workspace, "old")?;
+            session::record_write(tx, old.id)
+        });
+        assert_eq!(listed_reason(&mut test, &workspace), None);
+    }
+
+    #[test]
+    fn when_it_was_kept_13_days_ago_then_it_isnt_stale() {
+        let (mut test, workspace) = setup();
+        keep(&mut test, &workspace, 13);
+        assert!(stale(&mut test, &workspace).is_empty());
+    }
+
+    #[test]
+    fn when_it_was_kept_15_days_ago_then_it_is_stale_again() {
+        let (mut test, workspace) = setup();
+        keep(&mut test, &workspace, 15);
+        assert_eq!(stale(&mut test, &workspace), ["old"]);
+    }
+
+    /// The keep was of the open session, so it doesn't keep the closed one
+    /// for good.
+    #[test]
+    fn when_it_was_kept_and_then_closed_15_days_ago_then_it_is_stale_again() {
+        let (mut test, workspace) = setup();
+        keep(&mut test, &workspace, 30);
+        days_ago(15, || support::close_session(&mut test, "old").unwrap());
+        assert_eq!(stale(&mut test, &workspace), ["old"]);
+    }
+
+    /// Release 0.6.0 judges a session's start again as it replays it. It
+    /// doesn't know of the keep, so it would refuse the start and stop its
+    /// copy, unless the start waits here for a keep that is recorded.
+    #[test]
+    fn when_a_3d_rule_is_set_after_the_keep_then_it_is_stale_under_the_rule() {
+        let (mut test, workspace) = setup();
+        keep(&mut test, &workspace, 0);
+        set_rule(&mut test, &workspace);
+        assert_eq!(stale(&mut test, &workspace), ["old"]);
+    }
+
+    mod when_it_is_kept_again_under_a_rule_set_since {
+        use super::*;
+
+        fn act() -> (TestWorkspace, Workspace) {
+            let (mut test, workspace) = setup();
+            keep(&mut test, &workspace, 4);
+            set_rule(&mut test, &workspace);
+            keep(&mut test, &workspace, 0);
+            (test, workspace)
+        }
+
+        #[test]
+        fn then_a_kept_event_is_recorded() {
+            let (mut test, workspace) = act();
+            assert_eq!(last_event(&mut test, &workspace), session::EventKind::Kept);
+        }
+
+        #[test]
+        fn then_the_earlier_reason_isnt_listed_once_the_rule_is_cleared() {
+            let (mut test, workspace) = act();
+            test.write(|tx| workspace::set_idle_after(tx, &workspace, None));
+            assert_eq!(listed_reason(&mut test, &workspace), None);
         }
     }
 }
@@ -463,6 +642,12 @@ mod given_a_closed_session_that_isnt_stale {
 /// Three days as a rule.
 fn three_days() -> StalenessRule {
     StalenessRule::from_secs(3 * DAY).unwrap()
+}
+
+/// Runs `f` with the clock `days` ago.
+fn days_ago<T>(days: i64, f: impl FnOnce() -> T) -> T {
+    let (value, _) = scope::record(clock::seconds_ago(days * DAY), None, || Ok(f()));
+    value.unwrap()
 }
 
 /// Sets the session `name`'s last activity to `seconds` ago.

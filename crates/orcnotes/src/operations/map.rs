@@ -110,17 +110,6 @@ impl Naming<'_> {
         )
     }
 
-    /// Whether the session `name` is closed; not when there's none.
-    fn is_closed(&self, name: &str) -> Result<bool> {
-        Ok(self.conn.query_row(
-            "SELECT EXISTS (SELECT 1 FROM sessions
-                WHERE workspace_id = ?1 AND name = ?2 COLLATE NOCASE
-                  AND deleted_at IS NULL AND closed_at IS NOT NULL)",
-            params![self.workspace_id()?, name],
-            |row| row.get(0),
-        )?)
-    }
-
     fn deleted_session(&self, name: &str, deleted_at: Option<&str>) -> Result<Ref> {
         self.one(
             "SELECT gid FROM sessions WHERE workspace_id = ?1 AND name = ?2 COLLATE NOCASE
@@ -392,10 +381,11 @@ pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Ope
         return Ok(None);
     }
     let n = naming;
-    // So is each of several keeps, by `Context::keep_sessions`. A closed
-    // session is kept on this machine alone (prune-old-work FR-011).
+    // So is each of several keeps, by `Context::keep_sessions`. One that
+    // stays on this machine records none (prune-old-work FR-011).
     if let Command::Session(SessionCommand::Keep { names, .. }) = command
-        && (names.len() != 1 || n.is_closed(&names[0])?)
+        && (names.len() != 1
+            || orcnotes_core::staleness::keep_stays_here(n.conn, n.workspace_id()?, &names[0])?)
     {
         return Ok(None);
     }

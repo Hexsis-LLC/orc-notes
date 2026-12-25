@@ -4,7 +4,7 @@
 //! the workspace's idle-after rule, or 14 days without one, is stale and
 //! holds starting and resuming sessions (spec FR-041; prune-old-work FR-010,
 //! FR-011). Staleness is computed from the stored times, never stored
-//! (ADR 0005); only which closed sessions were kept is.
+//! (ADR 0005); only a keep that this machine alone knows of is.
 
 use crate::clock;
 use crate::entry::{self, EntrySummary, ListFilter};
@@ -266,8 +266,9 @@ impl IdleAfter {
 
 /// A stale session: not deleted, and idle longer than the workspace's
 /// idle-after rule, or the default without one, since the latest of its last
-/// activity, its latest keep, and its latest restore. A closed one kept
-/// since it closed is never stale (prune-old-work FR-011).
+/// activity, its latest keep, recorded or [`KeptHere`], and its latest
+/// restore. A closed one kept since it closed is never stale (prune-old-work
+/// FR-011).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct StaleSession {
     pub name: String,
@@ -300,14 +301,16 @@ pub fn stale_sessions(
 
 /// The workspace's stale sessions as [`stale_sessions`] finds them; with
 /// `here_only`, only those that run on this machine. Another machine's
-/// closed ones are always left out: only that machine knows which it kept.
+/// closed ones, and without a rule its open ones, are always left out: only
+/// that machine knows which it kept ([`keep_stays_here`]).
 fn stale(
     conn: &Connection,
     workspace: &Workspace,
     except: Option<i64>,
     here_only: bool,
 ) -> Result<Vec<StaleSession>> {
-    let rule = idle_after(conn, workspace)?.value;
+    let idle_after = idle_after(conn, workspace)?;
+    let rule = idle_after.value;
     let mut stmt = conn.prepare_cached(
         "SELECT s.name, MAX(s.last_activity_at, COALESCE(
                 (SELECT MAX(ev.at) FROM session_events ev
@@ -331,16 +334,27 @@ fn stale(
     let mut stale = Vec::new();
     for row in rows {
         let (name, latest, machine, closed_at, gid) = row?;
-        let Some(idle_for) = clock::seconds_since(&latest).filter(|idle| *idle > rule.secs())
-        else {
+        let past_the_rule =
+            |since: &str| clock::seconds_since(since).filter(|idle| *idle > rule.secs());
+        let Some(mut idle_for) = past_the_rule(&latest) else {
             continue;
         };
-        if (here_only || closed_at.is_some()) && !session::is_here(conn, machine.as_deref())? {
+        if (here_only || idle_after.default || closed_at.is_some())
+            && !session::is_here(conn, machine.as_deref())?
+        {
             continue;
         }
-        let state = match &closed_at {
+        if let Some(kept) = kept_here(conn, &gid, closed_at.as_deref(), idle_after.default)? {
+            if closed_at.is_some() {
+                continue;
+            }
+            match past_the_rule(&kept.at.max(latest)) {
+                Some(idle) => idle_for = idle,
+                None => continue,
+            }
+        }
+        let state = match closed_at {
             None => SessionState::Open,
-            Some(closed_at) if kept_closed(conn, &gid, closed_at)?.is_some() => continue,
             Some(_) => SessionState::Closed,
         };
         stale.push(StaleSession {
@@ -353,14 +367,33 @@ fn stale(
     Ok(stale)
 }
 
-/// Why a closed session was kept: a `sync_state` value on the machine that
-/// keeps it, since an older machine would refuse the keep of a closed
-/// session (prune-old-work FR-011, NFR-003).
+/// Whether a keep of the live session `name` stays on this machine, as a
+/// [`KeptHere`], instead of being recorded as an event and an operation:
+/// when the session is closed, or the workspace has no idle-after rule. A
+/// machine on an older release reads the operation by its own rules, which
+/// have no default and don't make a closed session stale. So it would find
+/// nothing to keep, and release 0.6.0 stops its copy there (prune-old-work
+/// FR-011, NFR-003). Not when there's no such session.
+pub fn keep_stays_here(conn: &Connection, workspace_id: i64, name: &str) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sessions s JOIN workspaces w ON w.id = s.workspace_id
+            WHERE w.id = ?1 AND s.name = ?2 COLLATE NOCASE AND s.deleted_at IS NULL
+              AND (s.closed_at IS NOT NULL OR w.session_idle_after_secs IS NULL))",
+        params![workspace_id, name],
+        |row| row.get(0),
+    )?)
+}
+
+/// A keep that this machine alone knows of ([`keep_stays_here`]): a
+/// `sync_state` value.
 #[derive(Serialize, Deserialize)]
-struct KeptClosed {
-    /// When the session kept had closed: reopened and closed again, it is
-    /// another close, which nobody kept.
-    closed_at: String,
+struct KeptHere {
+    /// When it was kept, from which an open session's idle time counts.
+    at: String,
+    /// When the session had closed, or null when it was open. The keep
+    /// counts while this is so: closed after it, or reopened and closed
+    /// again, that is another close, which nobody kept.
+    closed_at: Option<String>,
     reason: String,
 }
 
@@ -368,9 +401,21 @@ fn kept_key(gid: &str) -> String {
     format!("session_kept:{gid}")
 }
 
-/// Why the session `gid`, closed at `closed_at`, was kept since; `None` when
-/// it wasn't.
-fn kept_closed(conn: &Connection, gid: &str, closed_at: &str) -> Result<Option<String>> {
+/// The keep of the session `gid` that this machine alone knows of, when it
+/// counts for the session as it is now: closed at `closed_at`, or open. An
+/// open one's counts only while the default applies. Release 0.6.0 judges a
+/// start or resume by the workspace's rule as it replays it, so under a rule
+/// one that relied on this keep would stop its copy: the session is stale
+/// here too, until a keep is recorded.
+fn kept_here(
+    conn: &Connection,
+    gid: &str,
+    closed_at: Option<&str>,
+    by_default: bool,
+) -> Result<Option<KeptHere>> {
+    if closed_at.is_none() && !by_default {
+        return Ok(None);
+    }
     let stored: Option<String> = conn
         .query_row(
             "SELECT value FROM sync_state WHERE key = ?1",
@@ -378,18 +423,28 @@ fn kept_closed(conn: &Connection, gid: &str, closed_at: &str) -> Result<Option<S
             |row| row.get(0),
         )
         .optional()?;
-    let kept: Option<KeptClosed> = stored
+    let kept: Option<KeptHere> = stored
         .map(|stored| serde_json::from_str(&stored))
         .transpose()?;
-    Ok(kept
-        .filter(|kept| kept.closed_at == closed_at)
-        .map(|kept| kept.reason))
+    Ok(kept.filter(|kept| kept.closed_at.as_deref() == closed_at))
 }
 
-/// Marks the closed `session` kept, with why, until it is reopened.
-pub(crate) fn keep_closed(conn: &Connection, session: &Session, reason: &Reason) -> Result<()> {
-    let kept = KeptClosed {
-        closed_at: session.closed_at.clone().unwrap_or_default(),
+/// Forgets a keep of `session` that this machine alone knew of, once a later
+/// one is recorded.
+pub(crate) fn forget_keep_here(conn: &Connection, session: &Session) -> Result<()> {
+    conn.execute(
+        "DELETE FROM sync_state WHERE key = ?1",
+        [kept_key(&session::gid(conn, session.id)?)],
+    )?;
+    Ok(())
+}
+
+/// Keeps `session` on this machine alone, with why: a closed one until it is
+/// reopened, an open one by restarting its idle time.
+pub(crate) fn keep_here(conn: &Connection, session: &Session, reason: &Reason) -> Result<()> {
+    let kept = KeptHere {
+        at: clock::now(),
+        closed_at: session.closed_at.clone(),
         reason: reason.as_str().to_owned(),
     };
     conn.execute(
@@ -488,15 +543,21 @@ pub struct ListedSession {
     /// Whether it is idle longer than the workspace's idle-after rule, or
     /// the default (spec FR-041; prune-old-work FR-010, FR-011).
     pub stale: bool,
-    /// Why this machine kept it since it closed, if it did.
+    /// Why it was kept, when this machine alone knows of the keep and it
+    /// still counts: a closed one's until it is reopened, an open one's until
+    /// it is active again or the workspace has a rule. A recorded keep is among the session's events.
     pub kept: Option<String>,
+    /// Whether the default judged it, since the workspace has no rule.
+    #[serde(skip)]
+    by_default: bool,
 }
 
 impl ListedSession {
     /// The session as read from another machine's copy. Only that machine
-    /// knows which closed sessions it kept, so none shows as stale here.
+    /// knows which closed sessions it kept, and which open ones where the
+    /// workspace has no rule, so none of those shows as stale here.
     pub fn read_from_copy(&mut self) {
-        if self.session.state == SessionState::Closed {
+        if self.by_default || self.session.state == SessionState::Closed {
             self.stale = false;
         }
     }
@@ -510,16 +571,18 @@ pub fn list_sessions(
     include_closed: bool,
 ) -> Result<Vec<ListedSession>> {
     let stale = stale_sessions(conn, workspace, None)?;
+    let by_default = idle_after(conn, workspace)?.default;
     session::list(conn, workspace, include_closed)?
         .into_iter()
         .map(|session| {
-            let kept = match &session.closed_at {
-                Some(closed_at) => kept_closed(conn, &session::gid(conn, session.id)?, closed_at)?,
-                None => None,
-            };
+            let gid = session::gid(conn, session.id)?;
+            let kept = kept_here(conn, &gid, session.closed_at.as_deref(), by_default)?
+                .filter(|kept| session.closed_at.is_some() || kept.at >= session.last_activity_at)
+                .map(|kept| kept.reason);
             Ok(ListedSession {
                 stale: stale.iter().any(|item| item.name == session.name),
                 kept,
+                by_default,
                 session,
             })
         })

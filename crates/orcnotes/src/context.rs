@@ -887,9 +887,9 @@ impl Context {
     }
 
     /// Runs `session keep` on each of `names`, in one transaction: all of
-    /// them or none. Each open one is recorded as the operation of a keep of
-    /// that session alone. A closed one is kept on this machine alone, so
-    /// nothing is recorded for it (prune-old-work FR-011).
+    /// them or none. Each is recorded as the operation of a keep of that
+    /// session alone, but for one whose keep stays on this machine
+    /// (`staleness::keep_stays_here`; prune-old-work FR-011).
     pub fn keep_sessions(
         &mut self,
         names: &[String],
@@ -916,9 +916,10 @@ impl Context {
                     ensure_no_conflict(tx, &found)?;
                 }
                 session::ensure_on_this_machine(tx, &found)?;
-                let open = found.state == session::SessionState::Open;
+                let stays_here =
+                    orcnotes_core::staleness::keep_stays_here(tx, workspace.id, &found.name)?;
                 let mut drafted = None;
-                if let Some((_, prepared)) = recording.as_ref().filter(|_| open) {
+                if let Some((_, prepared)) = recording.as_ref().filter(|_| !stays_here) {
                     orcnotes_core::sync::scope::next_operation();
                     let one = Command::Session(crate::cli::SessionCommand::Keep {
                         names: vec![name.clone()],
