@@ -398,8 +398,8 @@ describe('Given Settings with the sample data on Linux', () => {
 	});
 });
 
-// On Windows, Settings has the Installer row and the CLI's Path steps
-// (windows-release FR-010, FR-011), so it gets its own pass too.
+// On Windows, Settings has the CLI's Path steps (windows-release FR-011), so
+// it gets its own pass too.
 describe('Given Settings with the sample data on Windows', () => {
 	beforeEach(async () => {
 		setFixturePlatform('windows');

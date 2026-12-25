@@ -450,7 +450,9 @@ export type Availability =
 export type Install =
 	| { state: 'idle' }
 	| { state: 'installing'; downloaded: number; total: number | null }
-	| { state: 'installed'; version: string };
+	| { state: 'installed'; version: string }
+	/** Verified, and installed by the restart: Windows (windows-updater FR-002). */
+	| { state: 'downloaded'; version: string };
 
 /** The platform the app runs on (release-arch-linux FR-007, FR-008; windows-release FR-008). */
 export type Platform = 'macos' | 'linux' | 'windows' | 'other';
@@ -473,7 +475,7 @@ export type CloseSettings = {
 
 /**
  * How this platform gets each release: the app's updater, the system's
- * package manager, or the installer the person downloads.
+ * package manager, or the installer the app's updater downloads and runs.
  */
 export type UpdateDelivery = 'app_updater' | 'package_manager' | 'installer';
 
@@ -484,8 +486,6 @@ export type UpdateStatus = {
 	delivery: UpdateDelivery;
 	/** The commands that update the package, where the system's package manager does; empty otherwise. */
 	package_update_commands: string[];
-	/** The newest installer, where running it is what updates the app: Windows. */
-	installer_url: string | null;
 	reason: string | null;
 	settings: UpdateSettings;
 	settings_path: string;
