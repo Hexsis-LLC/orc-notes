@@ -109,3 +109,32 @@ describe('Given a human note written in a session in the registered harness Pi',
 		);
 	});
 });
+
+describe("Given a human note in another machine's workspace, named with its machine", () => {
+	it('When it shows, then its label names that machine by its name', () => {
+		render(HumanNote, {
+			note,
+			workspace: 'orc-notes@id-omarchy',
+			entry: 'e30',
+			machine: 'Omarchy',
+			session: 'orchestrator'
+		});
+
+		expect(
+			screen.getByRole('region', { name: 'Note for you on orc-notes e30, on Omarchy' })
+		).toBeTruthy();
+	});
+});
+
+describe("Given a human note in another machine's workspace", () => {
+	it('When it shows, then its label names the workspace without its machine', () => {
+		render(HumanNote, {
+			note,
+			workspace: 'orc-notes@id-omarchy',
+			entry: 'e30',
+			session: 'orchestrator'
+		});
+
+		expect(screen.getByRole('region', { name: 'Note for you on orc-notes e30' })).toBeTruthy();
+	});
+});

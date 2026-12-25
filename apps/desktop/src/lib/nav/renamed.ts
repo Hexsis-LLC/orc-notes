@@ -1,8 +1,9 @@
 // Following a workspace's rename (workspace-rename FR-017 to FR-019): the
-// one place every command's WORKSPACE_RENAMED goes. The app opens the same
-// place under the workspace's name now, in place of that history entry,
-// moves the view it remembered, and says so once in a toast. A rename is
-// never a delete: nothing here says a workspace went.
+// one place every command's WORKSPACE_RENAMED goes, but a reference's, which
+// the router follows (open.ts). The app opens the same place under the
+// workspace's name now, in place of that history entry, moves the view it
+// remembered, and says so once in a toast. A rename is never a delete:
+// nothing here says a workspace went.
 
 import { goto } from '$app/navigation';
 import type { ApiError } from '$lib/api/errors';
@@ -35,8 +36,11 @@ export function forgetFollowedRenames(): void {
 	said.clear();
 }
 
-/** The former name and the name now that a refusal names, or null. */
-export function renameOf(error: ApiError): { from: string; to: string; at: string } | null {
+/** A workspace's former name, its name now, and when it was renamed. */
+export type Rename = { from: string; to: string; at: string };
+
+/** The rename a refusal names, or null. */
+export function renameOf(error: ApiError): Rename | null {
 	if (error.code !== 'WORKSPACE_RENAMED') return null;
 	const from = error.details?.workspace;
 	const to = error.details?.now;
@@ -80,11 +84,14 @@ export function followRename(error: ApiError, machine: string | null = null): bo
 	// person stays where they were on the page.
 	// eslint-disable-next-line svelte/no-navigation-without-resolve
 	if (there) void goto(there, { replaceState: true, keepFocus: true, noScroll: true });
-	// Each rename says itself once, even a rename back and forth again.
-	const key = `${rename.from}\n${rename.to}\n${rename.at}`;
-	if (!said.has(key)) {
-		said.add(key);
-		toasts.show(`The workspace ${rename.from} is now ${rename.to}.`);
-	}
+	sayRenamed(rename);
 	return true;
+}
+
+/** Says a rename in a toast, once each, even a rename back and forth again. */
+export function sayRenamed(rename: Rename): void {
+	const key = `${rename.from}\n${rename.to}\n${rename.at}`;
+	if (said.has(key)) return;
+	said.add(key);
+	toasts.show(`The workspace ${rename.from} is now ${rename.to}.`);
 }
