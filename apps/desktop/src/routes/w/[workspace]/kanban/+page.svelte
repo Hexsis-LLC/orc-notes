@@ -123,6 +123,7 @@
 	}
 	h2 {
 		display: flex;
+		flex: none;
 		align-items: center;
 		gap: var(--space-2);
 		height: var(--row);
