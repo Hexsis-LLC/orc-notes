@@ -112,6 +112,11 @@ impl Context {
         std::mem::take(&mut self.notices)
     }
 
+    /// Adds a notice, printed before the command's output.
+    pub fn notice(&mut self, notice: String) {
+        self.notices.push(notice);
+    }
+
     /// The other machine's copy the command reads, if any.
     pub fn reading(&self) -> Option<&crate::holders::Copy> {
         self.reading.as_ref()
@@ -269,11 +274,12 @@ impl Context {
             if let Some(draft) = draft {
                 crate::operations::record(tx, draft)?;
             }
-            // Every location this machine hasn't sent yet follows the
-            // write's own operation (workspace-locations FR-003); a replay
-            // sends nothing.
+            // Every location and every link this machine hasn't sent yet
+            // follows the write's own operation (workspace-locations FR-003,
+            // sync-service FR-054); a replay sends nothing.
             if replaying.is_none() {
                 orcnotes_core::sync::locate::record_unlocated(tx)?;
+                orcnotes_core::sync::group::record_unsent(tx)?;
             }
             if let (Some(replaying), Some(before)) = (&replaying, &before) {
                 crate::operations::reconcile(tx, replaying, before)?;
@@ -518,6 +524,42 @@ impl Context {
             let workspace = workspace::find(tx, &locator)?;
             f(tx, &workspace)
         })
+    }
+
+    /// The group the workspace a read reads is in (sync-service FR-056):
+    /// this checkout's, or with `--machine`, that copy's; `None` for a
+    /// workspace that isn't linked. A database or a copy that can't be read
+    /// for it now leaves the read as it is without one.
+    pub fn group(&mut self) -> Result<Option<crate::group::Group>> {
+        if self.is_replaying() {
+            return Ok(None);
+        }
+        let name = self.read(|_, workspace| Ok(workspace.name.clone()))?;
+        let holder = match &self.reading {
+            Some(copy) => crate::holders::Holder::Copy(copy.clone()),
+            None => crate::holders::Holder::Here,
+        };
+        let data = match &self.store {
+            Some(store) => store.data_dir(),
+            None => orcnotes_core::store::data_dir()?,
+        };
+        let held = crate::holders::Holdings::read(&data)?;
+        // A machine that never connected is linked to none.
+        if held.this.is_none() {
+            return Ok(None);
+        }
+        Ok(crate::group::Groups::read(&held)?
+            .of(&holder, &name)
+            .cloned())
+    }
+
+    /// The group whose parts a read joins: [`Context::group`], or `None`
+    /// with `--machine`, which reads that machine's part alone.
+    pub fn joined(&mut self) -> Result<Option<crate::group::Group>> {
+        if self.reading.is_some() {
+            return Ok(None);
+        }
+        self.group()
     }
 
     /// Runs a write against the current workspace that names no session.

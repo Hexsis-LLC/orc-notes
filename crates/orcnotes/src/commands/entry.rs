@@ -6,6 +6,7 @@ use crate::cli::{
     RequiredNextStep, UnlinkArgs,
 };
 use crate::context::{Context, Outcome};
+use crate::joined;
 use crate::output::{CommandResult, Output, to_value};
 use crate::render::{
     EntryState, describe_changes, drift_marker, entry_line, entry_with_next_step, fog_line,
@@ -19,6 +20,7 @@ use orcnotes_core::fog::{self, FogItem};
 use orcnotes_core::link::{self, LinkKind};
 use orcnotes_core::next_step::NextStep;
 use orcnotes_core::park::ParkGiven;
+use orcnotes_core::reference::Target;
 use orcnotes_core::session::Session;
 use orcnotes_core::session_work::WriteOptions;
 use orcnotes_core::staleness;
@@ -809,64 +811,128 @@ pub fn list(args: &EntryListArgs, ctx: &mut Context) -> CommandResult {
         return list_overdue(&args.filter, ctx);
     }
     let filter = filter(&args.filter, ctx.session_flag.clone());
-    let (entries, finished, open_fog) = ctx.read(|tx, workspace| {
+    let joined = ctx.each_part(|tx, workspace| {
         Ok((
             entry::list(tx, workspace, &filter)?,
             entry::finished_matches(tx, workspace, &filter)?,
             fog::list_open(tx, workspace, filter.session.as_deref(), None)?,
         ))
     })?;
+    // One list, the latest changed first whichever machine changed it.
+    let mut rows: Vec<(String, String, Value)> = Vec::new();
+    let mut finished: Option<i64> = None;
+    let mut fog_lines = Vec::new();
+    let mut open_fog = Vec::new();
+    for read in &joined.reads {
+        let (entries, part_finished, part_fog) = &read.value;
+        let values = joined::marked(read.part.as_ref(), to_value(entries), |item| {
+            joined::entry_in(item, "id")
+        });
+        for (entry, value) in entries.iter().zip(values) {
+            let line = as_named(read, entry);
+            rows.push((
+                entry.updated_at.clone(),
+                entry_with_next_step(&line, 2) + &matched_in_line(entry),
+                value,
+            ));
+        }
+        finished = match (finished, part_finished) {
+            (Some(all), Some(more)) => Some(all + more),
+            (all, more) => all.or(*more),
+        };
+        fog_lines.extend(part_fog.iter().map(|fog| match read.other() {
+            Some(part) => format!("{} on {}", fog_line(fog), part.machine_name()),
+            None => fog_line(fog),
+        }));
+        open_fog.extend(joined::marked(
+            read.part.as_ref(),
+            to_value(part_fog),
+            |item| joined::session_in(item, "session"),
+        ));
+    }
+    if joined.group.is_some() {
+        rows.sort_by(|a, b| b.0.cmp(&a.0));
+    }
+    let (lines, entries): (Vec<String>, Vec<Value>) = rows
+        .into_iter()
+        .map(|(_, line, value)| (line, value))
+        .unzip();
     let mut text = if entries.is_empty() {
         "No entries match.".to_owned()
     } else {
-        entries
-            .iter()
-            .map(|entry| entry_with_next_step(entry, 2) + &matched_in_line(entry))
-            .collect::<Vec<_>>()
-            .join("\n")
+        lines.join("\n")
     };
     text.push_str(&finished_line(finished));
     if !open_fog.is_empty() {
         text.push_str("\n\n");
-        text.push_str(&section("Open fog", open_fog.iter().map(fog_line)));
+        text.push_str(&section("Open fog", fog_lines));
     }
-    let mut data = json!({"entries": to_value(&entries), "fog": to_value(&open_fog)});
+    let mut data = json!({"entries": entries, "fog": open_fog});
     if let Some(finished) = finished {
         data["finished_matches"] = finished.into();
     }
+    joined.describe(&mut data, &mut text);
     Ok(Output::new(data, text))
+}
+
+/// `entry` as a joined list's text names it: another machine's by its
+/// reference, since a short ID is each machine's own.
+fn as_named<T>(read: &joined::Read<T>, entry: &entry::EntrySummary) -> entry::EntrySummary {
+    let mut named = entry.clone();
+    if let Some(part) = read.other() {
+        named.id = part.reference(Target::Entry(entry.id.clone()));
+        if named.owner.machine.is_none() {
+            named.owner.machine = part.machine_ref();
+        }
+    }
+    named
 }
 
 /// `entry list --overdue`: the overdue entries that match, most overdue
 /// first, each with its status's rule and how long past it the entry is.
 fn list_overdue(args: &ListArgs, ctx: &mut Context) -> CommandResult {
     let filter = filter(args, ctx.session_flag.clone());
-    let overdue = ctx.read(|tx, workspace| staleness::list_overdue(tx, workspace, &filter))?;
+    let joined = ctx.each_part(|tx, workspace| staleness::list_overdue(tx, workspace, &filter))?;
+    let mut rows: Vec<(i64, String, Value)> = Vec::new();
+    for read in &joined.reads {
+        let values = joined::marked(read.part.as_ref(), to_value(&read.value), |item| {
+            joined::entry_in(item, "id")
+        });
+        for (item, value) in read.value.iter().zip(values) {
+            rows.push((
+                item.overdue_by,
+                format!(
+                    "{}  overdue by {} (check within {}){}",
+                    entry_line(&as_named(read, &item.entry)),
+                    clock::span(item.overdue_by),
+                    item.check_within,
+                    matched_in_line(&item.entry)
+                ),
+                value,
+            ));
+        }
+    }
+    if joined.group.is_some() {
+        rows.sort_by_key(|row| std::cmp::Reverse(row.0));
+    }
+    let (lines, overdue): (Vec<String>, Vec<Value>) = rows
+        .into_iter()
+        .map(|(_, line, value)| (line, value))
+        .unzip();
     // No finished entry is ever overdue, so `--all` would list none here:
     // none is left out (review round 2 of #223, M).
     let finished = (filter.text.is_some() && !filter.all).then_some(0);
     let mut text = if overdue.is_empty() {
         "No entries are overdue.".to_owned()
     } else {
-        overdue
-            .iter()
-            .map(|item| {
-                format!(
-                    "{}  overdue by {} (check within {}){}",
-                    entry_line(&item.entry),
-                    clock::span(item.overdue_by),
-                    item.check_within,
-                    matched_in_line(&item.entry)
-                )
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
+        lines.join("\n")
     };
     text.push_str(&finished_line(finished));
-    let mut data = json!({"entries": to_value(&overdue)});
+    let mut data = json!({"entries": overdue});
     if let Some(finished) = finished {
         data["finished_matches"] = finished.into();
     }
+    joined.describe(&mut data, &mut text);
     Ok(Output::new(data, text))
 }
 

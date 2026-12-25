@@ -215,7 +215,25 @@ fn main() -> ExitCode {
     let acknowledged = matches!(refresh, skill::Refresh::Refreshed(_))
         && commands::skills::acknowledged(&mut ctx).unwrap_or(false);
     notices.extend(refresh.notice(acknowledged));
-    let mut result = commands::run(&cli.command, &mut ctx);
+    // A read of one entry or session of a linked workspace goes to the part
+    // that has it (sync-service FR-056).
+    let mut result = match orcnotes::joined::redirect(&mut cli.command, &mut ctx) {
+        Ok(()) => {
+            if let Some(copy) = ctx.reading() {
+                reader = Some(copy.machine.clone());
+                orcnotes::holders::set_reader(reader.clone());
+            }
+            commands::run(&cli.command, &mut ctx)
+        }
+        Err(error) => Err(error.into()),
+    };
+    // A write naming another machine's entry or session says whose it is.
+    if let Err(failure) = &mut result
+        && kind == cli::Kind::Write
+        && let Some(error) = orcnotes::joined::elsewhere(&failure.error, &cli.command, &mut ctx)
+    {
+        failure.error = error;
+    }
     notices.extend(ctx.take_notices());
     if let Ok(output) = &mut result {
         if let Some(machine) = &reader {

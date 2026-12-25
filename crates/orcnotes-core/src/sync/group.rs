@@ -15,6 +15,8 @@
 //! schema reads as before.
 
 use crate::error::Result;
+use crate::sync::operation::{self, Body, MachineInfo, New, Operation, Ref, WorkspaceGroup};
+use crate::sync::scope;
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -26,6 +28,12 @@ const KEY: &str = "group:";
 /// `gid`.
 pub fn key(gid: &str) -> String {
     format!("{KEY}{gid}")
+}
+
+/// The `sync_state` key of what this machine last recorded for sending of
+/// the membership of its own workspace with global ID `gid`.
+pub fn sent_key(gid: &str) -> String {
+    format!("grouped:{gid}")
 }
 
 /// One part's link to another workspace.
@@ -191,6 +199,98 @@ pub fn write(conn: &Connection, gid: &str, membership: &Membership) -> Result<()
         [key(gid), serde_json::to_string(membership)?],
     )?;
     Ok(())
+}
+
+/// Records a `workspace.group`, in the write in progress, for each of this
+/// machine's own workspaces whose links differ from what it last recorded,
+/// as [`crate::sync::locate::record_unlocated`] does for locations: so a
+/// link made offline is sent later, and one made on another service, or
+/// before a fresh connect, follows the workspace's new snapshot. A workspace
+/// never linked records nothing.
+pub fn record_unsent(tx: &Connection) -> Result<()> {
+    let Some(writer) = scope::writer() else {
+        return Ok(());
+    };
+    let mut stmt = tx.prepare(
+        "SELECT w.gid, w.name, w.remote_url FROM workspaces w
+          WHERE w.received_at IS NULL
+            AND EXISTS (SELECT 1 FROM sync_state s WHERE s.key = 'group:' || w.gid)
+          ORDER BY w.id",
+    )?;
+    let linked: Vec<(String, String, Option<String>)> = stmt
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (gid, name, remote) in linked {
+        let membership = read(tx, &gid)?;
+        let value = serde_json::to_string(&(&membership, &remote))?;
+        let recorded: Option<String> = tx
+            .query_row(
+                "SELECT value FROM sync_state WHERE key = ?1",
+                [sent_key(&gid)],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if recorded.as_deref() == Some(value.as_str()) {
+            continue;
+        }
+        let body = Body {
+            v: operation::BODY_VERSION,
+            session: None,
+            carry_out: Vec::new(),
+            scrubbed: None,
+            args: WorkspaceGroup {
+                workspace: Ref {
+                    gid: gid.clone(),
+                    was: name,
+                },
+                membership,
+                remote,
+            },
+            new: New::default(),
+            writer: operation::Writer {
+                name: writer.this.name.clone(),
+                slot: writer.this.slot,
+                known: writer
+                    .known
+                    .iter()
+                    .map(|machine| MachineInfo {
+                        id: machine.gid.clone(),
+                        name: machine.name.clone(),
+                        slot: machine.slot,
+                    })
+                    .collect(),
+            },
+            expect: Default::default(),
+            effects: Default::default(),
+        };
+        crate::sync::outbox::record_with_op(
+            tx,
+            Some(gid.clone()),
+            Operation::WorkspaceGroup(body),
+            scope::new_gid(),
+        )?;
+        tx.execute(
+            "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            [sent_key(&gid), value],
+        )?;
+    }
+    Ok(())
+}
+
+/// Keeps what another machine says its part is linked to, in its copy. One
+/// for a workspace the copy doesn't hold changes nothing, as a location
+/// does.
+pub fn apply(tx: &Connection, said: &WorkspaceGroup) -> Result<()> {
+    let gid = &said.workspace.gid;
+    let held = tx.execute(
+        "UPDATE workspaces SET remote_url = COALESCE(?2, remote_url) WHERE gid = ?1",
+        rusqlite::params![gid, said.remote],
+    )?;
+    if held == 0 {
+        return Ok(());
+    }
+    write(tx, gid, &said.membership)
 }
 
 #[cfg(test)]

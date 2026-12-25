@@ -1,7 +1,6 @@
 //! What a build that shares no workspace between machines does
-//! (`orcnotes_core::sync::SHARING`): it refuses the commands that share one,
-//! asks for none in a checkout of a repository another machine works in, and
-//! records nothing of it. A copy an older version stopped catches up.
+//! (`orcnotes_core::sync::SHARING`): it refuses the commands that share one
+//! and records nothing of it. A copy an older version stopped catches up.
 #![cfg(not(feature = "sharing"))]
 
 mod support;
@@ -11,8 +10,7 @@ use support::Env;
 use support::sync_service::SyncService;
 
 /// The commands of use only with shared workspaces.
-const SHARING: [&[&str]; 6] = [
-    &["workspace", "link", "repo", "--reason", "To share it."],
+const SHARING: [&[&str]; 5] = [
     &["sync", "show"],
     &["sync", "settle", "sc1", "--drop", "--reason", "Not needed."],
     &["sync", "rebuild", "repo", "--reason", "It stopped."],
@@ -37,13 +35,11 @@ const SHARING: [&[&str]; 6] = [
 
 /// The same commands with arguments missing, left over, or written another
 /// way.
-const OTHER_FORMS: [&[&str]; 13] = [
-    &["workspace", "link"],
-    &["workspace", "link", "repo"],
-    &["workspace", "link", "repo", "--no-such-flag"],
-    &["workspace", "link", "--help"],
-    &["workspace", "--session", "s1", "link", "repo"],
-    &["--no-such-flag", "workspace", "link", "repo"],
+const OTHER_FORMS: [&[&str]; 11] = [
+    &["sync", "settle", "sc1", "--no-such-flag"],
+    &["sync", "settle", "--help"],
+    &["sync", "--session", "s1", "settle", "sc1"],
+    &["--no-such-flag", "sync", "settle", "sc1"],
     &["sync", "show", "sc1", "sc2"],
     &["sync", "settle"],
     &["sync", "rebuild"],
@@ -147,36 +143,6 @@ mod given_a_connected_machine_with_a_workspace {
         let (_service, mac) = setup();
         let help = mac.ok(&["sync", "--help"]).stdout;
         assert!(!help.contains("conflict"), "{help}");
-    }
-}
-
-mod given_a_checkout_of_a_repository_another_machine_has_a_workspace_for {
-    use super::*;
-
-    fn setup() -> (SyncService, Env) {
-        let service = SyncService::start();
-        let mac = writer(&service, "mac");
-        mac.ok(&["sync", "now"]);
-        let pc = Env::new();
-        set_origin(&pc);
-        connect(&pc, &service, "pc");
-        pc.ok(&["sync", "now"]);
-        (service, pc)
-    }
-
-    #[test]
-    fn when_a_command_runs_then_it_says_to_make_a_workspace_and_not_to_link_one() {
-        let (_service, pc) = setup();
-        let refused = pc.json(&["entry", "list"]);
-        assert_eq!(refused["error"]["code"], "WORKSPACE_NOT_INITIALISED");
-    }
-
-    #[test]
-    fn when_it_is_initialised_then_no_notice_names_the_other_machines_workspace() {
-        let (_service, pc) = setup();
-        let made = pc.json(&["init"]);
-        let notices = made["notices"].to_string();
-        assert!(!notices.contains("workspace link"), "{notices}");
     }
 }
 

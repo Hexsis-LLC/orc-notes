@@ -3,15 +3,23 @@
 //! `--session` names (wake-triggers-deadlines FR-020 to FR-025).
 
 use crate::context::Context;
+use crate::joined::{Joined, entry_in, marked};
 use crate::output::{CommandResult, Output, to_value};
 use crate::render::{deadline_marker, owner_suffix, park_marker};
 use orcnotes_core::clock;
+use orcnotes_core::entry::Owner;
 use orcnotes_core::next_step::NextBy;
+use orcnotes_core::reference::Target;
 use orcnotes_core::waiting::{self, DeadlineItem, NEED_HEADING, ParkedItem, Waiting, WaitingItem};
+use serde_json::{Value, json};
 
 pub fn run(ctx: &mut Context) -> CommandResult {
     let session = ctx.session_flag.clone();
-    let read = ctx.read(|tx, workspace| waiting::read(tx, workspace, session.as_deref()))?;
+    let joined = ctx.each_part(|tx, workspace| waiting::read(tx, workspace, session.as_deref()))?;
+    if joined.group.is_some() {
+        return Ok(joined_output(&joined));
+    }
+    let read = &joined.reads[0].value;
     // Reading another machine's copy, the advice to read a note names the
     // same copy, so it runs as given.
     let copy = ctx.reading().map(|copy| {
@@ -22,9 +30,76 @@ pub fn run(ctx: &mut Context) -> CommandResult {
         )
     });
     Ok(Output::new(
-        to_value(&read),
-        text(&read, copy.as_deref().unwrap_or_default()),
+        to_value(read),
+        text(read, copy.as_deref().unwrap_or_default()),
     ))
+}
+
+/// What waits in every part of a linked workspace, as one view: another
+/// machine's entries are marked with it, and named by their references,
+/// since a short ID is each machine's own (sync-service FR-056).
+fn joined_output(joined: &Joined<Waiting>) -> Output {
+    let mut all = Waiting {
+        waiting_on_human: Vec::new(),
+        parked: Vec::new(),
+        deadlines: Vec::new(),
+    };
+    let mut values: [Vec<Value>; 3] = Default::default();
+    for read in &joined.reads {
+        let mut part = read.value.clone();
+        let sections = [
+            to_value(&part.waiting_on_human),
+            to_value(&part.parked),
+            to_value(&part.deadlines),
+        ];
+        for (all, section) in values.iter_mut().zip(sections) {
+            all.extend(marked(read.part.as_ref(), section, |item| {
+                entry_in(item, "entry")
+            }));
+        }
+        if let Some(other) = read.other() {
+            let name = |id: &mut String, owner: &mut Owner| {
+                *id = other.reference(Target::Entry(id.clone()));
+                owner.machine = owner.machine.take().or_else(|| other.machine_ref());
+            };
+            for item in &mut part.waiting_on_human {
+                name(&mut item.entry, &mut item.owner);
+            }
+            for item in &mut part.parked {
+                name(&mut item.entry, &mut item.owner);
+            }
+            for item in &mut part.deadlines {
+                name(&mut item.entry, &mut item.owner);
+            }
+        }
+        all.waiting_on_human.append(&mut part.waiting_on_human);
+        all.parked.append(&mut part.parked);
+        all.deadlines.append(&mut part.deadlines);
+    }
+    // Each section in the order one part gives it: longest waiting, park
+    // ending soonest, deadline soonest.
+    let at = |value: &Value, key: &str| {
+        let time = value[key].as_str().map(str::to_owned);
+        (time.is_none(), time)
+    };
+    let [mut waiting, mut parked, mut deadlines] = values;
+    waiting.sort_by_key(|item| at(item, "waiting_since"));
+    parked.sort_by_key(|item| at(item, "revisit_at"));
+    deadlines.sort_by_key(|item| at(item, "deadline_at"));
+    all.waiting_on_human
+        .sort_by(|a, b| a.waiting_since.cmp(&b.waiting_since));
+    all.parked
+        .sort_by_key(|item| (item.revisit_at.is_none(), item.revisit_at.clone()));
+    all.deadlines
+        .sort_by(|a, b| a.deadline_at.cmp(&b.deadline_at));
+    let mut data = json!({
+        "waiting_on_human": waiting,
+        "parked": parked,
+        "deadlines": deadlines,
+    });
+    let mut text = text(&all, "");
+    joined.describe(&mut data, &mut text);
+    Output::new(data, text)
 }
 
 /// The view as text: its `Waiting on you (<n>)`, `Parked (<n>)`, and

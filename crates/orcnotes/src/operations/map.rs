@@ -311,10 +311,14 @@ impl Naming<'_> {
 }
 
 /// Whether `command` is a write whose operation is recorded: every write
-/// but `workspace link`, which links only this machine's checkout.
+/// but `workspace link` and `workspace unlink`, whose write records what this
+/// machine's part is linked to itself.
 pub fn records(command: &Command) -> bool {
     command.kind() == crate::cli::Kind::Write
-        && !matches!(command, Command::Workspace(WorkspaceCommand::Link { .. }))
+        && !matches!(
+            command,
+            Command::Workspace(WorkspaceCommand::Link { .. } | WorkspaceCommand::Unlink { .. })
+        )
 }
 
 /// Whether the write acts in a workspace, so its envelope names one: every
@@ -1521,6 +1525,7 @@ pub fn command_of(
         | Operation::MachineSnapshot(_)
         | Operation::WorkspaceLocate(_)
         | Operation::WorkspaceLink(_)
+        | Operation::WorkspaceGroup(_)
         | Operation::OperationPart(_)
         // An erased operation applies as nothing; a delete is applied by
         // `orcnotes_core::sync::apply_workspace_delete`, not as a command

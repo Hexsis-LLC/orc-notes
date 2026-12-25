@@ -142,7 +142,8 @@ impl Command {
                 WorkspaceCommand::List { .. } | WorkspaceCommand::Show => Kind::Read,
                 WorkspaceCommand::Set { .. }
                 | WorkspaceCommand::Rename { .. }
-                | WorkspaceCommand::Link { .. } => Kind::Write,
+                | WorkspaceCommand::Link { .. }
+                | WorkspaceCommand::Unlink { .. } => Kind::Write,
                 WorkspaceCommand::Delete { .. } => Kind::Person,
             },
             Command::Session(command) => match command {
@@ -298,7 +299,9 @@ impl Command {
             Command::Workspace(command) => match command {
                 WorkspaceCommand::List { .. } | WorkspaceCommand::Show => uses(false),
                 WorkspaceCommand::Set { .. } | WorkspaceCommand::Rename { .. } => uses(true),
-                WorkspaceCommand::Link { .. } | WorkspaceCommand::Delete { .. } => uses(false),
+                WorkspaceCommand::Link { .. }
+                | WorkspaceCommand::Unlink { .. }
+                | WorkspaceCommand::Delete { .. } => uses(false),
             },
             Command::Session(command) => match command {
                 SessionCommand::List { .. } => uses(false),
@@ -499,7 +502,9 @@ impl Command {
             Command::Workspace(command) => match command {
                 WorkspaceCommand::List { .. } | WorkspaceCommand::Show => takes(false),
                 WorkspaceCommand::Set { .. } | WorkspaceCommand::Rename { .. } => takes(true),
-                WorkspaceCommand::Link { .. } | WorkspaceCommand::Delete { .. } => takes(false),
+                WorkspaceCommand::Link { .. }
+                | WorkspaceCommand::Unlink { .. }
+                | WorkspaceCommand::Delete { .. } => takes(false),
             },
             Command::Session(command) => match command {
                 SessionCommand::Start { .. }
@@ -648,14 +653,11 @@ pub enum WorkspaceCommand {
         /// The workspace's name.
         name: String,
     },
-    /// Link this checkout to another machine's workspace for the same
-    /// repository, on a connected machine. The workspace moves from that
-    /// machine's read-only copy into this machine's database, with every
-    /// row and its history, and this checkout is its checkout here. From
-    /// then on agents here write it, shared with every machine that links
-    /// it; other machines' sessions in it stay theirs. The link is sent as
-    /// every write is.
-    #[command(hide = !orcnotes_core::sync::SHARING)]
+    /// Link this checkout's workspace to another machine's, so every
+    /// machine shows them as one project. Each machine goes on writing only
+    /// its own entries and sessions, and reads the others' beside them,
+    /// marked with their machine. A checkout with no workspace here gets
+    /// one first. Linking on one machine is enough for all.
     Link {
         /// The workspace's name, as `orcnotes workspace list --all-machines`
         /// lists it.
@@ -665,7 +667,19 @@ pub enum WorkspaceCommand {
         /// `--machine`.
         #[arg(skip)]
         machine: Option<String>,
-        /// Why this checkout joins that workspace, sent with the link.
+        /// Why the two are one project, kept with the link.
+        #[arg(long)]
+        reason: String,
+        /// The user's words that asked for it, needed when both sides hold
+        /// work or their Git remotes differ.
+        #[arg(long, value_name = "TEXT")]
+        user_said: Option<String>,
+    },
+    /// Take this checkout's workspace out of the project it was linked
+    /// into. Every machine keeps its own entries and sessions, and shows
+    /// them apart again.
+    Unlink {
+        /// Why it's unlinked, kept with the change.
         #[arg(long)]
         reason: String,
     },
@@ -2343,7 +2357,7 @@ pub fn sharing_refused(words: &[String]) -> Option<&'static str> {
             .any(|word| word == flag || word.starts_with(&format!("{flag}=")))
     };
     let shares = match command_path_of(words).as_str() {
-        "workspace link" | "sync show" | "sync settle" | "sync rebuild" => true,
+        "sync show" | "sync settle" | "sync rebuild" => true,
         "sync connect" => given("--abandon-unsent"),
         "session resume" => given("--reason"),
         _ => false,

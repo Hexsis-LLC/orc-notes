@@ -54,11 +54,16 @@ The alternative was an ID that the first link makes and the others take. It was 
 
 In a joined list, an entry or session is its machine and its short ID. It's written as its machine-qualified reference, such as `orcnotes://mac@repo/entry/e1` ([ADR 0003](0003-references-and-ids.md)), which opens it on every machine, so no new syntax is needed.
 
+## How a link travels, and how joined reads work
+
+A machine sends its membership whole, with its workspace's Git remote, as the operation `workspace.group`. It records one whenever what it holds differs from what it last recorded, so no path that writes has to remember to, and a later one replaces an earlier one. A machine older than 0.8.0 stops its catch-up at the first one, as at any operation it can't read, and goes on from there once it's updated; what it writes still goes out. The service stores and relays it like any other, once it has the new release itself.
+
+A joined read runs the ordinary read in this machine's own database and then in each other member's read-only copy, and puts the results together: there's no joined database to keep up to date. Each result keeps its part, so it's shown with its machine, its reference, and how old the part is. A part that can't be read is left out with a notice, so one bad copy never hides the rest. No speed was set for it: a read costs one more read-only open per machine.
+
 ## Left open for the builders
 
-Each is settled in the pull request that builds it, and recorded here:
+It is settled in the pull request that builds it, and recorded here:
 
-- how joined reads work, and how fast they must be;
 - how the service takes a delete from any member while it still answers a 0.6.0 machine and runs no rule ([ADR 0017](0017-sync-service-stores-and-relays.md)).
 
 ## Considered Options

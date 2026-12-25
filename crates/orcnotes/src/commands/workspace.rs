@@ -131,6 +131,9 @@ pub fn run(command: &WorkspaceCommand, ctx: &mut Context) -> CommandResult {
                 .writer()
                 .and_then(|writer| Some((writer.this.gid.clone(), writer.service.clone()?)));
             let replaying = ctx.is_replaying();
+            if !replaying {
+                refuse_linked(ctx, None, "rename")?;
+            }
             let (renamed, due) = ctx.session_write(|tx, workspace, acting| {
                 // Only the writing machine checks whose workspace it is: a
                 // replay marks every workspace it applies as received.
@@ -163,6 +166,35 @@ pub fn run(command: &WorkspaceCommand, ctx: &mut Context) -> CommandResult {
             name,
             machine,
             reason,
+            user_said,
+        } if !orcnotes_core::sync::SHARING => {
+            let linked =
+                crate::linking::link(ctx, name, machine.as_deref(), reason, user_said.as_deref())?;
+            let mut text = linked.text();
+            if linked.created {
+                text.push_str("\nNext: start a session with `orcnotes session start <name> --harness <harness>`.");
+            }
+            let mut output = Output::new(linked.data(), text);
+            output.notices.extend(linked.notices);
+            Ok(output)
+        }
+        WorkspaceCommand::Unlink { reason } => {
+            let (workspace, left) = crate::linking::unlink(ctx, reason)?;
+            Ok(Output::new(
+                json!({"workspace": to_value(&workspace), "unlinked": left.data()}),
+                format!(
+                    "Unlinked '{}' from {}. Each machine keeps its own entries and sessions, and shows them apart from now on.",
+                    workspace.name,
+                    left.with()
+                ),
+            ))
+        }
+        // The first build of sharing (feature `sharing`).
+        WorkspaceCommand::Link {
+            name,
+            machine,
+            reason,
+            ..
         } => {
             let outcome = crate::link::link(ctx, name, machine.as_deref(), reason)?;
             let this = orcnotes_core::store::data_dir()
@@ -208,11 +240,16 @@ pub fn run(command: &WorkspaceCommand, ctx: &mut Context) -> CommandResult {
                     text.push_str(&format!("\n  {}", rename_line(rename)));
                 }
             }
+            let group = ctx.group()?;
+            if let Some(group) = &group {
+                text.push_str(&format!("\n{}", group.text()));
+            }
             Ok(Output::new(
                 json!({
                     "workspace": to_value(&found),
                     "settings": settings_value(&views),
                     "renames": to_value(&renames),
+                    "linked": group.as_ref().map(crate::group::Group::data),
                 }),
                 text,
             ))
@@ -331,6 +368,21 @@ pub fn run(command: &WorkspaceCommand, ctx: &mut Context) -> CommandResult {
     }
 }
 
+/// Refuses to `action` a linked workspace: the one named, or this
+/// checkout's.
+fn refuse_linked(ctx: &mut Context, name: Option<&str>, action: &str) -> orcnotes_core::Result<()> {
+    let name = match name {
+        Some(name) => name.to_owned(),
+        // A checkout with none is refused by the write itself.
+        None => match ctx.read(|_, workspace| Ok(workspace.name.clone())) {
+            Ok(name) => name,
+            Err(_) => return Ok(()),
+        },
+    };
+    let held = crate::holders::Holdings::read(&ctx.store()?.data_dir())?;
+    crate::group::refuse_linked(&held, &name, action)
+}
+
 /// The `settings` object: each threshold's name with its effective value,
 /// whether it is the default, and its latest change.
 fn settings_value(views: &[ThresholdView]) -> serde_json::Value {
@@ -428,6 +480,7 @@ fn delete(name: &str, ctx: &mut Context) -> CommandResult {
     if ctx.json || !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
         return Err(human_only(name).into());
     }
+    refuse_linked(ctx, Some(name), "delete")?;
     // What deleting a shared workspace would refuse comes before the name
     // is asked for (review of #184, M1).
     let store = ctx.store()?;

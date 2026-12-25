@@ -14,7 +14,7 @@
   "executionId": "2026-12-25T02-39-36-998Z",
   "trackId": "sync-service",
   "status": "in_progress",
-  "checkpoint": "P7:running",
+  "checkpoint": "T7.1:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "phase",
@@ -3087,16 +3087,35 @@
       "dependencies": [
         "P5"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "cfa492642ef9eee470ade61535d0fe67c0a2a628",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "cargo test -p orcnotes-core --lib sync::group: 5 passed; cargo test -p orcnotes --test group: 5 passed; clippy -D warnings clean on both crates.",
+      "approval": "The orchestrator, under the owner's standing rules, approved the revise with digest b25147e11c258ef006a3c6119e8053ca14f4a66351cf8a41dd4cf50437db5b86, which names this commit as T7.1.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "A group has no ID: it is every part connected by a tie that stands, worked out on each read.",
+          "A membership lives in sync_state under group:<gid>, with no schema step."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T7.2: the workspace.group operation, workspace link and unlink.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/sync/group.rs",
+            "sha256": "4d8f3837b0acca2f676f96cdc90a9eabb4c86359f632e1485db515a1ded11d64"
+          },
+          {
+            "path": "crates/orcnotes/src/group.rs",
+            "sha256": "96c60cdb2a50a70c0a81758a28793260548894c48f3903cc2aaa184bf179134b"
+          }
+        ]
+      }
     },
     "T7.2": {
       "commitGroup": "link-first",

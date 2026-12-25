@@ -127,7 +127,10 @@ pub fn run(command: &SyncCommand, json: bool) -> CommandResult {
             if files.read()?.connection.is_some() {
                 let mut store = orcnotes_core::Store::open_default()?;
                 store.set_writer(orcnotes_core::sync::settings::writer(&files)?);
-                store.write(orcnotes_core::sync::locate::record_unlocated)?;
+                store.write(|tx| {
+                    orcnotes_core::sync::locate::record_unlocated(tx)?;
+                    orcnotes_core::sync::group::record_unsent(tx)
+                })?;
             }
             let synced = crate::sync_now::sync_now(&files, orcnotes_sync_client::INTERACTIVE)?;
             Ok(Output::new(json!(synced), synced.summary()))

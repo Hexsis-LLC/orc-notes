@@ -90,6 +90,29 @@ impl Part {
         }
     }
 
+    /// The part's machine's name, or "this machine" before it ever
+    /// connected.
+    pub fn machine_name(&self) -> &str {
+        self.machine
+            .as_ref()
+            .map_or("this machine", |machine| machine.name.as_str())
+    }
+
+    /// The part's machine as the core's rows name one.
+    pub fn machine_ref(&self) -> Option<orcnotes_core::machine::MachineRef> {
+        self.machine
+            .as_ref()
+            .map(|machine| orcnotes_core::machine::MachineRef {
+                id: machine.id.clone(),
+                name: machine.name.clone(),
+            })
+    }
+
+    /// The part for text: "mac's 'repo'".
+    pub fn named(&self) -> String {
+        format!("{}'s '{}'", self.machine_name(), self.workspace.name)
+    }
+
     /// The part itself as JSON: its machine, its workspace's name there,
     /// whether it's read-only here, and, for another machine's, how old it
     /// is and why it stopped, when it did.
@@ -123,12 +146,62 @@ impl Group {
     pub fn others(&self) -> impl Iterator<Item = &Part> {
         self.parts.iter().filter(|part| !part.is_here())
     }
+
+    /// What it's linked with from here, for text: "mac's 'repo' and
+    /// omarchy's 'repo'".
+    pub fn with(&self) -> String {
+        let mut names: Vec<String> = self.others().map(Part::named).collect();
+        match self.not_here_yet {
+            0 => {}
+            1 => names.push("a workspace that hasn't arrived here yet".to_owned()),
+            n => names.push(format!("{n} workspaces that haven't arrived here yet")),
+        }
+        and(&names)
+    }
+
+    /// The group's parts and how old each other machine's is, for text.
+    pub fn text(&self) -> String {
+        let mut lines = vec!["One project, from these machines:".to_owned()];
+        lines.extend(self.parts.iter().map(|part| match part.copy() {
+            None => format!("  {}, written here", part.named()),
+            Some(copy) => {
+                let as_of = copy.as_of.as_deref().unwrap_or("not updated yet");
+                let stopped = copy.stopped.as_ref().map_or(String::new(), |stopped| {
+                    format!("; {}", stopped.line(&copy.machine.name))
+                });
+                format!("  {}, read-only here, as of {as_of}{stopped}", part.named())
+            }
+        }));
+        if self.not_here_yet > 0 {
+            lines.push(format!(
+                "  {} more that {} arrived here yet",
+                self.not_here_yet,
+                if self.not_here_yet == 1 {
+                    "hasn't"
+                } else {
+                    "haven't"
+                }
+            ));
+        }
+        lines.join("\n")
+    }
+
+    /// The group as JSON: its parts, and how many haven't arrived.
+    pub fn data(&self) -> Value {
+        json!({
+            "parts": self.parts.iter().map(Part::data).collect::<Vec<_>>(),
+            "not_here_yet": self.not_here_yet,
+        })
+    }
 }
 
 /// Every group this machine holds a part of, or a copy of one.
 #[derive(Debug, Clone, Default)]
 pub struct Groups {
     groups: Vec<Group>,
+    /// Every workspace held here that's linked to no other.
+    alone: Vec<Part>,
+    memberships: BTreeMap<String, Membership>,
 }
 
 impl Groups {
@@ -173,11 +246,13 @@ impl Groups {
             );
         }
         let mut groups = Vec::new();
+        let mut alone = Vec::new();
         while let Some(gid) = parts.keys().next().cloned() {
             let members = group::members(&gid, &memberships);
             let mut joined: Vec<Part> =
                 members.iter().filter_map(|gid| parts.remove(gid)).collect();
             if members.len() < 2 {
+                alone.append(&mut joined);
                 continue;
             }
             joined.sort_by_key(|part| {
@@ -189,12 +264,30 @@ impl Groups {
                 parts: joined,
             });
         }
-        Ok(Groups { groups })
+        Ok(Groups {
+            groups,
+            alone,
+            memberships,
+        })
     }
 
     /// Every group, in no set order.
     pub fn all(&self) -> &[Group] {
         &self.groups
+    }
+
+    /// Every workspace held here, linked or not, each with the group it's
+    /// in.
+    pub fn parts(&self) -> impl Iterator<Item = (&Part, Option<&Group>)> {
+        self.groups
+            .iter()
+            .flat_map(|group| group.parts.iter().map(move |part| (part, Some(group))))
+            .chain(self.alone.iter().map(|part| (part, None)))
+    }
+
+    /// What each workspace held here says it's linked to, by global ID.
+    pub fn memberships(&self) -> &BTreeMap<String, Membership> {
+        &self.memberships
     }
 
     /// The group that the workspace named `name`, held by `holder`, is in,
@@ -209,6 +302,24 @@ impl Groups {
             .iter()
             .find(|group| group.parts.iter().any(same))
     }
+}
+
+/// Refuses to `action`, such as "rename", this machine's workspace `name`
+/// while it's linked, with `WORKSPACE_LINKED` and the command that unlinks
+/// it (sync-service FR-064).
+pub fn refuse_linked(held: &Holdings, name: &str, action: &str) -> Result<()> {
+    let groups = Groups::read(held)?;
+    let Some(group) = groups.of(&Holder::Here, name) else {
+        return Ok(());
+    };
+    let with = group.with();
+    Err(Error::new(
+        ErrorCode::WorkspaceLinked,
+        format!(
+            "the workspace '{name}' is linked with {with}, so nothing was changed; unlink it first with `orcnotes workspace unlink --reason '<why>'` in its checkout, then {action} it"
+        ),
+    )
+    .with_details(json!({"workspace": name, "linked": group.data()})))
 }
 
 /// Whether `a` is a newer holder of one part than `b`: this machine's own
@@ -242,4 +353,13 @@ fn held_parts(tx: &Connection, own: bool) -> Result<Vec<(String, Workspace, Memb
         found.push((gid, workspace, membership));
     }
     Ok(found)
+}
+
+/// `names` in a sentence: "a", "a and b", "a, b and c".
+pub(crate) fn and(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
 }

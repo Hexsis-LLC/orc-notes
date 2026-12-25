@@ -5,54 +5,133 @@ use crate::commands::checkpoint::{opening_line, settled_text};
 use crate::commands::friction::{
     occurrence_change_line, policy_change_line, settlement_change_line,
 };
+use crate::commands::log::since_everywhere;
 use crate::context::Context;
+use crate::joined::{entry_in, marked, session_in};
 use crate::output::checkpoint_item_line;
 use crate::output::{CommandResult, Output, to_value};
 use crate::render::{
     EntryState, describe_changes, fog_event_line, recorded_reasons, section, session_event_line,
 };
 use orcnotes_core::clock;
-use orcnotes_core::entry::{self, Change};
-use orcnotes_core::{checkpoint, fog, friction, retro, session, workspace};
-use serde_json::json;
+use orcnotes_core::entry::{self, Change, Since};
+use orcnotes_core::workspace::{self, Workspace};
+use orcnotes_core::{Result, checkpoint, fog, friction, retro, session};
+use rusqlite::Connection;
+use serde_json::{Value, json};
 
 /// `changes`: the entries changed since a point, then the session events,
 /// fog events, friction (occurrences, settlements, and policy changes), and
 /// checkpoints (openings and settled items), and recorded retros in the same
 /// window, filtered by `--session`.
 pub fn run(args: &ChangesArgs, ctx: &mut Context) -> CommandResult {
-    let since = entry::parse_since(&args.since)?;
+    let since = since_everywhere(ctx, Some(entry::parse_since(&args.since)?))?
+        .expect("a point stays a point");
     let session = ctx.session_flag.clone();
-    let (changes, events, fog_events, friction, checkpoints, retros, renames) =
-        ctx.read(|tx, workspace| {
-            let changes = entry::changes_since(tx, workspace, &since, session.as_deref())?;
-            let after = entry::since_time(tx, workspace, &since)?;
-            let events = session::events_after(tx, workspace, &after, session.as_deref())?;
-            let fog_events = fog::events_since(tx, workspace, &since, session.as_deref())?;
-            let session_row = session::filter_row(tx, workspace, session.as_deref())?;
-            let friction = friction::changes_since(tx, workspace, &after, session_row)?;
-            let checkpoints = checkpoint::changes_since(tx, workspace, &after, session_row)?;
-            let retros = retro::recorded_since(tx, workspace, &after, session_row)?;
-            let renames = workspace::renames_since(tx, workspace, &after, session_row)?;
-            Ok((
-                changes,
-                events,
-                fog_events,
-                friction,
-                checkpoints,
-                retros,
-                renames,
-            ))
-        })?;
+    let joined =
+        ctx.each_part(|tx, workspace| part(args, &since, session.as_deref(), tx, workspace))?;
+    if joined.group.is_none() {
+        let Changed { data, text, .. } = joined.reads.into_iter().next().expect("one read").value;
+        return Ok(Output::new(data, text));
+    }
+    // This machine's own changes, then each other machine's under its name.
+    let mut data = json!({"since": args.since});
+    let mut texts = Vec::new();
+    for read in &joined.reads {
+        let mut value = read.value.data.clone();
+        if let Some(part) = &read.part {
+            for (key, target) in [("changes", "id"), ("session_events", "session")] {
+                value[key] = marked(Some(part), value[key].take(), |item| match key {
+                    "changes" => entry_in(item, target),
+                    _ => session_in(item, target),
+                })
+                .into();
+            }
+            on_machine(&mut value, &json!(part.machine));
+        }
+        merge(&mut data, value);
+        match read.other() {
+            None => texts.push(read.value.text.clone()),
+            Some(part) if !read.value.empty => texts.push(format!(
+                "On {}, read-only here, named as orcnotes://{}@{}/entry/<id>:\n{}",
+                part.machine_name(),
+                part.machine_name(),
+                part.workspace.name,
+                read.value.text
+            )),
+            Some(_) => {}
+        }
+    }
+    let mut text = texts.join("\n\n");
+    joined.describe(&mut data, &mut text);
+    Ok(Output::new(data, text))
+}
+
+/// Gives every item in `data`'s lists its `machine`.
+fn on_machine(data: &mut Value, machine: &Value) {
+    match data {
+        Value::Object(fields) => fields
+            .values_mut()
+            .for_each(|field| on_machine(field, machine)),
+        Value::Array(items) => {
+            for item in items.iter_mut().filter_map(Value::as_object_mut) {
+                item.insert("machine".to_owned(), machine.clone());
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Adds `more`'s lists to `data`'s, at every level.
+fn merge(data: &mut Value, more: Value) {
+    match (data, more) {
+        (Value::Object(data), Value::Object(more)) => {
+            for (key, value) in more {
+                match data.get_mut(&key) {
+                    Some(held) => merge(held, value),
+                    None => {
+                        data.insert(key, value);
+                    }
+                }
+            }
+        }
+        (Value::Array(data), Value::Array(more)) => data.extend(more),
+        _ => {}
+    }
+}
+
+/// What changed in one part.
+struct Changed {
+    data: Value,
+    text: String,
+    empty: bool,
+}
+
+fn part(
+    args: &ChangesArgs,
+    since: &Since,
+    session: Option<&str>,
+    tx: &Connection,
+    workspace: &Workspace,
+) -> Result<Changed> {
+    let changes = entry::changes_since(tx, workspace, since, session)?;
+    let after = entry::since_time(tx, workspace, since)?;
+    let events = session::events_after(tx, workspace, &after, session)?;
+    let fog_events = fog::events_since(tx, workspace, since, session)?;
+    let session_row = session::filter_row(tx, workspace, session)?;
+    let friction = friction::changes_since(tx, workspace, &after, session_row)?;
+    let checkpoints = checkpoint::changes_since(tx, workspace, &after, session_row)?;
+    let retros = retro::recorded_since(tx, workspace, &after, session_row)?;
+    let renames = workspace::renames_since(tx, workspace, &after, session_row)?;
+    let empty = changes.is_empty()
+        && events.is_empty()
+        && fog_events.is_empty()
+        && friction.is_empty()
+        && checkpoints.is_empty()
+        && retros.is_empty()
+        && renames.is_empty();
     let text =
-        if changes.is_empty()
-            && events.is_empty()
-            && fog_events.is_empty()
-            && friction.is_empty()
-            && checkpoints.is_empty()
-            && retros.is_empty()
-            && renames.is_empty()
-        {
+        if empty {
             format!("Nothing changed since {}.", args.since)
         } else {
             let mut text = if changes.is_empty() {
@@ -132,8 +211,8 @@ pub fn run(args: &ChangesArgs, ctx: &mut Context) -> CommandResult {
             }
             text
         };
-    Ok(Output::new(
-        json!({
+    Ok(Changed {
+        data: json!({
             "since": args.since,
             "changes": to_value(&changes),
             "session_events": to_value(&events),
@@ -144,7 +223,8 @@ pub fn run(args: &ChangesArgs, ctx: &mut Context) -> CommandResult {
             "workspace_renames": to_value(&renames),
         }),
         text,
-    ))
+        empty,
+    })
 }
 
 fn line(change: &Change) -> String {

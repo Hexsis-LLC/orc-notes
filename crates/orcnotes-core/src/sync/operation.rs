@@ -110,6 +110,11 @@ pub enum Operation {
     /// (FR-040). Its envelope's `workspace` names the workspace.
     #[serde(rename = "workspace.link")]
     WorkspaceLink(Body<WorkspaceLink>),
+    /// Which other workspaces the sending machine's part is linked to now
+    /// (sync-service FR-054, ADR 0031): the whole of it, which replaces
+    /// what it said before.
+    #[serde(rename = "workspace.group")]
+    WorkspaceGroup(Body<WorkspaceGroup>),
     /// One part of an operation too large to send whole, such as a big
     /// workspace's snapshot: the sending machine splits it at send time
     /// ([`crate::sync::outbox::split_oversized`]), and a receiver applies
@@ -771,6 +776,15 @@ impl Operation {
                 expect: &body.expect,
                 effects: &body.effects,
             }),
+            Operation::WorkspaceGroup(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
             Operation::OperationErased(body) => f(&Common {
                 v: body.v,
                 session: &body.session,
@@ -1364,6 +1378,12 @@ impl Operation {
                 body.expect = expect;
                 body.effects = effects;
             }
+            Operation::WorkspaceGroup(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
             Operation::OperationErased(body) => {
                 body.new = new;
                 body.writer = writer;
@@ -1780,6 +1800,17 @@ pub struct WorkspaceLink {
     pub reason: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub former: Vec<String>,
+}
+
+/// What a machine says of its own part: the workspaces it's linked to, with
+/// why ([`crate::sync::group`]), and the part's Git remote, which a link
+/// records when the workspace had none.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceGroup {
+    pub workspace: Ref,
+    pub membership: crate::sync::group::Membership,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote: Option<String>,
 }
 
 /// One part of an operation split for sending: the whole operation's ID,
