@@ -2,7 +2,10 @@
 //! in a tracked file, except where its allowlist says why (rename track
 //! FR-012). Each test runs it in a temporary Git repository.
 //!
-//! Not on Windows, where neither `task check` nor CI runs the script.
+//! Not on Windows, where `Command::new("bash")` can start the `bash.exe` of
+//! the Windows Subsystem for Linux, in System32, before Git Bash on `PATH`, as
+//! it does on GitHub's runners. These tests then never reach the script. The
+//! script itself is right there: with Git Bash's full path, every test passes.
 #![cfg(not(windows))]
 
 use std::path::{Path, PathBuf};

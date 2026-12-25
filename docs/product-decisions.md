@@ -702,7 +702,7 @@ Changed on 2026-12-04: running `task check` on a Mac before each push is no long
 
 Changed on 2026-12-25: "Releases still don't use CI" no longer holds. A second workflow, `.github/workflows/release.yml`, builds each release, and unlike this one it has secrets, in one job an owner approves. `check.yml` itself still has none and builds nothing people install ([decision](#build-each-release-in-github-actions-approved-by-an-owner)).
 
-Changed on 2026-12-25: "The check runs on Linux only" no longer holds. It also runs the core's and the CLI's Rust tests on Windows, on GitHub's `windows-2025` runners, and `task check` needs them ([issue #352](https://github.com/Hexsis-LLC/orc-notes/issues/352)). That replaces "a CI job that runs the tests on Windows" under Left for later in [Release Orc Notes for Windows](#release-orc-notes-for-windows-alongside-macos-and-linux).
+Changed on 2026-12-25: "The check runs on Linux only" no longer holds. It also runs the core's, the CLI's, and the sync client's Rust tests on Windows, on GitHub's `windows-2025` runners, and `task check` needs them ([issue #352](https://github.com/Hexsis-LLC/orc-notes/issues/352)). That replaces "a CI job that runs the tests on Windows" under Left for later in [Release Orc Notes for Windows](#release-orc-notes-for-windows-alongside-macos-and-linux).
 
 ## Make the desktop app responsive down to phone width
 
@@ -901,7 +901,7 @@ So:
 
 Changed on 2026-12-25: CI builds and tests nothing on Windows, so an agent on a Windows machine builds and tests a change to the Windows code before it merges ([decision](#release-orc-notes-for-windows-alongside-macos-and-linux)).
 
-Changed on 2026-12-25: CI also runs the core's and the CLI's Rust tests on Windows, and `task check` needs them. An agent on a Windows machine still tests a change to the desktop app's Windows code before it merges.
+Changed on 2026-12-25: CI also runs the core's, the CLI's, and the sync client's Rust tests on Windows, and `task check` needs them. An agent on a Windows machine still builds and tests a Windows change those jobs don't cover before it merges, such as one to the desktop app, the installer and its `hooks.nsh`, or the release scripts.
 
 ## Let agents rename a workspace
 

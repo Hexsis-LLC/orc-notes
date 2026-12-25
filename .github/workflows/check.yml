@@ -1,12 +1,12 @@
-# Runs `task check`, and the core's and the CLI's Rust tests on Windows, on
-# every pull request and on each push to main, on GitHub's hosted Ubuntu 24.04
-# and Windows Server 2025 runners: this repository is public, and the
-# owner's self-hosted runners take only private repositories, so a fork's
-# pull request never reaches the owner's machines. It's the full check: agents
-# run only the affected checks before a push, and a pull request merges only
-# when this is green at its head. It checks nothing on macOS, and on Windows
-# only those tests. It builds nothing people install: release.yml builds
-# releases (docs/operations/release.md).
+# Runs `task check`, and the core's, the CLI's, and the sync client's Rust
+# tests on Windows, on every pull request and on each push to main, on GitHub's
+# hosted Ubuntu 24.04 and Windows Server 2025 runners: this repository is
+# public, and the owner's self-hosted runners take only private repositories,
+# so a fork's pull request never reaches the owner's machines. It's the full
+# check: agents run only the affected checks before a push, and a pull request
+# merges only when this is green at its head. It checks nothing on macOS, and
+# on Windows only those tests. It builds nothing people install: release.yml
+# builds releases (docs/operations/release.md).
 #
 # `task check` runs four Taskfile tasks, and each of the first three jobs below
 # runs one or two of them, so CI and a local `task check` run the same commands:
@@ -234,7 +234,7 @@ jobs:
           key: cargo-home-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: cargo-home-${{ runner.os }}-
 
-      # The dependencies of the core and the CLI, built for their tests. Every
+      # The dependencies of the crates it tests, built for their tests. Every
       # share builds the same, so they share one cache, and only the first
       # share saves it.
       - name: Restore Cargo's build
@@ -247,6 +247,13 @@ jobs:
 
       - name: scripts/test-windows.sh ${{ matrix.share }}/${{ strategy.job-total }}
         run: scripts/test-windows.sh ${{ matrix.share }}/${{ strategy.job-total }}
+
+      # These could open a person's real database if the CLI's refusal broke,
+      # so they're ignored everywhere but here, on a machine that's thrown away.
+      # The same crates as the shares, so nothing is built twice.
+      - name: The tests that run only on GitHub's runners
+        if: matrix.share == 2
+        run: scripts/test-windows.sh -p orcnotes-core -p orcnotes -p orcnotes-sync-client --test not_installed_windows -- --ignored
 
       # Keeps only the dependencies, which a later run can reuse.
       - name: Remove the workspace's crates from Cargo's build

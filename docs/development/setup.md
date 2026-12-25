@@ -81,13 +81,15 @@ It refuses any other version of Rust, Node.js, or pnpm, and writes the installer
 1. Download [nsis-3.13.zip](https://github.com/tauri-apps/binary-releases/releases/download/nsis-3.13/nsis-3.13.zip) and check it: `sha1sum nsis-3.13.zip` must print `db14f8af2ea346b786c6ae19343f61aaf5e09b8e`. Unpack it so that `makensis.exe` is at `target/.tauri/NSIS-3.13/makensis.exe`.
 2. Download [nsis_tauri_utils.zip](https://github.com/tauri-apps/nsis-tauri-utils/releases/download/nsis_tauri_utils-v0.6.1/nsis_tauri_utils.zip) and check it: `sha256sum nsis_tauri_utils.zip` must print `83aede92017ac290a7f2bd606b01950cab2c0e88093d5f2dc9d2ae83bd94db96`. Unpack it into `target/.tauri/NSIS-plugins/nsis_tauri_utils-0.6.1/`, which then holds a `Plugins` folder.
 
-`task check` doesn't run on Windows. There, run the core's and the CLI's Rust tests in Git Bash, as CI does:
+`task check` doesn't run on Windows. There, run the core's, the CLI's, and the sync client's Rust tests in Git Bash, as CI does:
 
 ```sh
 scripts/test-windows.sh
 ```
 
-It points `HOME`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `ORCNOTES_DATA_DIR`, and `CLAUDE_CONFIG_DIR` at temporary folders, so no test reaches your own data. Give it the arguments of `cargo test` to run part of them, such as `scripts/test-windows.sh -p orcnotes --test linking`, rather than run `cargo test` yourself.
+It points `HOME`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `ORCNOTES_DATA_DIR`, and `CLAUDE_CONFIG_DIR` at temporary folders, so no test it runs reaches your own data. Give it the arguments of `cargo test` to run part of them, such as `scripts/test-windows.sh -p orcnotes --test linking`, rather than run `cargo test` yourself.
+
+**Never run the tests in `not_installed_windows.rs` on your own PC.** They need `ORCNOTES_DATA_DIR` unset, so if the refusal they check ever broke, the CLI would open your real database. They're ignored, and refuse to run anywhere but on GitHub's runners, where a Windows job runs them by name.
 
 **Temporary folders don't protect the registry,** which holds your PATH and the program that opens `orcnotes://` links, whatever those variables say. So a test whose real program could change something outside its temporary folder, if its stand-in were missed, is `#[cfg(not(windows))]`, with the reason beside it. A test's stand-ins can be missed on Windows: Git Bash finds only the first folder of a `PATH` joined with `:`. Older checkouts, from before pull request #375, hold a test that replaces your PATH, so never run the `release-tools` tests there.
 
@@ -97,7 +99,7 @@ On macOS or Linux, tests cover what Windows says and decides, because each such 
 
 ## Continuous integration
 
-`.github/workflows/check.yml` runs `task check`, and the core's and the CLI's Rust tests on Windows, on every pull request and on each push to `main` ([decision](../product-decisions.md#run-task-check-in-ci-on-every-pull-request)). It runs on GitHub's hosted runners (`ubuntu-24.04` and `windows-2025`, each with 4 vCPUs and 16 GB of RAM), which are free for public repositories. The owner's self-hosted runners (`egr-ubuntu-24.04`) take only private repositories, so a pull request from a fork of this public repository never reaches the owner's machines.
+`.github/workflows/check.yml` runs `task check`, and the core's, the CLI's, and the sync client's Rust tests on Windows, on every pull request and on each push to `main` ([decision](../product-decisions.md#run-task-check-in-ci-on-every-pull-request)). It runs on GitHub's hosted runners (`ubuntu-24.04` and `windows-2025`, each with 4 vCPUs and 16 GB of RAM), which are free for public repositories. The owner's self-hosted runners (`egr-ubuntu-24.04`) take only private repositories, so a pull request from a fork of this public repository never reaches the owner's machines.
 
 `task check` runs four tasks, one after another: `check:app`, `check:lint`, `check:rust`, and `check:desktop`. CI runs the same tasks as jobs side by side, so no job comes near its time limit and CI can't drift from a local `task check`, and adds the Windows jobs:
 
@@ -106,14 +108,14 @@ On macOS or Linux, tests cover what Windows says and decides, because each such 
 | `check:app`                    | `task setup`, as a new machine does, which can rewrite `skills-lock.json` when a skill has a newer version without failing the job, then `task check:app`: the front end's lint, the Markdown check of `docs/`, `svelte-check`, Vitest, the layout tests in headless Chromium, and the front-end build. |
 | `check:lint and check:desktop` | `task check:lint check:desktop`: `scripts/check-names.sh`, `cargo fmt --check`, clippy with warnings denied, and the desktop app's Rust tests through `scripts/test-desktop.sh`. Both build the front end first, once, because the `orcnotes-desktop` crate embeds it.                                  |
 | `check:rust (k/4)`             | `task check:rust SHARD=k/4`, four jobs: the Rust tests of every crate but the desktop app's, split into four shares.                                                                                                                                                                                    |
-| `Windows (k/5)`                | `scripts/test-windows.sh k/5`, five jobs on Windows: the core's and the CLI's Rust tests, split into five shares.                                                                                                                                                                                       |
+| `Windows (k/5)`                | `scripts/test-windows.sh k/5`, five jobs on Windows: the core's, the CLI's, and the sync client's Rust tests, split into five shares. One also runs the tests that run only on GitHub's runners.                                                                                                        |
 | `task check`                   | Waits for the others, and passes only when every one of them passed.                                                                                                                                                                                                                                    |
 
 "CI's `task check` is green at the head" means the job named `task check` is green there.
 
 `scripts/test-rust.sh` splits the tests. Given `k/n`, it builds and lists every test, sorts their names, and runs every n-th name from the k-th through `cargo test`, each name matched exactly. So the shares together run each test once, each test runs as plain `cargo test` runs it, and a new test joins a share with nothing to update. To change the number of shares, change the `share` list in the workflow. With no argument, as in a local `task check`, the script runs every test.
 
-`scripts/test-windows.sh` splits the Windows tests the same way, given `k/n`, but program by program: Cargo starts the script in place of each test program, and it runs every n-th of that program's tests. The names of a whole share are more than a Windows command line holds. To change the number of shares, change the Windows job's `share` list.
+`scripts/test-windows.sh` splits the Windows tests the same way, given `k/n`, but program by program: Cargo starts the script in place of each test program, and it runs every n-th of that program's tests. The names of a whole share are more than a Windows command line holds. A share fails on a line of a program's list it doesn't recognise, and when it runs no test. To change the number of shares, change the Windows job's `share` list.
 
 Every job on Linux but `task check`, which only reads the others' results:
 
@@ -129,7 +131,7 @@ The Rust jobs also cache `target/`, with only the dependencies in it: before it 
 
 A new push to a pull request cancels the run still going for it. The jobs use no secrets and can only read the repository, and their actions are pinned to commits.
 
-This run is the full check: before you push, run only the checks your change affects, as `AGENTS.md` says, and a pull request merges only when this run is green at its head ([decision](../product-decisions.md#run-the-affected-checks-before-a-push-and-let-ci-run-task-check)). The run checks nothing on macOS, so when you change code that builds only there, run its tests on a Mac before you push. On Windows it runs only the core's and the CLI's tests, so when you change the desktop app's Windows code, run its tests on a Windows machine. `task check` still runs everything locally when you want a full run. Releases are built by another workflow, `.github/workflows/release.yml`, which shares the `setup-tools` action with its caches turned off; [operations/release.md](../operations/release.md) says how.
+This run is the full check: before you push, run only the checks your change affects, as `AGENTS.md` says, and a pull request merges only when this run is green at its head ([decision](../product-decisions.md#run-the-affected-checks-before-a-push-and-let-ci-run-task-check)). The run checks nothing on macOS, so when you change code that builds only there, run its tests on a Mac before you push. On Windows it runs only the core's, the CLI's, and the sync client's tests, so build and test a Windows change they don't cover on a Windows machine before it merges, such as one to the desktop app, the installer and its `hooks.nsh`, or the release scripts. `task check` still runs everything locally when you want a full run. Releases are built by another workflow, `.github/workflows/release.yml`, which shares the `setup-tools` action with its caches turned off; [operations/release.md](../operations/release.md) says how.
 
 To add a check, add it to one of the `check:*` tasks in `Taskfile.yml`, or add a task that `task check` runs and a job for it that the `task check` job needs, and change this section to match. When you add a system library the desktop app links, add its `-dev` package to the workflow's apt step.
 
