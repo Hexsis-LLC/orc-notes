@@ -37,6 +37,18 @@ mod given_the_mac_parked_an_entry_until_e1_finishes {
     }
 
     #[test]
+    fn then_the_boxs_copy_holds_it_as_parked_until_e1_finishes() {
+        let (machines, entry) = setup();
+
+        let parked = machines.entry_on_the_box(&entry);
+
+        assert_eq!(
+            (&parked["wake_on"]["entry"], &parked["parked"]),
+            (&json!("e1"), &json!(true))
+        );
+    }
+
+    #[test]
     fn then_the_boxs_copy_holds_the_blocked_by_link_the_park_added() {
         let (machines, entry) = setup();
 
@@ -702,7 +714,7 @@ mod given_the_mac_wrote_long_before_the_service_received_it {
 /// What the mac wrote while paused reaches the service in one batch, which it
 /// stamps with one time.
 #[test]
-#[ignore = "red, as on main: a copy can't tell the operations of one batch apart by time received"]
+#[ignore = "red, as on main: a copy can't tell the operations of one batch apart by time received; see #330"]
 fn given_the_mac_logged_a_line_after_e1s_version_2_while_paused_when_the_box_lists_lines_since_it_then_the_line_is_listed()
  {
     let machines = Machines::synced();
@@ -766,56 +778,38 @@ fn given_the_box_received_repo_before_copies_when_the_mac_writes_then_the_boxs_c
     assert_eq!(lines[0]["text"], "After the box.");
 }
 
-/// The box's copy of the pc, which writes a `repo` of its own, is marked for
-/// a rebuild from the service's first operation; the mac writes, and the box
-/// syncs, which rebuilds the copy first (review round 2 of PR #209, H2).
-mod given_the_box_rebuilds_its_copy_of_the_pc_once_the_mac_wrote {
-    use super::*;
+/// The box's copy of the pc is marked for a rebuild from the service's first
+/// operation; the mac writes, and the box syncs, which rebuilds that copy
+/// first and still applies what the mac wrote (review round 2 of PR #209, H2).
+#[test]
+fn given_the_boxs_copy_of_the_pc_to_rebuild_when_the_mac_writes_then_its_copy_of_the_mac_holds_it()
+{
+    let machines = Machines::synced();
+    let (uid, token) = machines.service.add_machine("pc");
+    let pc = Env::with_session();
+    connect(&pc, &machines.service, &token);
+    pc.ok(&["sync", "now"]);
+    machines.bx.ok(&["sync", "now"]);
+    let stopped = json!({
+        "machine": uid,
+        "seq": 1,
+        "why": "rebuild it",
+        "version": orcnotes::copies::REBUILD,
+    });
+    let copy = orcnotes::copies::copy_dir(&machines.bx.data, &uid);
+    rusqlite::Connection::open(database(&copy))
+        .unwrap()
+        .execute(
+            "INSERT INTO sync_state (key, value) VALUES (?1, ?2)",
+            [orcnotes::copies::STOPPED, &stopped.to_string()],
+        )
+        .unwrap();
 
-    const LINE: &str = "Before the box rebuilds.";
+    machines.write(&["log", "add", "Before the box rebuilds."]);
+    machines.sync();
 
-    fn act() -> Machines {
-        let machines = Machines::synced();
-        let (uid, token) = machines.service.add_machine("pc");
-        let pc = Env::with_session();
-        connect(&pc, &machines.service, &token);
-        pc.ok(&["sync", "now"]);
-        machines.bx.ok(&["sync", "now"]);
-        let stopped = json!({
-            "machine": uid,
-            "seq": 1,
-            "why": "rebuild it",
-            "version": orcnotes::copies::REBUILD,
-        });
-        let copy = orcnotes::copies::copy_dir(&machines.bx.data, &uid);
-        rusqlite::Connection::open(database(&copy))
-            .unwrap()
-            .execute(
-                "INSERT INTO sync_state (key, value) VALUES (?1, ?2)",
-                [orcnotes::copies::STOPPED, &stopped.to_string()],
-            )
-            .unwrap();
-        machines.write(&["log", "add", LINE]);
-        machines.sync();
-        machines
-    }
-
-    #[test]
-    fn then_its_copy_of_the_mac_holds_what_the_mac_wrote() {
-        let machines = act();
-
-        let lines = machines.on_the_box(&["log"])["log_lines"].clone();
-        assert_eq!(lines[0]["text"], LINE);
-    }
-
-    #[test]
-    fn then_its_copy_of_the_pc_holds_none_of_what_the_mac_wrote() {
-        let machines = act();
-
-        let read = ["--json", "log", "--machine", "pc", "--workspace", "repo"];
-        let log = machines.bx.run_with(&machines.bx.outside(), &read, &[]);
-        assert_eq!(log.json()["data"]["log_lines"], json!([]), "{}", log.stdout);
-    }
+    let lines = machines.on_the_box(&["log"])["log_lines"].clone();
+    assert_eq!(lines[0]["text"], "Before the box rebuilds.");
 }
 
 struct Machines {

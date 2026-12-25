@@ -387,7 +387,7 @@ mod given_a_machine_the_service_removed {
 }
 
 /// The mac visited another service and came back to the first, which hasn't
-/// taken its share yet: the return shares only once it has caught up.
+/// taken its share yet: the return has recorded its share but not sent it.
 mod given_a_writer_back_on_the_first_service_before_it_shared_there {
     use super::*;
 
