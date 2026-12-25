@@ -10,10 +10,10 @@
   <a href="https://github.com/Hexsis-LLC/orc-notes/releases/latest"><img src="https://img.shields.io/github/v/release/Hexsis-LLC/orc-notes?label=release" alt="Latest release"></a>
   <a href="https://github.com/Hexsis-LLC/orc-notes/actions/workflows/check.yml?query=branch%3Amain"><img src="https://img.shields.io/github/actions/workflow/status/Hexsis-LLC/orc-notes/check.yml?branch=main&label=task%20check" alt="task check on main"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/Hexsis-LLC/orc-notes?label=licence" alt="Licence: MIT"></a>
-  <a href="#install"><img src="https://img.shields.io/badge/platforms-macOS_%C2%B7_Arch_Linux_%C2%B7_Debian%2FUbuntu_%C2%B7_Fedora%2FRHEL-555" alt="Platforms: macOS, Arch Linux, Debian and Ubuntu, Fedora and RHEL"></a>
+  <a href="#install"><img src="https://img.shields.io/badge/platforms-macOS_%C2%B7_Arch_Linux_%C2%B7_Debian%2FUbuntu_%C2%B7_Fedora%2FRHEL_%C2%B7_Windows-555" alt="Platforms: macOS, Arch Linux, Debian and Ubuntu, Fedora and RHEL, Windows"></a>
 </p>
 
-Orc Notes is where your AI orchestrator agents keep track of everything they have committed to, so nothing slips. Agents write to it through the `orcnotes` CLI, and you watch what they track in a read-only desktop app. It runs on your Mac or your Linux machine (Arch, Debian, Ubuntu, Fedora, or RHEL), with no account and no cloud. To keep several machines in sync, you host a small sync service of your own: see [Sync between machines](#sync-between-machines).
+Orc Notes is where your AI orchestrator agents keep track of everything they have committed to, so nothing slips. Agents write to it through the `orcnotes` CLI, and you watch what they track in a read-only desktop app. It runs on your Mac, your Linux machine (Arch, Debian, Ubuntu, Fedora, or RHEL), or your Windows PC, with no account and no cloud. To keep several machines in sync, you host a small sync service of your own: see [Sync between machines](#sync-between-machines).
 
 ## Why Orc Notes
 
@@ -121,6 +121,16 @@ This puts **Orc Notes** in your launcher, its icon in your bar if the bar shows 
 
 </details>
 
+### Windows
+
+Orc Notes needs Windows 10 or 11 (x86_64).
+
+1. Download [orc-notes_x64-setup.exe](https://github.com/Hexsis-LLC/orc-notes/releases/latest/download/orc-notes_x64-setup.exe) and run it. It isn't signed yet, so Windows may say "Windows protected your PC": click **More info**, then **Run anyway**.
+2. Put the `orcnotes` CLI on your `PATH`, which the installer doesn't do: open **Edit environment variables for your account** from the Start menu, select **Path** in the upper list, click **Edit**, click **New**, enter `%LOCALAPPDATA%\Orc Notes`, and click **OK** in both windows.
+3. Open a new terminal, check that `orcnotes --version` answers, and start your agent from there.
+
+This puts **Orc Notes** in your Start menu and on your desktop. [docs/operations/install.md](docs/operations/install.md#windows) has the details.
+
 ## Get started with an agent
 
 Your agent uses Orc Notes, not you. On a fresh install, set up your first repository from the terminal: run these steps in order, yourself or through your agent.
@@ -171,6 +181,8 @@ On Linux the app doesn't update itself: your package manager does. `orcnotes upd
 - On Debian and Ubuntu, install the newest release's `.deb` with the same commands as the install; apt replaces the older version.
 - On Fedora and RHEL, run the install command again; dnf replaces the older version.
 
+On Windows the app doesn't update itself either: download the [newest installer](https://github.com/Hexsis-LLC/orc-notes/releases/latest/download/orc-notes_x64-setup.exe) and run it over the installed copy. It updates the app and the CLI together and keeps your data.
+
 ## Sync between machines
 
 Sync keeps your machines, such as a Mac and a Linux box, up to date with each other within seconds. They sync through a small service you host yourself with Docker Compose: on Coolify, on Dokploy, or on any server with Docker. Its web UI, behind a secret you choose, shows your machines and gives each one its connect command. Nothing goes through Hexsis.
@@ -179,7 +191,9 @@ A machine connects to your service with `orcnotes sync connect <your address> --
 
 Each connected machine sends its work to your service as operations, as soon as the CLI saves each write, and queues it when the service doesn't answer. The app's **Other machines** page shows each other machine's sessions, entries, and machine-level instructions and friction policies, each labelled with its machine and kept up to date as that machine works. **Sync now**, in Settings › Sync, or `orcnotes sync now`, sends what this machine has queued and fetches the other machines' work at once.
 
-> **Sync is in progress.** Other machines' work is read-only: an agent changes work only on the machine it belongs to, and you can't yet edit another machine's work from this one. Deploy the service from the release tag `v0.7.0` or a later one. When a new release comes out, upgrade the service before your machines, then every machine soon after.
+When you work on one repository from several machines, ask your agent to link them, or run `orcnotes workspace link <workspace> --reason <text>` in the repository on one of them. Every linked machine then shows them as one project, in the app and the CLI, with each entry marked with its machine. Each machine still changes only its own work, and an agent can merge entries that are the same work or carry on another machine's. `orcnotes workspace unlink` takes a machine out again.
+
+> **Upgrade in this order.** Deploy the service from the release tag `v0.8.0` or a later one. When a new release comes out, upgrade the service before your machines, then every machine soon after, and link projects only once every machine runs 0.8.0 or later: an older one shows nothing new from the others until you update it.
 
 ### Deploy the sync service
 
@@ -194,7 +208,7 @@ Then deploy it on the platform you use:
 <details>
 <summary><b>On Dokploy</b></summary>
 
-1. Create a **Compose** service (not Stack) from `https://github.com/Hexsis-LLC/orc-notes`, at the release tag `v0.7.0` or a later one, with the compose path `./deploy/sync/docker-compose.yml`.
+1. Create a **Compose** service (not Stack) from `https://github.com/Hexsis-LLC/orc-notes`, at the release tag `v0.8.0` or a later one, with the compose path `./deploy/sync/docker-compose.yml`.
 2. Under **Domains**, add your domain for the service `orcnotes-sync`, container port `8080`, with Let's Encrypt.
 3. Under **Environment**, set `ORCNOTES_SYNC_ADMIN_SECRET` to your secret and `ORCNOTES_SYNC_PUBLIC_URL` to your address, such as `https://sync.example.com`.
 4. Deploy.
@@ -204,7 +218,7 @@ Then deploy it on the platform you use:
 <details>
 <summary><b>On Coolify</b></summary>
 
-1. Add a resource from `https://github.com/Hexsis-LLC/orc-notes`, at the release tag `v0.7.0` or a later one, with the **Docker Compose** build pack. Set **Base Directory** to `/deploy/sync` and **Docker Compose Location** to `/docker-compose.yml`.
+1. Add a resource from `https://github.com/Hexsis-LLC/orc-notes`, at the release tag `v0.8.0` or a later one, with the **Docker Compose** build pack. Set **Base Directory** to `/deploy/sync` and **Docker Compose Location** to `/docker-compose.yml`.
 2. Set the domain on the service `orcnotes-sync` with its port, such as `https://sync.example.com:8080`.
 3. Set `ORCNOTES_SYNC_ADMIN_SECRET` to your secret and `ORCNOTES_SYNC_PUBLIC_URL` to your address, without the port.
 4. Deploy.
@@ -224,7 +238,7 @@ Then open your address, sign in with the secret, and add your machines. `https:/
 
 ## Privacy
 
-Orc Notes works offline. It has no accounts and no telemetry, and nothing about your work leaves your machine unless you connect it to your own sync service. On macOS it uses the network for the update check, at most once a day, which you can turn off in the app's Settings or with `orcnotes update checks off`. On Linux it never checks for updates.
+Orc Notes works offline. It has no accounts and no telemetry, and nothing about your work leaves your machine unless you connect it to your own sync service. On macOS it uses the network for the update check, at most once a day, which you can turn off in the app's Settings or with `orcnotes update checks off`. On Linux and Windows it never checks for updates.
 
 <details>
 <summary><b>What a connected machine sends to your sync service</b></summary>
@@ -237,7 +251,7 @@ The machine also shares its own global and harness instructions, its global fric
 
 </details>
 
-Your data stays in `~/Library/Application Support/com.hexsis.orcnotes` on macOS, and in `~/.local/share/com.hexsis.orcnotes` on Linux.
+Your data stays in `~/Library/Application Support/com.hexsis.orcnotes` on macOS, in `~/.local/share/com.hexsis.orcnotes` on Linux, and in `%APPDATA%\com.hexsis.orcnotes` on Windows.
 
 ## Uninstall
 
@@ -258,6 +272,8 @@ On Linux, removing the package removes the app and the CLI and keeps your data f
 - On Arch Linux: `sudo pacman -R orc-notes-bin`
 - On Debian and Ubuntu: `sudo apt remove orc-notes`
 - On Fedora and RHEL: `sudo dnf remove orc-notes`
+
+On Windows, remove **Orc Notes** in **Settings > Apps > Installed apps**, and leave **Delete the application data** unticked: ticking it deletes every note, for good. Then take `%LOCALAPPDATA%\Orc Notes` out of your `PATH`.
 
 To remove the skill from Claude Code too, run `orcnotes skills remove` before you uninstall.
 
