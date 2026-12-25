@@ -13,7 +13,7 @@
   "executionId": "2026-12-25T09-54-20-213Z",
   "trackId": "prune-old-work",
   "status": "in_progress",
-  "checkpoint": "T4.2:completed",
+  "checkpoint": "P4:completed",
   "requestedMode": "parallel",
   "effectiveMode": "parallel",
   "approvalMode": "track",
@@ -431,15 +431,15 @@
       "dependencies": [
         "P1"
       ],
-      "status": "running",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "89a108e832df572f03de2829f34db33320cc87ff",
+      "mergeCommit": "89a108e832df572f03de2829f34db33320cc87ff",
+      "verification": "T4.1 to T4.3 delivered in 5043c46c, 8e01dd1d with efd3ca56 and 64c48136, and 5c4bf4ad, and verified by T4.4 at this commit, which has main 88eee3c5 merged.",
+      "approval": "The orchestrator approved digest fc43e246f61fab29e2112e178046025c6125d6e40a19922f55b2e4dfb0d00e67, over this commit and the journal with T4.3 and T4.4, in T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116 under the owner's standing rules.",
       "blocker": null
     },
     "T4.1": {
@@ -546,16 +546,49 @@
         "P1",
         "T4.2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "5c4bf4ad",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Delivered in 5c4bf4ad and verified again on the merge with main 88eee3c5 (50c24d23). AC-002: with the released 0.8.0 CLI listed on a loopback service, `sync now` recorded no copy and the service kept all 15823 operations. AC-004 and AC-005: tests/round_stopped.rs (17) ends a round at each of its four steps, runs two processes in one round, and restores the service from a backup made before the copy and one made between the copy and the drop. tests/replay/full_copy.rs compares a machine that read only the copies with one that read every operation, table by table. tests/replaced.rs runs made-up orders with the machines' own rounds; six longer orders passed once before the merge. NFR-004, release builds, made-up work in six workspaces of 7041, 4283, 2889, 928, 417 and 253 changes: one `sync now` took the service from 15841 operations to 123 in 2.2 s and held the machine's database for at most 0.43 s; an ordinary write took 81 ms before the round and 70 ms after (medians).",
+      "approval": "Track-mode execution; the plan for phase 4 was approved in the orchestrator's thread, which approves no digest.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "A command's catch-up asks for 4 operations first and grows from there; `sync now` catches up again after it sent a round. Without both, commands on a slower line stayed at 1.5 s and left their writes queued after a round.",
+          "Ordinary writes send the rest of a round that was killed before it was sent: 20 ms more each on loopback, 0.16 to 0.27 s over two modelled lines.",
+          "A full copy keeps what changed in a global instruction or policy, when and why, but not which session changed it (ADR 0017)."
+        ],
+        "failedApproaches": [
+          "A first page of 500 in a command's 1.5 s never arrives on a slower line, and nothing of it is kept.",
+          "Measuring many writes in a row on loopback meets the service's limit of 20 requests a second, so writes are paced."
+        ],
+        "openQuestions": [
+          "Another machine with its app closed, on a slower line, needs about 15 to 30 commands or one `sync now` to fetch 22 MB of copies (#366)."
+        ],
+        "nextAction": "T4.4: verify the phase on the merged code, then complete P4. A new schema version needs READERS_SINCE judged again: a core test fails until READERS_JUDGED_AT_SCHEMA is raised.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/tests/round_stopped.rs",
+            "sha256": "3cd29bba3f73fd72f7e6d37d709e737e70243d696faa1bd13da8b71b53d04f84"
+          },
+          {
+            "path": "crates/orcnotes/tests/replay/full_copy.rs",
+            "sha256": "130cd5f0d918e5fd8d8b6cd037a6d8988c587f19017c84a1429e1cb10b6894a4"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/full_copy.rs",
+            "sha256": "0070c9536594cbfd1c1f9bef5a6c28862cccbf9983252c49413c6c75540afa06"
+          },
+          {
+            "path": "docs/adr/0017-sync-service-stores-and-relays.md",
+            "sha256": "e1ce4d761d3466b0ea336c68891ebcffd2c3960b0a5e16470a6620140690ed4c"
+          }
+        ]
+      }
     },
     "T4.4": {
       "id": "T4.4",
@@ -567,15 +600,15 @@
         "T4.2",
         "T4.3"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "89a108e8",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "Headless, by the agent, in temporary folders with a service on loopback, with main 88eee3c5 merged. On the merged code, all with 0 failures: the sync client's and the service's suites (344); orcnotes-core's unit tests, full_copy, workspace_delete, settings_versions and identity_record (280); 37 of the CLI's 154 suites, those that sync, copy, link or delete (1035); the whole desktop crate (584); 1412 Vitest tests; the old-changes and stopped-copy layout specs (20); svelte-check, ESLint, Prettier, clippy -D warnings on every crate, rustfmt and scripts/check-names.sh. With release builds of the merged code numbered 0.10.0: AC-004's and AC-005's tests, the six-workspace round and the slower line gave the results recorded for T4.3. With the released 0.8.0 listed, before the merge, nothing was copied or dropped (AC-002). Not run here: the CLI's other 117 suites, the other layout specs, the core's other suites on the merged code, and anything on Windows or Linux; CI runs those.",
+      "approval": "Track approval mode, which verifies each phase without a human pause, started by the orchestrator's message in T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116.",
       "blocker": null
     },
     "P5": {
