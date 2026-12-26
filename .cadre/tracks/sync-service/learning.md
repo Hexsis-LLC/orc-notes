@@ -364,6 +364,19 @@ One High, five Mediums, nine Lows:
 - **L4, L5:** a machine the service no longer lists, and a kept instruction whose update is held back, are kept in `sync_state` (`unlisted_owner:<machine>`, `held_instruction:<gid>`), with no schema change; both stop applying and drop pending state.
 
 
+## Phase 6: Shared workspaces and two-way sync for session work
+
+### Task observations
+
+- T6.20: 70 checks with built binaries passed on `d4c7bf1c`, in the execution's journal.
+- **A service of today refuses the first build's operations.** A development build can link only through a service of its own time, so checking its upgrade needs both builds.
+- **Upgrade the service before the machines.** Machines on schema 16 keep their writes queued until it is, and lose none.
+- **Leave more than 30 seconds after a failed send ends,** not after the write starts, or the next write skips the network and a timing measures nothing.
+
+### Open questions for later phases
+
+- A service whose history holds `workspace.link`, which only a development build sent, stops every new machine at it.
+
 ## Phase 7: Linking, the first version
 
 ### Task observations
