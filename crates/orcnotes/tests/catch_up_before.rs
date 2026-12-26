@@ -265,6 +265,22 @@ mod given_the_macs_line_is_of_a_kind_no_build_here_knows {
     }
 }
 
+/// 100 of the box's own operations at the service: four pages, of 4, 16, 64,
+/// and the last 16, well within the command's 1.5 seconds.
+mod given_a_few_small_pages_at_the_service {
+    use super::*;
+
+    #[test]
+    fn when_the_box_reads_then_it_catches_up_to_the_last_operation() {
+        let (service, _mac, bx) = setup();
+        add_own_operations(&service, &bx, 100);
+
+        bx.ok(&["--machine", "mac", "--workspace", "repo", "log"]);
+
+        assert_eq!(cursor(&bx), service.last_seq());
+    }
+}
+
 /// 501 of the box's own operations at the service, several pages, and a service
 /// that answers the first page's requests and nothing after.
 mod given_a_service_that_stops_answering_after_the_first_page {
