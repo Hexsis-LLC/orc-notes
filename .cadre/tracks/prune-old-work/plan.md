@@ -170,18 +170,18 @@ An open session drops log lines and settled checkpoints after 30 days, and never
 | AC-009 | Both sides of the 30 days and of the last retro, for a line and for a checkpoint, and of the week. |
 | AC-011 | A copy with a gap in the checkpoints and one that is partly kept takes the next checkpoint and its settlement. |
 
-- [ ] T7.1 The core removes old log lines, checkpoint items, and checkpoints in phase 5's transaction, with everything FR-014 keeps and the log marks, and `REMOVAL_STARTS_A_ROUND_EVERY` becomes a week. Tests on both sides of the 30 days, the last retro, and the week, one for each thing that stays, and that drift, the next checkpoint, and a retro's report read as before (FR-005, FR-014, FR-015, AC-009).
+- [x] T7.1 The core removes old log lines, checkpoint items, and checkpoints in phase 5's transaction, with everything FR-014 keeps and the log marks, and `REMOVAL_STARTS_A_ROUND_EVERY` becomes a week. Tests on both sides of the 30 days, the last retro, and the week, one for each thing that stays, and that drift, the next checkpoint, and a retro's report read as before (FR-005, FR-014, FR-015, AC-009). <!-- commit: e3d6b10a639b778f2b83b8a34a2de091ee0e2b7c -->
   - Task dependencies: none
   - Commit group: remove-log
-- [ ] T7.2 Every read that reaches back past the limit says so, in text, JSON, and the app's Log tab, on a copy and in a linked project too, and `link` still sees the work. The skill says to keep what must last in an entry or a doc. Use the `svelte` MCP server, and run `svelte-autofixer` until it reports nothing. Once the app's line is built, the agent makes a page of it for the owner with made-up data in a headless browser, and gives the files to the orchestrator, who publishes them; the pull request doesn't wait for it (FR-019, AC-012).
+- [x] T7.2 Every read that reaches back past the limit says so, in text, JSON, and the app's Log tab, on a copy and in a linked project too, and `link` still sees the work. The skill says to keep what must last in an entry or a doc. Use the `svelte` MCP server, and run `svelte-autofixer` until it reports nothing. Once the app's line is built, the agent makes a page of it for the owner with made-up data in a headless browser, and gives the files to the orchestrator, who publishes them; the pull request doesn't wait for it (FR-019, AC-012). <!-- commit: 21be3b8f1e833c674cb442247bf5d190c6fb83d8 -->
   - Task dependencies: T7.1
   - Commit group: removed-log-reads
-- [ ] T7.3 Prove it: the orderings above, the raw search, and the timing at 50 and 150 MB again. The docs: the two answers in `docs/product-decisions.md`, dated and in the owner's words, in place of its open question; the "Built" note, which says that a closed session keeps its log until it's deleted; and every doc and comment that still says "planned", "decided, not built yet", or that the owner hasn't decided (AC-003 to AC-007, AC-011, NFR-004).
+- [x] T7.3 Prove it: the orderings above, the raw search, and the timing at 50 and 150 MB again. The docs: the two answers in `docs/product-decisions.md`, dated and in the owner's words, in place of its open question; the "Built" note, which says that a closed session keeps its log until it's deleted; and every doc and comment that still says "planned", "decided, not built yet", or that the owner hasn't decided (AC-003 to AC-007, AC-011, NFR-004). <!-- commit: 67f65e8f3696c8ca5c1eaa9daeaa30cc0a474e14 -->
   - Task dependencies: T7.2
   - Commit group: remove-log-proof
-- [ ] T7.4 User Manual Verification
+- [x] T7.4 User Manual Verification <!-- commit: a496d504429dba5fc39a0a7d580fa40866baf0d5 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `a496d504429dba5fc39a0a7d580fa40866baf0d5`
 
 ## Phase 8: Track-level User Manual Verification
 
@@ -189,9 +189,9 @@ An open session drops log lines and settled checkpoints after 30 days, and never
 
 Agents verify the whole track headless on `main`: two machines and a service in temporary folders go from old work to a delete, the 14 days, and a third machine that joins, with every acceptance criterion's evidence recorded. What no agent could check is recorded as not checked.
 
-- [ ] T8.1 User Manual Verification
+- [x] T8.1 User Manual Verification <!-- commit: 08d17bdf4e8bb4477323719e24c2f52ab431f179 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `08d17bdf4e8bb4477323719e24c2f52ab431f179`
 
 ## Approval
 

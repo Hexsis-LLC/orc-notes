@@ -13,8 +13,8 @@
   "schemaVersion": 1,
   "executionId": "2026-12-26T06-26-29-909Z",
   "trackId": "prune-old-work",
-  "status": "in_progress",
-  "checkpoint": "P7:completed",
+  "status": "completed",
+  "checkpoint": "completed",
   "requestedMode": "parallel",
   "effectiveMode": "parallel",
   "approvalMode": "track",
@@ -26,8 +26,8 @@
   "graphDigest": "f9f0c65122dcc83e17ea7c8c084e73492b26d5132ef2e80e3fae88b252e36ecf",
   "baseCommit": "e237329ea286bd93106a19f932c77249d5ab7a37",
   "startedAt": "2026-12-26T06:26:29.909Z",
-  "completedAt": null,
-  "headCommit": null,
+  "completedAt": "2026-12-26T10:09:10.942Z",
+  "headCommit": "08d17bdf4e8bb4477323719e24c2f52ab431f179",
   "nodes": {
     "P1": {
       "id": "P1",
@@ -1108,15 +1108,15 @@
         "P6",
         "P7"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "08d17bdf4e8bb4477323719e24c2f52ab431f179",
+      "mergeCommit": "08d17bdf4e8bb4477323719e24c2f52ab431f179",
+      "verification": "Track-level check, recorded criterion by criterion in docs/qualification/remove-old-work-for-good-2026-12-26.md. The walk ran headless on made-up data with the built CLI and service, on loopback, with a moved clock: 58fba6f3 for all of it, and 86e2a47d again for its backup part. It found one fault, in AC-010, fixed by the Quick backup-counts-as-days-look (6cd397c0). All 12 criteria hold, AC-004 and AC-005 by tests alone. Tests: 24 Rust test files (841) and six front-end ones (74) on 58fba6f3, and the backup tests (74) on 86e2a47d, all passed. Not checked: the app beyond its tests, the walk on Linux and Windows, the service's nightly backups, and real data or a deployed service.",
+      "approval": "The orchestrator's approval of this exact operation in its T3 thread, by its digest, under the owner's standing rules.",
       "blocker": null
     },
     "T8.1": {
@@ -1132,15 +1132,15 @@
         "P6",
         "P7"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "08d17bdf4e8bb4477323719e24c2f52ab431f179",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "Track-level check, recorded criterion by criterion in docs/qualification/remove-old-work-for-good-2026-12-26.md. The walk ran headless on made-up data with the built CLI and service, on loopback, with a moved clock: 58fba6f3 for all of it, and 86e2a47d again for its backup part. It found one fault, in AC-010, fixed by the Quick backup-counts-as-days-look (6cd397c0). All 12 criteria hold, AC-004 and AC-005 by tests alone. Tests: 24 Rust test files (841) and six front-end ones (74) on 58fba6f3, and the backup tests (74) on 86e2a47d, all passed. Not checked: the app beyond its tests, the walk on Linux and Windows, the service's nightly backups, and real data or a deployed service.",
+      "approval": "The orchestrator's approval of this exact operation in its T3 thread, by its digest, under the owner's standing rules.",
       "blocker": null
     }
   }

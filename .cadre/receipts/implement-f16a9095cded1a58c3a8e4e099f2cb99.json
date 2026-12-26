@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "operationId": "implement-f16a9095cded1a58c3a8e4e099f2cb99",
+  "kind": "implement",
+  "status": "completed",
+  "approvalDigest": "19a2728d31c40180c8379b906d4e59eeebfdb88f27c109ebb77f9c5b0140c8dc",
+  "baseCommit": "08d17bdf4e8bb4477323719e24c2f52ab431f179",
+  "artifacts": [
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "aa4b383f123525aa161125bfb9e4f73afad19e155389bdd2b8396e7bdb74068a"
+    },
+    {
+      "path": ".cadre/tracks/prune-old-work/executions/execution-2026-12-26T06-26-29-909Z.json",
+      "sha256": "bb1a0c098eba3866bf829d011f138ef92cf0f0a854867414a45322c1e1c29580"
+    },
+    {
+      "path": ".cadre/tracks/prune-old-work/learning.md",
+      "sha256": "27c846c1f8480c5e9f1cd9850d02c3bef78f0b21558fe508889f0f3778c4201c"
+    },
+    {
+      "path": ".cadre/tracks/prune-old-work/plan.md",
+      "sha256": "43bdd56aea6ad98cfa1bfb5da4dd1019180ceef51089306adfb9ba2fcbe0b402"
+    },
+    {
+      "path": ".cadre/tracks/prune-old-work/state.json",
+      "sha256": "115615d75b2fac820b339e744629ad048a88af5c63983281da50644378cc490c"
+    }
+  ]
+}

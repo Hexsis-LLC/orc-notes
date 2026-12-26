@@ -3,8 +3,8 @@
   "trackId": "prune-old-work",
   "title": "Remove old work for good",
   "type": "feature",
-  "status": "in_progress",
-  "checkpoint": "executing",
+  "status": "ready_for_review",
+  "checkpoint": "ready_for_review",
   "revision": 4,
   "dependencies": [],
   "commits": {
@@ -14,7 +14,10 @@
     "dependencyContext": "op:revise-f4fe2efda1792bd02a42b5aa8846ac18"
   },
   "artifactProgress": [],
-  "operation": {
+  "operation": null,
+  "lastExecution": {
+    "executionId": "2026-12-26T06-26-29-909Z",
+    "journal": "executions/execution-2026-12-26T06-26-29-909Z.json",
     "decisionAuthority": {
       "policyVersion": 1,
       "policy": "ask",
@@ -23,39 +26,12 @@
       "authorization": "Default ask policy",
       "baseline": "fd141c07e667d6c6ef7456abf0c76a530389f8051dc5c4ad92779b0e6dab53c5"
     },
-    "action": "implement",
-    "checkpoint": "approved",
-    "baseCommit": "e237329ea286bd93106a19f932c77249d5ab7a37",
-    "expectedCommit": "cadre(implement): start prune-old-work",
-    "approvedArtifacts": [
-      "executions/execution-2026-12-26T06-26-29-909Z.json",
-      "state.json"
-    ],
-    "artifactProgress": [],
-    "approvedAt": "2026-12-26T06:26:29.909Z",
-    "executionId": "2026-12-26T06-26-29-909Z",
-    "journal": "executions/execution-2026-12-26T06-26-29-909Z.json",
-    "mode": "parallel",
     "approvalMode": "track",
     "approvalPolicyVersion": 2,
+    "planRevision": 4,
     "graphDigest": "f9f0c65122dcc83e17ea7c8c084e73492b26d5132ef2e80e3fae88b252e36ecf",
-    "planRevision": 4
-  },
-  "lastExecution": {
-    "executionId": "2026-12-26T03-32-00-382Z",
-    "journal": "executions/execution-2026-12-26T03-32-00-382Z.json",
-    "decisionAuthority": {
-      "policyVersion": 1,
-      "policy": "ask",
-      "originExecutionId": "2026-12-26T03-32-00-382Z",
-      "authorizedAt": "2026-12-26T03:32:00.382Z",
-      "authorization": "Default ask policy",
-      "baseline": "d4cde98af1d5a09c278661098c489533e04f8f2660d368b2deb5a745a892916f"
-    },
-    "approvalMode": "track",
-    "approvalPolicyVersion": 2,
-    "planRevision": 3,
-    "graphDigest": "994b742a560a00e334eff4d6fbb1515714c9ecc719f90c9600eb3621631a3d96"
+    "headCommit": "08d17bdf4e8bb4477323719e24c2f52ab431f179",
+    "completedAt": "2026-12-26T10:09:10.942Z"
   },
   "reviewCycles": [],
   "history": [
@@ -187,6 +163,10 @@
         "planRevision": 2,
         "graphDigest": "52837c116f0e5b62a384c6cf0f57d54ab81b1ced31deac28781742984f91e4c1"
       }
+    },
+    {
+      "action": "implement",
+      "commit": "op:implement-f16a9095cded1a58c3a8e4e099f2cb99"
     }
   ],
   "design": {
