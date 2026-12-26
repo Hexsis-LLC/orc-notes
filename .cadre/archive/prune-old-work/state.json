@@ -1,0 +1,203 @@
+{
+  "schemaVersion": 2,
+  "trackId": "prune-old-work",
+  "title": "Remove old work for good",
+  "type": "feature",
+  "status": "archived",
+  "checkpoint": "archived",
+  "revision": 4,
+  "dependencies": [],
+  "commits": {
+    "spec": "op:revise-f4fe2efda1792bd02a42b5aa8846ac18",
+    "plan": "op:revise-f4fe2efda1792bd02a42b5aa8846ac18",
+    "design": "op:revise-f4fe2efda1792bd02a42b5aa8846ac18",
+    "dependencyContext": "op:revise-f4fe2efda1792bd02a42b5aa8846ac18"
+  },
+  "artifactProgress": [],
+  "operation": null,
+  "lastExecution": {
+    "executionId": "2026-12-26T06-26-29-909Z",
+    "journal": "executions/execution-2026-12-26T06-26-29-909Z.json",
+    "decisionAuthority": {
+      "policyVersion": 1,
+      "policy": "ask",
+      "originExecutionId": "2026-12-26T06-26-29-909Z",
+      "authorizedAt": "2026-12-26T06:26:29.909Z",
+      "authorization": "Default ask policy",
+      "baseline": "fd141c07e667d6c6ef7456abf0c76a530389f8051dc5c4ad92779b0e6dab53c5"
+    },
+    "approvalMode": "track",
+    "approvalPolicyVersion": 2,
+    "planRevision": 4,
+    "graphDigest": "f9f0c65122dcc83e17ea7c8c084e73492b26d5132ef2e80e3fae88b252e36ecf",
+    "headCommit": "08d17bdf4e8bb4477323719e24c2f52ab431f179",
+    "completedAt": "2026-12-26T10:09:10.942Z"
+  },
+  "reviewCycles": [
+    {
+      "cycle": 1,
+      "reviewedAt": "2026-12-26T13:46:57.754Z",
+      "outcome": "clean",
+      "executionId": "2026-12-26T06-26-29-909Z",
+      "planRevision": 4,
+      "graphDigest": "f9f0c65122dcc83e17ea7c8c084e73492b26d5132ef2e80e3fae88b252e36ecf",
+      "reviewedHead": "08d17bdf4e8bb4477323719e24c2f52ab431f179",
+      "commitRange": "e237329ea286bd93106a19f932c77249d5ab7a37..08d17bdf4e8bb4477323719e24c2f52ab431f179",
+      "reviewEvidence": "Closing review of the whole track by an agent that wrote none of it, on 2026-12-26: 0 High, 0 Medium, 1 Low. It was a review by reading: no test, build or trial was run. Read against the specification (revision 4), the plan, docs/qualification/remove-old-work-for-good-2026-12-26.md and docs/product-decisions.md, on main at 2d6c27bc, which holds the later commits of #397 (bc647336, 1898e699): the core's removal, backups, space, full_copy, finished, staleness and store modules, the service's drop, sync now, the daily removal and the documents. CI's Check run was green at 3b133778, f027e325 (0.10.0) and 286c2b14; the run at 2d6c27bc was still going. All 12 acceptance criteria have evidence. AC-004 and AC-005 rest on tests alone, and so do AC-009, the halfway machine of AC-003, the absent machine of AC-006, and open fog and merge marks in AC-007. AC-001 at 15,000 changes rests on its test and the measurement in ADR 0017. Not checked by anyone: the running desktop app, the walk on Linux and Windows, the service's nightly backups, and real data or a deployed service. Nothing found removes what an owner decision says to keep. Low, documentation only: docs/development/cli.md, under Delete a workspace, links to Delete old backups as 'below' though it stands above. The orchestrator decides on this completion under the owner's standing rules.",
+      "approvalConfirmation": {
+        "status": "approved",
+        "proposalDigest": "4b718c125d699d25830eb60a141a6d6eb09732b16a15289af70053d8682f3d79",
+        "confirmedAt": "2026-12-26T13:47:31.958Z",
+        "method": "explicit-apply"
+      }
+    }
+  ],
+  "history": [
+    {
+      "action": "track",
+      "commit": "op:track-d572a92eb8a074e67a4c779427c06ba9"
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-473f343e117fb6d7f241be482e197605",
+      "previousExecution": {
+        "decisionAuthority": {
+          "policyVersion": 1,
+          "policy": "ask",
+          "originExecutionId": "2026-12-25T09-54-20-213Z",
+          "authorizedAt": "2026-12-25T09:54:20.213Z",
+          "authorization": "Default ask policy",
+          "baseline": "0da648cc7b572e834e55d8d79c6e819d1d5cf12604f81ef3b231cf9970752ef4"
+        },
+        "action": "implement",
+        "checkpoint": "approved",
+        "baseCommit": "847e38ad8d1629954d0b61d77d9bdc2fc04db91a",
+        "expectedCommit": "cadre(implement): start prune-old-work",
+        "approvedArtifacts": [
+          "executions/execution-2026-12-25T09-54-20-213Z.json",
+          "state.json"
+        ],
+        "artifactProgress": [],
+        "approvedAt": "2026-12-25T09:54:20.213Z",
+        "executionId": "2026-12-25T09-54-20-213Z",
+        "journal": "executions/execution-2026-12-25T09-54-20-213Z.json",
+        "mode": "parallel",
+        "approvalMode": "track",
+        "approvalPolicyVersion": 2,
+        "graphDigest": "882dddacba1162ebf8a2dd7bf27f2412d30cf88ce7d1e7e18a6335c8a9f0f863",
+        "planRevision": 1
+      }
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-6ccb5b69a2b7a7de6f8dd5aca1d8eb82",
+      "previousExecution": {
+        "decisionAuthority": {
+          "policyVersion": 1,
+          "policy": "ask",
+          "originExecutionId": "2026-12-25T23-57-46-221Z",
+          "authorizedAt": "2026-12-25T23:57:46.221Z",
+          "authorization": "Default ask policy",
+          "baseline": "bef00f24d05e5d2b2db9162f878600ba689a4cdf13f3798a179e1856449c7a10"
+        },
+        "action": "implement",
+        "checkpoint": "approved",
+        "baseCommit": "d4c0a305fc0ec2aca25be12490ae06c16d2c0fde",
+        "expectedCommit": "cadre(implement): start prune-old-work",
+        "approvedArtifacts": [
+          "executions/execution-2026-12-25T23-57-46-221Z.json",
+          "state.json"
+        ],
+        "artifactProgress": [],
+        "approvedAt": "2026-12-25T23:57:46.221Z",
+        "executionId": "2026-12-25T23-57-46-221Z",
+        "journal": "executions/execution-2026-12-25T23-57-46-221Z.json",
+        "mode": "parallel",
+        "approvalMode": "track",
+        "approvalPolicyVersion": 2,
+        "graphDigest": "52837c116f0e5b62a384c6cf0f57d54ab81b1ced31deac28781742984f91e4c1",
+        "planRevision": 2
+      },
+      "previousLastExecution": {
+        "executionId": "2026-12-25T09-54-20-213Z",
+        "journal": "executions/execution-2026-12-25T09-54-20-213Z.json",
+        "decisionAuthority": {
+          "policyVersion": 1,
+          "policy": "ask",
+          "originExecutionId": "2026-12-25T09-54-20-213Z",
+          "authorizedAt": "2026-12-25T09:54:20.213Z",
+          "authorization": "Default ask policy",
+          "baseline": "0da648cc7b572e834e55d8d79c6e819d1d5cf12604f81ef3b231cf9970752ef4"
+        },
+        "approvalMode": "track",
+        "approvalPolicyVersion": 2,
+        "planRevision": 1,
+        "graphDigest": "882dddacba1162ebf8a2dd7bf27f2412d30cf88ce7d1e7e18a6335c8a9f0f863"
+      }
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-f4fe2efda1792bd02a42b5aa8846ac18",
+      "previousExecution": {
+        "decisionAuthority": {
+          "policyVersion": 1,
+          "policy": "ask",
+          "originExecutionId": "2026-12-26T03-32-00-382Z",
+          "authorizedAt": "2026-12-26T03:32:00.382Z",
+          "authorization": "Default ask policy",
+          "baseline": "d4cde98af1d5a09c278661098c489533e04f8f2660d368b2deb5a745a892916f"
+        },
+        "action": "implement",
+        "checkpoint": "approved",
+        "baseCommit": "f82976190abb216c2cbc07d0445cb9c77220c826",
+        "expectedCommit": "cadre(implement): start prune-old-work",
+        "approvedArtifacts": [
+          "executions/execution-2026-12-26T03-32-00-382Z.json",
+          "state.json"
+        ],
+        "artifactProgress": [],
+        "approvedAt": "2026-12-26T03:32:00.382Z",
+        "executionId": "2026-12-26T03-32-00-382Z",
+        "journal": "executions/execution-2026-12-26T03-32-00-382Z.json",
+        "mode": "parallel",
+        "approvalMode": "track",
+        "approvalPolicyVersion": 2,
+        "graphDigest": "994b742a560a00e334eff4d6fbb1515714c9ecc719f90c9600eb3621631a3d96",
+        "planRevision": 3
+      },
+      "previousLastExecution": {
+        "executionId": "2026-12-25T23-57-46-221Z",
+        "journal": "executions/execution-2026-12-25T23-57-46-221Z.json",
+        "decisionAuthority": {
+          "policyVersion": 1,
+          "policy": "ask",
+          "originExecutionId": "2026-12-25T23-57-46-221Z",
+          "authorizedAt": "2026-12-25T23:57:46.221Z",
+          "authorization": "Default ask policy",
+          "baseline": "bef00f24d05e5d2b2db9162f878600ba689a4cdf13f3798a179e1856449c7a10"
+        },
+        "approvalMode": "track",
+        "approvalPolicyVersion": 2,
+        "planRevision": 2,
+        "graphDigest": "52837c116f0e5b62a384c6cf0f57d54ab81b1ced31deac28781742984f91e4c1"
+      }
+    },
+    {
+      "action": "implement",
+      "commit": "op:implement-f16a9095cded1a58c3a8e4e099f2cb99"
+    },
+    {
+      "action": "review",
+      "commit": "op:review-539e5bc0463010bb76479e359a1864d7"
+    },
+    {
+      "action": "archive",
+      "commit": "op:refresh-a1468472f22ccf3f334761c82c7f0769"
+    }
+  ],
+  "design": {
+    "required": true,
+    "rationale": "The track deletes persisted data for good, adds a request to the sync service that deploys on merge, and changes what machines on different versions send each other.",
+    "revision": 3
+  }
+}

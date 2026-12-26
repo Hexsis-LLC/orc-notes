@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 2,
+  "trackId": "windows-updater",
+  "title": "Update Orc Notes from the app on Windows",
+  "type": "feature",
+  "status": "archived",
+  "checkpoint": "archived",
+  "revision": 1,
+  "dependencies": [],
+  "commits": {
+    "spec": "op:track-3e6dc8d568d49315a11aeeccc6cfd18e",
+    "plan": "op:track-3e6dc8d568d49315a11aeeccc6cfd18e",
+    "design": null,
+    "dependencyContext": "op:track-3e6dc8d568d49315a11aeeccc6cfd18e"
+  },
+  "artifactProgress": [],
+  "operation": null,
+  "lastExecution": {
+    "executionId": "2026-12-25T06-34-29-977Z",
+    "journal": "executions/execution-2026-12-25T06-34-29-977Z.json",
+    "decisionAuthority": {
+      "policyVersion": 1,
+      "policy": "ask",
+      "originExecutionId": "2026-12-25T06-34-29-977Z",
+      "authorizedAt": "2026-12-25T06:34:29.977Z",
+      "authorization": "Explicit implementation invocation",
+      "baseline": "2209fbfeb76ba2775788582dc11db53db4032a984ac80d242aa7a4f666b8b607"
+    },
+    "approvalMode": "track",
+    "approvalPolicyVersion": 2,
+    "planRevision": 1,
+    "graphDigest": "aa192aa6e63751fdae5781a9dde47f66b8e7c87b0951bdaf7074eb794c4f29eb",
+    "headCommit": "fdcd75bf2d5bbe843f2bec9f236a98480a198efc",
+    "completedAt": "2026-12-25T08:25:24.822Z"
+  },
+  "reviewCycles": [
+    {
+      "cycle": 1,
+      "reviewedAt": "2026-12-26T14:14:45.709Z",
+      "outcome": "clean",
+      "executionId": "2026-12-25T06-34-29-977Z",
+      "planRevision": 1,
+      "graphDigest": "aa192aa6e63751fdae5781a9dde47f66b8e7c87b0951bdaf7074eb794c4f29eb",
+      "reviewedHead": "fdcd75bf2d5bbe843f2bec9f236a98480a198efc",
+      "commitRange": "a0e8691d57eee0e45b77afc022fd2e6bd0c1a6ba..fdcd75bf2d5bbe843f2bec9f236a98480a198efc",
+      "reviewEvidence": "Closing review of the whole track by an agent that wrote none of it, on 2026-12-26: 0 High, 0 Medium, 0 Low. It was a review by reading: no test, build or trial was run. Read against the specification (revision 1), the plan, the execution journal, pull request #360 and docs/product-decisions.md, on main at 9877fe01: the updater, the installer's hooks, orcnotes update, the signing and publishing scripts, ADR 0032, and the install and release documents. Evidence, from the track's own record unless said otherwise. AC-001 front-end tests; besides them, the proof run pressed Settings' own buttons in the installed app, but the record names no such run for the sidebar's offer. AC-002 the Windows tests with a stand-in app (update_windows, 8 passed on the owner's PC at fdcd75bf), and the proof run, where orcnotes update returned after 95 ms while the real app ran. AC-003 tests alone in the record: the Mac's part of latest.json is pinned byte for byte against the file 0.8.0 published, and the updater version those Macs run reads the new file. Seen since: the published latest.json of 0.9.0 and of 0.10.0 each hold the Mac's four entries and the Windows one. AC-004 tests with stand-ins, run on Linux; the release scripts can't be tested on Windows. AC-005 proof run 51750956609 on a GitHub Windows runner, with builds of e60e288f, a throwaway key and a local address: a plain update; one with orcnotes.exe running; one with it held open, where both programs stayed old; the same with the installer run by hand and silently, exit code 2; one signed with another key, refused; and one through orcnotes update. Each time the workspace and the entry read back the same. It wasn't repeated after the review's three fixes (8957a26c, 37ec0864, fdcd75bf), nor after the installer's hooks changed later to put orcnotes on PATH (eb325128, 15d0efd3). AC-006 at fdcd75bf the Windows-only tests passed on the owner's PC, and all 7 checks of pull request #360 passed, task check among them. Seen once in an earlier attempt, cause not found: a moved file left behind after a held install; the next install deletes such a file. The record's one unchecked point, signing a Windows build with the real key, has happened since: release runs 51908268372 (0.9.0) and 51948307732 (0.10.0) succeeded, and both releases carry the installer's signature. Not checked, for example: an update between two published releases on a Windows PC, such as 0.9.0 to 0.10.0; the updater tests that need an address that never answers, which run on macOS only and so not in CI; and the desktop and release-tools Rust tests, which CI doesn't run on Windows. Changed later on main: orcnotes update has the app look for the newest release when its last check is old (29184bd2, e9bc9a77), and the installer adds its folder to PATH. The orchestrator decides on this completion under the owner's standing rules.",
+      "approvalConfirmation": {
+        "status": "approved",
+        "proposalDigest": "4497756fd537c340ece3067a26c0b279d5a9fc868d023e3a7560067837b9dd72",
+        "confirmedAt": "2026-12-26T14:15:31.273Z",
+        "method": "explicit-apply"
+      }
+    }
+  ],
+  "history": [
+    {
+      "action": "track",
+      "commit": "op:track-3e6dc8d568d49315a11aeeccc6cfd18e"
+    },
+    {
+      "action": "implement",
+      "commit": "op:implement-69c9538ec9d7fdfa4233cb9421fc73a9"
+    },
+    {
+      "action": "review",
+      "commit": "op:review-4c213bddf055b6d2df309506c2ac8306"
+    },
+    {
+      "action": "archive",
+      "commit": "op:refresh-a1468472f22ccf3f334761c82c7f0769"
+    }
+  ],
+  "design": {
+    "required": false,
+    "rationale": "The orchestrator asked for the design in the spec. The change follows the macOS updater and the Windows installer already on main, and the spec's Approach section covers the interfaces, the failure handling, and the rejected choices.",
+    "revision": 0
+  }
+}
