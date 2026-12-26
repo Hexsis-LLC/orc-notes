@@ -93,7 +93,7 @@ async function open(
 		const rename = renameOf(error);
 		if (rename) {
 			sayRenamed(rename);
-			const now = renamedReference(resolving, rename.from, rename.to);
+			const now = renamedReference(resolving, rename);
 			// An old link stays explained, its new link naming the new name.
 			if (now) return open(now, rewritten ? now : null, rename);
 		}
@@ -154,11 +154,28 @@ export function referenceMachine(reference: string): string | null {
 }
 
 /**
- * The same reference naming the workspace `to` where it named `from`, on the
- * machine it names, if any, or null when its workspace isn't `from`.
+ * The same reference naming the workspace's name now where it named its
+ * former one, or null when its workspace isn't the renamed one. It stays on
+ * the machine it names; one that names none names the renamed workspace's
+ * machine, since this machine's own may have the new name (issue #333).
  */
-export function renamedReference(reference: string, from: string, to: string): string | null {
-	const parts = /^(orcnotes:\/\/(?:[^/?#@]*@)?)([^/?#]*)(.*)$/s.exec(reference);
+export function renamedReference(
+	reference: string,
+	{ from, to, machine }: Pick<Rename, 'from' | 'to' | 'machine'>
+): string | null {
+	const parts = /^orcnotes:\/\/([^/?#@]*@)?([^/?#]*)(.*)$/s.exec(reference);
 	if (!parts || parts[2] !== from) return null;
-	return `${parts[1]}${to}${parts[3]}`;
+	const on = parts[1] ?? (machine ? `${encodeComponent(machine)}@` : '');
+	return `orcnotes://${on}${to}${parts[3]}`;
+}
+
+/**
+ * `text` percent-encoded as the core encodes a reference's component, which
+ * also covers the characters `encodeURIComponent` leaves as they are.
+ */
+function encodeComponent(text: string): string {
+	return encodeURIComponent(text).replace(
+		/[!'()*]/g,
+		(character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`
+	);
 }

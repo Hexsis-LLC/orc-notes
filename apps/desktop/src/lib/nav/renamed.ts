@@ -36,8 +36,12 @@ export function forgetFollowedRenames(): void {
 	said.clear();
 }
 
-/** A workspace's former name, its name now, and when it was renamed. */
-export type Rename = { from: string; to: string; at: string };
+/**
+ * A workspace's former name, its name now, and when it was renamed, with the
+ * name of the other machine whose workspace it is, which only a reference's
+ * refusal says, or null.
+ */
+export type Rename = { from: string; to: string; at: string; machine: string | null };
 
 /** The rename a refusal names, or null. */
 export function renameOf(error: ApiError): Rename | null {
@@ -45,8 +49,14 @@ export function renameOf(error: ApiError): Rename | null {
 	const from = error.details?.workspace;
 	const to = error.details?.now;
 	const at = error.details?.renamed_at;
+	const machine = error.details?.machine;
 	return typeof from === 'string' && typeof to === 'string'
-		? { from, to, at: typeof at === 'string' ? at : '' }
+		? {
+				from,
+				to,
+				at: typeof at === 'string' ? at : '',
+				machine: typeof machine === 'string' ? machine : null
+			}
 		: null;
 }
 

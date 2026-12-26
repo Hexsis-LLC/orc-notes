@@ -81,7 +81,8 @@ describe('Given the workspace ws renamed to renamed (workspace-rename FR-018)', 
 });
 
 // This machine is Mac, and the backend refuses either machine's former name
-// the same way, without saying whose it is (issue #327).
+// the same way, naming the machine only when it's another one (issues #327
+// and #333).
 describe('Given Omarchy renamed its ws to theirs, and this machine its own ws to mine', () => {
 	const omarchy = 'id-omarchy';
 
@@ -103,7 +104,12 @@ describe('Given Omarchy renamed its ws to theirs, and this machine its own ws to
 				throw {
 					code: 'WORKSPACE_RENAMED',
 					message: `the workspace 'ws' is now named '${now}'`,
-					details: { workspace: 'ws', now, renamed_at: 't' }
+					details: {
+						workspace: 'ws',
+						now,
+						renamed_at: 't',
+						...(now === 'theirs' ? { machine: 'Omarchy' } : {})
+					}
 				};
 			}
 		});
@@ -168,6 +174,51 @@ describe('Given Omarchy renamed its ws to theirs, and this machine its own ws to
 
 		it("Then this machine's remembered view stays", () => {
 			expect(localStorage.getItem('orcnotes.view.ws')).toBe('kanban');
+		});
+	});
+});
+
+// The core refuses a reference whose machine name has a character it would have
+// percent-encoded, such as an apostrophe or a space.
+describe("Given only Ana's Mac had ws and renamed it to theirs, a name this machine's own workspace has (issue #333)", () => {
+	const ana = 'id-ana';
+
+	beforeEach(() => {
+		goto.mockReset();
+		localStorage.clear();
+		localStorage.setItem(`orcnotes.view.ws@${ana}`, 'map');
+		mockBackend({
+			resolve_reference: ({ reference }) => {
+				if (reference === 'orcnotes://theirs/entry/e1') return { route: '/w/theirs/entry/e1' };
+				if (reference === 'orcnotes://Ana%27s%20Mac@theirs/entry/e1')
+					return { route: `/m/${ana}/w/theirs/entry/e1` };
+				throw {
+					code: 'WORKSPACE_RENAMED',
+					message: "the workspace 'ws' is now named 'theirs'",
+					details: { workspace: 'ws', now: 'theirs', renamed_at: 't', machine: "Ana's Mac" }
+				};
+			}
+		});
+	});
+
+	afterEach(() => {
+		clearMocks();
+		toasts.clear();
+		forgetFollowedRenames();
+		localStorage.clear();
+	});
+
+	describe('When a reference to ws that names no machine is opened', () => {
+		beforeEach(async () => {
+			await openReference('orcnotes://ws/entry/e1');
+		});
+
+		it("Then the app opens Ana's Mac's theirs, not this machine's", () => {
+			expect(goto.mock.calls.map(([route]) => route)).toEqual([`/m/${ana}/w/theirs/entry/e1`]);
+		});
+
+		it("Then Ana's Mac's remembered view moves to its new name", () => {
+			expect(localStorage.getItem(`orcnotes.view.theirs@${ana}`)).toBe('map');
 		});
 	});
 });
