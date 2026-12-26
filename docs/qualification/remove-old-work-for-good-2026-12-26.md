@@ -52,6 +52,8 @@ The backup part then ran again on `86e2a47d`, on new machines, some of them on a
 - With a backup 31 days old and the look due, a connect made a second and the next write a third. All three stayed, through one more write too. A day later the look kept only the newest. The two to keep were the first and the newest, and the first was over 30 days old.
 - On a machine that went from 0.6.0 to 0.8.0 to `86e2a47d`, the first run on the last deleted nothing, though one backup was 33 days old. It went at the look a day later.
 
+The second case, a connect and then a write, ran once more on `bc647336`, which holds the fixes from the review of [#397](https://github.com/Hexsis-LLC/orc-notes/pull/397), with the same result.
+
 ## The criteria, one by one
 
 Test files are in `crates/`: `core` is `orcnotes-core/tests/`, and `cli` is `orcnotes/tests/`.
