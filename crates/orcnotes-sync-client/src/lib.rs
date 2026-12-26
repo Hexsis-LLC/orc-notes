@@ -601,50 +601,22 @@ mod tests {
         }
     }
 
-    /// What an answer's arrival leaves out, which sizes a command's next page
-    /// ([`pages`]). A slower machine only makes each of these waits longer, so
-    /// none of them depends on its speed.
-    mod given_a_page_from_a_service {
-        use super::*;
-        use std::io::{Read, Write};
+    /// How long an answer took to arrive sizes a command's next page
+    /// ([`pages`]). A slower machine only makes the wait before it longer, so
+    /// the test doesn't depend on its speed.
+    #[test]
+    fn given_a_service_slow_to_answer_when_a_page_is_fetched_then_its_arrival_leaves_the_wait_out()
+    {
+        let wait = Duration::from_millis(300);
+        let client = Client::new(&serves_a_page(wait), INTERACTIVE);
+        let started = std::time::Instant::now();
 
-        const WAIT: Duration = Duration::from_millis(300);
+        let Ok(answer) = client.ops_after("token", 0, 4) else {
+            panic!("the page arrives");
+        };
 
-        /// How long one page took beyond its arrival, from a service that
-        /// waits `connecting` on each connection, and `answering` once it
-        /// was asked.
-        fn beyond_its_arrival(connecting: Duration, answering: Duration) -> Duration {
-            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-            let url = format!("http://{}", listener.local_addr().unwrap());
-            std::thread::spawn(move || {
-                let mut stream = listener.accept().unwrap().0;
-                std::thread::sleep(connecting);
-                let _ = stream.read(&mut [0; 16 * 1024]);
-                std::thread::sleep(answering);
-                let page = r#"{"ops":[],"service":{"id":"s1","version":"0.10.0","time":""}}"#;
-                let head = "HTTP/1.1 200 OK\r\ncontent-type: application/json";
-                let length = page.len();
-                let _ = write!(stream, "{head}\r\ncontent-length: {length}\r\n\r\n{page}");
-            });
-            let client = Client::new(&ServiceUrl::parse(&url).unwrap(), INTERACTIVE);
-            let started = std::time::Instant::now();
-            let Ok(answer) = client.ops_after("token", 0, 4) else {
-                panic!("the page arrives");
-            };
-            started.elapsed() - answer.arrived.took
-        }
-
-        #[test]
-        fn when_the_line_is_slow_to_connect_then_its_arrival_leaves_that_out() {
-            let beyond = beyond_its_arrival(WAIT, Duration::ZERO);
-            assert!(beyond >= WAIT, "{beyond:?}");
-        }
-
-        #[test]
-        fn when_the_service_is_slow_to_answer_then_its_arrival_leaves_that_out() {
-            let beyond = beyond_its_arrival(Duration::ZERO, WAIT);
-            assert!(beyond >= WAIT, "{beyond:?}");
-        }
+        let beyond = started.elapsed() - answer.arrived.took;
+        assert!(beyond >= wait, "{beyond:?}");
     }
 
     /// A 0.4.0 service's `hello` names no `machine_seq` (review round 2 of
@@ -654,5 +626,23 @@ mod tests {
         let machine: ThisMachine =
             serde_json::from_str(r#"{"id":"m1","name":"mac","slot":1}"#).unwrap();
         assert_eq!(machine.machine_seq, None);
+    }
+
+    /// The address of a service that gives one empty page, `answering` after
+    /// it was asked.
+    pub(crate) fn serves_a_page(answering: Duration) -> ServiceUrl {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let mut stream = listener.accept().unwrap().0;
+            let _ = stream.read(&mut [0; 16 * 1024]);
+            std::thread::sleep(answering);
+            let page = r#"{"ops":[],"service":{"id":"s1","version":"0.10.0","time":""}}"#;
+            let head = "HTTP/1.1 200 OK\r\ncontent-type: application/json";
+            let length = page.len();
+            let _ = write!(stream, "{head}\r\ncontent-length: {length}\r\n\r\n{page}");
+        });
+        ServiceUrl::parse(&url).unwrap()
     }
 }

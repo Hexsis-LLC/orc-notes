@@ -114,6 +114,21 @@ const _: () = assert!(SMALL_PAGE * LARGEST_OPERATION < ANSWER_BYTES);
 mod tests {
     use super::*;
 
+    /// The client waits up to 10 seconds, so a slow machine has time to spare.
+    mod given_a_service_that_answers_at_once {
+        use super::*;
+
+        #[test]
+        fn when_a_command_fetches_its_first_page_then_the_next_asks_for_four_times_as_many() {
+            let url = crate::tests::serves_a_page(Duration::ZERO);
+            let mut pages = Pages::in_a_command();
+
+            let page = pages.next(&Client::new(&url, INTERACTIVE), "token", 0);
+
+            assert_eq!(pages.size, 16, "{page:?}");
+        }
+    }
+
     /// What a command has for the network.
     const WHOLE: Duration = Duration::from_millis(1500);
 
