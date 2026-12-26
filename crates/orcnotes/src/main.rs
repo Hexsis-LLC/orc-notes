@@ -1,7 +1,7 @@
 //! The `orcnotes` CLI: the only way agents use Orc Notes. Every command prints
 //! readable text, or one JSON object with `--json` (ADR 0004).
 
-use orcnotes::{cli, commands, context, output, skill};
+use orcnotes::{advice, cli, commands, context, misplaced, output, skill};
 
 use clap::error::ErrorKind;
 use clap::{CommandFactory, FromArgMatches};
@@ -29,6 +29,7 @@ fn main() -> ExitCode {
                 },
                 _ => {
                     log_usage_error(&words);
+                    let error = misplaced::explain(error, &words);
                     output::usage_error(&error.render().to_string(), json)
                 }
             };
@@ -356,7 +357,16 @@ fn main() -> ExitCode {
     if let Err(failure) = &mut result
         && failure.error.code == orcnotes_core::ErrorCode::WorkspaceRenamed
     {
-        failure.error.message = renamed_workspace_advice(&args, &failure.error);
+        // The machine whose copy was read, when it isn't this one: a
+        // reference that names none has to name it now, since this machine's
+        // own workspace may have the new name (#403).
+        let this = orcnotes::holders::this_machine(&data_dir).map(|this| this.id);
+        let elsewhere = orcnotes::holders::reader().filter(|read| Some(&read.id) != this.as_ref());
+        failure.error.message = renamed_workspace_advice(
+            &args,
+            &failure.error,
+            elsewhere.as_ref().map(|machine| machine.name.as_str()),
+        );
     }
     if let Err(failure) = &mut result {
         let hold = failure.error.hold.clone();
@@ -428,30 +438,15 @@ fn on_other_machine(
     workspace: &str,
     machine: &str,
 ) -> orcnotes_core::Error {
-    let quoted = if machine
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
-    {
-        machine.to_owned()
-    } else {
-        format!("'{}'", machine.replace('\'', "'\\''"))
-    };
     // Only a read that takes --machine is advised to add it (review round
     // 2, N2); any other command runs on the machine the workspace is on.
-    let advice = if reads_copies {
-        let words: Vec<String> = std::iter::once(orcnotes_core::names::CLI.to_owned())
-            .chain(args.iter().skip(1).map(|arg| {
-                let text = arg.to_string_lossy();
-                if text.chars().all(|c| !c.is_whitespace() && c != '\'') {
-                    text.into_owned()
-                } else {
-                    format!("'{}'", text.replace('\'', "'\\''"))
-                }
-            }))
-            .collect();
+    let way_out = if reads_copies {
+        let words = words_of(args)
+            .into_iter()
+            .chain(["--machine".to_owned(), machine.to_owned()]);
         format!(
-            "this machine holds only its read-only copy; read it with `{} --machine {quoted}`",
-            words.join(" ")
+            "this machine holds only its read-only copy; read it with `{}`",
+            advice::command(words)
         )
     } else if init {
         // Run there, `init --from` would make the workspace there (review
@@ -464,7 +459,7 @@ fn on_other_machine(
     };
     orcnotes_core::Error::new(
         orcnotes_core::ErrorCode::WorkspaceOnOtherMachine,
-        format!("the workspace '{workspace}' belongs to {machine}; {advice}"),
+        format!("the workspace '{workspace}' belongs to {machine}; {way_out}"),
     )
     .with_details(serde_json::json!({"workspace": workspace, "machine": machine}))
 }
@@ -628,22 +623,11 @@ fn flag_value<'a>(words: &'a [String], flag: &str) -> Option<&'a str> {
 /// agent ran, its old references rewritten, so the advice is one command it
 /// can run as given (rename track FR-007).
 fn renamed_reference_advice(args: &[std::ffi::OsString], message: &str) -> String {
-    let words: Vec<String> = std::iter::once(orcnotes_core::names::CLI.to_owned())
-        .chain(args.iter().skip(1).map(|arg| {
-            let arg = arg.to_string_lossy();
-            let arg = orcnotes_core::renamed::rewritten_reference(&arg).unwrap_or(arg.into_owned());
-            if arg
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || "-_./:=@,+%".contains(c))
-            {
-                arg
-            } else {
-                orcnotes_core::renamed::shell_quote(&arg)
-            }
-        }))
-        .collect();
+    let words = words_of(args)
+        .into_iter()
+        .map(|word| orcnotes_core::renamed::rewritten_reference(&word).unwrap_or(word));
     let base = message.split(": use '").next().unwrap_or(message);
-    format!("{base}: run `{}`", words.join(" "))
+    format!("{base}: run `{}`", advice::command(words))
 }
 
 /// The exact advice for a former name's refusal, `WORKSPACE_RENAMED`
@@ -652,8 +636,14 @@ fn renamed_reference_advice(args: &[std::ffi::OsString], message: &str) -> Strin
 /// `--workspace`, `--from`, `workspace link`'s name, or a reference's
 /// workspace, with or without a machine before it), or, inside the
 /// repository whose workspace had the name, without `--workspace`, which
-/// that repository doesn't need.
-fn renamed_workspace_advice(args: &[std::ffi::OsString], error: &orcnotes_core::Error) -> String {
+/// that repository doesn't need. `elsewhere` is the other machine whose
+/// workspace it is, which a reference that names no machine names from now
+/// on.
+fn renamed_workspace_advice(
+    args: &[std::ffi::OsString],
+    error: &orcnotes_core::Error,
+    elsewhere: Option<&str>,
+) -> String {
     let Some(details) = &error.details else {
         return error.message.clone();
     };
@@ -663,12 +653,8 @@ fn renamed_workspace_advice(args: &[std::ffi::OsString], error: &orcnotes_core::
     let inside = error
         .message
         .ends_with(orcnotes_core::workspace::RENAMED_INSIDE_ADVICE);
-    let words: Vec<String> = args
-        .iter()
-        .skip(1)
-        .map(|arg| arg.to_string_lossy().into_owned())
-        .collect();
-    let mut out: Vec<String> = vec![orcnotes_core::names::CLI.to_owned()];
+    let words = words_of(args);
+    let mut out: Vec<String> = Vec::new();
     let mut index = 0;
     while index < words.len() {
         let word = &words[index];
@@ -707,39 +693,26 @@ fn renamed_workspace_advice(args: &[std::ffi::OsString], error: &orcnotes_core::
             && words[..index - 1].ends_with(&["workspace".to_owned(), "link".to_owned()])
         {
             now.to_owned()
-        } else if let Some(reference) = reference_renamed(word, old, now) {
+        } else if let Some(reference) = reference_renamed(word, old, now, elsewhere) {
             reference
         } else {
             word.clone()
         };
         out.push(renamed);
     }
-    let quoted: Vec<String> = out
-        .into_iter()
-        .map(|word| {
-            if word
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || "-_./:=@,+%?&".contains(c))
-            {
-                word
-            } else {
-                orcnotes_core::renamed::shell_quote(&word)
-            }
-        })
-        .collect();
     let base = error
         .message
         .rsplit_once("; ")
         .map_or(error.message.as_str(), |(base, _)| base);
-    format!("{base}; run `{}`", quoted.join(" "))
+    format!("{base}; run `{}`", advice::command(out))
 }
 
 /// `word` as a reference whose workspace is `old`, ignoring case, naming
 /// `now` in its place, or none when `word` names no such reference. The host
 /// is split as the reference parser splits it: a machine before the first
-/// `@`, kept as written, then the workspace, up to the path or the query
-/// (#190).
-fn reference_renamed(word: &str, old: &str, now: &str) -> Option<String> {
+/// `@`, kept as written, or `elsewhere` when it names none, then the
+/// workspace, up to the path or the query (#190).
+fn reference_renamed(word: &str, old: &str, now: &str, elsewhere: Option<&str>) -> Option<String> {
     let prefix = orcnotes_core::reference::PREFIX;
     let rest = word.strip_prefix(prefix)?;
     let (host, path) = rest.split_at(rest.find(['/', '?']).unwrap_or(rest.len()));
@@ -751,6 +724,8 @@ fn reference_renamed(word: &str, old: &str, now: &str) -> Option<String> {
         return None;
     }
     let machine = machine
+        .map(str::to_owned)
+        .or_else(|| elsewhere.map(|machine| orcnotes_core::reference::encode(machine).to_string()))
         .map(|machine| format!("{machine}@"))
         .unwrap_or_default();
     Some(format!("{prefix}{machine}{now}{path}"))
@@ -792,15 +767,17 @@ mod tests {
             .with_details(serde_json::json!({"workspace": "repo", "now": "renamed"}))
         }
 
-        /// The command `orcnotes show <reference>` that the advice gives.
+        /// The reference in the command `orcnotes show <reference>` that the
+        /// advice gives, without the quotes a view's query needs.
         fn advice_for(reference: &str) -> String {
             let args = ["orcnotes", "--json", "show", reference].map(std::ffi::OsString::from);
-            let message = renamed_workspace_advice(&args, &refusal());
+            let message = renamed_workspace_advice(&args, &refusal(), None);
             message
                 .split('`')
                 .nth(1)
                 .unwrap()
                 .trim_start_matches("orcnotes show ")
+                .trim_matches('\'')
                 .to_owned()
         }
 

@@ -123,7 +123,9 @@ impl Reference {
     }
 }
 
-fn encode(text: &str) -> impl fmt::Display + '_ {
+/// `text` percent-encoded as one component of a reference, such as the
+/// machine name before its `@`.
+pub fn encode(text: &str) -> impl fmt::Display + '_ {
     utf8_percent_encode(text, COMPONENT)
 }
 

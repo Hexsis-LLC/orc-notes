@@ -3,6 +3,7 @@
 //! in `main.rs` parses the command line and runs it; tests and replay run
 //! commands in process.
 
+pub mod advice;
 pub mod cli;
 pub mod commands;
 pub mod consolidate;
@@ -17,6 +18,7 @@ pub mod kept;
 pub mod link;
 pub mod linking;
 pub mod merged;
+pub mod misplaced;
 pub mod operations;
 pub mod output;
 pub mod render;

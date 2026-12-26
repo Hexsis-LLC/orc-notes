@@ -407,3 +407,54 @@ mod given_a_finished_entry {
         assert_eq!(code(&run), json!("INVALID_INPUT"));
     }
 }
+
+/// No command deletes an entry with an open item, since only a finished
+/// entry can be deleted, so its ticked item is opened again in the database.
+mod given_a_deleted_entry_in_a_finished_status_with_an_open_item {
+    use super::*;
+
+    fn deleted() -> Env {
+        let env = setup();
+        env.write(&["entry", "checklist", "add", "e1", "Run the tests"]);
+        env.write(&[
+            "entry",
+            "checklist",
+            "tick",
+            "e1",
+            "1",
+            "--evidence",
+            "Ran them.",
+        ]);
+        env.write(&["entry", "status", "e1", "done"]);
+        env.write(&["entry", "delete", "e1", "--reason", "Not needed."]);
+        env.sql(
+            "UPDATE entry_checklist_items
+                SET state = 'open', evidence = NULL, settled_at = NULL, settled_session_id = NULL;",
+        );
+        env
+    }
+
+    mod when_it_is_restored {
+        use super::*;
+
+        fn act() -> (Env, Run) {
+            let env = deleted();
+            let run = s1(&env, &["entry", "restore", "e1", "--reason", "Needed."]);
+            (env, run)
+        }
+
+        #[test]
+        fn then_it_is_refused_as_checklist_open() {
+            assert_eq!(code(&act().1), json!("CHECKLIST_OPEN"));
+        }
+
+        #[test]
+        fn then_it_stays_deleted() {
+            let (env, _) = act();
+            assert_eq!(
+                env.json(&["entry", "show", "e1"])["data"]["entry"]["deleted"],
+                true
+            );
+        }
+    }
+}
