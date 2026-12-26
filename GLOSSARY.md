@@ -57,7 +57,7 @@ The one short action that comes next on an unfinished **Entry**, and who takes i
 _Avoid_: Next action, to-do, plan
 
 **Session log**:
-A **Session**'s chronological, append-only journal: lines that each have their text, time, and session, and can name related **Entries** and create **Follow-ups**. It holds decisions, approvals, merges, and other events that aren't one entry's state.
+A **Session**'s chronological journal: lines that each have their text, time, and session, are never edited, and can name related **Entries** and create **Follow-ups**. It holds decisions, approvals, merges, and other events that aren't one entry's state. While the session is open, a line goes after 30 days, once a **Retro** has followed it.
 _Avoid_: Checkpoint (a **Checkpoint** is the check Orc Notes runs over a session, not its log), activity feed, changelog
 
 **Follow-up**:
@@ -137,7 +137,7 @@ The state of an unfinished **Entry** that the **Session log** has named a set nu
 _Avoid_: Stale, overdue
 
 **Checkpoint**:
-A check Orc Notes runs for a **Session**, listing what may have slipped since the last one as items the **Orchestrator** settles one by one. It is neither the **Session log** nor a file kept beside it. A **Retro** looks further back, over the time since the last one.
+A check Orc Notes runs for a **Session**, listing what may have slipped since the last one as items the **Orchestrator** settles one by one. It is neither the **Session log** nor a file kept beside it. A **Retro** looks further back, over the time since the last one. A settled one goes as an old **Session log** line does, except the session's latest.
 _Avoid_: Review, sweep, audit
 
 **Finished-entries hold**:

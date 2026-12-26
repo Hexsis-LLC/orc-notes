@@ -4,7 +4,7 @@ use orcnotes_core::detect::Locator;
 use orcnotes_core::entry::{self, NewEntry};
 use orcnotes_core::session::Session;
 use orcnotes_core::workspace::{self, InitSource, Workspace};
-use orcnotes_core::{fog, link, log, overview, session};
+use orcnotes_core::{clock, fog, link, log, overview, retro, session};
 use support::{TestWorkspace, add_entry, reason, start_session};
 
 /// Adds an entry the human is asked about, with its human note.
@@ -461,5 +461,47 @@ mod given_session_s1_with_103_log_lines {
                 )
             );
         }
+    }
+}
+
+mod given_a_log_whose_older_lines_may_have_been_removed {
+    use super::*;
+
+    /// `s1`, which started 50 days ago, with `lines` new lines and a retro.
+    fn setup(lines: usize) -> TestWorkspace {
+        let mut test = TestWorkspace::new();
+        let s1 = start_session(&mut test, "s1");
+        let workspace = test.workspace.clone();
+        for n in 1..=lines {
+            test.write(|tx| log::add(tx, &workspace, &s1, &format!("Line {n}"), &[]));
+        }
+        let started = clock::seconds_ago(50 * 86_400);
+        test.write(|tx| {
+            tx.execute("UPDATE sessions SET created_at = ?1", [started])?;
+            retro::record(tx, &workspace, &s1, "Learned.", &retro::NewLinks::default())
+        });
+        test
+    }
+
+    fn page(test: &mut TestWorkspace, before: Option<i64>) -> overview::SessionLogPage {
+        let workspace = test.workspace.clone();
+        test.read(|tx| overview::session_log(tx, &workspace, "s1", before))
+    }
+
+    #[test]
+    fn when_its_last_page_is_read_then_it_gives_the_time() {
+        let mut test = setup(1);
+        let page = page(&mut test, None);
+        let days = page
+            .removed_before
+            .and_then(|time| clock::seconds_since(&time))
+            .map(|secs| secs / 86_400);
+        assert_eq!(days, Some(30));
+    }
+
+    #[test]
+    fn when_a_page_before_the_last_is_read_then_it_says_nothing_of_it() {
+        let mut test = setup(101);
+        assert_eq!(page(&mut test, None).removed_before, None);
     }
 }

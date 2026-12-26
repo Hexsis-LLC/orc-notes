@@ -6,18 +6,18 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":3,"planRevision":3,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
+{"schemaVersion":1,"specRevision":4,"planRevision":4,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
-- Spec revision: 3
-- Plan revision: 3
+- Spec revision: 4
+- Plan revision: 4
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
-| `patterns/actionable-refusals.md` | `FINISHED_ENTRIES_PENDING` and `ENTRY_REMOVED` are new, and `STALE_SESSIONS`, `session delete`, and all advice to delete a session change. | Give exact commands, and test them by running them. Never hold the command that clears a refusal. Where the user must be asked, say so before the command. Don't advise restoring what was removed for good, and don't let `session start` point at a removed session. |
-| `patterns/core-invariant-guards.md` | Deleting many entries, removing for good, and freeing a session's name each change rows that existing rules guard. | Check in the core, inside the transaction, on every path. Test that a refusal changes nothing and writes no version. |
+| `patterns/actionable-refusals.md` | `FINISHED_ENTRIES_PENDING` and `ENTRY_REMOVED` are new, and `STALE_SESSIONS`, `session delete`, and all advice to delete a session change. | Give exact commands, and test them by running them. Never hold the command that clears a refusal. Where the user must be asked, say so before the command. Don't advise restoring what was removed for good, and don't let `session start` point at a removed session. `checkpoint show` says that one was removed, and the list it points at says the same. |
+| `patterns/core-invariant-guards.md` | Deleting many entries, removing for good, and freeing a session's name each change rows that existing rules guard. | Check in the core, inside the transaction, on every path. Test that a refusal changes nothing and writes no version. What keeps a log line reads the drift and checkpoint rules themselves, so the two can't differ. |
 | `patterns/scope-guards-to-the-change.md` | The 200-entry hold, deleting a parent with its children, and stale closed sessions check many rows. | Judge a bulk delete by its end state. Let the clearing commands pass. Test both sides of each limit. |
 <!-- cadre:pattern-seed:end -->
 
@@ -43,7 +43,7 @@ Completed. Removed text sits in more places than the removed rows: a removed ses
 
 ## Phase 6: Two local backups
 
-Not started.
+Completed. A file's name and age don't say whose backup it is: a database made anew beside older backups would count them as its own and delete the only way back to the old data, so a database now records when it was made. A debug build deletes backups only in a temporary folder, so no trial can reach real ones. For phase 7: the daily removal and the backups' look both follow a committed write, so a read never changes anything.
 
 ## Phase 7: Old log lines and settled checkpoints
 

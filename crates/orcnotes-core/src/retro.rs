@@ -132,6 +132,11 @@ pub struct Report {
     pub reopened: Vec<Reopened>,
     pub corrected: Vec<Corrected>,
     pub checkpoints: CheckpointSummary,
+    /// The time up to which settled checkpoints may have been removed, when
+    /// the window starts before it, so `checkpoints` can count too few
+    /// (prune-old-work FR-019).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub removed_before: Option<String>,
     pub instructions_added: Vec<InstructionAdded>,
     pub overdue: TimeSummary,
     pub human_waits: TimeSummary,
@@ -199,6 +204,8 @@ pub fn report(
         reopened: reopened(conn, session, &since)?,
         corrected: corrected(conn, session, &since)?,
         checkpoints: checkpoints(conn, session, &since)?,
+        removed_before: crate::removal::log_removed_before(conn, workspace.id, Some(session.id))?
+            .filter(|before| since < *before),
         instructions_added: instructions_added(conn, workspace, session, &since)?,
         overdue: overdue_time(conn, session, &since, &until)?,
         human_waits: human_waits(conn, session, &since, &until)?,

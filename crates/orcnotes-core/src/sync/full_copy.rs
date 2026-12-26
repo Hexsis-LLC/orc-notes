@@ -1,8 +1,8 @@
 //! Full copies of this machine's own work, which let the sync service drop
 //! the old changes they replace (prune-old-work FR-005 to FR-007, ADR 0017).
 //!
-//! In a round, a machine removes the deleted work that is due for good
-//! (FR-015), then records a full copy of each workspace that lost some or has
+//! In a round, a machine removes for good the deleted work, old log lines and
+//! settled checkpoints that are due (FR-014, FR-015), then records a full copy of each workspace that lost some or has
 //! many changes since its last one, and its machine share. They're sent as any
 //! operation is. Once they are, it asks the service to drop what they
 //! replace, and once the service confirms, it empties the same operations in
@@ -36,10 +36,11 @@ pub const JOINS_A_ROUND: u64 = 200;
 /// confirmed, in seconds.
 pub const ROUND_EVERY: i64 = 24 * 60 * 60;
 
-/// The least time between the last round and one that only a removal of
-/// deleted work starts, in seconds (FR-015). A round that starts for another
-/// reason removes what is due whatever this says.
-pub const REMOVAL_STARTS_A_ROUND_EVERY: i64 = ROUND_EVERY;
+/// The least time between the last round and one that only a removal starts,
+/// in seconds (FR-015): the owner chose once a week, whatever it removes. A
+/// round that starts for another reason removes what is due whatever this
+/// says.
+pub const REMOVAL_STARTS_A_ROUND_EVERY: i64 = 7 * ROUND_EVERY;
 
 /// How long an emptied operation stays in the outbox, in seconds, so a
 /// service restored from a backup can be sent it again without a gap.
@@ -347,7 +348,7 @@ fn due(conn: &Database, machine: &str, state: &mut State) -> Result<Option<Count
     Ok(Some(counted))
 }
 
-/// Whether deleted work is due and starts a round itself. A machine the
+/// Whether anything is due to be removed and starts a round itself. A machine the
 /// service refuses for good waits with it for its next round, so the service
 /// and the copies never keep what is gone here.
 fn removal_starts(conn: &Database, state: &State) -> Result<bool> {
@@ -357,7 +358,7 @@ fn removal_starts(conn: &Database, state: &State) -> Result<bool> {
 }
 
 /// The workspaces a round copies, by global ID, `removed` among them, which
-/// deleted work has just gone from.
+/// something has just been removed from.
 fn to_copy(
     conn: &Database,
     machine: &str,

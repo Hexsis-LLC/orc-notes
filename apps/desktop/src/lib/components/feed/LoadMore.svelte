@@ -11,7 +11,8 @@
 		loading,
 		onmore,
 		noun,
-		error = null
+		error = null,
+		end = 'The start of the record.'
 	}: {
 		hasMore: boolean;
 		loading: boolean;
@@ -20,6 +21,8 @@
 		noun: string;
 		/** Why the last older page failed, or null. */
 		error?: string | null;
+		/** What the end of the feed says. */
+		end?: string;
 	} = $props();
 </script>
 
@@ -33,7 +36,7 @@
 		</button>
 	</div>
 {:else}
-	<p class="end">The start of the record.</p>
+	<p class="end">{end}</p>
 {/if}
 
 <style>
@@ -44,8 +47,11 @@
 		margin: var(--space-4) 0 0;
 	}
 	.end {
+		padding: 0 var(--gutter);
 		font: var(--type-meta);
 		color: var(--text-3);
+		text-align: center;
+		text-wrap: pretty;
 	}
 	.failed {
 		margin: var(--space-4) var(--gutter) 0;

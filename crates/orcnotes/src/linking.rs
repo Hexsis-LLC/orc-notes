@@ -412,13 +412,15 @@ fn gid(tx: &Connection, workspace: &Workspace) -> Result<String> {
         .ok_or_else(|| Error::new(ErrorCode::Storage, "the workspace has no global ID"))
 }
 
-/// Whether anyone has written work in `workspace`: an entry, a fog item, or
-/// a log line.
+/// Whether anyone has written work in `workspace`: an entry, a fog item, a
+/// log line, or a retro, which outlasts the lines it followed.
 fn holds_work(tx: &Connection, workspace: &Workspace) -> Result<bool> {
     Ok(tx.query_row(
         "SELECT EXISTS (SELECT 1 FROM entries WHERE workspace_id = ?1)
              OR EXISTS (SELECT 1 FROM fog_items WHERE workspace_id = ?1)
              OR EXISTS (SELECT 1 FROM log_lines l JOIN sessions s ON s.id = l.session_id
+                         WHERE s.workspace_id = ?1)
+             OR EXISTS (SELECT 1 FROM retros r JOIN sessions s ON s.id = r.session_id
                          WHERE s.workspace_id = ?1)",
         [workspace.id],
         |row| row.get(0),

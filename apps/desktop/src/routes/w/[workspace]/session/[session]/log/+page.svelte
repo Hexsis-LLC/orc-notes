@@ -1,7 +1,8 @@
 <!--
 	A session's Log tab (FR-031): its session log, newest first, each line with
 	its text, its time, and the entries it names, linked. Read-only and live;
-	older lines load in pages of 100. Copy link copies the session's reference.
+	older lines load in pages of 100. Where older ones may have been removed, the
+	end says so (prune-old-work FR-019). Copy link copies the session's reference.
 -->
 <script lang="ts">
 	import SessionLink from '$lib/components/SessionLink.svelte';
@@ -25,10 +26,17 @@
 				page.params.session ?? '',
 				before
 			);
-			return { items: result.lines, next: result.next_before };
+			return {
+				items: result.lines,
+				next: result.next_before,
+				olderRemoved: result.removed_before !== undefined
+			};
 		},
 		id: (line) => line.row
 	});
+
+	const olderRemoved =
+		'Older lines may have been removed. A line goes after 30 days, once a retro has followed it.';
 
 	setCurrentTarget((): ReferenceTarget => ({ kind: 'session', workspace, session }));
 </script>
@@ -45,7 +53,9 @@
 	{#if log.error && log.items.length === 0}
 		<p class="empty">Couldn't read the log: {log.error.message}</p>
 	{:else if !log.loading && log.items.length === 0}
-		<p class="empty">This session hasn't logged anything yet.</p>
+		<p class="empty">
+			{log.olderRemoved ? olderRemoved : "This session hasn't logged anything yet."}
+		</p>
 	{:else}
 		{#if log.error}
 			<p class="stale">
@@ -71,6 +81,7 @@
 			onmore={() => log.loadMore()}
 			noun="lines"
 			error={log.olderError?.message ?? null}
+			end={log.olderRemoved ? olderRemoved : undefined}
 		/>
 	{/if}
 </div>
