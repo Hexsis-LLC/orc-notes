@@ -164,7 +164,8 @@ export function renamedReference(
 	{ from, to, machine }: Pick<Rename, 'from' | 'to' | 'machine'>
 ): string | null {
 	const parts = /^orcnotes:\/\/([^/?#@]*@)?([^/?#]*)(.*)$/s.exec(reference);
-	if (!parts || parts[2] !== from) return null;
+	// A former name matches ignoring case, as the core's lookup does (#404).
+	if (!parts || parts[2].toLowerCase() !== from.toLowerCase()) return null;
 	const on = parts[1] ?? (machine ? `${encodeComponent(machine)}@` : '');
 	return `orcnotes://${on}${to}${parts[3]}`;
 }

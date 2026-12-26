@@ -1,0 +1,365 @@
+{
+  "schemaVersion": 1,
+  "quickId": "cli-advice-machine-and-misplaced-flags",
+  "title": "Advise the right command for a renamed workspace on another machine and for a misplaced flag",
+  "intent": "Make refusal advice right where it was wrong: name the other machine in the command advised for its renamed workspace (#403), follow a former workspace name in another letter case in the app (#404), answer a flag given to the wrong command with the commands of its group that take it (#336), and test that entry restore refuses an open checklist (retro-findings AC-004).",
+  "outcome": "A WORKSPACE_RENAMED refusal for another machine's workspace, reached by a reference that names no machine, advises the reference with that machine in it. Commands these refusals advise are quoted in one place, src/advice.rs, so they run in a shell as printed, a view's query included. The app follows a reference to a former name in any letter case. A flag given to a command that doesn't take it is refused with the commands of the closest group that do, read from the clap definition in src/misplaced.rs. Each is given by its shape only, its path, its required positionals and the flag as placeholders, in the CLI's order, or only by name when more than six take the flag. It never gives a finished command, since the flag doesn't say which was meant, agents follow advice literally, and some of those commands delete. A flag only another group takes loses only clap's -- tip; an unknown flag or a typo keeps clap's answer. entry restore already refused an open checklist item; tests now say so. No flag, JSON field, or error code changes.",
+  "acceptance": [
+    "The command advised for another machine's renamed workspace, run as printed, reads that machine's work, even when this machine has a workspace of the new name and the machine's name has a space and an apostrophe.",
+    "A reference to a former name in other capitals opens the same place under the new name in the app.",
+    "A misplaced flag's refusal names the commands of the closest group that take the flag, in the CLI's order, by shape, or by name on one line when more than six do, and points to --help.",
+    "No value from the refused command line appears in that refusal, for instructions edit --reason and session show --reason among others.",
+    "A known flag gets no -- tip, a flag given before its own command's name is told where it goes, an unknown flag keeps the -- tip, and a typo keeps its suggestion.",
+    "entry restore into a finished status with an open checklist item is refused with CHECKLIST_OPEN and leaves the entry deleted."
+  ],
+  "affectedPaths": [
+    "apps/desktop/src/lib/nav/open-renamed.test.ts",
+    "apps/desktop/src/lib/nav/open.ts",
+    "crates/orcnotes-core/src/reference.rs",
+    "crates/orcnotes/src/advice.rs",
+    "crates/orcnotes/src/lib.rs",
+    "crates/orcnotes/src/main.rs",
+    "crates/orcnotes/src/misplaced.rs",
+    "crates/orcnotes/tests/checklist.rs",
+    "crates/orcnotes/tests/holders.rs",
+    "crates/orcnotes/tests/misplaced_flag.rs",
+    "docs/design/desktop-app.md",
+    "docs/development/cli.md",
+    "skills/orcnotes/SKILL.md"
+  ],
+  "verification": [
+    {
+      "check": "New tests against the code before the fixes",
+      "result": "passed",
+      "evidence": "2 tests in holders.rs (#403) and 1 in open-renamed.test.ts (#404) failed as they should, and so did 8 of the first version of misplaced_flag.rs (#336). That file was rewritten with the simpler refusal and its new form wasn't run against the old code. The two entry restore tests passed at once, so they are tests only."
+    },
+    {
+      "check": "cargo test -p orcnotes --lib --bins and the 74 integration suites that read USAGE, renamed or other-machine refusals, advised commands, or the skill",
+      "result": "passed",
+      "evidence": "76 test binaries, 1938 passed, 0 failed, on the staged code."
+    },
+    {
+      "check": "cargo test -p orcnotes-core --lib reference",
+      "result": "passed",
+      "evidence": "1 passed; the core's only change makes reference::encode public."
+    },
+    {
+      "check": "Vitest over src/lib/nav and src/lib/api",
+      "result": "passed",
+      "evidence": "27 files, 252 tests passed; no front-end file changed since."
+    },
+    {
+      "check": "clippy for orcnotes and orcnotes-core with warnings denied, cargo fmt, Prettier and ESLint on the two TypeScript files, lint:docs, scripts/check-names.sh",
+      "result": "passed",
+      "evidence": "No findings."
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "e39c72a55d872c6b44af15d7d525cf84736b8d6dc1eb288889ea01811aab4daa"
+    },
+    {
+      "path": ".cadre/patterns/actionable-refusals.md",
+      "sha256": "4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"
+    },
+    {
+      "path": ".cadre/patterns/core-invariant-guards.md",
+      "sha256": "1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "a4b270f582052015fc33fba26a7e6afd211183400cec5e923882b9d580a9c4dc"
+    },
+    {
+      "path": ".cadre/patterns/scope-guards-to-the-change.md",
+      "sha256": "cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "bc2fde63512c8c86c1e124bcd31e338663abad90cbbd41ca52f30eda72a360b8"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "69c02486a9333698465765d213f7d261f2e4d44ba6e332cb2db38587299ce102"
+    },
+    {
+      "path": ".cadre/quick/desktop-link-breadcrumb-checklist.json",
+      "sha256": "730639bdbc800573321343df1d72f598a0c8a208a917e06cf7b58871ec47b9c2"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "4d7a1c48748c7e97182318d7d03c9cf5d2f780aa39866632844387cf9a6f5cc0"
+    },
+    {
+      "path": ".cadre/tracks/agent-friction/state.json",
+      "sha256": "b2fa23ad00a743916bbd5f8299d27189f3167f8ad13fd00fdc7ff6bf9125b9e4"
+    },
+    {
+      "path": ".cadre/tracks/close-to-menu-bar/state.json",
+      "sha256": "0b75dd3970adc4f6f8566e92826070aeee7d38de43456b896a1ccb4d489224e5"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/state.json",
+      "sha256": "9441d7ee3f25706d09872bc0710c7e037cbe70eac9dbfe8f87bd376cdb5a90f6"
+    },
+    {
+      "path": ".cadre/tracks/harness-agent-skills/plan.md",
+      "sha256": "9298d36f76b3f1c948ede21f6f94662db367e2bed3f964a7982d7898feb9d72f"
+    },
+    {
+      "path": ".cadre/tracks/harness-agent-skills/spec.md",
+      "sha256": "bd77cc7afd61b62a31062fad6aa9faa1999cb053e08c5eafc0f5511dbc3663f9"
+    },
+    {
+      "path": ".cadre/tracks/harness-agent-skills/state.json",
+      "sha256": "58c32964ad0610b458583f3e327c66e1c7a50f2ca78c3354c18fc6261136b4fa"
+    },
+    {
+      "path": ".cadre/tracks/prune-old-work/state.json",
+      "sha256": "a4b2c932aa11d78dd00ff4a3873fbe146a6d800bd3ab1958a0747f7a42687896"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/state.json",
+      "sha256": "89e3d9bfcc06c3d6545ab18562066b338241b7f2037f00caa758d07c67189b6f"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/state.json",
+      "sha256": "7d63f566d6927d07dec94d506a3b7de75280c22fc6d1afaca2a53a220aa74590"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/state.json",
+      "sha256": "8edd23e8de801d6979e5229773829e722f800f63d67e8b065cdbbf4abd3cced6"
+    },
+    {
+      "path": ".cadre/tracks/session-overview-harness/state.json",
+      "sha256": "70eb5d102a673ea0fed685d0e70ba2012ecfd44e1f2997cfaa0e0ff262526649"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/executions/execution-2026-12-25T02-39-36-998Z.json",
+      "sha256": "61520cb8a5606bb9b6e5f6183af2dde94ffe9cb9be1a43a55056d0e8d19a56e4"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/plan.md",
+      "sha256": "ebdfca005d6d3303e51956770e2d36ababeeda8039dbabf5a3b2e9b460d2463f"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/spec.md",
+      "sha256": "3398946d056ab4687df1529cefc6d276a13edca0cf9a5fc308e4b5c028734ff6"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/state.json",
+      "sha256": "5a396f035e95ed699f3e0a2d7a00df5819f78d0fa09adfa876e29abe749820fd"
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/state.json",
+      "sha256": "d44e099c6a1313787b52249b60e1563c98d7371e6a9a277eceffe31c0e9dc0b7"
+    },
+    {
+      "path": ".cadre/tracks/wake-triggers-deadlines/state.json",
+      "sha256": "c92df944a21437ec0d6e2509e5100f2c36ed6212472ee2fda1ed9256ab318179"
+    },
+    {
+      "path": ".cadre/tracks/windows-release/state.json",
+      "sha256": "57d66de743d048c257126e6e754c4d1ef98835a5a01d6323f6d26f18aef246db"
+    },
+    {
+      "path": ".cadre/tracks/windows-updater/state.json",
+      "sha256": "688702c8dff6bc3a1d5dc8934cf2b3500154d1c4d179640d2c6b8efcc42c5712"
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/state.json",
+      "sha256": "2b655a9ba1ae186035db35aebc05ed82fd298e91346fcbc2de6da1dab7df31a8"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/executions/execution-2026-12-04T13-49-51-750Z.json",
+      "sha256": "b97908f9cec7b860c573668a0e38d0c751d162065042be7cce72f6ae0f50012f"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/plan.md",
+      "sha256": "3423d413a8dbef03bf26009dec0a676bd42a6c4c41642e783f6f28ce6dee346f"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/spec.md",
+      "sha256": "47f2e57a80c09fa1215cfee5c6ba03810f629ce6cf1362c084ad43fcaa0adf8c"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/state.json",
+      "sha256": "14ea422e5a400dbbe631686e51feb7457a78ab05974b6e35a5aec531e24baf1e"
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/state.json",
+      "sha256": "e5383f10605f7c3926990b2f4a2ca1e3734b089cbfcbe5fb4fd9d1207be12f88"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [],
+  "relatedQuickIds": [
+    "desktop-link-breadcrumb-checklist"
+  ],
+  "operation": "op:quick-5cdf298ae8fb65fd255504b9c50d231c",
+  "product": {
+    "baseCommit": "6097548c5e2f9c599a989f3f3e10283fd1f12ae7",
+    "verificationDigest": "92cd22312633334c947275eb208992dfafd951061a470a01439a9e2be8097fae",
+    "changes": [
+      {
+        "path": "apps/desktop/src/lib/nav/open-renamed.test.ts",
+        "before": {
+          "mode": "100644",
+          "sha256": "03528ed50a3f4325fd134496c7cf6906a2400906e3aaeffcad2058c898e9125c"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "25682480b6f7a692c1e4a5d85bf4a5d81af99446db4c7b9da5171b0580fa98ee"
+        }
+      },
+      {
+        "path": "apps/desktop/src/lib/nav/open.ts",
+        "before": {
+          "mode": "100644",
+          "sha256": "222c380ec83aebc8e1217c50088f2e2bdc9f1b7388e56d2a748ee1ea13f14af5"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "6c2c30eb4ea94126f64d448c8f6613632418db25104bfc21ba3513d1f6556e6c"
+        }
+      },
+      {
+        "path": "crates/orcnotes-core/src/reference.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "65c84837f6e683c58cbaae73f68a4a9434154f45a525d56de50dc514a9795efc"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "98a9bbc05f67d2ddcb75e7a8f15d184ae171c8dc35800206a7351e19e2a421f7"
+        }
+      },
+      {
+        "path": "crates/orcnotes/src/advice.rs",
+        "before": null,
+        "after": {
+          "mode": "100644",
+          "sha256": "820a8014bb74471aba6bc3c543be0d6552b4379d5acafae2789742e55ce4c5f5"
+        }
+      },
+      {
+        "path": "crates/orcnotes/src/lib.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "e3915d1904c726357e9d915e89b63343c3523f45ca366dc91c9dacde1377a182"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "b04f81170a4b251cd30823f5caa7cb8cea6811f30fcd0ef59e303a424cb131f9"
+        }
+      },
+      {
+        "path": "crates/orcnotes/src/main.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "b7f51bc6c036e32cf84a4a4c72c55c9d69b46acb1a860af735121e7daf9a3e74"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "b4769eedfa93a8d777d1339ba571316848f04f5e1deba8537298227a58b6c127"
+        }
+      },
+      {
+        "path": "crates/orcnotes/src/misplaced.rs",
+        "before": null,
+        "after": {
+          "mode": "100644",
+          "sha256": "425b63f335537e3289da7d86b52996fa0247d7ae4725d0361d40a2bb651abd6c"
+        }
+      },
+      {
+        "path": "crates/orcnotes/tests/checklist.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "3f852c2dd1f97612b4805ed65992e44871c8075f6b3d9d21098b2295d1549721"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "ba431cde830b56513488dc79800fbd9d9d84bb366fd26f14991e5a496c443ddc"
+        }
+      },
+      {
+        "path": "crates/orcnotes/tests/holders.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "ef2dd26f2f311e16226db84358075e65df3356025dbd5251ac26eaa4415ae161"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "2f31b4974af74f97a152c0f9213cc0b9c5c12d576359ac6805720b14381731c3"
+        }
+      },
+      {
+        "path": "crates/orcnotes/tests/misplaced_flag.rs",
+        "before": null,
+        "after": {
+          "mode": "100644",
+          "sha256": "0a654a7e3e3909370506cf5bd87028fc719f05aa4bb6162752d3a3700817473b"
+        }
+      },
+      {
+        "path": "docs/design/desktop-app.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "a4b21a21ecec595761031d9618d15b12a25c5ea1e9738ba101d8c14c55119f03"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "128db2b1b1d00511eb00de19dc354d2053345d1cf893d78207bb92e6088d25e6"
+        }
+      },
+      {
+        "path": "docs/development/cli.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "70324adf6f71ccc1a35f5a970505911f829698ca473ef541c226bee60ec1e999"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "32eb13557b897018378c056ad7ca0ea87f50ca050ba22e689c49b8eaa0328966"
+        }
+      },
+      {
+        "path": "skills/orcnotes/SKILL.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "2ba6eca8a8a528a22e99a8d088edd4fefb222d02059dddf6c7d858a842c31f25"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "6b31bfd1ec2c032379c71c5f17aa6704ffec603e4795b288420ee7b231e9aca7"
+        }
+      }
+    ]
+  }
+}

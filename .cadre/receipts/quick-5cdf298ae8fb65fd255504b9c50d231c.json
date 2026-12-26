@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-5cdf298ae8fb65fd255504b9c50d231c",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "d54d9a771350ac17e53c5ff4d9742133a137440e3a46e54e78b73f6187648191",
+  "baseCommit": "6097548c5e2f9c599a989f3f3e10283fd1f12ae7",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/cli-advice-machine-and-misplaced-flags.json",
+      "sha256": "433dc4f11a394f672c0322e7d80221e266e090676b4e07e1d44ed9157770fc86"
+    }
+  ]
+}

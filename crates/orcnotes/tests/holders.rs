@@ -553,6 +553,99 @@ mod given_this_machine_renamed_its_own_repo {
     }
 }
 
+/// Ana's Mac renamed its `repo` to `notes`, a name the PC's own workspace has
+/// too, and the PC never had a `repo` (#403).
+mod given_another_machine_renamed_its_workspace_to_a_name_this_machine_has {
+    use super::*;
+
+    const MACHINE: &str = "Ana's Mac";
+
+    /// The PC, with a workspace `notes` of its own and the copy that holds
+    /// `repo` as a former name.
+    fn setup() -> (SyncService, Env) {
+        let service = SyncService::start();
+        let mac = connected(&service, MACHINE);
+        mac.write(&["workspace", "rename", "notes", "--reason", "Clearer name."]);
+        sync_now(&mac);
+        let pc = connected_without_repo(&service, "pc");
+        sync_now(&pc);
+        (service, pc)
+    }
+
+    /// The machine whose work is read once the command each refusal advises,
+    /// from `args` on, is run as printed until one succeeds.
+    fn read_by_the_advice(pc: &Env, args: &[&str]) -> serde_json::Value {
+        let mut words: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
+        for _ in 0..3 {
+            let mut args = vec!["--json"];
+            args.extend(words.iter().map(String::as_str).filter(|w| *w != "--json"));
+            let answer = pc.run_with(&pc.outside(), &args, &[]).json();
+            if answer["ok"] == true {
+                return answer["held_on"]["machine"]["name"].clone();
+            }
+            let message = answer["error"]["message"].as_str().unwrap();
+            let advised = message.split('`').nth(1).expect(message);
+            words = support::shell_words(advised).split_off(1);
+        }
+        panic!("the advice never succeeds: {words:?}");
+    }
+
+    #[test]
+    fn when_a_reference_to_it_names_no_machine_then_the_advice_reads_that_machines() {
+        let (_service, pc) = setup();
+
+        let read = read_by_the_advice(&pc, &["show", "orcnotes://repo"]);
+
+        assert_eq!(read, MACHINE);
+    }
+
+    #[test]
+    fn when_a_session_of_it_is_read_by_such_a_reference_then_the_advice_reads_that_machines() {
+        let (_service, pc) = setup();
+
+        let read = read_by_the_advice(&pc, &["session", "show", "orcnotes://repo/session/s1"]);
+
+        assert_eq!(read, MACHINE);
+    }
+
+    #[test]
+    fn when_a_reference_to_it_names_the_machine_then_the_advice_reads_that_machines() {
+        let (_service, pc) = setup();
+
+        let read = read_by_the_advice(&pc, &["show", "orcnotes://Ana%27s%20Mac@repo"]);
+
+        assert_eq!(read, MACHINE);
+    }
+
+    #[test]
+    fn when_it_is_named_with_workspace_and_machine_then_the_advice_reads_that_machines() {
+        let (_service, pc) = setup();
+
+        let read = read_by_the_advice(
+            &pc,
+            &[
+                "--workspace",
+                "repo",
+                "--machine",
+                MACHINE,
+                "session",
+                "list",
+            ],
+        );
+
+        assert_eq!(read, MACHINE);
+    }
+
+    #[test]
+    fn when_it_is_named_with_workspace_alone_then_the_advice_reads_that_machines() {
+        let (_service, pc) = setup();
+
+        let read = read_by_the_advice(&pc, &["--workspace", "repo", "session", "list"]);
+
+        assert_eq!(read, MACHINE);
+    }
+}
+
 /// The Mac has no `repo`, which the PC and the box have. A reference naming
 /// the Mac is refused as the Mac not having it: neither theirs, nor a
 /// machine or an entry that isn't there.

@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-305d16004561a1c3f97b7a30784214a3",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "362e5cb9048daa329882fdfe5704c2e6b6715c497d5c36bff826ee0766e83196",
+  "baseCommit": "2730fc03851894fecaf156c66c7f50beb606b2c2",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/cli-refusal-advice-review.json",
+      "sha256": "538afc583d1a088a5f4fc9b3ae210a0824f916006fe5be97acfa3188c5fc2626"
+    }
+  ]
+}

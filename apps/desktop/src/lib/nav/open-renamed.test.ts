@@ -78,6 +78,16 @@ describe('Given the workspace ws renamed to renamed (workspace-rename FR-018)', 
 			expect(toasts.items.filter((toast) => toast.tone === 'error')).toEqual([]);
 		});
 	});
+
+	describe('When a reference to it names it in other capitals (issue #404)', () => {
+		beforeEach(async () => {
+			await openReference('orcnotes://WS/entry/e1');
+		});
+
+		it('Then the app opens the same place under the new name', () => {
+			expect(goto).toHaveBeenCalledWith('/w/renamed/entry/e1');
+		});
+	});
 });
 
 // This machine is Mac, and the backend refuses either machine's former name
