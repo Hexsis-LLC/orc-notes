@@ -47,4 +47,4 @@ Completed. A file's name and age don't say whose backup it is: a database made a
 
 ## Phase 7: Old log lines and settled checkpoints
 
-Not started.
+Completed. Nothing records that a log line or a checkpoint went, so each read says the rule instead, and only when it reaches back to a time from which some may be gone. Age and the last retro don't decide alone: a line that an unfinished entry's drift, a kept checkpoint item, or the next checkpoint still needs stays, or a later count changes without a word. The track's check then found that only a migration counted as the day's look at old backups, and every other backup did not. A rule about an event belongs where the event happens, as `Store::back_up` now does, and not in one of its callers.

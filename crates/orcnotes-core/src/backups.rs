@@ -3,8 +3,8 @@
 //! migration and a connect to a sync service write ([`crate::store`]).
 //!
 //! These are a person's way back, so a file is deleted only when everything
-//! about it says that it's one of ours, and only in a daily look, never as
-//! part of making another one.
+//! about it says that it's one of ours, and only in a daily look, never in
+//! the run that made another one of the database in the data folder.
 //!
 //! The data folder that the rename kept as a backup ([`crate::data_move`])
 //! lies outside the data folder, and is never looked at.
@@ -49,7 +49,6 @@ pub fn begin_look(store: &mut Store) -> Result<bool> {
     if store.data_dir().join(crate::data_move::JOURNAL).exists() {
         return Ok(false);
     }
-    let looked_at = |conn: &Connection| read(conn, LOOKED_AT);
     let looked = |at: &Option<String>| clock::within(at.as_deref(), LOOKS_EVERY);
     if looked(&store.read(looked_at)?) {
         return Ok(false);
@@ -128,13 +127,31 @@ pub fn database_made_at(store: &mut Store) -> Result<OffsetDateTime> {
     })
 }
 
-/// Counts a migration as the day's look, in its transaction, so nothing goes
-/// in the run that migrated the database. A machine that never looked still
-/// has its first look to come, which deletes nothing.
-pub(crate) fn migrated(tx: &Connection) -> Result<()> {
-    tx.execute(
+/// When the last look began. A machine that never looked has none.
+pub(crate) fn looked_at(conn: &Connection) -> Result<Option<String>> {
+    read(conn, LOOKED_AT)
+}
+
+/// Counts making a backup of the database in the data folder as the day's
+/// look, so nothing goes in the run that made another one of it: a migration
+/// calls it in its transaction, and [`Store::back_up`] for every other backup.
+/// A machine that never looked still has its first look to come, which deletes
+/// nothing. Returns the time it marked.
+pub(crate) fn count_as_look(conn: &Connection) -> Result<String> {
+    let now = clock::now();
+    conn.execute(
         "UPDATE sync_state SET value = ?2 WHERE key = ?1",
-        params![LOOKED_AT, clock::now()],
+        params![LOOKED_AT, now],
+    )?;
+    Ok(now)
+}
+
+/// Puts the look `before` back in place of the one `marked` for a backup that
+/// then wasn't made, unless another process has marked one since.
+pub(crate) fn put_look_back(conn: &Connection, marked: &str, before: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE sync_state SET value = ?3 WHERE key = ?1 AND value = ?2",
+        params![LOOKED_AT, marked, before],
     )?;
     Ok(())
 }

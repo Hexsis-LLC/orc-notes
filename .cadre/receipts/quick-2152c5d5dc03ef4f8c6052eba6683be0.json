@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-2152c5d5dc03ef4f8c6052eba6683be0",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "ef1f84dd505b15e4433d7eb5ec5a35a089c1976e7b358d4addde7f79683a96dc",
+  "baseCommit": "958ab2724772aa5ee32f0d8da3be4f818f455c1a",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/backup-tests-look-runs.json",
+      "sha256": "6b90ec7107d976579f1fc02f5fe3e8d9ecfedd7c8f61e76cbe70413be40c4aff"
+    }
+  ]
+}

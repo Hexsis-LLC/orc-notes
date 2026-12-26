@@ -121,6 +121,13 @@ mod given_a_connected_app_that_last_looked_at_its_backups_two_days_ago {
         let connected = setup("0.8.0");
         let ago = |days: i64| orcnotes_core::clock::seconds_ago(days * 24 * 60 * 60);
         let mut store = orcnotes_core::Store::open(connected.state.dir()).unwrap();
+        let made: String = ago(31).chars().filter(char::is_ascii_digit).collect();
+        let backup = store.back_up("renumber").unwrap();
+        let old = backup.with_file_name(format!("orcnotes.db.backup-renumber-{made}"));
+        std::fs::rename(&backup, &old).unwrap();
+        let file = std::fs::OpenOptions::new().write(true).open(&old).unwrap();
+        file.set_modified(std::time::SystemTime::now() - Duration::from_secs(31 * 24 * 60 * 60))
+            .unwrap();
         store
             .write(|tx| {
                 Ok(tx.execute(
@@ -129,13 +136,6 @@ mod given_a_connected_app_that_last_looked_at_its_backups_two_days_ago {
                     [ago(2), ago(40)],
                 )?)
             })
-            .unwrap();
-        let made: String = ago(31).chars().filter(char::is_ascii_digit).collect();
-        let backup = store.back_up("renumber").unwrap();
-        let old = backup.with_file_name(format!("orcnotes.db.backup-renumber-{made}"));
-        std::fs::rename(&backup, &old).unwrap();
-        let file = std::fs::OpenOptions::new().write(true).open(&old).unwrap();
-        file.set_modified(std::time::SystemTime::now() - Duration::from_secs(31 * 24 * 60 * 60))
             .unwrap();
 
         start_worker(&connected.state);
