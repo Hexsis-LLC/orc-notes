@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-be85dacbdc9dd0f06fa270b7c6663485",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "36b14b40efee4f09cb317c6b11229037eaf11958cee306ff26d725b1b404b101",
+  "baseCommit": "2f08766e0f5221e6e241fde7527644dad0e8bd13",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/paged-catch-up-finishes-test.json",
+      "sha256": "a1a527fe1d317ef71e644ca5ed83414629ce29f2ad4c087c2efcf64ff79ecbfa"
+    }
+  ]
+}
