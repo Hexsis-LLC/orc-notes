@@ -41,7 +41,7 @@ Without `ORCNOTES_DATA_DIR`, the database lives in the app-data folder ([ADR 000
 
 `orcnotes-core`'s `removal` module turns entries and sessions deleted at least `removal::AFTER_DAYS` days ago into removed ones; only the owner changes the 14 days. What stays of each is in [ADR 0002](../adr/0002-storage-location-and-schema-shape.md), and how it reaches the service and the other machines in [ADR 0017](../adr/0017-sync-service-stores-and-relays.md).
 
-- **When it runs:** `sync::full_copy::record_due` calls `removal::remove_due` in the round's transaction. `removal::remove_daily` runs after a write on a machine that was never connected to a service.
+- **When it runs:** `sync::full_copy::record_due` calls `removal::remove_due` in the round's transaction. `removal::remove_daily` runs after a write on a machine on no sync service: never connected, or disconnected after it was removed from its service. A paused one waits.
 - **Clearing its space:** `removal::removing` owes it through `orcnotes-core`'s `space` module, and `copies::clear_space` does it at the end of a sync.
 - **Reading removed work:** `entry::find_row` refuses it with `ENTRY_REMOVED`, and `session::find` as a session that never existed. A query that lists entries or sessions itself leaves them out with `removal::entry_removed!()` or `session_removed!()`.
 - **A new column or table** that holds an entry's or a session's words needs its place in the removal. `crates/orcnotes-core/tests/removal.rs` fails on a new column of `entries` or `entry_versions` until it has one. It searches every table for the words it wrote, so give a new table a row there.

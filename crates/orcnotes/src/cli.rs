@@ -891,8 +891,9 @@ pub enum SessionCommand {
         #[arg(long)]
         reason: String,
     },
-    /// Delete a closed session, hiding it and its entries. Only the user
-    /// decides that: ask them first.
+    /// Delete a closed session, hiding it and its entries. It can be restored
+    /// for 14 days, then it's removed for good. Only the user decides that:
+    /// ask them first.
     Delete {
         name: String,
         /// Why it is deleted, kept on its events.
@@ -1551,8 +1552,8 @@ pub enum EntryCommand {
         from: i64,
         to: Option<i64>,
     },
-    /// Delete one or more finished entries, all or none, keeping their
-    /// history.
+    /// Delete one or more finished entries, all or none. Each can be restored
+    /// for 14 days, then it's removed for good with its history.
     Delete {
         #[arg(value_name = "ENTRY", required = true)]
         entries: Vec<String>,

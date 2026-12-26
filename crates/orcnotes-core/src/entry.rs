@@ -3622,13 +3622,11 @@ pub fn removed_since(
     session_row: Option<i64>,
 ) -> Result<i64> {
     Ok(conn.query_row(
-        concat!(
-            "SELECT COUNT(*) FROM entries e
-              WHERE e.workspace_id = ?1 AND e.deleted_at IS NOT NULL
-                AND (SELECT v.applied_at FROM entry_versions v WHERE v.entry_id = e.id) > ?2
-                AND (?3 IS NULL OR e.session_id = ?3) AND ",
-            entry_removed!()
-        ),
+        "SELECT COUNT(*) FROM entries e
+          WHERE e.workspace_id = ?1 AND e.deleted_at IS NOT NULL
+            AND (?3 IS NULL OR e.session_id = ?3)
+            AND (SELECT v.applied_at FROM entry_versions v
+                  WHERE v.entry_id = e.id AND v.changed = '[\"removed\"]') > ?2",
         params![workspace.id, after, session_row],
         |row| row.get(0),
     )?)

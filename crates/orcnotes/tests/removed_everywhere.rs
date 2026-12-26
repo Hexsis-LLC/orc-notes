@@ -317,6 +317,39 @@ mod given_a_removal_that_is_killed {
     }
 }
 
+/// The service hasn't answered yet, so the mac's outbox still holds the work.
+mod given_a_removal_whose_round_is_sent_and_not_yet_confirmed {
+    use super::*;
+    use orcnotes_core::sync::settings::Files;
+
+    /// Clears the mac's space, as a sync does at its end.
+    fn act() -> (SyncService, Machine) {
+        let (service, mac, _) = deleted_work();
+        mac.deleted_since(14 * DAY);
+        mac.end_at("round:sent");
+        let failed = orcnotes::copies::clear_space(&Files::in_dir(&mac.env.data));
+        assert_eq!(failed, None);
+        (service, mac)
+    }
+
+    #[test]
+    fn when_the_space_is_cleared_then_the_clearing_stays_owed() {
+        let (_service, mac) = act();
+        let owed = "SELECT COUNT(*) || '' FROM sync_state WHERE key = 'space_owed'";
+        assert_eq!(a_text(&mac.env.data, owed), "1");
+    }
+
+    #[test]
+    fn when_the_space_is_cleared_and_the_service_confirms_then_the_next_clearing_leaves_none_of_it()
+    {
+        let (service, mac) = act();
+        assert!(times_in_files(&mac.env.data, DELETED) > 0);
+        reports(&service, "0.10.0");
+        mac.sync();
+        assert_eq!(times_in_files(&mac.env.data, DELETED), 0);
+    }
+}
+
 /// The mac was offline when it removed the work, three days ago, so its copy
 /// without it reaches the box now.
 mod given_a_removal_three_days_ago_whose_copy_arrives_now {
@@ -338,14 +371,6 @@ mod given_a_removal_three_days_ago_whose_copy_arrives_now {
         (mac, other, service)
     }
 
-    /// How many of the mac's removed entries `other` counts over the last
-    /// hour.
-    fn counted(other: &Machine) -> Value {
-        let macs = ["--machine", "mac", "--workspace", "repo"];
-        let changes = [&["changes", "--since", "1h"][..], &macs].concat();
-        other.env.json(&changes)["data"]["removed_entries"].take()
-    }
-
     #[test]
     fn when_the_other_machine_lists_the_last_hours_changes_then_it_counts_the_entry() {
         let (_mac, other, _service) = setup();
@@ -355,15 +380,60 @@ mod given_a_removal_three_days_ago_whose_copy_arrives_now {
     #[test]
     fn when_a_newer_copy_arrives_two_hours_later_then_it_doesnt_count_the_entry_again() {
         let (mac, other, _service) = setup();
-        let copy = other.copy_of(&mac).join("orcnotes.db");
-        let arrived = "UPDATE entry_versions SET applied_at = ?1";
-        rusqlite::Connection::open(copy)
-            .unwrap()
-            .execute(arrived, [orcnotes_core::clock::seconds_ago(2 * 3_600)])
-            .unwrap();
+        arrived_two_hours_ago(&other, &mac);
         mac.replace_its_changes();
         other.sync();
         assert_eq!(counted(&other), 0);
+    }
+}
+
+/// The rename gives the removed entry a new version, and its session goes
+/// after that.
+mod given_an_entry_removed_two_hours_ago_whose_status_was_renamed_since {
+    use super::*;
+
+    #[test]
+    fn when_its_session_is_removed_too_then_another_machine_doesnt_count_the_entry_again() {
+        let service = SyncService::start();
+        let mac = Machine::working(&service, "mac");
+        let other = Machine::reading(&service, "box");
+        let in_lane = |args: &[&str]| mac.env.in_process(&[&["--session", "lane"], args].concat());
+        mac.env
+            .ok(&["session", "start", "lane", "--harness", "claude-code"]);
+        mac.env.settle_first_checkpoint("lane");
+        mac.env.ack_pending("lane");
+        let add = ["entry", "add", "Goes", "--workflow", "work"];
+        let doing = ["--status", "doing", "--next-step", "Go.", "--next-by"];
+        in_lane(&[&add[..], &doing, &["agent"]].concat());
+        let goes = "SELECT 'e' || number FROM entries WHERE title = 'Goes'";
+        let goes = a_text(&mac.env.data, goes);
+        in_lane(&["entry", "status", &goes, "done"]);
+        in_lane(&["entry", "delete", &goes, "--reason", "Shipped."]);
+        remove_what_was_deleted(&mac);
+        mac.replace_its_changes();
+        other.sync();
+        arrived_two_hours_ago(&other, &mac);
+
+        mac.env
+            .write(&["workflow", "status", "rename", "work", "done", "shipped"]);
+        mac.env.ack_close("lane");
+        mac.env.ok(&["session", "close", "lane"]);
+        let words = ["--user-said", "Delete it.", "--reason", "Done."];
+        mac.env
+            .ok(&[&["session", "delete", "lane"][..], &words].concat());
+        remove_what_was_deleted(&mac);
+        mac.replace_its_changes();
+        other.sync();
+
+        assert_eq!(counted(&other), 0);
+    }
+
+    fn remove_what_was_deleted(mac: &Machine) {
+        mac.deleted_since(14 * DAY);
+        orcnotes_core::Store::open(&mac.env.data)
+            .unwrap()
+            .write(orcnotes_core::removal::remove_due)
+            .unwrap();
     }
 }
 
@@ -645,6 +715,23 @@ fn assert_reads_as(now: &str, before: &str) {
         .collect();
     assert_eq!(differs, [], "(now, before)");
     assert_eq!(now.len(), before.len());
+}
+
+/// How many of the mac's removed entries `other` counts over the last hour.
+fn counted(other: &Machine) -> Value {
+    let macs = ["--machine", "mac", "--workspace", "repo"];
+    let changes = [&["changes", "--since", "1h"][..], &macs].concat();
+    other.env.json(&changes)["data"]["removed_entries"].take()
+}
+
+/// Everything `other` holds of `mac` arrived two hours ago.
+fn arrived_two_hours_ago(other: &Machine, mac: &Machine) {
+    let copy = other.copy_of(mac).join("orcnotes.db");
+    let arrived = "UPDATE entry_versions SET applied_at = ?1";
+    rusqlite::Connection::open(copy)
+        .unwrap()
+        .execute(arrived, [orcnotes_core::clock::seconds_ago(2 * 3_600)])
+        .unwrap();
 }
 
 fn restore(machine: &Machine, entry: &str) -> Value {

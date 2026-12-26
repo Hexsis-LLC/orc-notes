@@ -854,9 +854,10 @@ const ARRIVALS: &[(&str, &str, &str)] = &[
     (
         "entry_versions",
         // The one version left of a removed entry arrived with the removal,
-        // not when the version whose number it has did.
-        "(SELECT gid FROM entries WHERE id = t.entry_id) || ' ' || t.version
-            || CASE WHEN t.changed = '[\"removed\"]' THEN ' removed' ELSE '' END",
+        // not when the version whose number it has did. A later removal of its
+        // session can give it another number.
+        "(SELECT gid FROM entries WHERE id = t.entry_id) || ' '
+            || CASE WHEN t.changed = '[\"removed\"]' THEN 'removed' ELSE t.version END",
         "applied_at",
     ),
     ("workflow_changes", "t.changed_at", "applied_at"),

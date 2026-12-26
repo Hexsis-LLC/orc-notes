@@ -84,8 +84,8 @@ pub fn is_due(conn: &Connection) -> Result<bool> {
 }
 
 /// What the rest of the removal reads: the sessions going, the entries going
-/// with whether each is newly removed, the one version each keeps, and the
-/// fog and log lines going with them.
+/// with whether each is newly removed, the one version each keeps, the fog and
+/// log lines going with them, and the names no session has after them.
 const GATHER: &[&str] = &[
     "CREATE TEMP TABLE going_entries AS
        SELECT e.id, e.workspace_id, e.number FROM entries e
@@ -121,6 +121,12 @@ const GATHER: &[&str] = &[
         entry_removed!()
     ),
     "CREATE UNIQUE INDEX temp.emptied_id ON emptied(id)",
+    "CREATE TEMP TABLE freed_names AS
+       SELECT s.workspace_id, s.name FROM sessions s
+        WHERE s.id IN (SELECT id FROM going_sessions)
+          AND NOT EXISTS (SELECT 1 FROM sessions o
+                           WHERE o.workspace_id = s.workspace_id AND o.name = s.name
+                             AND o.id NOT IN (SELECT id FROM going_sessions))",
 ];
 
 /// The temporary tables, dropped at the end.
@@ -132,6 +138,7 @@ const GATHERED: &[&str] = &[
     "going_fog",
     "going_lines",
     "emptied",
+    "freed_names",
 ];
 
 /// Empties and removes, in an order that keeps every foreign key.
@@ -170,7 +177,9 @@ const REMOVE: &[&str] = &[
           ORDER BY l.id DESC LIMIT 1)
       WHERE opened_log_mark IN (SELECT id FROM going_lines)",
     // The sessions' own records. The refusal log names a session by its name,
-    // in the case it was typed in.
+    // in the case it was typed in. In an older database a session that stays
+    // can have that name too, and keeps its refusals. One outside any
+    // workspace can be of a session of any.
     "DELETE FROM checkpoints WHERE session_id IN (SELECT id FROM going_sessions)",
     "DELETE FROM retro_links WHERE retro_id IN (SELECT id FROM retros
         WHERE session_id IN (SELECT id FROM going_sessions))",
@@ -188,7 +197,12 @@ const REMOVE: &[&str] = &[
          WHERE id IN (SELECT id FROM going_sessions))",
     "DELETE FROM refusals WHERE EXISTS (SELECT 1 FROM sessions s
          WHERE s.id IN (SELECT id FROM going_sessions)
-           AND s.workspace_id = refusals.workspace_id AND s.name = refusals.session COLLATE NOCASE)",
+           AND s.workspace_id = IFNULL(refusals.workspace_id, s.workspace_id)
+           AND s.name = refusals.session COLLATE NOCASE)
+        AND NOT EXISTS (SELECT 1 FROM sessions s
+         WHERE s.id NOT IN (SELECT id FROM going_sessions)
+           AND s.workspace_id = IFNULL(refusals.workspace_id, s.workspace_id)
+           AND s.name = refusals.session COLLATE NOCASE)",
     "DELETE FROM session_events WHERE session_id IN (SELECT id FROM going_sessions)
         AND id NOT IN (SELECT MAX(id) FROM session_events
              WHERE kind = 'deleted' AND session_id IN (SELECT id FROM going_sessions)
@@ -416,16 +430,17 @@ fn take_snapshots(tx: &Connection) -> Result<()> {
 
 /// Empties the names of the sessions that go from what stays: fog that was in
 /// one before it moved, and an instruction removed while it was pending in one.
-/// The history of an entry that moved out of one keeps its name.
+/// The history of an entry that moved out of one keeps its name. So does all of
+/// it where a session that stays has the same name, as an older database can
+/// hold, since only the name says whose it is.
 fn empty_names(tx: &Connection) -> Result<()> {
     for place in ["$.session", "$.from.session", "$.to.session"] {
         tx.execute(
             &format!(
                 "UPDATE fog_events AS t SET details = json_set(details, '{place}', ?1)
-                  WHERE EXISTS (SELECT 1 FROM going_sessions g JOIN sessions s ON s.id = g.id
-                                  JOIN fog_items f ON f.id = t.fog_id
-                                 WHERE s.workspace_id = f.workspace_id
-                                   AND s.name = json_extract(t.details, '{place}'))"
+                  WHERE EXISTS (SELECT 1 FROM freed_names n JOIN fog_items f ON f.id = t.fog_id
+                                 WHERE n.workspace_id = f.workspace_id
+                                   AND n.name = json_extract(t.details, '{place}'))"
             ),
             [TITLE],
         )?;
@@ -437,13 +452,12 @@ fn empty_names(tx: &Connection) -> Result<()> {
             .collect::<rusqlite::Result<_>>()?)
     };
     let workspaces: Vec<i64> = tx
-        .prepare("SELECT DISTINCT workspace_id FROM going_sessions")?
+        .prepare("SELECT DISTINCT workspace_id FROM freed_names")?
         .query_map([], |row| row.get(0))?
         .collect::<rusqlite::Result<_>>()?;
     for workspace in workspaces {
         let going = names(
-            "SELECT name FROM sessions WHERE workspace_id = ?1
-                AND id IN (SELECT id FROM going_sessions)",
+            "SELECT name FROM freed_names WHERE workspace_id = ?1",
             Some(workspace),
         )?;
         delete::strip_local_names(tx, Some(workspace), &going)?;

@@ -733,6 +733,70 @@ mod given_a_session_deleted_14_days_ago {
     }
 }
 
+/// No list shows a removed entry, but its status still needs one to go to.
+mod given_a_workflow_whose_only_entry_was_removed {
+    use super::*;
+    use orcnotes_core::workflow;
+
+    fn setup() -> Work {
+        let mut work = Work::new();
+        let (workspace, stays) = (work.test.workspace.clone(), work.stays.clone());
+        let entry = add_done_entry(&mut work.test, &stays, "Look again", "check");
+        work.test
+            .write(|tx| entry::delete(tx, &workspace, &stays, &entry.id, &reason("Old")));
+        work.sql(&format!(
+            "UPDATE entries SET deleted_at = '{}' WHERE title = 'Look again'",
+            clock::seconds_ago(14 * DAY)
+        ));
+        assert_eq!(work.remove().entries, 1);
+        work
+    }
+
+    fn delete_workflow(work: &mut Work) -> String {
+        let (workspace, stays) = (work.test.workspace.clone(), work.stays.clone());
+        work.test
+            .write_err(|tx| workflow::delete(tx, &workspace, &stays, "check", None))
+            .message
+    }
+
+    #[test]
+    fn when_the_workflow_is_deleted_without_a_target_then_the_refusal_says_the_entry_was_removed() {
+        assert_eq!(
+            delete_workflow(&mut setup()),
+            "the workflow 'check' has 1 entry, removed for good; \
+             give --move-to <workflow>:<status> for it"
+        );
+    }
+
+    #[test]
+    fn when_its_status_is_removed_without_a_target_then_the_refusal_says_the_entry_was_removed() {
+        let mut work = setup();
+        let (workspace, stays) = (work.test.workspace.clone(), work.stays.clone());
+        let refused = work
+            .test
+            .write_err(|tx| workflow::remove_status(tx, &workspace, &stays, "check", "done", None));
+        assert_eq!(
+            refused.message,
+            "the status 'done' has 1 entry, removed for good; give --move-to <status> for it"
+        );
+    }
+
+    #[test]
+    fn when_the_workflow_is_deleted_with_two_more_entries_then_the_refusal_counts_the_removed_one()
+    {
+        let mut work = setup();
+        let stays = work.stays.clone();
+        for title in ["Look", "Look twice"] {
+            add_entry(&mut work.test, &stays, title, "check", "doing");
+        }
+        assert_eq!(
+            delete_workflow(&mut work),
+            "the workflow 'check' has 3 entries, 1 of them removed for good; \
+             give --move-to <workflow>:<status> for them"
+        );
+    }
+}
+
 /// What stays can name the session that goes.
 mod given_records_that_stay_naming_a_session_deleted_14_days_ago {
     use super::*;
@@ -766,22 +830,6 @@ mod given_records_that_stay_naming_a_session_deleted_14_days_ago {
         assert_eq!(left(moved_out), Vec::<String>::new());
     }
 
-    /// An instruction of `layer`, removed while it was pending in the lane.
-    fn instruction_removed(work: &mut Work, layer: Layer) {
-        let workspace = work.test.workspace.clone();
-        let place = (layer == Layer::Workspace).then_some(&workspace);
-        work.test.write(|tx| {
-            let cadence = "every:5".parse()?;
-            instruction::add(tx, layer, None, place, cadence, "Say why.", None)?;
-            tx.execute(
-                "INSERT INTO instruction_events (instruction_id, kind, details, at)
-                 SELECT MAX(id), 'removed', ?1, '2026-01-01' FROM instructions",
-                [json!({"sessions": [LANE, "stays"]}).to_string()],
-            )?;
-            Ok(())
-        });
-    }
-
     #[test]
     fn when_it_is_removed_then_a_global_instructions_history_doesnt_name_it() {
         let left = left(|work| instruction_removed(work, Layer::Global));
@@ -797,14 +845,92 @@ mod given_records_that_stay_naming_a_session_deleted_14_days_ago {
     /// The refusal log keeps a name as it was typed.
     #[test]
     fn when_it_is_removed_then_a_refusal_that_named_it_in_another_case_goes() {
-        let left = left(|work| {
-            work.sql(&format!(
-                "INSERT INTO refusals (code, command, workspace_id, session, refused_at)
-                 VALUES ('NO_CHANGE', 'entry edit', {}, 'giraffe-LANE', '2026-01-01')",
-                work.test.workspace.id
-            ));
-        });
-        assert_eq!(left, Vec::<String>::new());
+        assert_eq!(left(refused_in_another_case), Vec::<String>::new());
+    }
+
+    #[test]
+    fn when_it_is_removed_then_a_refusal_outside_any_workspace_that_named_it_goes() {
+        assert_eq!(left(refused_outside), Vec::<String>::new());
+    }
+}
+
+/// A refusal outside any workspace can be of either one.
+#[test]
+fn given_a_live_session_of_another_workspace_with_a_deleted_ones_name_when_that_one_is_removed_then_a_refusal_outside_any_workspace_stays()
+ {
+    let mut work = Work::new();
+    work.delete_lane(14 * DAY);
+    work.sql(&format!(
+        "INSERT INTO workspaces (name, created_at) VALUES ('other', '2026-01-01');
+         INSERT INTO sessions (workspace_id, name, harness, created_at, last_activity_at)
+         SELECT MAX(id), '{LANE}', 'codex', '2026-01-01', '2026-01-01' FROM workspaces"
+    ));
+    refused_outside(&mut work);
+
+    assert_eq!(work.remove().sessions, 1);
+
+    let refusals = "SELECT COUNT(*) FROM refusals WHERE session = 'giraffe-LANE'";
+    assert_eq!(work.count(refusals), 1);
+}
+
+/// Only an older database holds the two: `session start` refuses a deleted
+/// session's name since.
+mod given_a_live_session_with_the_name_of_one_deleted_14_days_ago {
+    use super::*;
+
+    /// Removes the deleted one once `named` has written what names the live
+    /// one, and gives what `sql` then reads.
+    fn left(named: impl FnOnce(&mut Work), sql: &str) -> Vec<String> {
+        let mut work = Work::new();
+        work.delete_lane(14 * DAY);
+        let live = start_session(&mut work.test, "live");
+        ack_all(&mut work.test, "live");
+        work.sql(&format!(
+            "UPDATE sessions SET name = '{LANE}' WHERE id = {}",
+            live.id
+        ));
+        named(&mut work);
+        assert_eq!(work.remove().sessions, 1);
+        work.test.read(|tx| {
+            let mut stmt = tx.prepare(sql)?;
+            let rows = stmt.query_map([], |row| row.get(0))?;
+            Ok(rows.collect::<rusqlite::Result<_>>()?)
+        })
+    }
+
+    #[test]
+    fn when_the_deleted_one_is_removed_then_fog_moved_out_of_the_live_one_still_names_it() {
+        let named = left(
+            |work| {
+                let workspace = work.test.workspace.clone();
+                let live = work.test.read(|tx| session::find(tx, &workspace, LANE));
+                work.test.write(|tx| {
+                    let added = fog::add(tx, &workspace, &live, "Which port?", None)?;
+                    let why = reason("theirs");
+                    fog::move_to(tx, &workspace, &live, &added.id, "stays", None, &why)
+                });
+            },
+            "SELECT json_extract(details, '$.from.session') FROM fog_events WHERE kind = 'moved'",
+        );
+        assert_eq!(named, [LANE]);
+    }
+
+    #[test]
+    fn when_the_deleted_one_is_removed_then_an_instruction_pending_in_the_live_one_still_names_it()
+    {
+        let named = left(
+            |work| instruction_removed(work, Layer::Workspace),
+            "SELECT value FROM instruction_events, json_each(details, '$.sessions')
+              WHERE kind = 'removed'",
+        );
+        assert_eq!(named, [LANE, "stays"]);
+    }
+
+    /// As the live one's name was typed.
+    #[test]
+    fn when_the_deleted_one_is_removed_then_the_refusals_of_the_live_one_stay() {
+        let refusals = "SELECT session FROM refusals WHERE session = 'giraffe-LANE'";
+        assert_eq!(left(refused_in_another_case, refusals), ["giraffe-LANE"]);
     }
 }
 
@@ -1228,6 +1354,39 @@ const KEPT: &[(&str, &[&str])] = &[
         ],
     ),
 ];
+
+/// An instruction of `layer`, removed while it was pending in the lane.
+fn instruction_removed(work: &mut Work, layer: Layer) {
+    let workspace = work.test.workspace.clone();
+    let place = (layer == Layer::Workspace).then_some(&workspace);
+    work.test.write(|tx| {
+        let cadence = "every:5".parse()?;
+        instruction::add(tx, layer, None, place, cadence, "Say why.", None)?;
+        tx.execute(
+            "INSERT INTO instruction_events (instruction_id, kind, details, at)
+             SELECT MAX(id), 'removed', ?1, '2026-01-01' FROM instructions",
+            [json!({"sessions": [LANE, "stays"]}).to_string()],
+        )?;
+        Ok(())
+    });
+}
+
+/// A refusal in the lane, logged as its name was typed.
+fn refused_in_another_case(work: &mut Work) {
+    refused(work, &work.test.workspace.id.to_string());
+}
+
+/// A refusal in a folder that belongs to no workspace.
+fn refused_outside(work: &mut Work) {
+    refused(work, "NULL");
+}
+
+fn refused(work: &mut Work, workspace: &str) {
+    work.sql(&format!(
+        "INSERT INTO refusals (code, command, workspace_id, session, refused_at)
+         VALUES ('NO_CHANGE', 'entry edit', {workspace}, 'giraffe-LANE', '2026-01-01')"
+    ));
+}
 
 /// The columns of the first entry that goes, or its latest version, that
 /// aren't among the [`KEPT`] ones, with their values.
