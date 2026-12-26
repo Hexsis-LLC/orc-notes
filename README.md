@@ -180,7 +180,7 @@ On Linux the app doesn't update itself: your package manager does. `orcnotes upd
 - On Debian and Ubuntu, install the newest release's `.deb` with the same commands as the install; apt replaces the older version.
 - On Fedora and RHEL, run the install command again; dnf replaces the older version.
 
-Version 0.8.0 on Windows can't update itself: download the [newest installer](https://github.com/Hexsis-LLC/orc-notes/releases/latest/download/orc-notes_x64-setup.exe) and run it over the installed copy, once. It updates the app and the CLI together and keeps your data. Later versions update as on macOS, except that **Restart Orc Notes** is what installs the update.
+Version 0.8.0 on Windows can't update itself: download the [newest installer](https://github.com/Hexsis-LLC/orc-notes/releases/latest/download/orc-notes_x64-setup.exe) and run it over the installed copy, once. Close Orc Notes and your agents' terminals first. On the page **Already Installed**, choose **Do not uninstall** and click **Next**. It updates the app and the CLI together and keeps your data. Later versions update as on macOS, except that **Restart Orc Notes** is what installs the update.
 
 ## Sync between machines
 
