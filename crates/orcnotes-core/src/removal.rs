@@ -9,10 +9,15 @@
 //! name [`TITLE`] and its last `deleted` event, emptied, whose details mark
 //! it, so its name is free.
 //!
+//! **Old log lines and settled checkpoints** go from an open session too,
+//! [`LOG_AFTER_DAYS`] days on and never past its last retro (FR-014). They
+//! leave nothing behind; [`OLD_WORK`] says which stay.
+//!
 //! Only the machine whose work it is judges it, from its own rows, and the
 //! caller sends the result to the others as a full copy.
 
 use crate::clock;
+use crate::drift;
 use crate::error::Result;
 use crate::park::blocker_finished_at;
 use crate::space;
@@ -23,9 +28,14 @@ use crate::version::{self, entry_id};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 use std::collections::{BTreeSet, HashSet};
+use std::sync::LazyLock;
 
 /// How many days a deleted entry or session stays restorable.
 pub const AFTER_DAYS: i64 = 14;
+
+/// How many days a log line, or a settled checkpoint, of an open session
+/// stays, and longer until a retro of the session follows it.
+pub const LOG_AFTER_DAYS: i64 = 30;
 
 /// The title of every removed entry, and the name of every removed session.
 pub const TITLE: &str = "(removed)";
@@ -72,20 +82,84 @@ const DUE_ENTRIES: &str = concat!(
     entry_removed!()
 );
 
-/// The latest deletion that is due now.
-fn due_by() -> String {
-    clock::seconds_ago(AFTER_DAYS * 86_400)
+/// The old log lines and settled checkpoints that are due (FR-014), as the
+/// start of a query, with the latest time that is old enough as its `?1`:
+///
+/// - `old_limits`: each open session of this machine's own that has a retro
+///   and a checkpoint, with the latest time that goes, and its latest
+///   checkpoint, which stays, and that one's log mark;
+/// - `old_checkpoints`: the settled ones that go once they have no item left;
+/// - `old_items`: what goes of them. An item about an entry that is
+///   unfinished stays, since it keeps a later checkpoint from asking the same
+///   again. So does one about an entry deleted unfinished, until that's
+///   removed for good, for a restore brings the entry back;
+/// - `old_lines`: the lines that a checkpoint covered, except one that an
+///   item that stays names, and one that counts toward the drift of such an
+///   entry. The next checkpoint still asks what a line that none covered
+///   promised.
+static OLD_WORK: LazyLock<String> = LazyLock::new(|| {
+    let unfinished = concat!(
+        "JOIN statuses st ON st.id = e.status_id AND st.status_group != 'done' WHERE NOT ",
+        entry_removed!()
+    );
+    format!(
+        "WITH old_limits AS MATERIALIZED (
+             SELECT s.id AS session_id, s.workspace_id, MIN(?1, r.recorded_at) AS upto,
+                    c.id AS latest, IFNULL(c.opened_log_mark, 0) AS covered
+               FROM sessions s
+               JOIN workspaces w ON w.id = s.workspace_id
+               JOIN retros r ON r.session_id = s.id
+                AND r.number = (SELECT MAX(number) FROM retros WHERE session_id = s.id)
+               JOIN checkpoints c ON c.session_id = s.id
+                AND c.number = (SELECT MAX(number) FROM checkpoints WHERE session_id = s.id)
+              WHERE w.received_at IS NULL AND s.closed_at IS NULL AND s.deleted_at IS NULL),
+         old_checkpoints AS MATERIALIZED (
+             SELECT c.id, o.workspace_id FROM checkpoints c
+               JOIN old_limits o ON o.session_id = c.session_id
+              WHERE c.settled_at <= o.upto AND c.id != o.latest),
+         old_items AS MATERIALIZED (
+             SELECT i.id, c.workspace_id FROM checkpoint_items i
+               JOIN old_checkpoints c ON c.id = i.checkpoint_id
+              WHERE i.outcome IS NOT NULL
+                AND NOT EXISTS (SELECT 1 FROM entries e {unfinished} AND e.id = i.entry_id)),
+         old_lines AS (
+             SELECT l.id, o.workspace_id FROM log_lines l
+               JOIN old_limits o ON o.session_id = l.session_id
+              WHERE l.written_at <= o.upto AND l.id <= o.covered
+                AND l.id NOT IN (SELECT log_line_id FROM checkpoint_items
+                     WHERE log_line_id IS NOT NULL AND id NOT IN (SELECT id FROM old_items))
+                AND NOT EXISTS (SELECT 1 FROM log_line_entries le
+                     JOIN entries e ON e.id = le.entry_id AND e.next_step IS NOT NULL {unfinished}
+                      AND le.log_line_id = l.id AND {counted}))",
+        counted = drift::COUNTED
+    )
+});
+
+/// The latest time that is `days` days ago.
+fn due_by(days: i64) -> String {
+    clock::seconds_ago(days * 86_400)
 }
 
 /// Whether anything is due.
 pub fn is_due(conn: &Connection) -> Result<bool> {
-    let sql = format!("SELECT EXISTS ({DUE_SESSIONS}) OR EXISTS ({DUE_ENTRIES})");
-    Ok(conn.query_row(&sql, [due_by()], |row| row.get(0))?)
+    let deleted = format!("SELECT EXISTS ({DUE_SESSIONS}) OR EXISTS ({DUE_ENTRIES})");
+    // A checkpoint can lose its last item with an entry removed for good
+    // while its session is closed.
+    let old = format!(
+        "{} SELECT EXISTS (SELECT 1 FROM old_items) OR EXISTS (SELECT 1 FROM old_lines)
+             OR EXISTS (SELECT 1 FROM old_checkpoints c WHERE NOT EXISTS (
+                    SELECT 1 FROM checkpoint_items WHERE checkpoint_id = c.id))",
+        *OLD_WORK
+    );
+    Ok(
+        conn.query_row(&deleted, [due_by(AFTER_DAYS)], |row| row.get(0))?
+            || conn.query_row(&old, [due_by(LOG_AFTER_DAYS)], |row| row.get(0))?,
+    )
 }
 
 /// What the rest of the removal reads: the sessions going, the entries going
 /// with whether each is newly removed, the one version each keeps, the fog and
-/// log lines going with them, and the names no session has after them.
+/// log lines going, and the names no session has after them.
 const GATHER: &[&str] = &[
     "CREATE TEMP TABLE going_entries AS
        SELECT e.id, e.workspace_id, e.number FROM entries e
@@ -105,7 +179,8 @@ const GATHER: &[&str] = &[
                     OR promoted_entry_id IN (SELECT id FROM going_entries)))",
     "CREATE UNIQUE INDEX temp.going_fog_id ON going_fog(id)",
     "CREATE TEMP TABLE going_lines AS
-       SELECT id FROM log_lines WHERE session_id IN (SELECT id FROM going_sessions)",
+       SELECT id FROM log_lines WHERE session_id IN (SELECT id FROM going_sessions)
+       UNION SELECT id FROM due_lines",
     "CREATE UNIQUE INDEX temp.going_lines_id ON going_lines(id)",
     // An entry removed earlier that is linked to one going loses that link,
     // so its snapshot changes too.
@@ -131,6 +206,9 @@ const GATHER: &[&str] = &[
 
 /// The temporary tables, dropped at the end.
 const GATHERED: &[&str] = &[
+    "due_checkpoints",
+    "due_items",
+    "due_lines",
     "due_entries",
     "going_sessions",
     "going_entries",
@@ -150,6 +228,7 @@ const REMOVE: &[&str] = &[
     "DELETE FROM checkpoint_items
       WHERE checkpoint_id IN (SELECT id FROM checkpoints
                                WHERE session_id IN (SELECT id FROM going_sessions))
+         OR id IN (SELECT id FROM due_items)
          OR (entry_id IN (SELECT id FROM going_entries) AND outcome IS NOT NULL)
          OR fog_id IN (SELECT id FROM going_fog)
          OR log_line_id IN (SELECT id FROM going_lines)",
@@ -180,7 +259,9 @@ const REMOVE: &[&str] = &[
     // in the case it was typed in. In an older database a session that stays
     // can have that name too, and keeps its refusals. One outside any
     // workspace can be of a session of any.
-    "DELETE FROM checkpoints WHERE session_id IN (SELECT id FROM going_sessions)",
+    "DELETE FROM checkpoints WHERE session_id IN (SELECT id FROM going_sessions)
+        OR (id IN (SELECT id FROM due_checkpoints) AND NOT EXISTS (
+                SELECT 1 FROM checkpoint_items WHERE checkpoint_id = checkpoints.id))",
     "DELETE FROM retro_links WHERE retro_id IN (SELECT id FROM retros
         WHERE session_id IN (SELECT id FROM going_sessions))",
     "DELETE FROM retros WHERE session_id IN (SELECT id FROM going_sessions)",
@@ -356,15 +437,17 @@ fn with_references_indexed<T>(tx: &Connection, f: impl FnOnce() -> Result<T>) ->
 /// Removes for good everything that is due, in the caller's transaction, and
 /// returns what it removed.
 pub fn remove_due(tx: &Connection) -> Result<Removed> {
-    let by = due_by();
-    tx.execute(
-        &format!("CREATE TEMP TABLE going_sessions AS {DUE_SESSIONS}"),
-        [&by],
-    )?;
-    tx.execute(
-        &format!("CREATE TEMP TABLE due_entries AS {DUE_ENTRIES}"),
-        [&by],
-    )?;
+    let (deleted_by, old_by) = (due_by(AFTER_DAYS), due_by(LOG_AFTER_DAYS));
+    let old = |table: &str| format!("{} SELECT id, workspace_id FROM {table}", *OLD_WORK);
+    for (table, by, due) in [
+        ("going_sessions", &deleted_by, DUE_SESSIONS.to_owned()),
+        ("due_entries", &deleted_by, DUE_ENTRIES.to_owned()),
+        ("due_checkpoints", &old_by, old("old_checkpoints")),
+        ("due_items", &old_by, old("old_items")),
+        ("due_lines", &old_by, old("old_lines")),
+    ] {
+        tx.execute(&format!("CREATE TEMP TABLE {table} AS {due}"), [by])?;
+    }
     for sql in GATHER {
         tx.execute(sql, [])?;
     }
@@ -380,7 +463,12 @@ pub fn remove_due(tx: &Connection) -> Result<Removed> {
         sessions: tx.query_row("SELECT COUNT(*) FROM going_sessions", [], |row| row.get(0))?,
         workspaces: tx
             .prepare(
-                "SELECT workspace_id FROM going_sessions UNION SELECT workspace_id FROM going_entries",
+                // A checkpoint that keeps an item changes nothing by itself.
+                "SELECT workspace_id FROM going_sessions
+                 UNION SELECT workspace_id FROM going_entries
+                 UNION SELECT workspace_id FROM due_items UNION SELECT workspace_id FROM due_lines
+                 UNION SELECT workspace_id FROM due_checkpoints c WHERE NOT EXISTS (
+                           SELECT 1 FROM checkpoint_items WHERE checkpoint_id = c.id)",
             )?
             .query_map([], |row| row.get(0))?
             .collect::<rusqlite::Result<_>>()?,

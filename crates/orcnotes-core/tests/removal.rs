@@ -22,8 +22,8 @@ use rusqlite::Connection;
 use rusqlite::types::Value;
 use serde_json::json;
 use support::{
-    TestWorkspace, ack_all, add_done_entry, add_entry, human_note, reason, set_status,
-    set_status_because, start_session, times_in_files, words,
+    TestWorkspace, ack_all, add_done_entry, add_entry, cells_holding, human_note, reason,
+    set_status, set_status_because, start_session, times_in_files, words,
 };
 
 const DAY: i64 = 86_400;
@@ -1293,28 +1293,7 @@ impl Work {
 
     /// Every cell of every table that holds `word`, as `table.column: text`.
     fn holding(&mut self, word: &str) -> Vec<String> {
-        self.test.read(|tx| {
-            let tables: Vec<String> = tx
-                .prepare("SELECT name FROM sqlite_schema WHERE type = 'table'")?
-                .query_map([], |row| row.get(0))?
-                .collect::<rusqlite::Result<_>>()?;
-            let mut found = Vec::new();
-            for table in tables {
-                let mut stmt = tx.prepare(&format!("SELECT * FROM {table}"))?;
-                let columns: Vec<String> = stmt.column_names().map(str::to_owned).collect();
-                let mut rows = stmt.query([])?;
-                while let Some(row) = rows.next()? {
-                    for (at, column) in columns.iter().enumerate() {
-                        if let Value::Text(text) = row.get(at)?
-                            && text.contains(word)
-                        {
-                            found.push(format!("{table}.{column}: {text}"));
-                        }
-                    }
-                }
-            }
-            Ok(found)
-        })
+        cells_holding(&mut self.test, word)
     }
 }
 
