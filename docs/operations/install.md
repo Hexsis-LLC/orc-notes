@@ -52,7 +52,8 @@ Do this only for a copy installed from the Hexsis tap.
 
 ### Updates
 
-- The app checks for a newer release at most once a day and updates itself, with the CLI inside it, so both stay on one version. Settings has the switch that turns update checks off.
+- The app checks for a newer release at most once a day, and its sidebar and Settings › Updates show when one is out. Settings has the switch that turns update checks off.
+- In Settings, **Update app** downloads the release, checks its signature, and installs it, with the CLI inside the app, so both stay on one version. **Restart Orc Notes** then starts it.
 - `orcnotes update` hands the update to the app.
 - `brew upgrade` leaves Orc Notes alone, because the cask is marked as updating itself. If the app ever can't update itself, `brew upgrade --cask --greedy orc-notes` reinstalls the newest release from the tap and keeps your data.
 
@@ -231,7 +232,7 @@ Closing the window quits Orc Notes, because there's no tray icon to bring it bac
 
 ### Updates
 
-0.8.0 has no updater. To move on from it, download the [newest installer](https://github.com/Hexsis-LLC/orc-notes/releases/latest/download/orc-notes_x64-setup.exe) and run it over the installed copy, once: it updates the app and the CLI together and keeps your data. Close your agents' terminals first: the installer runs 0.8.0's uninstaller, which can't remove an `orcnotes.exe` that's running.
+0.8.0 has no updater. To move on from it, close Orc Notes and your agents' terminals, download the [newest installer](https://github.com/Hexsis-LLC/orc-notes/releases/latest/download/orc-notes_x64-setup.exe) and run it over the installed copy, once. On the page **Already Installed**, choose **Do not uninstall** and click **Next**: this updates the app and the CLI together and keeps your data. The page has **Uninstall before installing** selected, which runs 0.8.0's uninstaller first, and that can't remove an `orcnotes.exe` that's running. If you do choose it, leave **Delete the application data** unticked: ticking it deletes every workspace, for good.
 
 Every later version updates itself:
 

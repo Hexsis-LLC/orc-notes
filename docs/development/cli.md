@@ -63,7 +63,7 @@ A debug build deletes backups only in a temporary folder, so no test or developm
 
 ## Go back to an older release
 
-A database only migrates forward, and an older release refuses a newer one. To go back, the older release needs the backup the update made, `orcnotes.db.backup-v<N>-<time>`: 0.8.0 reads `v15`. Everything written since that update is left behind, in the folder step 3 makes.
+A database only migrates forward, and an older release refuses a newer one. To go back, the older release needs the backup the update made, `orcnotes.db.backup-v<N>-<time>`: 0.8.0 and 0.9.0 read `v15`. Everything written since that update is left behind, in the folder step 3 makes.
 
 Look for that backup in the data folder first. Orc Notes may delete it once it's 30 days old ([above](#delete-old-backups)), and without it these steps can't work. The data folder is:
 
