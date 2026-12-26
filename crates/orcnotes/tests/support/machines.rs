@@ -555,16 +555,23 @@ impl Machine {
 }
 
 /// How many times the files in `dir`, write-ahead logs included, hold `text`,
-/// wherever SQLite left it.
+/// wherever SQLite left it. Windows keeps a file locked by another handle from
+/// being read, so two are left out by name: SQLite's `-shm`, which holds page
+/// numbers only, and the `sync-live.lock` that [`Env`] holds as a live app
+/// does, which has to be empty. Any other file that can't be read fails the
+/// test.
 pub fn times_in_files(dir: &Path, text: &str) -> usize {
     std::fs::read_dir(dir)
         .unwrap()
         .map(|file| file.unwrap().path())
-        // SQLite's lock on the shared-memory file keeps Windows from reading
-        // it; it holds page numbers only.
         .filter(|path| path.is_file() && !path.to_string_lossy().ends_with("-shm"))
+        .filter(|path| {
+            let live = path.file_name().unwrap() == copies::LIVE_LOCK;
+            assert!(!live || path.metadata().unwrap().len() == 0, "{path:?}");
+            !live
+        })
         .map(|path| {
-            let bytes = std::fs::read(path).unwrap();
+            let bytes = std::fs::read(&path).unwrap_or_else(|error| panic!("{path:?}: {error}"));
             let found = bytes.windows(text.len());
             found.filter(|bytes| *bytes == text.as_bytes()).count()
         })

@@ -745,7 +745,7 @@ pub fn times_in_files(dir: &std::path::Path, text: &str) -> usize {
         // it; it holds page numbers only.
         .filter(|path| path.is_file() && !path.to_string_lossy().ends_with("-shm"))
         .map(|path| {
-            let bytes = std::fs::read(path).unwrap();
+            let bytes = std::fs::read(&path).unwrap_or_else(|error| panic!("{path:?}: {error}"));
             let found = bytes.windows(text.len());
             found.filter(|bytes| *bytes == text.as_bytes()).count()
         })
