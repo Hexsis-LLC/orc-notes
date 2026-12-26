@@ -82,13 +82,25 @@ Look for that backup in the data folder first. Orc Notes may delete it once it's
      cp "$aside"/orcnotes.db.backup-v<N>-<time> orcnotes.db
    ```
 
+   On Windows, in PowerShell:
+
+   ```powershell
+   & {
+     $ErrorActionPreference = "Stop"
+     $aside = "before-going-back-$(Get-Date -Format yyyyMMdd-HHmmss)"
+     New-Item -ItemType Directory $aside | Out-Null
+     Move-Item orcnotes.db* $aside
+     Copy-Item "$aside\orcnotes.db.backup-v<N>-<time>" orcnotes.db
+   }
+   ```
+
    Move all of `orcnotes.db*`: a write-ahead log left behind belongs to the other database. The folder's name holds the time, so going back again later replaces nothing in it, and a step that fails stops the rest. Orc Notes deletes nothing in that folder.
 
 4. On a machine connected to a sync service, do step 3 in each folder in `sync/machines` too. These hold the other machines' work, each with its own backup, and the older release can't read them as they are. One with no such backup was made since the update, or its backup was deleted since: leave it, and that machine's work can't be read here until you update again.
 5. Run `orcnotes session list`, which shows the sessions as they were before the update.
 6. A connected machine that wrote since the update has to be added to its service again, as [When a machine's own database is restored](../operations/sync-service.md#when-a-machines-own-database-is-restored) says.
 
-Tried on 2026-12-26 on macOS with the released 0.8.0 and made-up data, alone, twice in a row, and with a second machine on a service.
+Tried on 2026-12-26 on macOS with the released 0.8.0 and made-up data, alone, twice in a row, and with a second machine on a service. On Windows only step 3's file commands were tried, on made-up files, not the whole way back.
 
 ## Settle stale sessions
 

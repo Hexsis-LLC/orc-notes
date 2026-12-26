@@ -181,6 +181,8 @@ The backup holds the operations your machines had sent when it was taken, and no
 
 A machine whose own database, `orcnotes.db`, was restored from an earlier backup lacks changes it had already sent. The service refuses its next write with `SEQ_CONFLICT`: the write stays on the machine, and `orcnotes sync now` there gives these steps.
 
+Before you put a backup back, move the other `orcnotes.db.backup-…` files out of the data folder, since Orc Notes may delete one with work the restored database lacks ([the rule](../development/cli.md#delete-old-backups)).
+
 1. On Machines, remove the machine, then add it again.
 2. On that machine, run `orcnotes sync status`, which notices the removal, then `orcnotes sync connect <url> --token <connect-token>` with the new token. It lists the workspaces it's about to share; run it again with `--share-workspaces`.
 
