@@ -33,6 +33,8 @@ mod given_fifteen_thousand_changes_a_full_copy_replaces {
         partway.sync();
         mac.repeat_a_line(13_900);
         mac.hand_over(&service);
+        // So the mac's own sync runs no round before the ask here.
+        reports(&service, "0.9.0");
         let (_, dropped) = mac.replace_its_changes();
         (service, mac, partway, dropped)
     }
@@ -542,7 +544,7 @@ mod given_any_order_of_writes_syncs_copies_and_drops {
     fn run_with_rounds(seed: u64) {
         let mut fleet = Fleet::new(seed);
         fleet.own_rounds = true;
-        // Whatever each reports, as this build isn't numbered so yet.
+        // Whatever each reports.
         fleet.service.execute(&format!(
             "CREATE TRIGGER newer AFTER UPDATE OF version ON machines
              BEGIN UPDATE machines SET version = '{READERS_SINCE}' WHERE id = NEW.id; END;
