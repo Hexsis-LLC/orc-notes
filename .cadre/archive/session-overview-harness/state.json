@@ -3,8 +3,8 @@
   "trackId": "session-overview-harness",
   "title": "Session overview and registered harnesses",
   "type": "feature",
-  "status": "completed",
-  "checkpoint": "completed",
+  "status": "archived",
+  "checkpoint": "archived",
   "revision": 2,
   "dependencies": [],
   "commits": {
@@ -97,6 +97,10 @@
     {
       "action": "review",
       "commit": "op:review-d94e002912a693db9e2648306952e305"
+    },
+    {
+      "action": "archive",
+      "commit": "op:refresh-a1468472f22ccf3f334761c82c7f0769"
     }
   ]
 }

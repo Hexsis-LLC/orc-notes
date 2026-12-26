@@ -3,8 +3,8 @@
   "trackId": "agent-friction",
   "title": "Reduce agent friction at checkpoints and in everyday writes",
   "type": "feature",
-  "status": "completed",
-  "checkpoint": "completed",
+  "status": "archived",
+  "checkpoint": "archived",
   "revision": 4,
   "dependencies": [],
   "commits": {
@@ -168,6 +168,10 @@
     {
       "action": "review",
       "commit": "op:review-1b56dac0a5a23e3142b5d543e27269f3"
+    },
+    {
+      "action": "archive",
+      "commit": "op:refresh-a1468472f22ccf3f334761c82c7f0769"
     }
   ]
 }

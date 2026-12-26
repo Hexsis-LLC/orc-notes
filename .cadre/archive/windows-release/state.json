@@ -3,8 +3,8 @@
   "trackId": "windows-release",
   "title": "Release Orc Notes for Windows",
   "type": "feature",
-  "status": "completed",
-  "checkpoint": "completed",
+  "status": "archived",
+  "checkpoint": "archived",
   "revision": 2,
   "dependencies": [],
   "commits": {
@@ -94,6 +94,10 @@
     {
       "action": "review",
       "commit": "op:review-a1fe4bcb01f6da67682c7dc8d8fa3e7c"
+    },
+    {
+      "action": "archive",
+      "commit": "op:refresh-a1468472f22ccf3f334761c82c7f0769"
     }
   ]
 }

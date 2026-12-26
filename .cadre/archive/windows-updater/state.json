@@ -3,8 +3,8 @@
   "trackId": "windows-updater",
   "title": "Update Orc Notes from the app on Windows",
   "type": "feature",
-  "status": "completed",
-  "checkpoint": "completed",
+  "status": "archived",
+  "checkpoint": "archived",
   "revision": 1,
   "dependencies": [],
   "commits": {
@@ -64,6 +64,10 @@
     {
       "action": "review",
       "commit": "op:review-4c213bddf055b6d2df309506c2ac8306"
+    },
+    {
+      "action": "archive",
+      "commit": "op:refresh-a1468472f22ccf3f334761c82c7f0769"
     }
   ],
   "design": {

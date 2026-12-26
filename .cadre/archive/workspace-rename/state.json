@@ -3,8 +3,8 @@
   "trackId": "workspace-rename",
   "title": "Let agents rename a workspace",
   "type": "feature",
-  "status": "completed",
-  "checkpoint": "completed",
+  "status": "archived",
+  "checkpoint": "archived",
   "revision": 5,
   "dependencies": [],
   "commits": {
@@ -99,6 +99,10 @@
     {
       "action": "review",
       "commit": "op:review-c8a435a93e8dac2385062cd661300cb5"
+    },
+    {
+      "action": "archive",
+      "commit": "op:refresh-a1468472f22ccf3f334761c82c7f0769"
     }
   ]
 }

@@ -1,0 +1,1426 @@
+{
+  "schemaVersion": 1,
+  "operationId": "refresh-a1468472f22ccf3f334761c82c7f0769",
+  "kind": "refresh",
+  "status": "completed",
+  "approvalDigest": "2d3abd2f35cbe0cf74494fc73b5a109558e1cd997d73242e84657b050364ee27",
+  "baseCommit": "5d328ab8a56e0a9f2c36774980cb5bb506646e67",
+  "artifacts": [
+    {
+      "path": ".cadre/.gitignore",
+      "sha256": "df85675758b7363ee66be34ecc8c4fa10776c6922982fb70ee6c55422a1119e0"
+    },
+    {
+      "path": ".cadre/archive/agent-friction/bugs/review-1.md",
+      "sha256": "9b164336b57e0ddf59045564ad6cfdde49fcdf8e3d072455afdbd23dbec719df"
+    },
+    {
+      "path": ".cadre/archive/agent-friction/dependency-context.json",
+      "sha256": "e6d783b222aabe3c731258b755cae74f541478dc2b1648d21f4df27ac8ca8502"
+    },
+    {
+      "path": ".cadre/archive/agent-friction/executions/execution-2026-12-13T18-51-35-823Z.json",
+      "sha256": "1e73dda6923f4398d952bfcb488f6324792a22dba89fb9952dd589a088bcf49a"
+    },
+    {
+      "path": ".cadre/archive/agent-friction/executions/execution-2026-12-14T14-07-34-193Z.json",
+      "sha256": "559cdddf91d8cc49424643320981ecf175f141c107598e4454e6450bdaa180e1"
+    },
+    {
+      "path": ".cadre/archive/agent-friction/executions/execution-2026-12-14T15-21-47-964Z.json",
+      "sha256": "8fa8663fdee7486b1e700a2065bbfffe0d9a2e45087b532960373614f5d1ad37"
+    },
+    {
+      "path": ".cadre/archive/agent-friction/executions/execution-2026-12-14T19-22-16-284Z.json",
+      "sha256": "575884485101396be923e0b24ef2c2326914855d2ae36748c853b0e1bba4b59d"
+    },
+    {
+      "path": ".cadre/archive/agent-friction/learning.md",
+      "sha256": "77b428397892c17b33224cb91110e3b566487048fe110337d6b4c6debc272deb"
+    },
+    {
+      "path": ".cadre/archive/agent-friction/plan.md",
+      "sha256": "5179f3fea4168b22d9ce3e99ff20dfd44a7f79b0668af33d595467d9bf5527c4"
+    },
+    {
+      "path": ".cadre/archive/agent-friction/revisions/revision-2.md",
+      "sha256": "a5a0128b8dfd2fe15c061be72aca342e72c2494563c7239d631a77b4020929b6"
+    },
+    {
+      "path": ".cadre/archive/agent-friction/revisions/revision-3.md",
+      "sha256": "ba6219b3c138536859ae3179163ca32b022701df227b9ac22f8bf320599b59c0"
+    },
+    {
+      "path": ".cadre/archive/agent-friction/revisions/revision-4.md",
+      "sha256": "2d5e4dda727db12d791a944e0f4be4072490543f3ab767120e556824e279a7f4"
+    },
+    {
+      "path": ".cadre/archive/agent-friction/spec.md",
+      "sha256": "ba4c1162de79b61fdd52ac9905282ff4159ded3a5e3258a96650117555f23159"
+    },
+    {
+      "path": ".cadre/archive/agent-friction/state.json",
+      "sha256": "4b2ae30dd510d3eed7d15b0f40662c039d93e400057b983232e24f18e09c30c6"
+    },
+    {
+      "path": ".cadre/archive/close-to-menu-bar/dependency-context.json",
+      "sha256": "5ef92e90ca82274d86688aabc34b6d0e2f0998d55f305ff3aa51389fd7f7a4de"
+    },
+    {
+      "path": ".cadre/archive/close-to-menu-bar/executions/execution-2026-12-11T19-34-24-567Z.json",
+      "sha256": "e0f7847aa51993b16913882c342e8cd4ed5b6b719b905720bce46cdcc2e19813"
+    },
+    {
+      "path": ".cadre/archive/close-to-menu-bar/learning.md",
+      "sha256": "f739229674923cd46a9d87adc33b7876d82da9dfb9ab4b4ea252eaf90a9ded88"
+    },
+    {
+      "path": ".cadre/archive/close-to-menu-bar/plan.md",
+      "sha256": "c987549c39986e9f455eda763812afd538bc7f40576466e7d164880697fc24cc"
+    },
+    {
+      "path": ".cadre/archive/close-to-menu-bar/spec.md",
+      "sha256": "46ef219f4230ed60241ead81f2ef21cf326cca30161fad09a81cc8a344f13073"
+    },
+    {
+      "path": ".cadre/archive/close-to-menu-bar/state.json",
+      "sha256": "046d9fc8c921d379557fbc4671470b8b44ca6a05deacc78352dd943435a87fde"
+    },
+    {
+      "path": ".cadre/archive/desktop-layout-linux/dependency-context.json",
+      "sha256": "5ef92e90ca82274d86688aabc34b6d0e2f0998d55f305ff3aa51389fd7f7a4de"
+    },
+    {
+      "path": ".cadre/archive/desktop-layout-linux/executions/execution-2026-12-01T13-09-45-451Z.json",
+      "sha256": "fea590060b4038fc6dcea6688822ccf2ea4469f617b798b189fc2c5caa2b7b12"
+    },
+    {
+      "path": ".cadre/archive/desktop-layout-linux/learning.md",
+      "sha256": "2f08edd568cbea76f2598051a30e901b32fa494219f018e29260cf86a200c29e"
+    },
+    {
+      "path": ".cadre/archive/desktop-layout-linux/plan.md",
+      "sha256": "3148f759d21aa5ee104a7bcfe728d0bead2063ae1283af537ba83163190aa281"
+    },
+    {
+      "path": ".cadre/archive/desktop-layout-linux/spec.md",
+      "sha256": "d0088fd485a94b2656759ab46095a5196b9f46795b0db76624b7d17018d7a18b"
+    },
+    {
+      "path": ".cadre/archive/desktop-layout-linux/state.json",
+      "sha256": "c2ea3ca195f716b2a7896ffed0e0d8682e2cd1b5bc9a39a60d882a3f8086c957"
+    },
+    {
+      "path": ".cadre/archive/prune-old-work/dependency-context.json",
+      "sha256": "1f9ff27ee9fd63f705782951a36d0c3dc0122b04b7913bb66a09ca13c759f6d4"
+    },
+    {
+      "path": ".cadre/archive/prune-old-work/design.md",
+      "sha256": "0d02a02df8cfc03af6efd849f8e7043701a91527c6cebd3b3f2e32397daca5fb"
+    },
+    {
+      "path": ".cadre/archive/prune-old-work/executions/execution-2026-12-25T09-54-20-213Z.json",
+      "sha256": "1a64822e72be748a17c0690c30cf989a4fbd16069e24b8d179a77869824ac1b2"
+    },
+    {
+      "path": ".cadre/archive/prune-old-work/executions/execution-2026-12-25T23-57-46-221Z.json",
+      "sha256": "f57d3d442c9d4419d01242293a470d0d65f9e4281da6f62e811fd593c3898d43"
+    },
+    {
+      "path": ".cadre/archive/prune-old-work/executions/execution-2026-12-26T03-32-00-382Z.json",
+      "sha256": "f4053497c5eb51732a4f179fd6220fa7df41e44c191be60c270c7c12116fd56c"
+    },
+    {
+      "path": ".cadre/archive/prune-old-work/executions/execution-2026-12-26T06-26-29-909Z.json",
+      "sha256": "bb1a0c098eba3866bf829d011f138ef92cf0f0a854867414a45322c1e1c29580"
+    },
+    {
+      "path": ".cadre/archive/prune-old-work/learning.md",
+      "sha256": "27c846c1f8480c5e9f1cd9850d02c3bef78f0b21558fe508889f0f3778c4201c"
+    },
+    {
+      "path": ".cadre/archive/prune-old-work/plan.md",
+      "sha256": "43bdd56aea6ad98cfa1bfb5da4dd1019180ceef51089306adfb9ba2fcbe0b402"
+    },
+    {
+      "path": ".cadre/archive/prune-old-work/revisions/revision-2.md",
+      "sha256": "7ae5663c61eb15512ce607e7f2256636c5de9517d90148b58dc6fdcc0f48b9c7"
+    },
+    {
+      "path": ".cadre/archive/prune-old-work/revisions/revision-3.md",
+      "sha256": "080cd4e9d426628e49b7def8e303a06eb4f8aa55d8bff77a60037b35ac8d1375"
+    },
+    {
+      "path": ".cadre/archive/prune-old-work/revisions/revision-4.md",
+      "sha256": "6e326c21188652a1b94363231086328bbc9cf04a6579aebbc8b69cf76aae2a8f"
+    },
+    {
+      "path": ".cadre/archive/prune-old-work/spec.md",
+      "sha256": "bcc2e468bb732223e25723353ba8150dc69c70d956d57090e03a6244e714198d"
+    },
+    {
+      "path": ".cadre/archive/prune-old-work/state.json",
+      "sha256": "44bed00866b5c6f6a31d41b0e18f6485c13baa17553dc4ae7ed90055b03ad2b7"
+    },
+    {
+      "path": ".cadre/archive/release-arch-linux/dependency-context.json",
+      "sha256": "90210e0e6af66296ccf8ca3a96aafe4751186119981200614cc13efdbb22000f"
+    },
+    {
+      "path": ".cadre/archive/release-arch-linux/executions/execution-2026-11-30T11-30-53-940Z.json",
+      "sha256": "7770cae025f2c15a8e3dd26e2c0a917c0b87f15a4dc23dc9749b513c63298470"
+    },
+    {
+      "path": ".cadre/archive/release-arch-linux/executions/execution-2026-11-30T12-59-10-940Z.json",
+      "sha256": "3a3896054cdf941084eb3c6e258871fc9123976165693c840111c783136a8208"
+    },
+    {
+      "path": ".cadre/archive/release-arch-linux/executions/execution-2026-11-30T14-04-40-996Z.json",
+      "sha256": "af7f190da3d2bb702b8fb88466108d78cd548303ec01e43a42a4c439a934f6fd"
+    },
+    {
+      "path": ".cadre/archive/release-arch-linux/executions/execution-2026-11-30T17-14-44-384Z.json",
+      "sha256": "7e473d497c4e943d70666013a0b042bdd3881cc815f74a1f315ed35fed9f0ddf"
+    },
+    {
+      "path": ".cadre/archive/release-arch-linux/learning.md",
+      "sha256": "cdaac1972957a4072b66c81d3d05731c4cdd3fdbcd7e89d097a7d45ef547b434"
+    },
+    {
+      "path": ".cadre/archive/release-arch-linux/plan.md",
+      "sha256": "61729cc35bbca0e35a51741d7c690fa4bd3e9822e5b74a56a52421fe3868358c"
+    },
+    {
+      "path": ".cadre/archive/release-arch-linux/revisions/revision-2.md",
+      "sha256": "50b6f857ca69761350abdd42246f6b4eb787dc200805524cd62fe9fa9ad3d998"
+    },
+    {
+      "path": ".cadre/archive/release-arch-linux/revisions/revision-3.md",
+      "sha256": "e33f85dac16841c59f109a5402e3f2a7c223c08b98f529116935eee44287314c"
+    },
+    {
+      "path": ".cadre/archive/release-arch-linux/revisions/revision-4.md",
+      "sha256": "9e23a3506e0b17886eed58e7841a5e1b543d27dc16ce865b5ce6999e2df6ce64"
+    },
+    {
+      "path": ".cadre/archive/release-arch-linux/spec.md",
+      "sha256": "2761a0f5bc8dbaff17d02283a59acc195515dd36b7c400e35671b294f6518767"
+    },
+    {
+      "path": ".cadre/archive/release-arch-linux/state.json",
+      "sha256": "0a6104fbd36cd9bae6f1e21d4c5f7cb0e7721ed8872554e2f41368cc13570361"
+    },
+    {
+      "path": ".cadre/archive/release-deb-rpm/dependency-context.json",
+      "sha256": "cbc50bf019234c88cf8385d41ce48c790095df2f2e32132ffa67adeb2a3234b7"
+    },
+    {
+      "path": ".cadre/archive/release-deb-rpm/executions/execution-2026-12-02T00-04-33-307Z.json",
+      "sha256": "adcdb0538d328fed3bb083a4f6a9275a807bc3dc8994cbe014ad8628408b986c"
+    },
+    {
+      "path": ".cadre/archive/release-deb-rpm/executions/execution-2026-12-02T04-24-25-412Z.json",
+      "sha256": "be5f311e12a3652d573c2b4d7cd385fee951ec1517d57e8c27f740a1db4752f3"
+    },
+    {
+      "path": ".cadre/archive/release-deb-rpm/executions/execution-2026-12-02T06-28-02-904Z.json",
+      "sha256": "a412d3dc8ad4a27f4d400272f7d87ff8a40ff1fc023e7c727f02dbd856bdea2f"
+    },
+    {
+      "path": ".cadre/archive/release-deb-rpm/learning.md",
+      "sha256": "0879f11d7d8600322b08f5e5bb2b3c381371f3edc97e0fc3f8e614bcb59bb1c0"
+    },
+    {
+      "path": ".cadre/archive/release-deb-rpm/plan.md",
+      "sha256": "1396f587ae6c64bb6ba827f50118fd0e5af75b2bd72ba757135eab5763734e97"
+    },
+    {
+      "path": ".cadre/archive/release-deb-rpm/revisions/revision-2.md",
+      "sha256": "193b1786a141522cdbfea5d6beb712b6896f43ea7cb7444d667da6c2d46c7e44"
+    },
+    {
+      "path": ".cadre/archive/release-deb-rpm/revisions/revision-3.md",
+      "sha256": "641456a2c71efaaacb44b9734478a6eac33501e13064539af30981a0cc3b9b40"
+    },
+    {
+      "path": ".cadre/archive/release-deb-rpm/spec.md",
+      "sha256": "fffee36a53b9000402ea22a2da89dfe3b2f991cf2ebea2becd2c6625605b3038"
+    },
+    {
+      "path": ".cadre/archive/release-deb-rpm/state.json",
+      "sha256": "fad3c475d4139904381c28d19dc32652ae793e135972a8c12ff7bdc707378772"
+    },
+    {
+      "path": ".cadre/archive/retro-findings/dependency-context.json",
+      "sha256": "13f8bdcb9541c6daf00ebf8b49df3f1e74afb379f90f3f8b55b39eed51a179a8"
+    },
+    {
+      "path": ".cadre/archive/retro-findings/executions/execution-2026-12-01T20-52-17-014Z.json",
+      "sha256": "c4eed0ab9b963020951aff315f8bdd9a7844d0682557a61918cce1505dae1a89"
+    },
+    {
+      "path": ".cadre/archive/retro-findings/executions/execution-2026-12-02T02-02-28-138Z.json",
+      "sha256": "4f3f82f440d483e0ece2307a682b565dd67ea8da282b2333d6eeb1df809e0612"
+    },
+    {
+      "path": ".cadre/archive/retro-findings/executions/execution-2026-12-02T04-16-32-528Z.json",
+      "sha256": "ee6269f5c508f3f33dc296b3deab0e110c3ba6c3f013eccc540b5a1fdb0b884f"
+    },
+    {
+      "path": ".cadre/archive/retro-findings/executions/execution-2026-12-02T06-37-47-435Z.json",
+      "sha256": "52ae78577de5f418ac3ed4da86dc221c041b750336642a2f55ced216c2b8c769"
+    },
+    {
+      "path": ".cadre/archive/retro-findings/executions/execution-2026-12-02T07-15-42-694Z.json",
+      "sha256": "e948514b7965dd4cd2561ae06bac1fcc77fb114c20fdf41cec82ddaf1d60f5c2"
+    },
+    {
+      "path": ".cadre/archive/retro-findings/executions/execution-2026-12-02T12-33-35-318Z.json",
+      "sha256": "a38de0cc4c6c0ca43c9f0e5b18354569518eead4b00e20eac4e0da760b7d09d5"
+    },
+    {
+      "path": ".cadre/archive/retro-findings/learning.md",
+      "sha256": "e014dd9f081e4f670e8678803cd94f01f2cc94e34122c9d0555c4928b3591f30"
+    },
+    {
+      "path": ".cadre/archive/retro-findings/plan.md",
+      "sha256": "0b7412f0a7feb1f2ff3e414841a7c97bb39083e70c77e0aec8ee369593a3e81f"
+    },
+    {
+      "path": ".cadre/archive/retro-findings/revisions/revision-2.md",
+      "sha256": "80ebdacb0c4082c59d60d00fa076347fcaa25826e1e7921917d8accaef2ff095"
+    },
+    {
+      "path": ".cadre/archive/retro-findings/revisions/revision-3.md",
+      "sha256": "e2d57675aa30b464223a408d632fb77c8225540cd9115f340ca7cde751739bbe"
+    },
+    {
+      "path": ".cadre/archive/retro-findings/revisions/revision-4.md",
+      "sha256": "a8843a9a6f0f905994b5f36f5e18461b9baea5597f466da92ec4361563010c82"
+    },
+    {
+      "path": ".cadre/archive/retro-findings/revisions/revision-5.md",
+      "sha256": "9f1d0ba1b59a611c3e37f3b5d3bfbddb5228f231fb0749fa8b2db9a4f03b8ea8"
+    },
+    {
+      "path": ".cadre/archive/retro-findings/revisions/revision-6.md",
+      "sha256": "83611dce347d6e6f417cf9b0630fc207c8fb8917518e461bfd2d87da109b706d"
+    },
+    {
+      "path": ".cadre/archive/retro-findings/spec.md",
+      "sha256": "6892b17ad3923683922564554ab855da1b964cf154dc809d37de4766f085a20e"
+    },
+    {
+      "path": ".cadre/archive/retro-findings/state.json",
+      "sha256": "aacd9eb568ee3960787727299ebf0a79672fbd6ecc65a9d526bc24cb408d7d77"
+    },
+    {
+      "path": ".cadre/archive/session-overview-harness/dependency-context.json",
+      "sha256": "968903ff410c44be9af2ea044d68d4d183cb5577000f4c9db6cf9d84c07db854"
+    },
+    {
+      "path": ".cadre/archive/session-overview-harness/executions/execution-2026-12-12T10-41-26-835Z.json",
+      "sha256": "febc10198f7526f28ed7403b19f9ea1c2cd6eda16c0358df58b17faba6fc6238"
+    },
+    {
+      "path": ".cadre/archive/session-overview-harness/executions/execution-2026-12-13T07-39-13-814Z.json",
+      "sha256": "33304672ff930447df233fdb050b0f6c5d43ebfd1539cddf427f2aa48e853f23"
+    },
+    {
+      "path": ".cadre/archive/session-overview-harness/learning.md",
+      "sha256": "bf08f89b345d9df583caec1655b253b03fbc25d4870f7f3996a831928e2bbe64"
+    },
+    {
+      "path": ".cadre/archive/session-overview-harness/plan.md",
+      "sha256": "126f49342479b8cc74d74409a4a57c11e71c883d894ab5038d126a83afb53ae6"
+    },
+    {
+      "path": ".cadre/archive/session-overview-harness/revisions/revision-2.md",
+      "sha256": "815ad910250a0e609087bc9183033631dd4a6a91fc6a88c3dfc6e0f718a838db"
+    },
+    {
+      "path": ".cadre/archive/session-overview-harness/spec.md",
+      "sha256": "19cadb583ed9d12986eae6369a712b9a51a775c6168974f0697c62046582a134"
+    },
+    {
+      "path": ".cadre/archive/session-overview-harness/state.json",
+      "sha256": "8b8ef80bf45afb8b67cf246b54912a9fd91e3ebc6717b59d19e37d04a0d94b10"
+    },
+    {
+      "path": ".cadre/archive/tracking-health/bugs/review-1.md",
+      "sha256": "048affb1327a86b801422bdcd759be5ddd98ddce5c04515d5dd960324fffd3a3"
+    },
+    {
+      "path": ".cadre/archive/tracking-health/bugs/review-2.md",
+      "sha256": "0ea82455b2e922a358aae5fe161a189802fb243d2c9bb1c6900931f888af6e28"
+    },
+    {
+      "path": ".cadre/archive/tracking-health/bugs/review-3.md",
+      "sha256": "3d7e614e40ceba67042c2fdd31b1a4bae92b40840c604fcd0e60e8c00ad6a92e"
+    },
+    {
+      "path": ".cadre/archive/tracking-health/bugs/review-4.md",
+      "sha256": "8de9eb70efad68920f335a2181aac1ffcb67710bd9ce6e150f5a550da7064afb"
+    },
+    {
+      "path": ".cadre/archive/tracking-health/dependency-context.json",
+      "sha256": "a05c26812534d67789be643fd2394be9b5a6824f28a941815050b760c34cbd10"
+    },
+    {
+      "path": ".cadre/archive/tracking-health/executions/execution-2026-11-29T08-28-47-929Z.json",
+      "sha256": "9ce24418a1aa033b58e07c1e1c2274eaf7f29cb7eb598bc521560099ede687ba"
+    },
+    {
+      "path": ".cadre/archive/tracking-health/executions/execution-2026-11-29T13-47-01-144Z.json",
+      "sha256": "4455ad367d70569baa4deacbb7fcf9c3fd21e863b7bc836ee903c9513377158d"
+    },
+    {
+      "path": ".cadre/archive/tracking-health/executions/execution-2026-11-29T15-27-25-662Z.json",
+      "sha256": "273b1794557004da0d945e9c31862293c3b03db42c7816df157777ef914c8b75"
+    },
+    {
+      "path": ".cadre/archive/tracking-health/executions/execution-2026-11-29T15-57-14-404Z.json",
+      "sha256": "eaaac5b059784f65b9047412cb10305c3da70cb9749a8290c1c526b70817429d"
+    },
+    {
+      "path": ".cadre/archive/tracking-health/executions/execution-2026-11-29T16-58-39-799Z.json",
+      "sha256": "13ceea88fe603cfbfcf62d8191a7b8ac1465847483909708aa61ffb4b5a5b024"
+    },
+    {
+      "path": ".cadre/archive/tracking-health/executions/execution-2026-11-29T17-06-28-578Z.json",
+      "sha256": "aa5d0a6248bb646e9ad2c6616a5468a7ee852603de819a09b07640a723aa1dc5"
+    },
+    {
+      "path": ".cadre/archive/tracking-health/executions/execution-2026-11-29T17-21-59-786Z.json",
+      "sha256": "9fbfe529e4d7205943971ce09075597eec4e5b581496375305299fb682401ba3"
+    },
+    {
+      "path": ".cadre/archive/tracking-health/learning.md",
+      "sha256": "fcac11572f2aa54c73201dcb87995c3adc36ec4f9a2f4547ad39b2fa520d37ff"
+    },
+    {
+      "path": ".cadre/archive/tracking-health/plan.md",
+      "sha256": "86f870533fd4efaac6b7dd5ee3372bea6dd901965c9b68f857766d349247454b"
+    },
+    {
+      "path": ".cadre/archive/tracking-health/reviews/loop-1.json",
+      "sha256": "001ddfb993a1ba44351e5f90c0411554b964e1ae7ac66d434c1c8a242bdd01bd"
+    },
+    {
+      "path": ".cadre/archive/tracking-health/reviews/loop-2.json",
+      "sha256": "b76d26f358aefb91e920dae818a2c6a06761e4e4fd56d8ca8a262e3dedd88360"
+    },
+    {
+      "path": ".cadre/archive/tracking-health/reviews/loop-3.json",
+      "sha256": "61a86310c291b6a85af032080ba96c85f979d067c3772fbc244217c615a9eb86"
+    },
+    {
+      "path": ".cadre/archive/tracking-health/reviews/loop-4.json",
+      "sha256": "f8febd51aefb65ea69c4d214d8888bfc50945a95a771fb03f7a9c44027e0b0ff"
+    },
+    {
+      "path": ".cadre/archive/tracking-health/revisions/revision-2.md",
+      "sha256": "405cca4b2583c912b39ac66df31d36f57a6dbf29e62b6843d4c89f998a0dde7d"
+    },
+    {
+      "path": ".cadre/archive/tracking-health/revisions/revision-3.md",
+      "sha256": "50dc9d255648a573ae5ee54def5576045b9a43020f51905fba284635ad1ee631"
+    },
+    {
+      "path": ".cadre/archive/tracking-health/spec.md",
+      "sha256": "f2c740e0c3348b866c67a1d75cf7655871c02ad4be8b9e3122ba19276dab1c8e"
+    },
+    {
+      "path": ".cadre/archive/tracking-health/state.json",
+      "sha256": "c9eb0143395c3e676a5e6edb040032edeb7df15cbd206ea816080e1df92b0843"
+    },
+    {
+      "path": ".cadre/archive/wake-triggers-deadlines/bugs/review-1.md",
+      "sha256": "961c1ee87d9c7bf56ef9d34eca5358d7625b15643a272c23b1a8b444d6446644"
+    },
+    {
+      "path": ".cadre/archive/wake-triggers-deadlines/bugs/review-2.md",
+      "sha256": "b5906f56624fd81b111e092e566605e7718f68257859a8ea723ebd56dac0a700"
+    },
+    {
+      "path": ".cadre/archive/wake-triggers-deadlines/dependency-context.json",
+      "sha256": "628613c06bafadf64b099196c105d7164ca421af58947e602ded04211458a1a3"
+    },
+    {
+      "path": ".cadre/archive/wake-triggers-deadlines/executions/execution-2026-12-13T18-38-04-894Z.json",
+      "sha256": "86ccfe233b990b563db122e7fb21a03a642ee5c67caf51dcc57e3bf58d67c858"
+    },
+    {
+      "path": ".cadre/archive/wake-triggers-deadlines/executions/execution-2026-12-15T19-28-19-776Z.json",
+      "sha256": "3e3e650a4ffb38e4996dcd3822272304d15f14fb172c93828b5c08dc0346ecb9"
+    },
+    {
+      "path": ".cadre/archive/wake-triggers-deadlines/executions/execution-2026-12-16T06-52-08-051Z.json",
+      "sha256": "a50c7039a39cda1d091cc66c4acc7fe966cf0e12884f98362b442de3551c21d8"
+    },
+    {
+      "path": ".cadre/archive/wake-triggers-deadlines/learning.md",
+      "sha256": "f956844771faea7205c66a97a1ff10dc080473cf2e91c2edd76d1654495b4e91"
+    },
+    {
+      "path": ".cadre/archive/wake-triggers-deadlines/plan.md",
+      "sha256": "99c3ca56df18e91adac7edb891c8a096029b7326f8677a66600c70fda74141b9"
+    },
+    {
+      "path": ".cadre/archive/wake-triggers-deadlines/revisions/revision-2.md",
+      "sha256": "c4c7e026ed0a63506adc96822261e6f3594ef91f4b52c3831ca17900ae82b0c1"
+    },
+    {
+      "path": ".cadre/archive/wake-triggers-deadlines/spec.md",
+      "sha256": "03b6451c12e5b0ab5801cbb92867382950d851224ec1f6ac9752bdace7959fdb"
+    },
+    {
+      "path": ".cadre/archive/wake-triggers-deadlines/state.json",
+      "sha256": "27f1cd8adbf9a10b2f669d5758d0ea33f972b423231dc6534bf91676508de0f0"
+    },
+    {
+      "path": ".cadre/archive/windows-release/dependency-context.json",
+      "sha256": "968903ff410c44be9af2ea044d68d4d183cb5577000f4c9db6cf9d84c07db854"
+    },
+    {
+      "path": ".cadre/archive/windows-release/executions/execution-2026-12-25T02-29-25-320Z.json",
+      "sha256": "eb224329b201ad507d9dd34d9cc784d7f145d5a39244220f9ebd9c0e53a554cd"
+    },
+    {
+      "path": ".cadre/archive/windows-release/executions/execution-2026-12-25T02-39-20-948Z.json",
+      "sha256": "85fc18279921441baaae3845e9db166b04b091cc4d80a19fea24d5d4a8f745fa"
+    },
+    {
+      "path": ".cadre/archive/windows-release/learning.md",
+      "sha256": "eb209503752de774bcd393afe5d30b7a4f5b754c215a0ab3b3d04d5a9442f3ba"
+    },
+    {
+      "path": ".cadre/archive/windows-release/plan.md",
+      "sha256": "badfa065b9559a0df4caac84f6ec8fff0f3c523b664fd59a32f44439ba326b95"
+    },
+    {
+      "path": ".cadre/archive/windows-release/revisions/revision-2.md",
+      "sha256": "72dd4d606bb752620311d6ced2f8fbf1010bf1af78e34dfaf5eb0d5b35a9db40"
+    },
+    {
+      "path": ".cadre/archive/windows-release/spec.md",
+      "sha256": "363c51f6822d58540bb976003a70ade0714f144d615afd979f5cf8591d7fd575"
+    },
+    {
+      "path": ".cadre/archive/windows-release/state.json",
+      "sha256": "5b55e802da2de3427e2515b53cc512bfa2d5f9907cdabfd41f3c5c661be8fe01"
+    },
+    {
+      "path": ".cadre/archive/windows-updater/dependency-context.json",
+      "sha256": "c5675a990e595a5ba7165fad3376a47037a7b9753f5aa82943278197e9f803d1"
+    },
+    {
+      "path": ".cadre/archive/windows-updater/executions/execution-2026-12-25T06-34-29-977Z.json",
+      "sha256": "593622568693ef968f21738a2da354e24ccc16db68bac99c26726a0c8b31c961"
+    },
+    {
+      "path": ".cadre/archive/windows-updater/learning.md",
+      "sha256": "a34d4b29b8f132ff189bab549a4f91a448675dfeafecc06041fa1f5c0b00855e"
+    },
+    {
+      "path": ".cadre/archive/windows-updater/plan.md",
+      "sha256": "54ee03a07ee03965aaa4010881c92b5a680e621cbc6e781e1dd8c4b233fd9998"
+    },
+    {
+      "path": ".cadre/archive/windows-updater/spec.md",
+      "sha256": "2b46a9cdf263403926a134ac03026aeb7d05ffe0f8442d58234b3989697a48ab"
+    },
+    {
+      "path": ".cadre/archive/windows-updater/state.json",
+      "sha256": "d62deecbcc110ccf191d6a40cf1c100fa02bcf8b1048dc9a625465e8600af296"
+    },
+    {
+      "path": ".cadre/archive/workspace-delete/dependency-context.json",
+      "sha256": "fe7765fd55a0f0dec2d2589579b649ec4cbdc346c5cd198f7860c24d123b6ca2"
+    },
+    {
+      "path": ".cadre/archive/workspace-delete/executions/execution-2026-12-04T00-14-50-680Z.json",
+      "sha256": "90c9baee3de1b3b957fe25c43b3f9a60fa34366b0fa4ea19337cdede6a0d9c0c"
+    },
+    {
+      "path": ".cadre/archive/workspace-delete/executions/execution-2026-12-04T04-08-39-644Z.json",
+      "sha256": "c74ae44a3f6115a591162e02e7d9f31fb833dde8b21a96a70af374d3a2b11c13"
+    },
+    {
+      "path": ".cadre/archive/workspace-delete/executions/execution-2026-12-04T14-11-45-675Z.json",
+      "sha256": "c026924f2a24440913c8058dbf5376c6002c0eb70ee57c642251dd80b4d7532a"
+    },
+    {
+      "path": ".cadre/archive/workspace-delete/executions/execution-2026-12-08T03-50-23-929Z.json",
+      "sha256": "ecb9cc0ced38f867632e85551745ae7710839e6011acba2d5a673d2de44b4c13"
+    },
+    {
+      "path": ".cadre/archive/workspace-delete/executions/execution-2026-12-11T13-23-32-504Z.json",
+      "sha256": "41d930cdaff4be5a0b231b875b5a8c63751da6c57e7f0645db492d9c1b3a5071"
+    },
+    {
+      "path": ".cadre/archive/workspace-delete/learning.md",
+      "sha256": "4cb8fef2ab895a33ce2ed2e7a2d387de05c803d1b7180cef3ca452d1395ff1e4"
+    },
+    {
+      "path": ".cadre/archive/workspace-delete/plan.md",
+      "sha256": "20ea2b936602f157bdeab6cc78093bc77e41a02db7aedf6749e3cc5bfedfbadb"
+    },
+    {
+      "path": ".cadre/archive/workspace-delete/revisions/revision-10.md",
+      "sha256": "9c94c318cac712006cee79ca256d178adef9bcf8830554fc582e7d6161b71564"
+    },
+    {
+      "path": ".cadre/archive/workspace-delete/revisions/revision-11.md",
+      "sha256": "ba6e668e2eaf50cd969dae029c4dc5fe2ce49fb769670bf96ec045917529bbcc"
+    },
+    {
+      "path": ".cadre/archive/workspace-delete/revisions/revision-12.md",
+      "sha256": "eb5348fbbb869d51ec97607ddbfb258f11c7d8b284d256fc9495f088b61f8081"
+    },
+    {
+      "path": ".cadre/archive/workspace-delete/revisions/revision-13.md",
+      "sha256": "d471997f834a8aaf02e188c8d1c8c8db6c3c2fb8932461f41a3b04475635d064"
+    },
+    {
+      "path": ".cadre/archive/workspace-delete/revisions/revision-14.md",
+      "sha256": "1bec0737b89a786421c8b75cf8fb81b06d05e2a80e829abcc345a436b85b0086"
+    },
+    {
+      "path": ".cadre/archive/workspace-delete/revisions/revision-15.md",
+      "sha256": "e80735b060de9ede196af9f6d59aa7d944d902d7415ea88fca73d8908b1dca14"
+    },
+    {
+      "path": ".cadre/archive/workspace-delete/revisions/revision-16.md",
+      "sha256": "31c73b743ba512555fe92de0d7a303bc6494c3e7db5f8d36cf052d311df2f065"
+    },
+    {
+      "path": ".cadre/archive/workspace-delete/revisions/revision-17.md",
+      "sha256": "5ae699a042aa9dd839018c407bde92c8ca603c61b835aeb6f444db1e472eb754"
+    },
+    {
+      "path": ".cadre/archive/workspace-delete/revisions/revision-18.md",
+      "sha256": "fb933ccb9b66d9650f680da2e402ce77b0f9e976d96c76660e366c16bb7401f3"
+    },
+    {
+      "path": ".cadre/archive/workspace-delete/revisions/revision-2.md",
+      "sha256": "cc2f148d4c59639d1d58d5f14b0f9ccd6d83b143423b4226b051ba5396297c4f"
+    },
+    {
+      "path": ".cadre/archive/workspace-delete/revisions/revision-3.md",
+      "sha256": "dbcdddb4f9223f4e4c44099c86dfc5157ee55f70ef39afd28061a97fe0ae5545"
+    },
+    {
+      "path": ".cadre/archive/workspace-delete/revisions/revision-4.md",
+      "sha256": "e113e5409680bc996b6accfa6885eaf79d55b80716892483aff046e3baad0377"
+    },
+    {
+      "path": ".cadre/archive/workspace-delete/revisions/revision-5.md",
+      "sha256": "77253ae60d68131efbbd94654210108a987c6a3dc3eb9ac4a2efd422b30d0c81"
+    },
+    {
+      "path": ".cadre/archive/workspace-delete/revisions/revision-6.md",
+      "sha256": "cc0916d7129f60cb0251281f4ab9f7c9779ff80317a45c84725d44d65c54f1d9"
+    },
+    {
+      "path": ".cadre/archive/workspace-delete/revisions/revision-7.md",
+      "sha256": "d6d9af203a867e2df746d86f1952164ab29b8a85d0a951b1f7f006b36c5f78c3"
+    },
+    {
+      "path": ".cadre/archive/workspace-delete/revisions/revision-8.md",
+      "sha256": "d99594da3c6a4b88dd0a665cc216860f1f0fedc13b1fde56412f8c63482f6702"
+    },
+    {
+      "path": ".cadre/archive/workspace-delete/revisions/revision-9.md",
+      "sha256": "b4962c590abddeb4e565eeab68b6de99af886183406cfa94609ba75364c84674"
+    },
+    {
+      "path": ".cadre/archive/workspace-delete/spec.md",
+      "sha256": "3f3a0d24259e8476ea9294380ba50bcd87dbe6b7544435f5e9c93135e3f25092"
+    },
+    {
+      "path": ".cadre/archive/workspace-delete/state.json",
+      "sha256": "e2d73f041c0e1b584a09b725cdcb6497cbeb14a78e07c44fb9b16e243e3da6e5"
+    },
+    {
+      "path": ".cadre/archive/workspace-rename/bugs/review-1.md",
+      "sha256": "d5dae3f4e0c478e907df5b66e2b8fbebc6ba627cd1a34910ac5828ff24c717ad"
+    },
+    {
+      "path": ".cadre/archive/workspace-rename/dependency-context.json",
+      "sha256": "3c92c18c4503aaa580a1c46bfe4d05b632e1dea690dfe28d7b5bf16086bbc24f"
+    },
+    {
+      "path": ".cadre/archive/workspace-rename/executions/execution-2026-12-04T05-03-58-759Z.json",
+      "sha256": "40cb2d28611b08440df88e43a6f0b2501f9a7c3f0cb6117a131fbd209306bc05"
+    },
+    {
+      "path": ".cadre/archive/workspace-rename/executions/execution-2026-12-11T20-41-21-625Z.json",
+      "sha256": "ef27a50ae6fd1dcfc84c72aacdbf138993c1784a84109d3f66e6ced9a2ae0b3a"
+    },
+    {
+      "path": ".cadre/archive/workspace-rename/learning.md",
+      "sha256": "1c1ab664502264290fdccb2853b5063a48300c4831382e8fe2647b1b6553ef6f"
+    },
+    {
+      "path": ".cadre/archive/workspace-rename/plan.md",
+      "sha256": "ca825a00148a45049f854d9ce760c7174f4c1ed6d918e488eaa15c6b99b472fa"
+    },
+    {
+      "path": ".cadre/archive/workspace-rename/revisions/revision-2.md",
+      "sha256": "3fb06711c3c7fe04e685741daa7e363deb4fd955e47204be3043922e06c16b7f"
+    },
+    {
+      "path": ".cadre/archive/workspace-rename/revisions/revision-3.md",
+      "sha256": "2ff1c48cbd3bfc9ba8d6db35a0ec5b1d42964967ca59f2ced89e5816ab518b1b"
+    },
+    {
+      "path": ".cadre/archive/workspace-rename/revisions/revision-4.md",
+      "sha256": "bf466c3c4e360ef0eac76db1654d35737270d9876f08510d1bd2c31fdf1542a0"
+    },
+    {
+      "path": ".cadre/archive/workspace-rename/revisions/revision-5.md",
+      "sha256": "07eaf0089140dc874a03dffda38439a2fa22f9c0e9597b3ba03ac256950896be"
+    },
+    {
+      "path": ".cadre/archive/workspace-rename/spec.md",
+      "sha256": "568cf6e886ec8ca537f54218603640b3bea52a72a39555f267a08dc78414f612"
+    },
+    {
+      "path": ".cadre/archive/workspace-rename/state.json",
+      "sha256": "f6438ab1b628bea0173ebbf7110c0a90e2217e51c2c9c7fc1d42cff30416bece"
+    },
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "cca595b7e9fd7fddb9d4680cee894aa1800cd265c0558f1fe839ac5b329c3a2b"
+    },
+    {
+      "path": ".cadre/patterns/actionable-refusals.md",
+      "sha256": "002a562644a33f64852e9eb28c9bb6a99a474d0fbd223967ba462d6244f8d4c3"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "6326321393aa27fed95f812acffbea916a12dd54320c0b73b118125aeecab7e9"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "55f15da59dd460cee6048bb8aa2190f71a28a672c739cc2c8df839b71ee46333"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "d4c4c81d6a7e7b6ffc3666f3693744a290c5d8a846b40b5f6379ed3be570f730"
+    },
+    {
+      "path": ".cadre/refreshes/refresh-20261226.md",
+      "sha256": "43f90f39a8a7b87a1997e10c727968f7dd28af767cf8f2c6b5fb603756e74c86"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "2abe3b4ab6f4ecee37e7bb296998542c7bccd2c18b7d6491340a8c4b5a03f06d"
+    },
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "5e9b569fdd90fef2c3bb2d208f134dfa782900628929f70458f668a41e36d574"
+    },
+    {
+      "path": ".cadre/tracks/agent-friction/bugs/review-1.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/agent-friction/dependency-context.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/agent-friction/executions/execution-2026-12-13T18-51-35-823Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/agent-friction/executions/execution-2026-12-14T14-07-34-193Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/agent-friction/executions/execution-2026-12-14T15-21-47-964Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/agent-friction/executions/execution-2026-12-14T19-22-16-284Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/agent-friction/learning.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/agent-friction/plan.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/agent-friction/revisions/revision-2.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/agent-friction/revisions/revision-3.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/agent-friction/revisions/revision-4.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/agent-friction/spec.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/agent-friction/state.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/close-to-menu-bar/dependency-context.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/close-to-menu-bar/executions/execution-2026-12-11T19-34-24-567Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/close-to-menu-bar/learning.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/close-to-menu-bar/plan.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/close-to-menu-bar/spec.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/close-to-menu-bar/state.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/dependency-context.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/executions/execution-2026-12-01T13-09-45-451Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/learning.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/plan.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/spec.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/state.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/harness-agent-skills/learning.md",
+      "sha256": "79c2fcb87334221ca9f453f06761f8a83af87f73a69a64967ec8c4a53a230df3"
+    },
+    {
+      "path": ".cadre/tracks/harness-agent-skills/state.json",
+      "sha256": "24c496df0e1fd3e4c14d9e331716e187410cf749775274b78a31d85a2f8671aa"
+    },
+    {
+      "path": ".cadre/tracks/prune-old-work/dependency-context.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/prune-old-work/design.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/prune-old-work/executions/execution-2026-12-25T09-54-20-213Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/prune-old-work/executions/execution-2026-12-25T23-57-46-221Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/prune-old-work/executions/execution-2026-12-26T03-32-00-382Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/prune-old-work/executions/execution-2026-12-26T06-26-29-909Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/prune-old-work/learning.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/prune-old-work/plan.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/prune-old-work/revisions/revision-2.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/prune-old-work/revisions/revision-3.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/prune-old-work/revisions/revision-4.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/prune-old-work/spec.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/prune-old-work/state.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/dependency-context.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/executions/execution-2026-11-30T11-30-53-940Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/executions/execution-2026-11-30T12-59-10-940Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/executions/execution-2026-11-30T14-04-40-996Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/executions/execution-2026-11-30T17-14-44-384Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/learning.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/plan.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/revisions/revision-2.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/revisions/revision-3.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/revisions/revision-4.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/spec.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/state.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/dependency-context.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/executions/execution-2026-12-02T00-04-33-307Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/executions/execution-2026-12-02T04-24-25-412Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/executions/execution-2026-12-02T06-28-02-904Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/learning.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/plan.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/revisions/revision-2.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/revisions/revision-3.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/spec.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/state.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/dependency-context.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/executions/execution-2026-12-01T20-52-17-014Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/executions/execution-2026-12-02T02-02-28-138Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/executions/execution-2026-12-02T04-16-32-528Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/executions/execution-2026-12-02T06-37-47-435Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/executions/execution-2026-12-02T07-15-42-694Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/executions/execution-2026-12-02T12-33-35-318Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/learning.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/plan.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/revisions/revision-2.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/revisions/revision-3.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/revisions/revision-4.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/revisions/revision-5.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/revisions/revision-6.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/spec.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/state.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/session-overview-harness/dependency-context.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/session-overview-harness/executions/execution-2026-12-12T10-41-26-835Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/session-overview-harness/executions/execution-2026-12-13T07-39-13-814Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/session-overview-harness/learning.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/session-overview-harness/plan.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/session-overview-harness/revisions/revision-2.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/session-overview-harness/spec.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/session-overview-harness/state.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/sync-service/learning.md",
+      "sha256": "495c99c0ab44708793f56058e5e18f9e342f13a695ba116159383d950bf1031d"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/state.json",
+      "sha256": "0602d1f284f39cd452188b783829750a2d8c80da0b6487feb7e00b31bbe021a4"
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/bugs/review-1.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/bugs/review-2.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/bugs/review-3.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/bugs/review-4.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/dependency-context.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/executions/execution-2026-11-29T08-28-47-929Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/executions/execution-2026-11-29T13-47-01-144Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/executions/execution-2026-11-29T15-27-25-662Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/executions/execution-2026-11-29T15-57-14-404Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/executions/execution-2026-11-29T16-58-39-799Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/executions/execution-2026-11-29T17-06-28-578Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/executions/execution-2026-11-29T17-21-59-786Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/learning.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/plan.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/reviews/loop-1.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/reviews/loop-2.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/reviews/loop-3.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/reviews/loop-4.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/revisions/revision-2.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/revisions/revision-3.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/spec.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/state.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/wake-triggers-deadlines/bugs/review-1.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/wake-triggers-deadlines/bugs/review-2.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/wake-triggers-deadlines/dependency-context.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/wake-triggers-deadlines/executions/execution-2026-12-13T18-38-04-894Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/wake-triggers-deadlines/executions/execution-2026-12-15T19-28-19-776Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/wake-triggers-deadlines/executions/execution-2026-12-16T06-52-08-051Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/wake-triggers-deadlines/learning.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/wake-triggers-deadlines/plan.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/wake-triggers-deadlines/revisions/revision-2.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/wake-triggers-deadlines/spec.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/wake-triggers-deadlines/state.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/windows-release/dependency-context.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/windows-release/executions/execution-2026-12-25T02-29-25-320Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/windows-release/executions/execution-2026-12-25T02-39-20-948Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/windows-release/learning.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/windows-release/plan.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/windows-release/revisions/revision-2.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/windows-release/spec.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/windows-release/state.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/windows-updater/dependency-context.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/windows-updater/executions/execution-2026-12-25T06-34-29-977Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/windows-updater/learning.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/windows-updater/plan.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/windows-updater/spec.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/windows-updater/state.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/dependency-context.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/executions/execution-2026-12-04T00-14-50-680Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/executions/execution-2026-12-04T04-08-39-644Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/executions/execution-2026-12-04T14-11-45-675Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/executions/execution-2026-12-08T03-50-23-929Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/executions/execution-2026-12-11T13-23-32-504Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/learning.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/plan.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/revisions/revision-10.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/revisions/revision-11.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/revisions/revision-12.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/revisions/revision-13.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/revisions/revision-14.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/revisions/revision-15.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/revisions/revision-16.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/revisions/revision-17.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/revisions/revision-18.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/revisions/revision-2.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/revisions/revision-3.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/revisions/revision-4.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/revisions/revision-5.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/revisions/revision-6.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/revisions/revision-7.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/revisions/revision-8.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/revisions/revision-9.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/spec.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/state.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/state.json",
+      "sha256": "894260ac11ad2b99f76be60701568ac506f8585cade10e67f8016c08c56290ec"
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/bugs/review-1.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/dependency-context.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/executions/execution-2026-12-04T05-03-58-759Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/executions/execution-2026-12-11T20-41-21-625Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/learning.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/plan.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/revisions/revision-2.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/revisions/revision-3.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/revisions/revision-4.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/revisions/revision-5.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/spec.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/state.json",
+      "sha256": null
+    }
+  ]
+}

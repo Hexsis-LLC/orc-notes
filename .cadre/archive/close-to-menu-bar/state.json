@@ -3,8 +3,8 @@
   "trackId": "close-to-menu-bar",
   "title": "Ask whether closing the window keeps Orc Notes running",
   "type": "feature",
-  "status": "completed",
-  "checkpoint": "completed",
+  "status": "archived",
+  "checkpoint": "archived",
   "revision": 1,
   "dependencies": [],
   "commits": {
@@ -63,6 +63,10 @@
     {
       "action": "review",
       "commit": "op:review-c9bcca278a8de6377886157d42865301"
+    },
+    {
+      "action": "archive",
+      "commit": "op:refresh-a1468472f22ccf3f334761c82c7f0769"
     }
   ]
 }

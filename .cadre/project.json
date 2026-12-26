@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
-  "runtimeVersion": "4.2.0",
-  "templateSetVersion": "v8",
+  "runtimeVersion": "4.6.0",
+  "templateSetVersion": "v11",
   "project": {
     "name": "Orc Notes",
     "context": "greenfield"
@@ -24,8 +24,8 @@
     "operation": null
   },
   "lastRefresh": {
-    "refreshPath": "refreshes/refresh-20261201c.md",
-    "commit": "op:refresh-0adb02957182f7f60fb4816ba0926a0b"
+    "refreshPath": "refreshes/refresh-20261226.md",
+    "commit": "op:refresh-a1468472f22ccf3f334761c82c7f0769"
   },
   "history": [
     {
@@ -153,6 +153,27 @@
       "commit": "op:refresh-0adb02957182f7f60fb4816ba0926a0b",
       "refreshPath": "refreshes/refresh-20261201c.md",
       "selectedTracks": []
+    },
+    {
+      "action": "refresh",
+      "commit": "op:refresh-a1468472f22ccf3f334761c82c7f0769",
+      "refreshPath": "refreshes/refresh-20261226.md",
+      "selectedTracks": [
+        "agent-friction",
+        "close-to-menu-bar",
+        "desktop-layout-linux",
+        "prune-old-work",
+        "release-arch-linux",
+        "release-deb-rpm",
+        "retro-findings",
+        "session-overview-harness",
+        "tracking-health",
+        "wake-triggers-deadlines",
+        "windows-release",
+        "windows-updater",
+        "workspace-delete",
+        "workspace-rename"
+      ]
     }
   ]
 }

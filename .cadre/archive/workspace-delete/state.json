@@ -3,8 +3,8 @@
   "trackId": "workspace-delete",
   "title": "Let a person delete a workspace",
   "type": "feature",
-  "status": "completed",
-  "checkpoint": "completed",
+  "status": "archived",
+  "checkpoint": "archived",
   "revision": 18,
   "dependencies": [],
   "commits": {
@@ -242,6 +242,10 @@
     {
       "action": "review",
       "commit": "op:review-fd1e59f7ca12b44feb6931a1e8bc4457"
+    },
+    {
+      "action": "archive",
+      "commit": "op:refresh-a1468472f22ccf3f334761c82c7f0769"
     }
   ]
 }

@@ -3,8 +3,8 @@
   "trackId": "tracking-health",
   "title": "Tracking health",
   "type": "feature",
-  "status": "completed",
-  "checkpoint": "completed",
+  "status": "archived",
+  "checkpoint": "archived",
   "revision": 3,
   "dependencies": [],
   "commits": {
@@ -506,6 +506,10 @@
     {
       "action": "review",
       "commit": "op:review-71b3a54e0ae3a6df4e22f68ed425ee0b"
+    },
+    {
+      "action": "archive",
+      "commit": "op:refresh-a1468472f22ccf3f334761c82c7f0769"
     }
   ],
   "autonomousReview": {

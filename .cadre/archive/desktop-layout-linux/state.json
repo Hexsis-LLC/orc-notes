@@ -3,8 +3,8 @@
   "trackId": "desktop-layout-linux",
   "title": "Responsive desktop app and Linux rough edges",
   "type": "bug",
-  "status": "completed",
-  "checkpoint": "completed",
+  "status": "archived",
+  "checkpoint": "archived",
   "revision": 1,
   "dependencies": [],
   "commits": {
@@ -58,6 +58,10 @@
     {
       "action": "review",
       "commit": "op:review-c4b409375e9203c2cd65833496bd4a18"
+    },
+    {
+      "action": "archive",
+      "commit": "op:refresh-a1468472f22ccf3f334761c82c7f0769"
     }
   ]
 }
