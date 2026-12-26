@@ -4,6 +4,8 @@ status: accepted
 
 # Store OR Notes in one app-data database with whole entry versions
 
+> Amended on 2026-12-26: a backup beside the database no longer stays until someone deletes it. Once a day Orc Notes keeps two of those it made of a database, first the newest made before a migration, and deletes the others. It deletes one over 30 days old even when it's one of the two, a limit that's planned and that the owner hasn't decided. What a backup alone holds, such as the rows schema 16 dropped, goes with it. The rules, and how to go back to an older release with a backup, are in [cli.md](../development/cli.md#delete-old-backups).
+
 > Amended on 2026-12-26: an entry or a session deleted at least 14 days ago is removed for good ([decision](../product-decisions.md#remove-deleted-work-for-good-after-14-days)), which ends "whole entry versions" for it. Its row stays, since other rows name it, so no foreign key breaks and the schema stays 16:
 >
 > - A **removed entry** keeps its number, global ID, session, workflow, status, creation, and deletion time, under the title `(removed)`, and one version, emptied, whose changed field is `removed`. That version marks it. It stays because a workflow change writes a version for each entry whose latest snapshot differs, and because blockers and parks read when an entry finished from its versions. Links to entries that stay are kept; its checklist, resolved fog, settled checkpoint items, and links to other removed entries go.

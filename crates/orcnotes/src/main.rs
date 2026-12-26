@@ -239,6 +239,14 @@ fn main() -> ExitCode {
     {
         ctx.log(format!("removing deleted work: {}", error.message));
     }
+    // Once a day, after a write, which it never fails, the old backups go
+    // (prune-old-work FR-018).
+    if result.is_ok() && kind == cli::Kind::Write && ctx.committed() {
+        let left = ctx.store().map(orcnotes::copies::prune_backups);
+        for why in left.unwrap_or_default() {
+            ctx.log(format!("old backups: {why}"));
+        }
+    }
     // Another machine merged one of this machine's entries: said once, after
     // a write, which it never fails (sync-service FR-065).
     if result.is_ok() && ctx.committed() {

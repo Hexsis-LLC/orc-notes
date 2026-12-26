@@ -83,6 +83,7 @@ apps/desktop/src-tauri/tests/data_folder.rs # tests of the app finding data from
 # 20261130d renamed the patterns and archived desktop-app, rename-orc-notes,
 # and release-homebrew. Remove each line once its files say Orc Notes, so the
 # check covers them again.
+.cadre/tracks/prune-old-work/** :: `ornotes\.db\.backup-|`com\.exaby73\.ornotes\.backup- # names the backups from before the rename, which Orc Notes deletes or leaves
 .cadre/tracks/tracking-health/** # until the refresh that archives it, which waits for its review cycle to be recorded
 docs/adr/0014-linux-release.md :: x-scheme-handler/ornotes # the desktop file registers the old scheme so old links still open, as tauri.conf.json does
 packaging/linux/com.hexsis.orcnotes.desktop :: x-scheme-handler/ornotes # the desktop file registers the old scheme so old links still open, as tauri.conf.json does

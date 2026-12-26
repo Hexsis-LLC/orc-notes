@@ -229,6 +229,12 @@ pub(crate) fn log_kept_changes(why: &str) {
     crate::applog::line(format!("sync: old changes stay on the service: {why}"));
 }
 
+/// Logs why an old backup of a database is still there after the day's look,
+/// which the next one tries again (prune-old-work FR-018).
+pub(crate) fn log_kept_backup(why: &str) {
+    crate::applog::line(format!("old backups: {why}"));
+}
+
 impl SyncWorker {
     /// What the worker knows now.
     pub fn live(&self) -> Live {
@@ -719,6 +725,11 @@ impl SyncWorker {
                 log_kept_changes(why);
             }
             round_failed.replace(failed);
+            if let Ok(mut store) = orcnotes_core::Store::open(dir) {
+                for why in copies::prune_backups(&mut store) {
+                    log_kept_backup(&why);
+                }
+            }
             if clear_after.get() > Instant::now() {
                 return;
             }

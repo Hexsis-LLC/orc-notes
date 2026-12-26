@@ -1518,6 +1518,9 @@ pub fn sync_now(state: &AppState) -> CommandResult {
     if let Some(why) = &synced.refused {
         crate::sync::log_kept_changes(why);
     }
+    for why in &synced.kept_backups {
+        crate::sync::log_kept_backup(why);
+    }
     state.sync().reconnect_now();
     let mut value = serde_json::to_value(&synced).map_err(orcnotes_core::Error::from)?;
     value["summary"] = Value::String(synced.summary());

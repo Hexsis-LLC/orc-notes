@@ -4,6 +4,7 @@
 //! Settings › Sync. None of these touches a workspace.
 
 use crate::cli::SyncCommand;
+use crate::context::Context;
 use crate::output::{CommandResult, Output};
 use orcnotes_core::clock;
 use orcnotes_core::sync::settings::{Connection, Disconnect, Files};
@@ -11,7 +12,8 @@ use orcnotes_sync_client::connection::{self, Reach, Status};
 use orcnotes_sync_client::{Hello, MachineView};
 use serde_json::{Value, json};
 
-pub fn run(command: &SyncCommand, json: bool) -> CommandResult {
+pub fn run(command: &SyncCommand, ctx: &Context) -> CommandResult {
+    let json = ctx.json;
     let files = Files::default_location()?;
     match command {
         SyncCommand::Connect {
@@ -104,6 +106,9 @@ pub fn run(command: &SyncCommand, json: bool) -> CommandResult {
                 })?;
             }
             let synced = crate::sync_now::sync_now(&files, orcnotes_sync_client::INTERACTIVE)?;
+            for why in &synced.kept_backups {
+                ctx.log(format!("old backups: {why}"));
+            }
             Ok(Output::new(json!(synced), synced.summary()))
         }
         SyncCommand::Disconnect {

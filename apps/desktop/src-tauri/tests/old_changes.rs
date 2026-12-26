@@ -113,6 +113,36 @@ mod given_a_connected_app_with_a_session_deleted_14_days_ago {
     }
 }
 
+mod given_a_connected_app_that_last_looked_at_its_backups_two_days_ago {
+    use super::*;
+
+    #[test]
+    fn when_the_worker_has_caught_up_then_a_backup_past_30_days_is_gone() {
+        let connected = setup("0.8.0");
+        let ago = |days: i64| orcnotes_core::clock::seconds_ago(days * 24 * 60 * 60);
+        let mut store = orcnotes_core::Store::open(connected.state.dir()).unwrap();
+        store
+            .write(|tx| {
+                Ok(tx.execute(
+                    "INSERT INTO sync_state (key, value) VALUES ('backups_looked_at', ?1)",
+                    [ago(2)],
+                )?)
+            })
+            .unwrap();
+        let made: String = ago(31).chars().filter(char::is_ascii_digit).collect();
+        let backup = store.back_up("renumber").unwrap();
+        let old = backup.with_file_name(format!("orcnotes.db.backup-renumber-{made}"));
+        std::fs::rename(&backup, &old).unwrap();
+        let file = std::fs::OpenOptions::new().write(true).open(&old).unwrap();
+        file.set_modified(std::time::SystemTime::now() - Duration::from_secs(31 * 24 * 60 * 60))
+            .unwrap();
+
+        start_worker(&connected.state);
+
+        assert!(eventually(|| !old.exists()));
+    }
+}
+
 /// The app's machine, beside the machine `box`, which last reported
 /// `version`.
 fn setup(version: &str) -> Connected {

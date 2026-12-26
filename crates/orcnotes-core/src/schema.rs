@@ -56,6 +56,7 @@ pub fn migrate(conn: &mut Connection, before: impl FnOnce(i64) -> Result<()>) ->
             after(&tx, index as i64 + 1)?;
         }
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        crate::backups::migrated(&tx)?;
     }
     tx.commit()?;
     Ok(())
