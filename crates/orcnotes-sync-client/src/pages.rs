@@ -1,8 +1,8 @@
 //! Fetching what the service holds after a `seq`, a page at a time, in
 //! pages small enough to arrive and to hold in memory.
 
-use crate::{ANSWER_BYTES, Client, Cut, Failure, INTERACTIVE, LARGEST_OPERATION, Relayed};
-use std::time::Instant;
+use crate::{ANSWER_BYTES, Arrived, Client, Cut, Failure, INTERACTIVE, LARGEST_OPERATION, Relayed};
+use std::time::{Duration, Instant};
 
 /// The most operations one page holds, as the service gives.
 pub const PAGE: usize = 500;
@@ -82,15 +82,8 @@ impl Pages {
                 };
             }
         };
-        // Only the answer's arrival takes longer for a larger page: connecting
-        // and the wait for it to begin don't.
         let took = started.elapsed();
-        let larger = took + answer.arrived.took.saturating_mul(GROWTH as u32 - 1);
-        if answer.arrived.bytes.saturating_mul(GROWTH) <= ANSWER_BYTES
-            && larger <= client.timeouts.whole.saturating_sub(took)
-        {
-            self.size = asked.saturating_mul(GROWTH).min(PAGE);
-        }
+        self.size = size_after(asked, &answer.arrived, took, client.timeouts.whole);
         Ok(Some(Fetched {
             last: answer.caught.ops.len() < asked,
             ops: answer.caught.ops,
@@ -98,5 +91,118 @@ impl Pages {
     }
 }
 
+/// How many operations to ask for after a page of `asked` that arrived as
+/// `arrived` says, and took `took` in all of the `whole` its client had:
+/// [`GROWTH`] times as many, when a page that large would fit in an answer
+/// and in what's left of the time.
+fn size_after(asked: usize, arrived: &Arrived, took: Duration, whole: Duration) -> usize {
+    // Only the answer's arrival takes longer for a larger page: connecting
+    // and the wait for it to begin don't.
+    let larger = took + arrived.took.saturating_mul(GROWTH as u32 - 1);
+    if arrived.bytes.saturating_mul(GROWTH) <= ANSWER_BYTES && larger <= whole.saturating_sub(took)
+    {
+        asked.saturating_mul(GROWTH).min(PAGE)
+    } else {
+        asked
+    }
+}
+
 // A small page of the largest operations fits.
 const _: () = assert!(SMALL_PAGE * LARGEST_OPERATION < ANSWER_BYTES);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The client waits up to 10 seconds, so a slow machine has time to spare.
+    mod given_a_service_that_answers_at_once {
+        use super::*;
+
+        #[test]
+        fn when_a_command_fetches_its_first_page_then_the_next_asks_for_four_times_as_many() {
+            let url = crate::tests::serves_a_page(Duration::ZERO);
+            let mut pages = Pages::in_a_command();
+
+            let page = pages.next(&Client::new(&url, INTERACTIVE), "token", 0);
+
+            assert_eq!(pages.size, 16, "{page:?}");
+        }
+    }
+
+    /// What a command has for the network.
+    const WHOLE: Duration = Duration::from_millis(1500);
+
+    /// The size after a page of 16 whose `bytes` arrived in `arriving`, and
+    /// which took `took` in all.
+    fn after_16(bytes: usize, arriving: Duration, took: Duration) -> usize {
+        let arrived = Arrived {
+            bytes,
+            took: arriving,
+        };
+        size_after(16, &arrived, took, WHOLE)
+    }
+
+    /// 395 ms to connect and for the answer to begin, and 5 ms for it to
+    /// arrive. Four times the 400 ms is more than the 1,100 ms left.
+    mod given_a_page_that_mostly_waited {
+        use super::*;
+
+        #[test]
+        fn when_the_next_is_sized_then_it_grows() {
+            let size = after_16(8_000, Duration::from_millis(5), Duration::from_millis(400));
+            assert_eq!(size, 64);
+        }
+    }
+
+    /// 5 ms for the answer to begin, and 395 ms for it to arrive.
+    mod given_a_page_that_mostly_arrived {
+        use super::*;
+
+        #[test]
+        fn when_the_next_is_sized_then_it_stays_as_it_was() {
+            let size = after_16(
+                8_000,
+                Duration::from_millis(395),
+                Duration::from_millis(400),
+            );
+            assert_eq!(size, 16);
+        }
+    }
+
+    /// 300 ms in all, which leaves 1,200 ms: the larger page takes the same
+    /// 300 ms, and three times the arrival more.
+    mod given_a_page_that_took_300_ms_of_a_commands_1_5_seconds {
+        use super::*;
+
+        const TOOK: Duration = Duration::from_millis(300);
+        const JUST_FITS: Duration = Duration::from_millis(300);
+
+        #[test]
+        fn when_the_larger_page_just_fits_whats_left_then_it_grows() {
+            assert_eq!(after_16(8_000, JUST_FITS, TOOK), 64);
+        }
+
+        #[test]
+        fn when_the_larger_page_just_doesnt_fit_then_it_stays_as_it_was() {
+            let over = JUST_FITS + Duration::from_nanos(1);
+            assert_eq!(after_16(8_000, over, TOOK), 16);
+        }
+    }
+
+    /// An answer that arrived at once, so only its size counts.
+    mod given_an_answer_near_a_quarter_of_the_largest {
+        use super::*;
+
+        const QUARTER: usize = ANSWER_BYTES / GROWTH;
+
+        #[test]
+        fn when_four_times_it_fits_in_an_answer_then_the_next_grows() {
+            assert_eq!(after_16(QUARTER, Duration::ZERO, Duration::ZERO), 64);
+        }
+
+        #[test]
+        fn when_four_times_it_doesnt_then_the_next_stays_as_it_was() {
+            assert_eq!(after_16(QUARTER + 1, Duration::ZERO, Duration::ZERO), 16);
+        }
+    }
+}

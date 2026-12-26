@@ -601,6 +601,24 @@ mod tests {
         }
     }
 
+    /// How long an answer took to arrive sizes a command's next page
+    /// ([`pages`]). A slower machine only makes the wait before it longer, so
+    /// the test doesn't depend on its speed.
+    #[test]
+    fn given_a_service_slow_to_answer_when_a_page_is_fetched_then_its_arrival_leaves_the_wait_out()
+    {
+        let wait = Duration::from_millis(300);
+        let client = Client::new(&serves_a_page(wait), INTERACTIVE);
+        let started = std::time::Instant::now();
+
+        let Ok(answer) = client.ops_after("token", 0, 4) else {
+            panic!("the page arrives");
+        };
+
+        let beyond = started.elapsed() - answer.arrived.took;
+        assert!(beyond >= wait, "{beyond:?}");
+    }
+
     /// A 0.4.0 service's `hello` names no `machine_seq` (review round 2 of
     /// PR #101), so nothing is sent again on its account.
     #[test]
@@ -608,5 +626,23 @@ mod tests {
         let machine: ThisMachine =
             serde_json::from_str(r#"{"id":"m1","name":"mac","slot":1}"#).unwrap();
         assert_eq!(machine.machine_seq, None);
+    }
+
+    /// The address of a service that gives one empty page, `answering` after
+    /// it was asked.
+    pub(crate) fn serves_a_page(answering: Duration) -> ServiceUrl {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let mut stream = listener.accept().unwrap().0;
+            let _ = stream.read(&mut [0; 16 * 1024]);
+            std::thread::sleep(answering);
+            let page = r#"{"ops":[],"service":{"id":"s1","version":"0.10.0","time":""}}"#;
+            let head = "HTTP/1.1 200 OK\r\ncontent-type: application/json";
+            let length = page.len();
+            let _ = write!(stream, "{head}\r\ncontent-length: {length}\r\n\r\n{page}");
+        });
+        ServiceUrl::parse(&url).unwrap()
     }
 }
