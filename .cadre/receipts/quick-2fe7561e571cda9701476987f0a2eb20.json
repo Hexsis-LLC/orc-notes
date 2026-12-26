@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-2fe7561e571cda9701476987f0a2eb20",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "afd168fa599c50eaf46e99fce8c37ac68618cc86a6aca437cf848c41458b01ec",
+  "baseCommit": "2cdcd1ec95005c1c2a49114ac8388482331fdf28",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/workspace-delete-log-marks.json",
+      "sha256": "f6da484548ee1816d06901dcdf1d18e35cfae850555c5a71e541625b4664553e"
+    }
+  ]
+}
