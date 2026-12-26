@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-5b040d8755e300228240a3c45753df0c",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "4cecfb3fbc186183614d5cb8d546b64b33ba838e0588567c9b52df850910ffee",
+  "baseCommit": "31d6b38c5390f0c1c9b1c3fc7094e2b3a99f0a8c",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/log-marks-no-earlier-line-test.json",
+      "sha256": "4f415f1ddd15f7883b8d4578e6710158aa72d167396d2583379095cdab7b43e6"
+    }
+  ]
+}

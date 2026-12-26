@@ -126,8 +126,7 @@ This puts **Orc Notes** in your launcher, its icon in your bar if the bar shows 
 Orc Notes needs Windows 10 or 11 (x86_64).
 
 1. Download [orc-notes_x64-setup.exe](https://github.com/Hexsis-LLC/orc-notes/releases/latest/download/orc-notes_x64-setup.exe) and run it. It isn't signed yet, so Windows may say "Windows protected your PC": click **More info**, then **Run anyway**.
-2. Put the `orcnotes` CLI on your `PATH`, which the installer doesn't do: open **Edit environment variables for your account** from the Start menu, select **Path** in the upper list, click **Edit**, click **New**, enter `%LOCALAPPDATA%\Orc Notes`, and click **OK** in both windows.
-3. Open a new terminal, check that `orcnotes --version` answers, and start your agent from there.
+2. Open a new terminal, check that `orcnotes --version` answers, and start your agent from there. A program that was open during the install, such as your editor, doesn't find `orcnotes` until you close it completely and open it again.
 
 This puts **Orc Notes** in your Start menu and on your desktop. [docs/operations/install.md](docs/operations/install.md#windows) has the details.
 
@@ -167,7 +166,7 @@ Orc Notes creates its database the first time a command needs it: `orcnotes skil
 
 ## Update
 
-On macOS, the app checks for a new release at most once a day, installs it, and asks you to restart. The CLI inside the app updates with it. To hand an update to the app from the terminal, run:
+On macOS, the app checks for a new release at most once a day, and its sidebar and Settings › Updates show when one is out. **Update app** in Settings downloads and installs it, with the CLI inside the app, and **Restart Orc Notes** then starts the new version. To have the app download and install it from the terminal, run:
 
 ```sh
 orcnotes update
@@ -181,7 +180,7 @@ On Linux the app doesn't update itself: your package manager does. `orcnotes upd
 - On Debian and Ubuntu, install the newest release's `.deb` with the same commands as the install; apt replaces the older version.
 - On Fedora and RHEL, run the install command again; dnf replaces the older version.
 
-On Windows the app doesn't update itself either: download the [newest installer](https://github.com/Hexsis-LLC/orc-notes/releases/latest/download/orc-notes_x64-setup.exe) and run it over the installed copy. It updates the app and the CLI together and keeps your data.
+Version 0.8.0 on Windows can't update itself: download the [newest installer](https://github.com/Hexsis-LLC/orc-notes/releases/latest/download/orc-notes_x64-setup.exe) and run it over the installed copy, once. It updates the app and the CLI together and keeps your data. Later versions update as on macOS, except that **Restart Orc Notes** is what installs the update.
 
 ## Sync between machines
 
@@ -238,7 +237,7 @@ Then open your address, sign in with the secret, and add your machines. `https:/
 
 ## Privacy
 
-Orc Notes works offline. It has no accounts and no telemetry, and nothing about your work leaves your machine unless you connect it to your own sync service. On macOS it uses the network for the update check, at most once a day, which you can turn off in the app's Settings or with `orcnotes update checks off`. On Linux and Windows it never checks for updates.
+Orc Notes works offline. It has no accounts and no telemetry, and nothing about your work leaves your machine unless you connect it to your own sync service. On macOS and Windows it uses the network for the update check, at most once a day, which you can turn off in the app's Settings or with `orcnotes update checks off`. On Linux it never checks for updates.
 
 <details>
 <summary><b>What a connected machine sends to your sync service</b></summary>
@@ -273,7 +272,7 @@ On Linux, removing the package removes the app and the CLI and keeps your data f
 - On Debian and Ubuntu: `sudo apt remove orc-notes`
 - On Fedora and RHEL: `sudo dnf remove orc-notes`
 
-On Windows, remove **Orc Notes** in **Settings > Apps > Installed apps**, and leave **Delete the application data** unticked: ticking it deletes every note, for good. Then take `%LOCALAPPDATA%\Orc Notes` out of your `PATH`.
+On Windows, remove **Orc Notes** in **Settings > Apps > Installed apps**, and leave **Delete the application data** unticked: ticking it deletes every note, for good. This also takes `%LOCALAPPDATA%\Orc Notes` out of your `PATH`.
 
 To remove the skill from Claude Code too, run `orcnotes skills remove` before you uninstall.
 
