@@ -4,16 +4,19 @@
   "title": "Sync the owner's machines through a self-hosted service",
   "type": "feature",
   "status": "in_progress",
-  "checkpoint": "executing",
-  "revision": 30,
+  "checkpoint": "ready",
+  "revision": 31,
   "dependencies": [],
   "commits": {
     "spec": "op:revise-d0de5b41e6adc0ea0638de6c6f4e444f",
-    "plan": "op:revise-d0de5b41e6adc0ea0638de6c6f4e444f",
-    "dependencyContext": "op:revise-d0de5b41e6adc0ea0638de6c6f4e444f"
+    "plan": "op:revise-7931e69c5731c2fd8f043b5e3368a007",
+    "dependencyContext": "op:revise-7931e69c5731c2fd8f043b5e3368a007"
   },
   "artifactProgress": [],
-  "operation": {
+  "operation": null,
+  "lastExecution": {
+    "executionId": "2026-12-25T02-39-36-998Z",
+    "journal": "executions/execution-2026-12-25T02-39-36-998Z.json",
     "decisionAuthority": {
       "policyVersion": 1,
       "policy": "ask",
@@ -22,39 +25,10 @@
       "authorization": "Default ask policy",
       "baseline": "e755896eb942a97f0072d3f99a104edea7c2c09d4d84499e1bd5b78455e40bdd"
     },
-    "action": "implement",
-    "checkpoint": "approved",
-    "baseCommit": "f3083bfd149ab80453ac7fd39e98158ae6beefd2",
-    "expectedCommit": "cadre(implement): start sync-service",
-    "approvedArtifacts": [
-      "executions/execution-2026-12-25T02-39-36-998Z.json",
-      "state.json"
-    ],
-    "artifactProgress": [],
-    "approvedAt": "2026-12-25T02:39:36.998Z",
-    "executionId": "2026-12-25T02-39-36-998Z",
-    "journal": "executions/execution-2026-12-25T02-39-36-998Z.json",
-    "mode": "sequential",
     "approvalMode": "phase",
     "approvalPolicyVersion": 2,
-    "graphDigest": "48dfde33bc7778920a04d0a34bf6076f39eb67355f6d5dbe0c00aa2a4b2511d3",
-    "planRevision": 30
-  },
-  "lastExecution": {
-    "executionId": "2026-12-22T10-20-41-577Z",
-    "journal": "executions/execution-2026-12-22T10-20-41-577Z.json",
-    "decisionAuthority": {
-      "policyVersion": 1,
-      "policy": "ask",
-      "originExecutionId": "2026-12-22T10-20-41-577Z",
-      "authorizedAt": "2026-12-22T10:20:41.577Z",
-      "authorization": "Default ask policy",
-      "baseline": "6502a69b4a684f881a4fe314121b035ff6fd22748a6450489b5789cd9610ca9f"
-    },
-    "approvalMode": "phase",
-    "approvalPolicyVersion": 2,
-    "planRevision": 26,
-    "graphDigest": "6c6d061d7fae11622cb326c5aa1900db76ad4be3844b2e1e7cbdcf272830e120"
+    "planRevision": 30,
+    "graphDigest": "48dfde33bc7778920a04d0a34bf6076f39eb67355f6d5dbe0c00aa2a4b2511d3"
   },
   "reviewCycles": [],
   "history": [
@@ -784,6 +758,58 @@
     {
       "action": "refresh",
       "commit": "op:refresh-cbe5c99ed043952e34b83226ff4af540"
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-7931e69c5731c2fd8f043b5e3368a007",
+      "previousExecution": {
+        "decisionAuthority": {
+          "policyVersion": 1,
+          "policy": "ask",
+          "originExecutionId": "2026-12-25T02-39-36-998Z",
+          "authorizedAt": "2026-12-25T02:39:36.998Z",
+          "authorization": "Default ask policy",
+          "baseline": "e755896eb942a97f0072d3f99a104edea7c2c09d4d84499e1bd5b78455e40bdd"
+        },
+        "action": "implement",
+        "checkpoint": "approved",
+        "baseCommit": "f3083bfd149ab80453ac7fd39e98158ae6beefd2",
+        "expectedCommit": "cadre(implement): start sync-service",
+        "approvedArtifacts": [
+          "executions/execution-2026-12-25T02-39-36-998Z.json",
+          "state.json"
+        ],
+        "artifactProgress": [],
+        "approvedAt": "2026-12-25T02:39:36.998Z",
+        "executionId": "2026-12-25T02-39-36-998Z",
+        "journal": "executions/execution-2026-12-25T02-39-36-998Z.json",
+        "mode": "sequential",
+        "approvalMode": "phase",
+        "approvalPolicyVersion": 2,
+        "graphDigest": "48dfde33bc7778920a04d0a34bf6076f39eb67355f6d5dbe0c00aa2a4b2511d3",
+        "planRevision": 30
+      },
+      "previousLastExecution": {
+        "executionId": "2026-12-22T10-20-41-577Z",
+        "journal": "executions/execution-2026-12-22T10-20-41-577Z.json",
+        "decisionAuthority": {
+          "policyVersion": 1,
+          "policy": "ask",
+          "originExecutionId": "2026-12-22T10-20-41-577Z",
+          "authorizedAt": "2026-12-22T10:20:41.577Z",
+          "authorization": "Default ask policy",
+          "baseline": "6502a69b4a684f881a4fe314121b035ff6fd22748a6450489b5789cd9610ca9f"
+        },
+        "approvalMode": "phase",
+        "approvalPolicyVersion": 2,
+        "planRevision": 26,
+        "graphDigest": "6c6d061d7fae11622cb326c5aa1900db76ad4be3844b2e1e7cbdcf272830e120"
+      }
     }
-  ]
+  ],
+  "design": {
+    "required": false,
+    "rationale": "The track was approved before Cadre's design contract. The spec's \"The design in one paragraph\", \"Five rules that place every kind of data\" and \"Shared workspaces, rebuilt\" give the design, and the ADRs, 0031 for shared workspaces among them, record the choices that are hard to reverse.",
+    "revision": 0
+  }
 }

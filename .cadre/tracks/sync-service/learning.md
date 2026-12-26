@@ -6,7 +6,7 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":27,"planRevision":30,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"002a562644a33f64852e9eb28c9bb6a99a474d0fbd223967ba462d6244f8d4c3"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
+{"schemaVersion":1,"specRevision":27,"planRevision":31,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"002a562644a33f64852e9eb28c9bb6a99a474d0fbd223967ba462d6244f8d4c3"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
@@ -52,6 +52,7 @@ Reassessed in revision 28: `actionable-refusals` applies to T7.2 refusing a rena
 Reassessed in revision 29: `core-invariant-guards` applies to T7.2 recording the counter and the values seen with every name and threshold change, so none reaches T9.2 without them, and to T7.5 never dropping an instruction for its number. The patterns and their hashes are unchanged.
 Reassessed in revision 30: phase 7 ships linking first. `actionable-refusals` applies to linking without the owner's words, writing to another machine's entry, and renaming or deleting in a group, each naming the command to run; `core-invariant-guards` to a part's membership and merge marks having one writer; `scope-guards-to-the-change` to leaving unlinked workspaces and the first build as they are. Earlier lines name the phases from 7 on by their numbers before this revision. The patterns and their hashes are unchanged.
 Reassessed in refresh `20261226`: `actionable-refusals` gained rules on splitting and quoting advised commands, names that start with `-`, test helpers that fill in flags, and wrapped errors, and its install advice covers `.deb`, `.rpm`, and Windows, so its hash moves from `4800e090…` to `002a5626…`. It still applies to the refusals of the phases left to build. `core-invariant-guards` and `scope-guards-to-the-change` are unchanged and still apply. The same refresh brings `product.md`, `tech-stack.md`, and `guidelines.md` up to date with what shipped to 0.10.0, which changes the execution's decision baseline, so the track needs a revise before its work resumes. The spec and plan are unchanged.
+Reassessed in revision 31: a new decision baseline and completion markers only; the patterns, their hashes, and their applicability are unchanged.
 <!-- cadre:pattern-seed:end -->
 
 ## Phase 1: The decisions and the sync service
