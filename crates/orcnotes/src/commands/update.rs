@@ -1,9 +1,10 @@
 //! `orcnotes update`: hand the update to the Orc Notes app this CLI is
 //! inside, or on Windows installed beside, which checks, downloads, verifies,
 //! and installs it, then asks the person to restart (release-homebrew FR-011,
-//! windows-updater FR-003). The CLI never reaches the
-//! network: it reads what the app's last check wrote to the shared
-//! `settings.json`. `orcnotes update checks on|off` turns update checks on or
+//! windows-updater FR-003). The CLI never reaches the network: it reads what
+//! the app's last check wrote to the shared `settings.json`, and once a check
+//! that found nothing newer is a few minutes old, it has the app look again
+//! (issue #370). `orcnotes update checks on|off` turns update checks on or
 //! off, as Settings' switch does. Neither needs a workspace.
 
 use crate::cli::{Switch, UpdateArgs, UpdateCommand};
@@ -91,29 +92,21 @@ fn hand_off() -> CommandResult {
         .into());
     }
     let current = orcnotes_core::VERSION;
-    let to = settings.latest_release.clone();
-    if let Some(latest) = &to
-        && !semver::is_newer(latest, current)
+    // The newer release the app has found. A check that found none says
+    // nothing about now once it's a few minutes old, so the app looks again.
+    let to = settings
+        .latest_release
+        .clone()
+        .filter(|latest| semver::is_newer(latest, current));
+    if to.is_none()
+        && let Some(latest) = &settings.latest_release
+        && let Some(at) = &settings.last_checked_at
+        && let Some(until) = updates::recent_until(&settings)
     {
-        let when = settings
-            .last_checked_at
-            .as_deref()
-            .map(|at| format!(" when it last checked, at {at}"))
-            .unwrap_or_default();
-        let retry = match updates::next_check_from_now(&settings) {
-            Some(at) => format!(
-                "carry on with your work, and run `{CLI} update` again after {at}, when the app's next daily check is due"
-            ),
-            // The app checks only while it's open, so it may not have
-            // checked for days.
-            None => format!(
-                "if you need a newer release, ask the user to open {PRODUCT}, or use Settings > Check now in it, then run `{CLI} update` again; otherwise carry on with your work"
-            ),
-        };
         return Err(Error::new(
             ErrorCode::NoChange,
             format!(
-                "{PRODUCT} {current} is up to date: the newest release the app found{when} is {latest}; there's nothing to update: {retry}"
+                "{PRODUCT} {current} is up to date: the app looked for the newest release at {at} and found {latest}, so there's nothing to update; carry on with your work. If you expect a release that came out since, run `{CLI} update` again after {until}, and the app looks again"
             ),
         )
         .into());
@@ -127,19 +120,21 @@ fn hand_off() -> CommandResult {
 }
 
 /// What happens after the hand-off: on macOS the app installs the update and
-/// then asks to restart, and on Windows the restart installs it.
+/// then asks to restart, and on Windows the restart installs it. With no
+/// version to go to, the app has yet to look, so the text says how to see
+/// what it found.
 fn handed_off(delivery: Delivery, current: &str, to: Option<&str>) -> String {
     let steps = if delivery == Delivery::Installer {
-        "downloads and verifies it, then asks you to press Restart Orc Notes, which installs it; until then this CLI stays the old version"
+        "downloads and verifies it, then asks the user to press Restart Orc Notes, which installs it; until then this CLI stays the old version"
     } else {
-        "downloads, verifies, and installs it, then asks you to restart; the CLI updates with it"
+        "downloads, verifies, and installs it, then asks the user to restart; the CLI updates with it"
     };
     match to {
         Some(version) => {
             format!("Handed the update from {current} to {version} to {PRODUCT}. The app {steps}.")
         }
         None => format!(
-            "Handed the update to {PRODUCT}, which checks for one now. If it finds one, it {steps}."
+            "Handed over to {PRODUCT}, which looks for the newest release now. If it's newer than {current}, the app {steps}. To see how it went, run `{CLI} --version`, which gives the new version once it's installed, or run `{CLI} update` again in a minute, which says so when {current} is the newest. Only the user restarts the app."
         ),
     }
 }
@@ -254,7 +249,7 @@ mod given_an_update_handed_to_the_app {
         for to in [Some("0.9.0"), None] {
             let text = handed_off(Delivery::AppUpdater, "0.8.1", to);
             assert!(
-                text.contains("installs it, then asks you to restart"),
+                text.contains("installs it, then asks the user to restart"),
                 "{text}"
             );
         }

@@ -167,6 +167,8 @@ Changed on 2026-12-25: on Windows, `orcnotes update` and `orcnotes update checks
 
 Changed on 2026-12-25: from the release after 0.8.0, `orcnotes update` and `orcnotes update checks` do on Windows what they do on macOS, and `UPDATES_FROM_INSTALLER` is gone ([decision](#update-orc-notes-from-the-app-on-windows)).
 
+Changed on 2026-12-26: from 0.10.0, `orcnotes update` no longer trusts an old check. When the app's last check found nothing newer and is more than five minutes old, the command hands over to the app, which looks for the newest release at once; a more recent one is still refused with `NO_CHANGE`. The CLI still makes no request of its own ([decision](#release-orc-notes-unsigned-through-our-own-homebrew-tap)).
+
 ## Keep the desktop app read-only for work
 
 Accepted on 2026-11-28. In v1 the desktop app shows, live, what orchestrators are tracking, and lets people copy links; it changes no session or entry and sends no notifications. It may manage OR Notes itself: its skill, the CLI and app versions, and updates. This may change in a later version.
@@ -212,6 +214,8 @@ Changed on 2026-11-30: the Linux build also ships as a `.deb` for Debian and Ubu
 Changed on 2026-12-11: the owner no longer tests Homebrew releases, or any other; agents check each release headless ([decision](#let-agents-run-every-check-headless-never-the-owner)).
 
 Changed on 2026-12-25: from 0.8.0 the bundle also ships for Windows x86_64, as an installer attached to the same GitHub Release. The app doesn't update itself there: the person runs the newest installer, which updates the app and the CLI together ([decision](#release-orc-notes-for-windows-alongside-macos-and-linux)).
+
+Changed on 2026-12-26: "a check at most once a day" is the app's automatic check. From 0.10.0, `orcnotes update` has the app look at once when its last check is more than five minutes old ([decision](#release-orc-notes-unsigned-through-our-own-homebrew-tap)).
 
 Changed on 2026-12-25: from the release after 0.8.0 the app updates itself on Windows too, with the CLI, by downloading and running the newest installer ([decision](#update-orc-notes-from-the-app-on-windows)).
 
@@ -596,6 +600,8 @@ Changed on 2026-11-30: "Only the app reaches the network: the CLI … makes no r
 Changed on 2026-11-30: "Ignore GitHub CI" now holds for releases only. A workflow runs `task check` on every pull request, and builds and publishes nothing ([decision](#run-task-check-in-ci-on-every-pull-request)).
 
 Changed on 2026-12-25: "Ignore GitHub CI... Upload the build from CLI releases" no longer holds for releases. A GitHub Actions workflow, started from the terminal on a release's tag, builds every platform's files and attaches them to the tag's draft release. The updater's key is also a secret of a protected `release` environment, which an owner approves once per release. Publishing, and pushing the cask, still happen from the terminal ([decision](#build-each-release-in-github-actions-approved-by-an-owner)).
+
+Changed on 2026-12-26: from 0.10.0, `orcnotes update` has the app look for the newest release at once, unless the app looked in the last five minutes. Until then it said "up to date" from the app's daily check, however old, though a newer release was out. On including it in 0.10.0, asked "Should it also include a small update fix? … The fix makes the app look right away", the owner answered "Add the update fix (Recommended)" ([issue #370](https://github.com/Hexsis-LLC/orc-notes/issues/370)). The rest holds: only the app reaches the network, its automatic check stays at most once a day, and only the person restarts the app.
 
 ## Install GitHub CLI outside asdf
 
@@ -1240,6 +1246,8 @@ So, from the release after 0.8.0:
 On rare cases the owner said the same day: "don't get held up on the 1% of rare cases where things might break. We can fix that when we need to." The spec lists what is left out.
 
 This replaces "No updater" in [Release Orc Notes for Windows alongside macOS and Linux](#release-orc-notes-for-windows-alongside-macos-and-linux). Linux is unchanged: the package manager updates Orc Notes there.
+
+Changed on 2026-12-26: from 0.10.0, `orcnotes update` has the app look for the newest release at once, unless the app looked in the last five minutes, on Windows as on macOS ([decision](#release-orc-notes-unsigned-through-our-own-homebrew-tap)).
 
 ## Remove deleted work for good after 14 days
 

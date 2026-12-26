@@ -578,6 +578,50 @@ describe('Given Settings opened by orcnotes://app/update, as `orcnotes update` h
 	});
 });
 
+describe('Given Settings opened by orcnotes://app/update after a day, with nothing newer out', () => {
+	let calls: Backend;
+
+	beforeEach(async () => {
+		address.state = { section: 'updates', update: true };
+		vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {});
+		toasts.clear();
+		// The install's own check finds this version and records it.
+		let checkedAt = new Date(Date.now() - 86_400_000).toISOString();
+		calls = backend(found, skill(true, '0.2.0'), {
+			update_status: () => {
+				const status = updateStatus(true, { state: 'up_to_date' });
+				return { ...status, settings: { ...status.settings, last_checked_at: checkedAt } };
+			},
+			install_update: () => {
+				checkedAt = new Date().toISOString();
+				return { installed: null, downloaded: null };
+			}
+		});
+		await show();
+		await settle();
+		flushSync();
+	});
+
+	afterEach(() => {
+		address.state = {};
+		toasts.clear();
+		vi.restoreAllMocks();
+		clearMocks();
+	});
+
+	it('Then the app looks for the newest release without a press', () => {
+		expect(calls.calls.filter((c) => c.command === 'install_update').length).toBe(1);
+	});
+
+	it('Then the status says Orc Notes is up to date', () => {
+		expect(screen.queryByText('Orc Notes is up to date.')).not.toBeNull();
+	});
+
+	it('Then it offers no restart', () => {
+		expect(screen.queryByRole('button', { name: 'Restart Orc Notes' })).toBeNull();
+	});
+});
+
 describe('Given Settings opened again while an update downloads', () => {
 	beforeEach(async () => {
 		backend(found, skill(true, '0.2.0'), {

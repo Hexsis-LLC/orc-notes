@@ -1,7 +1,8 @@
 //! On Windows `orcnotes update` hands the update to the app the installer put
 //! beside the CLI, by starting it with `orcnotes://app/update`, and refuses as
 //! macOS's does (windows-updater FR-003): `NOT_BUNDLED_CLI` for a CLI that
-//! isn't the installed one, `UPDATES_OFF`, and `NO_CHANGE`.
+//! isn't the installed one, `UPDATES_OFF`, and `NO_CHANGE` when the app looked in
+//! the last few minutes (issue #370).
 //!
 //! Each test copies the built CLI into a temporary folder beside the files the
 //! installer puts there. The app is a stand-in the tests compile, which writes
@@ -111,13 +112,27 @@ mod given_the_installed_cli_with_update_checks_off {
 }
 
 #[test]
-fn given_the_app_found_this_version_is_the_newest_when_update_runs_then_it_is_refused_with_no_change()
+fn given_the_app_found_nothing_newer_a_minute_ago_when_update_runs_then_it_is_refused_with_no_change()
  {
     let installed = Installed::new();
-    installed.app_found(orcnotes_core::VERSION);
+    installed.app_found_seconds_ago(orcnotes_core::VERSION, 60);
     assert_eq!(
         installed.run(&["update"])["error"]["code"],
         Value::from("NO_CHANGE")
+    );
+}
+
+// A release may have come out since the app's daily check (issue #370).
+#[test]
+fn given_the_app_found_nothing_newer_an_hour_ago_when_update_runs_then_it_hands_off_with_no_version_to_go_to()
+ {
+    let installed = Installed::new();
+    installed.app_found(orcnotes_core::VERSION);
+    let result = installed.run(&["update"]);
+    installed.opened_with();
+    assert_eq!(
+        result["data"],
+        json!({"handed_off": true, "from": orcnotes_core::VERSION, "to": null})
     );
 }
 
@@ -149,10 +164,15 @@ impl Installed {
 
     /// Writes what the app's last check, an hour ago, found.
     fn app_found(&self, version: &str) {
+        self.app_found_seconds_ago(version, 3600);
+    }
+
+    /// Writes what the app's last check, `seconds` ago, found.
+    fn app_found_seconds_ago(&self, version: &str, seconds: i64) {
         let path = updates::settings_path(&self.env.data);
         let mut settings = updates::read(&path).unwrap();
         settings.latest_release = Some(version.to_owned());
-        settings.last_checked_at = Some(orcnotes_core::clock::seconds_ago(3600));
+        settings.last_checked_at = Some(orcnotes_core::clock::seconds_ago(seconds));
         updates::write(&path, &settings).unwrap();
     }
 
