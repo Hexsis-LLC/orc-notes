@@ -4,7 +4,7 @@
   "title": "Remove old work for good",
   "type": "feature",
   "status": "in_progress",
-  "checkpoint": "ready",
+  "checkpoint": "executing",
   "revision": 3,
   "dependencies": [],
   "commits": {
@@ -14,7 +14,33 @@
     "dependencyContext": "op:revise-6ccb5b69a2b7a7de6f8dd5aca1d8eb82"
   },
   "artifactProgress": [],
-  "operation": null,
+  "operation": {
+    "decisionAuthority": {
+      "policyVersion": 1,
+      "policy": "ask",
+      "originExecutionId": "2026-12-26T03-32-00-382Z",
+      "authorizedAt": "2026-12-26T03:32:00.382Z",
+      "authorization": "Default ask policy",
+      "baseline": "d4cde98af1d5a09c278661098c489533e04f8f2660d368b2deb5a745a892916f"
+    },
+    "action": "implement",
+    "checkpoint": "approved",
+    "baseCommit": "f82976190abb216c2cbc07d0445cb9c77220c826",
+    "expectedCommit": "cadre(implement): start prune-old-work",
+    "approvedArtifacts": [
+      "executions/execution-2026-12-26T03-32-00-382Z.json",
+      "state.json"
+    ],
+    "artifactProgress": [],
+    "approvedAt": "2026-12-26T03:32:00.382Z",
+    "executionId": "2026-12-26T03-32-00-382Z",
+    "journal": "executions/execution-2026-12-26T03-32-00-382Z.json",
+    "mode": "parallel",
+    "approvalMode": "track",
+    "approvalPolicyVersion": 2,
+    "graphDigest": "994b742a560a00e334eff4d6fbb1515714c9ecc719f90c9600eb3621631a3d96",
+    "planRevision": 3
+  },
   "lastExecution": {
     "executionId": "2026-12-25T23-57-46-221Z",
     "journal": "executions/execution-2026-12-25T23-57-46-221Z.json",
