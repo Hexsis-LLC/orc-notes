@@ -451,6 +451,38 @@ mod given_a_copy_of_the_mac_whose_ws_the_mac_renamed_beside_this_machines_own_ws
     }
 }
 
+// A reference naming no machine finds the Mac's former name when this machine
+// has none. This machine's own workspace with the new name would answer the
+// retry, so the refusal says whose rename it is (issue #333).
+mod given_only_the_mac_had_ws_and_renamed_it_to_a_name_this_machine_has {
+    use super::*;
+
+    #[test]
+    fn when_a_reference_to_ws_without_a_machine_is_opened_then_the_refusal_names_the_mac() {
+        let seeded = with_a_copy_of_the_mac();
+        rename_ws(
+            &orcnotes::copies::copy_dir(seeded.dir.path(), MAC),
+            "renamed",
+        );
+        rusqlite::Connection::open(seeded.dir.path().join("orcnotes.db"))
+            .unwrap()
+            .execute(
+                "UPDATE workspaces SET name = 'renamed' WHERE name = 'ws'",
+                [],
+            )
+            .unwrap();
+
+        let refused =
+            commands::resolve_reference(&seeded.state, "orcnotes://ws/entry/e1").unwrap_err();
+
+        let details = refused.details.unwrap_or_default();
+        assert_eq!(
+            (refused.code.as_str(), &details["machine"]),
+            ("WORKSPACE_RENAMED", &json!("mac"))
+        );
+    }
+}
+
 // A reference naming a machine is answered by that machine's work, never by
 // a rename of this machine's own (sync-service FR-027, review of #332).
 mod given_this_machine_renamed_its_own_ws_to_mine {

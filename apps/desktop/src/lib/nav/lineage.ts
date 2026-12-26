@@ -121,14 +121,19 @@ export function levelOf(
 /**
  * The lineage of a list or Kanban view filtered to a parent's children: the
  * workspace, the view, each of the parent's own parents, and the parent,
- * last, whose children are showing (FR-041).
+ * last, whose children are showing (FR-041). Until `links` holds the parent,
+ * it names the workspace, the view, and the parent's ID.
  */
 export function childrenLineage(
 	workspace: string,
-	chain: Link[],
+	parent: string,
+	links: Record<string, Link>,
 	view: Exclude<LineageView, 'map'>
 ): Crumb[] {
-	return entryLineage(workspace, chain, view);
+	const chain = chainTo(parent, (id) => links[id]);
+	return chain.length > 0
+		? entryLineage(workspace, chain, view)
+		: [{ label: nameOf(workspace) }, { label: viewLabels[view] }, { id: parent, label: '' }];
 }
 
 /** How many crumbs show before the middle ones fold into a menu. */

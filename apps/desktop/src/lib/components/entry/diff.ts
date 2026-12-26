@@ -43,9 +43,13 @@ const groupWords: Record<string, string> = {
 /** The fields whose value is a time, stored in UTC. */
 const timeFields = new Set(['revisit_at', 'deadline_at']);
 
+/** A checklist item, as the core gives it in a version. */
+type ChecklistItem = { text: string; state: 'open' | 'ticked' | 'waived' };
+
 /**
- * A field's value as people read it; a status group reads as words, and a
- * time as the exact time in the person's time zone.
+ * A field's value as people read it; a status group reads as words, a time
+ * as the exact time in the person's time zone, and a checklist as each
+ * item's text and whether it's open, ticked, or waived.
  */
 export function fieldValue(value: unknown, field?: string): string {
 	if (field === 'status_group' && typeof value === 'string') return groupWords[value] ?? value;
@@ -53,6 +57,8 @@ export function fieldValue(value: unknown, field?: string): string {
 	if (field && timeFields.has(field) && isTime) return exactTime(value);
 	if (value === null || value === undefined || value === '') return 'none';
 	if (typeof value === 'boolean') return value ? 'yes' : 'no';
+	if (field === 'checklist' && Array.isArray(value) && value.length)
+		return (value as ChecklistItem[]).map((item) => `${item.text} (${item.state})`).join(', ');
 	if (Array.isArray(value)) return value.length ? value.join(', ') : 'none';
 	return String(value);
 }
