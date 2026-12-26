@@ -109,3 +109,47 @@ mod given_an_entry_removed_for_good_and_a_finished_one_it_blocked {
         assert_eq!(changes["data"]["removed_entries"], 1);
     }
 }
+
+mod given_a_machine_on_no_sync_service_and_an_entry_deleted_14_days_ago {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = Env::with_session();
+        env.write(&[
+            "entry",
+            "add",
+            "the first",
+            "--workflow",
+            "work",
+            "--status",
+            "doing",
+        ]);
+        env.write(&["entry", "status", "e1", "done"]);
+        env.write(&["entry", "delete", "e1", "--reason", "shipped"]);
+        env.sql("DELETE FROM sync_state WHERE key = 'removal_looked_at'");
+        env.sql(&format!(
+            "UPDATE entries SET deleted_at = '{}'",
+            orcnotes_core::clock::seconds_ago(removal::AFTER_DAYS * 86_400)
+        ));
+        env
+    }
+
+    #[test]
+    fn when_a_session_writes_then_the_entry_is_removed_for_good() {
+        let env = setup();
+
+        env.write(&["log", "add", "still here"]);
+
+        let error = env.json(&["entry", "show", "e1"])["error"].clone();
+        assert_eq!(error["code"], "ENTRY_REMOVED");
+    }
+
+    #[test]
+    fn when_a_session_reads_then_the_entry_can_still_be_restored() {
+        let env = setup();
+
+        env.ok(&["entry", "list"]);
+
+        env.write(&["entry", "restore", "e1", "--reason", "needed"]);
+    }
+}

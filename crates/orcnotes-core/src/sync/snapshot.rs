@@ -819,6 +819,10 @@ pub fn apply(conn: &Connection, snapshot: &WorkspaceSnapshot) -> Result<()> {
 /// rows that name its sessions stay, without the session (issue #309).
 fn remove_rows(conn: &Connection, workspace: i64) -> Result<()> {
     conn.pragma_update(None, "defer_foreign_keys", true)?;
+    crate::removal::with_references_indexed(conn, || remove_rows_indexed(conn, workspace))
+}
+
+fn remove_rows_indexed(conn: &Connection, workspace: i64) -> Result<()> {
     crate::deletion::let_go_of(conn, workspace)?;
     conn.execute(
         "DELETE FROM session_check_prints WHERE session_id IN (

@@ -4,6 +4,14 @@ status: accepted
 
 # The sync service stores and relays operations and never runs the rules
 
+> Amended on 2026-12-26, for removing deleted work for good (`prune-old-work` phase 5, `orcnotes_core::removal`, [decision](../product-decisions.md#remove-deleted-work-for-good-after-14-days)): work deleted at least 14 days ago leaves the machine it belongs to, the service, and the other machines' copies. No operation asks another machine to remove anything, and the service is unchanged.
+>
+> - **In the round's transaction.** A round first empties what is due, then records the full copies, which carry none of it: a copy of each workspace something went from, besides those the next note names. So the database, the service, and the copies never disagree, and a process killed at any point leaves either no removal or one with its round. A name a removed session frees is used again only after the copy, in every machine's order.
+> - **When.** Deleted work that is due starts a round, as many changes do. While no round can be recorded, because a machine is on an older release, sync is paused, or the service refused for good, nothing is removed, and it can still be restored. `orcnotes sync status` names an older machine that holds it back.
+> - **Only its own.** A machine judges only its own work, from its own rows, under the write lock. One that was away can't remove what was restored meanwhile, and in a linked project each machine removes its own part.
+> - **On no service.** A machine that was never connected looks once a day, after a write has committed, and removes what is due without a round.
+> - **On 0.10.0 before this change** a copy with removed work reads as it is: its entries show as deleted, titled `(removed)`.
+
 > Amended on 2026-12-26, for sending full copies (`prune-old-work` phase 4, `orcnotes_core::sync::full_copy`): a machine records full copies of its own work, sends them, and asks the service to drop what they replace, by itself. The service is unchanged.
 >
 > - **When.** A round starts once one workspace has 2,000 of this machine's own changes since its last full copy. It copies the machine share and every workspace with 200 or more, so a small workspace's changes don't stay for good, and at most one round is recorded a day. `orcnotes sync now` runs it once it has caught up, and the app's sync worker once it's live. An ordinary write never records one.
@@ -23,7 +31,7 @@ status: accepted
 >   - On another machine with its app closed, over those two lines, each command took its whole 1.5 seconds and left its write queued until it had fetched the 22 MB: 9 commands on the faster line, or one `sync now` of 3 s. On the slower one it was about 30, or one of 20 s, measured before a command's requests shared a connection.
 >   - With 300 small operations waiting on a line with a 90 ms round trip, one command fetched them all and sent its write in 1.2 s, and the next ones took 0.7 s.
 
-> Amended on 2026-12-25: the service may forget the changes a newer full copy from the same machine replaces ([decision](../product-decisions.md#let-the-service-forget-changes-a-newer-full-copy-replaces)), and work deleted for 14 days goes from it for good ([decision](../product-decisions.md#remove-deleted-work-for-good-after-14-days)). The first is built, as the next note says; the second isn't yet.
+> Amended on 2026-12-25: the service may forget the changes a newer full copy from the same machine replaces ([decision](../product-decisions.md#let-the-service-forget-changes-a-newer-full-copy-replaces)), and work deleted for 14 days goes from it for good ([decision](../product-decisions.md#remove-deleted-work-for-good-after-14-days)). The first is built, as the next note says, and the second on 2026-12-26, as the first note says.
 
 > Amended on 2026-12-25, for dropping replaced changes (`prune-old-work` phase 1): a machine that has sent a full copy of its work asks `POST /v1/replaced` to drop what the copy replaces ([ADR 0016](0016-sync-transport.md) has the request). Machines ask from 0.10.0 on, as the note of 2026-12-26 says.
 >

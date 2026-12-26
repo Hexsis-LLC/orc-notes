@@ -12,6 +12,7 @@ use orcnotes_core::entry::{self, ListFilter, Since};
 use orcnotes_core::link::{self, LinkKind};
 use orcnotes_core::removal::{self, Removed};
 use orcnotes_core::session::{self, Session};
+use orcnotes_core::sync::settings::Files;
 use orcnotes_core::{
     Error, ErrorCode, Result, checkpoint, clock, fog, log, overview, retro, session_work,
 };
@@ -47,6 +48,86 @@ mod given_an_entry_deleted_just_under_14_days_ago {
         let restored = work.restore(GOES);
 
         assert_eq!(restored.unwrap().title, "zebra one");
+    }
+}
+
+mod given_a_machine_on_no_sync_service_and_an_entry_due {
+    use super::*;
+
+    fn setup() -> Work {
+        let mut work = Work::new();
+        work.delete_entries(14 * DAY);
+        work
+    }
+
+    #[test]
+    fn when_it_looks_for_the_first_time_then_the_entry_is_removed() {
+        let mut work = setup();
+        work.remove_daily();
+        assert_eq!(work.entry(GOES).unwrap_err().code, ErrorCode::EntryRemoved);
+    }
+
+    #[test]
+    fn when_it_looked_a_minute_less_than_a_day_ago_then_the_entry_stays() {
+        let mut work = setup();
+        work.looked(DAY - 60);
+        assert_eq!(work.remove_daily(), Removed::default());
+    }
+
+    #[test]
+    fn when_it_looked_a_day_ago_then_the_entry_is_removed() {
+        let mut work = setup();
+        work.looked(DAY);
+        assert_eq!(work.remove_daily().entries, 3);
+    }
+
+    #[test]
+    fn when_it_was_connected_since_then_the_entry_waits_for_a_round() {
+        let mut work = setup();
+        work.sync_settings(json!({ "connection": connection() }));
+        assert_eq!(work.remove_daily(), Removed::default());
+    }
+
+    #[test]
+    fn when_its_sync_is_paused_then_the_entry_waits_for_a_round() {
+        let mut work = setup();
+        work.sync_settings(json!({ "last_disconnect": {
+            "at": "2026-01-01T00:00:00.000Z", "reason": "away",
+            "service_url": "https://sync.example", "machine_name": "mac",
+            "paused": connection(),
+        } }));
+        assert_eq!(work.remove_daily(), Removed::default());
+    }
+
+    /// What `sync.json` holds of a connected machine.
+    fn connection() -> serde_json::Value {
+        let machine = json!({"id": "mac-id", "name": "mac", "slot": 1});
+        json!({
+            "service": {"url": "https://sync.example", "id": "service-a"},
+            "machine": machine, "machines": [machine],
+            "connected_at": "2026-01-01T00:00:00.000Z",
+        })
+    }
+}
+
+mod given_a_removal {
+    use super::*;
+
+    #[test]
+    fn then_the_schema_is_as_it_was() {
+        let mut work = Work::new();
+        work.delete_entries(14 * DAY);
+        let schema =
+            "SELECT GROUP_CONCAT(name) FROM (SELECT name FROM sqlite_schema ORDER BY name)";
+        let read = |work: &mut Work| -> String {
+            work.test
+                .read(|tx| Ok(tx.query_row(schema, [], |row| row.get(0))?))
+        };
+        let before = read(&mut work);
+
+        work.remove();
+
+        assert_eq!(read(&mut work), before);
     }
 }
 
@@ -819,6 +900,25 @@ impl Work {
 
     fn remove(&mut self) -> Removed {
         self.test.write(removal::remove_due)
+    }
+
+    /// As after a write on a machine whose `sync.json` is as it is.
+    fn remove_daily(&mut self) -> Removed {
+        let files = Files::in_dir(self.test.test.dir.path());
+        removal::remove_daily(&mut self.test.test.store, &files).unwrap()
+    }
+
+    /// Has the machine have looked for what is due `ago` seconds ago.
+    fn looked(&mut self, ago: i64) {
+        self.sql(&format!(
+            "INSERT INTO sync_state (key, value) VALUES ('removal_looked_at', '{}')",
+            clock::seconds_ago(ago)
+        ));
+    }
+
+    fn sync_settings(&mut self, settings: serde_json::Value) {
+        let path = Files::in_dir(self.test.test.dir.path()).settings_path();
+        std::fs::write(path, settings.to_string()).unwrap();
     }
 
     fn entry(&mut self, id: &str) -> Result<entry::Entry> {

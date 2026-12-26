@@ -1,5 +1,5 @@
 export { api, commandNames, type CommandName } from './commands';
-export { ApiError, databaseStateCodes } from './errors';
+export { ApiError, databaseStateCodes, openFailure } from './errors';
 export {
 	eventNames,
 	onCloseBehaviourChanged,

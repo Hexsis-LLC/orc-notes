@@ -124,6 +124,13 @@ pub fn seconds_since(at: &str) -> Option<i64> {
         .map(|then| (instant() - then).whole_seconds())
 }
 
+/// Whether `at` was less than `seconds` ago. A time ahead of the clock, which
+/// was set back since, counts as long ago, so nothing waits for it.
+pub(crate) fn within(at: Option<&str>, seconds: i64) -> bool {
+    at.and_then(seconds_since)
+        .is_some_and(|since| (0..seconds).contains(&since))
+}
+
 /// How long ago the stored time `at` was, as [`age_at`] reads it from now.
 pub fn age(at: &str) -> String {
     age_at(at, OffsetDateTime::now_utc())

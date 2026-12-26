@@ -15,8 +15,10 @@
 use crate::clock;
 use crate::error::Result;
 use crate::park::blocker_finished_at;
+use crate::store::Store;
+use crate::sync::settings::{self, Files};
 use crate::version::{self, entry_id};
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 use std::collections::{BTreeSet, HashSet};
 
@@ -233,6 +235,79 @@ const EMPTY_ENTRIES: &[&str] = &[
       WHERE id IN (SELECT id FROM kept_versions)",
 ];
 
+/// The `sync_state` key of when a machine on no sync service last looked for
+/// what is due.
+const LOOKED_AT: &str = "removal_looked_at";
+
+/// How often a machine on no sync service looks, in seconds.
+const LOOKS_EVERY: i64 = 86_400;
+
+/// On a machine on no sync service, looks once a day for what is due and
+/// removes it, after a write of its own has committed (FR-015). A connected
+/// machine removes in its round, and one whose sync is paused once it's
+/// connected again. It doesn't wait for another process that holds the
+/// database: the next write looks again.
+pub fn remove_daily(store: &mut Store, files: &Files) -> Result<Removed> {
+    let looked = |conn: &Connection| -> Result<bool> {
+        let at: Option<String> = conn
+            .query_row(
+                "SELECT value FROM sync_state WHERE key = ?1",
+                [LOOKED_AT],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(clock::within(at.as_deref(), LOOKS_EVERY))
+    };
+    if store.read(looked)? || settings::writer(files)?.is_some() {
+        return Ok(Removed::default());
+    }
+    store.write_within(std::time::Duration::ZERO, |tx| {
+        if looked(tx)? {
+            return Ok(Removed::default());
+        }
+        tx.execute(
+            "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![LOOKED_AT, clock::now()],
+        )?;
+        if is_due(tx)? {
+            remove_due(tx)
+        } else {
+            Ok(Removed::default())
+        }
+    })
+}
+
+/// The columns that name a log line or a version and have no index: without
+/// one, each deleted row makes SQLite read their whole table.
+const UNINDEXED: &[(&str, &str)] = &[
+    ("entries", "next_step_log_mark"),
+    ("checkpoints", "opened_log_mark"),
+    ("checkpoint_items", "log_line_id"),
+    ("checkpoint_items", "settled_version_id"),
+];
+
+/// Runs `f`, which deletes many rows, with an index on each of [`UNINDEXED`],
+/// made and dropped in the caller's transaction, so no schema changes.
+pub(crate) fn with_references_indexed<T>(
+    tx: &Connection,
+    f: impl FnOnce() -> Result<T>,
+) -> Result<T> {
+    for (table, column) in UNINDEXED {
+        tx.execute(
+            &format!(
+                "CREATE INDEX removing_{column} ON {table}({column}) WHERE {column} IS NOT NULL"
+            ),
+            [],
+        )?;
+    }
+    let value = f()?;
+    for (_, column) in UNINDEXED {
+        tx.execute(&format!("DROP INDEX removing_{column}"), [])?;
+    }
+    Ok(value)
+}
+
 /// Removes for good everything that is due, in the caller's transaction, and
 /// returns what it removed.
 pub fn remove_due(tx: &Connection) -> Result<Removed> {
@@ -266,20 +341,22 @@ pub fn remove_due(tx: &Connection) -> Result<Removed> {
             .collect::<rusqlite::Result<_>>()?,
     };
     if !removed.workspaces.is_empty() {
-        for sql in REMOVE {
-            tx.execute(sql, [])?;
-        }
-        empty_blocker_titles(tx)?;
-        for sql in EMPTY_ENTRIES {
-            let takes_time = sql.contains("?1");
-            tx.execute(sql, rusqlite::params_from_iter(takes_time.then(clock::now)))?;
-        }
-        // Before the snapshots, which name the session.
-        tx.execute(
-            "UPDATE sessions SET name = ?1 WHERE id IN (SELECT id FROM going_sessions)",
-            [TITLE],
-        )?;
-        take_snapshots(tx)?;
+        with_references_indexed(tx, || {
+            for sql in REMOVE {
+                tx.execute(sql, [])?;
+            }
+            empty_blocker_titles(tx)?;
+            for sql in EMPTY_ENTRIES {
+                let takes_time = sql.contains("?1");
+                tx.execute(sql, rusqlite::params_from_iter(takes_time.then(clock::now)))?;
+            }
+            // Before the snapshots, which name the session.
+            tx.execute(
+                "UPDATE sessions SET name = ?1 WHERE id IN (SELECT id FROM going_sessions)",
+                [TITLE],
+            )?;
+            take_snapshots(tx)
+        })?;
     }
     for table in GATHERED {
         tx.execute(&format!("DROP TABLE temp.{table}"), [])?;

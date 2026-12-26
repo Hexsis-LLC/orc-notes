@@ -265,6 +265,11 @@ export const v = (
 	title
 });
 
+/** Entries deleted and since removed for good, by workspace and ID. */
+export const removedEntries: Record<string, Record<string, { on: string; at: string }>> = {
+	'orc-notes': { e29: { on: '20 November 2026', at: '2026-11-20T09:00:00.000Z' } }
+};
+
 export const entry = (
 	e: Omit<FixtureEntry, 'session' | 'parent' | 'blocked_by' | 'related_to' | 'deleted'> &
 		Partial<FixtureEntry>
@@ -651,6 +656,8 @@ export const entries: Record<string, FixtureEntry[]> = {
 		entry({
 			id: 'e31',
 			title: 'Merge PR #23 (asdf tooling)',
+			// Removed for good since.
+			related_to: ['e29'],
 			workflow: 'work',
 			status: 'done',
 			created_at: minutesAgo(1500),

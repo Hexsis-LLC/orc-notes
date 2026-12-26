@@ -229,6 +229,16 @@ fn main() -> ExitCode {
     {
         failure.error = error;
     }
+    // Once a day, a machine on no sync service removes the work deleted long
+    // ago, after a write, which it never fails (prune-old-work FR-015).
+    if result.is_ok()
+        && kind == cli::Kind::Write
+        && ctx.committed()
+        && let Err(error) = orcnotes_core::sync::settings::Files::default_location()
+            .and_then(|files| orcnotes_core::removal::remove_daily(ctx.store()?, &files))
+    {
+        ctx.log(format!("removing deleted work: {}", error.message));
+    }
     // Another machine merged one of this machine's entries: said once, after
     // a write, which it never fails (sync-service FR-065).
     if result.is_ok() && ctx.committed() {

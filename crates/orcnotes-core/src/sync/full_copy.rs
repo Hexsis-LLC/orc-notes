@@ -1,8 +1,9 @@
 //! Full copies of this machine's own work, which let the sync service drop
 //! the old changes they replace (prune-old-work FR-005 to FR-007, ADR 0017).
 //!
-//! In a round, a machine records a full copy of each workspace with many
-//! changes since its last one, and its machine share. They're sent as any
+//! In a round, a machine removes the deleted work that is due for good
+//! (FR-015), then records a full copy of each workspace that lost some or has
+//! many changes since its last one, and its machine share. They're sent as any
 //! operation is. Once they are, it asks the service to drop what they
 //! replace, and once the service confirms, it empties the same operations in
 //! its own outbox. Every step starts from what the database says, so a
@@ -10,7 +11,9 @@
 //!
 //! `orcnotes sync now` and the app run a round; an ordinary write never does.
 
+use crate::clock::within;
 use crate::error::Result;
+use crate::removal;
 use crate::semver::Version;
 use crate::store::Store;
 use crate::sync::operation::{Body, MachineInfo, Operation, Writer as WriterInfo};
@@ -32,6 +35,11 @@ pub const JOINS_A_ROUND: u64 = 200;
 /// The least time between two rounds, and between two asks the service
 /// confirmed, in seconds.
 pub const ROUND_EVERY: i64 = 24 * 60 * 60;
+
+/// The least time between the last round and one that only a removal of
+/// deleted work starts, in seconds (FR-015). A round that starts for another
+/// reason removes what is due whatever this says.
+pub const REMOVAL_STARTS_A_ROUND_EVERY: i64 = ROUND_EVERY;
 
 /// How long an emptied operation stays in the outbox, in seconds, so a
 /// service restored from a backup can be sent it again without a gap.
@@ -199,13 +207,6 @@ pub(crate) fn count_afresh(tx: &Database) -> Result<()> {
     Ok(())
 }
 
-/// Whether `at` was less than `seconds` ago. A time ahead of the clock, which
-/// was set back since, counts as long ago, so nothing waits for it.
-fn within(at: Option<&str>, seconds: i64) -> bool {
-    at.and_then(crate::clock::seconds_since)
-        .is_some_and(|since| (0..seconds).contains(&since))
-}
-
 /// The first and last `machine_seq` of the operations a full copy was sent
 /// as: the same number for one sent whole.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -270,7 +271,9 @@ struct Counted {
     count_at: Option<i64>,
 }
 
-fn count(conn: &Database, machine: &str, state: &State) -> Result<Counted> {
+/// Counts each workspace's changes since its last full copy: only when some
+/// can have enough to start a round, or a round `starts` anyway.
+fn count(conn: &Database, machine: &str, state: &State, starts: bool) -> Result<Counted> {
     let mut copied = BTreeMap::new();
     for (gid, op) in &state.copies {
         if let Some(range) = range(conn, op)? {
@@ -292,7 +295,7 @@ fn count(conn: &Database, machine: &str, state: &State) -> Result<Counted> {
         )
         .optional()?
         .unwrap_or(0);
-    if counter < state.count_at.max(STARTS_A_ROUND as i64) && !state.to_retry() {
+    if counter < state.count_at.max(STARTS_A_ROUND as i64) && !starts {
         return Ok(counted);
     }
     let mut changes: BTreeMap<String, u64> = BTreeMap::new();
@@ -329,19 +332,46 @@ fn count(conn: &Database, machine: &str, state: &State) -> Result<Counted> {
     Ok(counted)
 }
 
-/// The workspaces a round would copy now, by global ID; none when no round
-/// is due, and then `state` holds what this look settled.
-fn due(conn: &Database, machine: &str, state: &mut State) -> Result<BTreeSet<String>> {
+/// What a round that is due now would start from, or `None` when none is, and
+/// then `state` holds what this look settled.
+fn due(conn: &Database, machine: &str, state: &mut State) -> Result<Option<Counted>> {
     if within(state.recorded_at.as_deref(), ROUND_EVERY) {
-        return Ok(BTreeSet::new());
+        return Ok(None);
     }
-    let counted = count(conn, machine, state)?;
-    if counted.start.is_empty() && !state.to_retry() {
+    let starts = state.to_retry() || removal_starts(conn, state)?;
+    let counted = count(conn, machine, state, starts)?;
+    if counted.start.is_empty() && !starts {
         state.count_at = counted.count_at.unwrap_or(state.count_at);
-        return Ok(BTreeSet::new());
+        return Ok(None);
     }
+    Ok(Some(counted))
+}
+
+/// Whether deleted work is due and starts a round itself. A machine the
+/// service refuses for good waits with it for its next round, so the service
+/// and the copies never keep what is gone here.
+fn removal_starts(conn: &Database, state: &State) -> Result<bool> {
+    Ok(state.refused.is_none()
+        && !within(state.recorded_at.as_deref(), REMOVAL_STARTS_A_ROUND_EVERY)
+        && removal::is_due(conn)?)
+}
+
+/// The workspaces a round copies, by global ID, `removed` among them, which
+/// deleted work has just gone from.
+fn to_copy(
+    conn: &Database,
+    machine: &str,
+    state: &mut State,
+    counted: Counted,
+    removed: &BTreeSet<i64>,
+) -> Result<BTreeSet<String>> {
     let own = own_workspaces(conn)?;
-    let mut copying = counted.join.clone();
+    let mut copying = counted.join;
+    copying.extend(
+        own.iter()
+            .filter(|(_, id)| removed.contains(id))
+            .map(|(gid, _)| gid.clone()),
+    );
     // A refused round is tried again with new copies of all it named.
     if state.refused.is_some() {
         copying.extend(
@@ -460,9 +490,10 @@ fn workspace_of(conn: &Database, session: &str) -> Result<Option<String>> {
         .optional()?)
 }
 
-/// Records a round when one is due and the gate is open, in one transaction,
-/// and returns how many workspaces it copied, or `None` when it recorded
-/// nothing. The operations wait to be sent, as any other.
+/// Removes the deleted work that is due and records its round, when a round is
+/// due and the gate is open, in one transaction, and returns how many
+/// workspaces it copied, or `None` when it recorded nothing. The operations
+/// wait to be sent, as any other.
 pub fn record_due(store: &mut Store, connection: &Connection) -> Result<Option<usize>> {
     if gate(connection) != Gate::Open {
         return Ok(None);
@@ -471,7 +502,7 @@ pub fn record_due(store: &mut Store, connection: &Connection) -> Result<Option<u
     let nothing_new = store.read(|conn| {
         let before = read_state(conn, machine)?;
         let mut state = before.clone();
-        Ok(due(conn, machine, &mut state)?.is_empty() && state == before)
+        Ok(due(conn, machine, &mut state)?.is_none() && state == before)
     })?;
     if nothing_new {
         return Ok(None);
@@ -483,7 +514,13 @@ pub fn record_due(store: &mut Store, connection: &Connection) -> Result<Option<u
     // the write lock.
     let recorded = store.write(|tx| {
         let mut state = read_state(tx, machine)?;
-        let copying = due(tx, machine, &mut state)?;
+        let Some(counted) = due(tx, machine, &mut state)? else {
+            write_state(tx, machine, &state)?;
+            return Ok(None);
+        };
+        // Before the copies, which then carry none of it.
+        let removed = removal::remove_due(tx)?.workspaces;
+        let copying = to_copy(tx, machine, &mut state, counted, &removed)?;
         if copying.is_empty() {
             write_state(tx, machine, &state)?;
             return Ok(None);
@@ -839,6 +876,7 @@ pub enum HeldBack {
 
 /// What keeps old changes on the service now, if anything does: a round is
 /// due or not yet confirmed, and the gate is closed, or the service refused.
+/// Deleted work that is due waits for the same.
 pub fn held_back(conn: &Database, connection: &Connection) -> Result<Option<HeldBack>> {
     let machine = &connection.machine.id;
     let state = read_state(conn, machine)?;
@@ -858,7 +896,12 @@ pub fn held_back(conn: &Database, connection: &Connection) -> Result<Option<Held
         (Gate::Open | Gate::Unknown, ..) => return Ok(None),
     };
     let waiting = state.share.is_some() && state.confirmed_at.is_none();
-    if waiting || !count(conn, machine, &state)?.start.is_empty() {
+    if waiting
+        || removal::is_due(conn)?
+        || !count(conn, machine, &state, state.to_retry())?
+            .start
+            .is_empty()
+    {
         Ok(Some(reason))
     } else {
         Ok(None)
