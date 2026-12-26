@@ -597,21 +597,30 @@ pub(crate) fn remove(tx: &Connection, workspace: i64) -> Result<()> {
     Ok(())
 }
 
-/// Runs a `TRUNCATE` checkpoint, waiting up to `wait` for readers; whether
-/// it completed. A database that isn't in WAL mode has nothing to truncate.
+/// Runs a `TRUNCATE` checkpoint, waiting up to `wait` for readers and for
+/// another connection's checkpoint; whether it completed. A database that
+/// isn't in WAL mode has nothing to truncate.
 pub(crate) fn checkpoint(conn: &Connection, wait: std::time::Duration) -> Result<bool> {
-    conn.busy_timeout(wait)?;
-    let busy: rusqlite::Result<i64> =
-        conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0));
-    conn.busy_timeout(crate::store::BUSY_TIMEOUT)?;
-    match busy {
-        Ok(busy) => Ok(busy == 0),
-        Err(rusqlite::Error::SqliteFailure(failure, _))
-            if failure.code == rusqlite::ErrorCode::DatabaseBusy =>
-        {
-            Ok(false)
+    let until = std::time::Instant::now() + wait;
+    loop {
+        let left = until.saturating_duration_since(std::time::Instant::now());
+        conn.busy_timeout(left)?;
+        let busy: rusqlite::Result<i64> =
+            conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0));
+        conn.busy_timeout(crate::store::BUSY_TIMEOUT)?;
+        match busy {
+            Ok(0) => return Ok(true),
+            Ok(_) => {}
+            Err(rusqlite::Error::SqliteFailure(failure, _))
+                if failure.code == rusqlite::ErrorCode::DatabaseBusy => {}
+            Err(error) => return Err(error.into()),
         }
-        Err(error) => Err(error.into()),
+        // SQLite refuses at once while another checkpoint runs, whatever the
+        // busy timeout.
+        if std::time::Instant::now() >= until {
+            return Ok(false);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
     }
 }
 
@@ -721,4 +730,54 @@ fn copy_of(dir: &Path) -> Option<(PathBuf, String)> {
 fn data_dir_of(conn: &Connection) -> Option<PathBuf> {
     let path = conn.path().filter(|path| !path.is_empty())?;
     Path::new(path).parent().map(Path::to_path_buf)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
+
+    static WAITS: AtomicBool = AtomicBool::new(false);
+
+    /// SQLite runs one checkpoint of a database at a time, and refuses a
+    /// second at once, whatever its busy timeout. Here the first waits for a
+    /// reader.
+    #[test]
+    fn given_another_connections_checkpoint_when_one_runs_then_it_completes_after_that_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let open = || Connection::open(dir.path().join("notes.db")).unwrap();
+        let (conn, reader, mut other) = (open(), open(), open());
+        conn.execute_batch("PRAGMA journal_mode = WAL; CREATE TABLE lines (text)")
+            .unwrap();
+        reader
+            .execute_batch("BEGIN; SELECT COUNT(*) FROM lines")
+            .unwrap();
+        conn.execute_batch("INSERT INTO lines VALUES ('one')")
+            .unwrap();
+        let first = std::thread::spawn(move || {
+            let waits = |_| {
+                WAITS.store(true, Ordering::SeqCst);
+                std::thread::sleep(Duration::from_millis(1));
+                true
+            };
+            other.busy_handler(Some(waits)).unwrap();
+            other
+                .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+                .unwrap();
+        });
+        while !WAITS.load(Ordering::SeqCst) {
+            std::thread::yield_now();
+        }
+        let ends = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            drop(reader);
+        });
+
+        let completed = checkpoint(&conn, Duration::from_secs(5)).unwrap();
+
+        first.join().unwrap();
+        ends.join().unwrap();
+        assert!(completed);
+    }
 }

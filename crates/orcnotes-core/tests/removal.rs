@@ -101,6 +101,16 @@ mod given_a_machine_on_no_sync_service_and_an_entry_due {
         assert_eq!(work.remove_daily().entries, 3);
     }
 
+    /// One that ended between the removal and the clearing of its space.
+    #[test]
+    fn when_it_was_killed_before_the_space_was_cleared_then_its_next_look_clears_it() {
+        let mut work = setup();
+        work.remove();
+        work.looked(DAY);
+        work.remove_daily();
+        assert_eq!(times_in_files(work.test.test.dir.path(), "zebra"), 0);
+    }
+
     #[test]
     fn when_it_was_connected_since_then_the_entry_waits_for_a_round() {
         let mut work = setup();

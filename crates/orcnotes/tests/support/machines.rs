@@ -35,6 +35,13 @@ impl Machine {
     /// One with a workspace `repo`, its session `s1` and the entry `e1`,
     /// that no checkpoint, context check, or drift interrupts.
     pub fn working(service: &SyncService, name: &str) -> Machine {
+        let mut machine = Machine::alone();
+        machine.connect(service, name);
+        machine
+    }
+
+    /// [`Machine::working`] on no sync service.
+    pub fn alone() -> Machine {
         let env = Env::with_session();
         env.write(&RARELY);
         let add = [
@@ -47,20 +54,29 @@ impl Machine {
             "todo",
         ];
         env.write(&add);
-        Machine::connected(service, name, env)
+        Machine {
+            env,
+            uid: String::new(),
+        }
     }
 
     /// One that only reads the others' work.
     pub fn reading(service: &SyncService, name: &str) -> Machine {
-        Machine::connected(service, name, Env::new())
+        let mut machine = Machine {
+            env: Env::new(),
+            uid: String::new(),
+        };
+        machine.connect(service, name);
+        machine
     }
 
-    fn connected(service: &SyncService, name: &str, mut env: Env) -> Machine {
+    /// Connects one on no sync service, as the machine `name`.
+    pub fn connect(&mut self, service: &SyncService, name: &str) {
         let (uid, token) = service.add_machine(name);
-        connect_with(&env, service, &token);
+        connect_with(&self.env, service, &token);
         // Settling a new session's first checkpoint for it records nothing.
-        env.settle_first_checkpoints = false;
-        Machine { env, uid }
+        self.env.settle_first_checkpoints = false;
+        self.uid = uid;
     }
 
     /// Sends and receives everything, and stops no copy.
@@ -314,6 +330,23 @@ pub fn held(service: &SyncService) -> i64 {
 pub fn number(service: &SyncService, sql: &str) -> i64 {
     let store = rusqlite::Connection::open(service.database()).unwrap();
     store.query_row(sql, [], |row| row.get(0)).unwrap()
+}
+
+/// The service's last operation of `machine`'s.
+pub fn last_seq_of(service: &SyncService, machine: &Machine) -> i64 {
+    let uid = &machine.uid;
+    let sql = format!(
+        "SELECT MAX(o.seq) FROM operations o JOIN machines m ON m.id = o.machine_id
+          WHERE m.uid = '{uid}'"
+    );
+    number(service, &sql)
+}
+
+/// The one text `sql` finds in the database in `dir`.
+pub fn a_text(dir: &Path, sql: &str) -> String {
+    let store = orcnotes_core::Store::open(dir).unwrap();
+    let conn = store.connection();
+    conn.query_row(sql, [], |row| row.get(0)).unwrap()
 }
 
 /// Every row a machine's work is made of, by its workspace, or `machine`
