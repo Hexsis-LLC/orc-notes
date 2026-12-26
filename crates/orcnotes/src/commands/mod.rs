@@ -62,7 +62,7 @@ fn dispatch(command: &Command, ctx: &mut Context) -> CommandResult {
         Command::Show(args) => reference::show(args, ctx),
         Command::Skills(command) => skills::run(command, ctx),
         Command::Update(args) => update::run(args),
-        Command::Sync(command) => sync::run(command, ctx.json),
+        Command::Sync(command) => sync::run(command, ctx),
         Command::Machine(command) => machine::run(command, ctx),
         Command::Harness(command) => harness::run(command, ctx),
     }

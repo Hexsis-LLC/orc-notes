@@ -10,7 +10,7 @@ Generated from track-local `state.json` files by the Cadre MCP server.
 | `desktop-app` Desktop app (read-only) | feature | archived | 17 |
 | `desktop-layout-linux` Responsive desktop app and Linux rough edges | bug | completed | 1 |
 | `harness-agent-skills` Orc Notes skills for Claude Code, Codex, Antigravity, and Grok Build | feature | planned | 7 |
-| `prune-old-work` Remove old work for good | feature | in_progress | 2 |
+| `prune-old-work` Remove old work for good | feature | in_progress | 3 |
 | `release-arch-linux` Release Orc Notes for Arch Linux | feature | completed | 4 |
 | `release-deb-rpm` Release Orc Notes as .deb and .rpm packages | feature | completed | 3 |
 | `release-homebrew` Release Orc Notes through Homebrew | feature | archived | 3 |

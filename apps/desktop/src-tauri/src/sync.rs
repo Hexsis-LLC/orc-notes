@@ -229,6 +229,12 @@ pub(crate) fn log_kept_changes(why: &str) {
     crate::applog::line(format!("sync: old changes stay on the service: {why}"));
 }
 
+/// Logs why an old backup of a database is still there after the day's look,
+/// which the next one tries again (prune-old-work FR-018).
+pub(crate) fn log_kept_backup(why: &str) {
+    crate::applog::line(format!("old backups: {why}"));
+}
+
 impl SyncWorker {
     /// What the worker knows now.
     pub fn live(&self) -> Live {
@@ -682,6 +688,9 @@ impl SyncWorker {
         // old changes it replaces dropped, as `sync now` does (prune-old-work
         // FR-005). A failure is logged once for each reason.
         let round_failed: std::cell::RefCell<Option<String>> = std::cell::RefCell::new(None);
+        // A look at old backups that keeps failing, as on a full disk, is
+        // tried at every keep-alive, and logged once for each reason.
+        let kept_logged: std::cell::RefCell<Vec<String>> = std::cell::RefCell::new(Vec::new());
         // Rewriting a database that then can't be cleared, as on a full disk,
         // isn't repeated at every keep-alive.
         let clear_after = std::cell::Cell::new(Instant::now());
@@ -719,6 +728,13 @@ impl SyncWorker {
                 log_kept_changes(why);
             }
             round_failed.replace(failed);
+            let kept = copies::look_at_backups(dir);
+            for why in &kept {
+                if !kept_logged.borrow().contains(why) {
+                    log_kept_backup(why);
+                }
+            }
+            kept_logged.replace(kept);
             if clear_after.get() > Instant::now() {
                 return;
             }

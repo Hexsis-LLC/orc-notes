@@ -10,7 +10,7 @@ Most of it happens by itself: the first `orcnotes` command, or the first start o
 2. **Install Orc Notes.** Normally `brew install --cask hexsis-llc/tap/orc-notes` ([install.md](install.md)). From a checkout, `task install` installs `orcnotes` into `~/.local/bin`; it refuses while the old `~/.local/bin/ornotes` is there and gives the command that removes it, `cargo uninstall --root ~/.local ornotes`.
 3. **Let it move the data.** Run any command, such as `orcnotes session list`, or open the app. Orc Notes:
    - copies the database, with every change still in its write-ahead log, into `~/Library/Application Support/com.hexsis.orcnotes/orcnotes.db`, and copies the settings file and the older migration backups beside it;
-   - renames the old folder, untouched, to `com.exaby73.ornotes.backup-<time>`: that is your backup;
+   - renames the old folder, untouched, to `com.exaby73.ornotes.backup-<time>`: that is your backup. Orc Notes never changes or deletes it, so everything you wrote before the move, work you delete later included, stays there until you delete the folder. The migration backups it copied go by themselves in time ([cli.md](../development/cli.md#delete-old-backups));
    - leaves a plain file named `com.exaby73.ornotes` where the folder was, saying where the data went, so the old `ornotes` stops instead of starting a new, empty database.
 
    The command prints one `notice:` line naming the new folder and the backup; the app says the same on the workspace list once, and in Settings, About, for good. It then migrates the database to the current schema, backing it up beside itself first, as every upgrade does. To check that old links now open in Orc Notes, run `open "ornotes://<workspace>"` with one of your workspaces.

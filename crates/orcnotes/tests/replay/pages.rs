@@ -423,8 +423,9 @@ struct Held {
 /// share.
 const WHEN_APPLIED: &[&str] = &["applied_at", "settled_applied_at", "received_at"];
 
-/// The `sync_state` keys holding when this machine last did something.
-const WHEN_DONE: &str = "'last_catch_up_at', 'last_sent_at', 'synced_at'";
+/// The `sync_state` keys holding when this machine last did something, or
+/// made the database.
+const WHEN_DONE: &str = "'last_catch_up_at', 'last_sent_at', 'synced_at', 'database_made_at'";
 
 /// The `sync_state` key that says a database owes the clearing of its space.
 /// Its value is a new ID each time, so no two runs share it.

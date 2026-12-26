@@ -1251,6 +1251,8 @@ Built so far, in the release after 0.8.0: `entry delete` takes many entries at o
 
 Built on 2026-12-26: each machine removes its own work that was deleted at least 14 days ago, in `orcnotes sync now` or the app, once every machine can read the full copy that takes it from the service and the other machines ([ADR 0017](adr/0017-sync-service-stores-and-relays.md)). A machine on no sync service, never connected or disconnected after it was removed from its service, does it after a write, once a day. One whose sync is paused waits until it connects again. A removed entry keeps its ID, status, and dates, so what links to it still reads, and a command that names it says when it was deleted ([ADR 0002](adr/0002-storage-location-and-schema-shape.md)).
 
+How long a backup on the machine itself may still hold removed text is [open](#how-long-a-local-backup-may-keep-removed-work).
+
 ## Let the service forget changes a newer full copy replaces
 
 Accepted on 2026-12-25. Asked whether the sync service may forget old changes that a newer full copy replaces, the owner chose the recommended "Yes", relayed by the orchestrator. So once a machine has sent a full copy of its work, the service may drop that machine's earlier changes the copy replaces, and a machine that joins fetches the copy instead of every change since the first.
@@ -1277,4 +1279,11 @@ This changes "Built-in thresholds stay rejected: every rule is the agent's own" 
 
 ## Open
 
-No question is open now.
+### How long a local backup may keep removed work
+
+Orc Notes backs a database up beside itself before an update that changes its schema, and before a connect that renumbers instructions. A backup made before a removal still holds the removed text. The choices:
+
+- **Two backups, and none over 30 days old.** Removed text can stay on that machine for about 30 more days. But 30 days after the last backup there is none, so no way back from a damaged database there, or to an older release with its data.
+- **The newest two, whatever their age.** There is always a backup, and removed text can stay in it for months.
+
+Built on 2026-12-26 as planned while this is open: the first ([cli.md](development/cli.md#delete-old-backups)), so that changing to the second is small. Either way, the data folder kept from before the rename to Orc Notes stays untouched, with its text, until the person deletes it. So do backups from before the database that's there now was made, or, when an older release made it, from before its first row.

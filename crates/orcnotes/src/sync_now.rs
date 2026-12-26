@@ -48,6 +48,10 @@ pub struct Synced {
     /// says it to an agent.
     #[serde(skip)]
     pub refused: Option<String>,
+    /// Why it left old backups it would have deleted, for the logs
+    /// (prune-old-work FR-018).
+    #[serde(skip)]
+    pub kept_backups: Vec<String>,
     /// The machines' names by ID, as the service last listed them, for the
     /// text.
     #[serde(skip)]
@@ -200,6 +204,7 @@ pub fn sync_now(files: &Files, timeouts: Timeouts) -> Result<Synced> {
     }
     // What it can't clear is tried again by the next.
     copies::clear_space(files);
+    let kept_backups = copies::look_at_backups(files.dir());
     let waiting = waiting(files)?;
     Ok(Synced {
         sent: waiting_before.saturating_sub(queued) + round.sent,
@@ -217,6 +222,7 @@ pub fn sync_now(files: &Files, timeouts: Timeouts) -> Result<Synced> {
         copied: round.copied,
         dropped: round.dropped,
         refused: round.refused,
+        kept_backups,
         names: files
             .connection()?
             .map(|connection| {

@@ -866,6 +866,49 @@ pub fn clear_space(files: &orcnotes_core::sync::settings::Files) -> Option<Strin
     failed
 }
 
+/// Deletes the old backups beside this machine's own database, `store`, and
+/// beside each copy, once a day ([`orcnotes_core::backups`]), after a write
+/// has committed and at the end of `sync now` and of the app's round
+/// (prune-old-work FR-018). Returns why it left one it would have deleted,
+/// which fails nothing. A copy being applied or rebuilt now is left for the
+/// next day.
+pub fn prune_backups(store: &mut Store) -> Vec<String> {
+    match orcnotes_core::backups::begin_look(store) {
+        Ok(true) => {}
+        Ok(false) => return Vec::new(),
+        Err(error) => return vec![error.message],
+    }
+    let data = store.data_dir();
+    let mut left = match orcnotes_core::backups::database_made_at(store) {
+        Ok(made) => orcnotes_core::backups::prune(&data, Some(made)),
+        Err(error) => vec![error.message],
+    };
+    let copies = std::fs::read_dir(copies_dir(&data));
+    for copy in copies.into_iter().flatten().flatten() {
+        let dir = copy.path();
+        if copy.file_type().is_ok_and(|kind| kind.is_dir())
+            && copy.file_name().to_str().is_some_and(is_machine_id)
+            && !dir.join(REBUILDING).exists()
+            && let Ok(Some(_lock)) = try_lock_copy(&dir)
+        {
+            left.extend(orcnotes_core::backups::prune(&dir, None));
+        }
+    }
+    left
+}
+
+/// [`prune_backups`] for the database in `data`, which it opens and never
+/// creates: a new one there would pass for the one the backups are of.
+pub fn look_at_backups(data: &Path) -> Vec<String> {
+    if !data.join(orcnotes_core::store::DATABASE_FILE).exists() {
+        return Vec::new();
+    }
+    match Store::open(data) {
+        Ok(mut store) => prune_backups(&mut store),
+        Err(error) => vec![error.message],
+    }
+}
+
 /// The machines whose copy carries the rebuilding marker: being rebuilt
 /// now, or left mid-rebuild by a process that ended (review round 3 of
 /// #132, M1).

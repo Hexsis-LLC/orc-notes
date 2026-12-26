@@ -6,6 +6,7 @@
 //! lives here once.
 
 pub mod adopt;
+pub mod backups;
 pub mod baseline;
 pub mod carry_out;
 pub mod checklist;
