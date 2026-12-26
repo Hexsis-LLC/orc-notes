@@ -761,38 +761,40 @@ mod given_a_stopped_copy_one_schema_behind {
     use super::*;
 
     const BEHIND: i64 = orcnotes_core::schema::SCHEMA_VERSION - 1;
+    const STOPPED: &str = "0193a1b2-0000-7000-8000-0000000000aa";
 
-    /// B's data folder and the copy's folder, after listing the stops.
-    fn act() -> (Env, std::path::PathBuf) {
-        let (_service, _a, uid, ops) = machine_a();
+    /// B's data folder, the copy's folder, and the stops listed. The copy's
+    /// database is built at the older schema, not one at this schema marked
+    /// older, whose migration could fail and leave it as it was.
+    fn act() -> (Env, std::path::PathBuf, Vec<copies::Stopped>) {
         let b = machine_b();
-        copies::apply(&b.data, B, &ops).unwrap();
-        let dir = copies::copy_dir(&b.data, &uid);
+        let dir = copies::copy_dir(&b.data, STOPPED);
+        std::fs::create_dir_all(&dir).unwrap();
         let conn =
             rusqlite::Connection::open(dir.join(orcnotes_core::store::DATABASE_FILE)).unwrap();
+        orcnotes_core::sync::scope::register(&conn).unwrap();
+        orcnotes_core::schema::create_at_version(&conn, BEHIND).unwrap();
         let stopped = serde_json::json!({
-            "machine": uid,
+            "machine": STOPPED,
             "seq": 1,
             "why": "the operation's kind is one this version doesn't know",
             "version": "0.5.0",
         });
         conn.execute(
-            "INSERT INTO sync_state (key, value) VALUES ('copy_stopped', ?1)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            "INSERT INTO sync_state (key, value) VALUES ('copy_stopped', ?1)",
             [stopped.to_string()],
         )
         .unwrap();
-        conn.pragma_update(None, "user_version", BEHIND).unwrap();
         drop(conn);
 
-        copies::stopped(&b.data).unwrap();
+        let listed = copies::stopped(&b.data).unwrap();
 
-        (b, dir)
+        (b, dir, listed)
     }
 
     #[test]
     fn when_the_stops_are_listed_then_no_backup_appears_in_the_copys_folder() {
-        let (_b, dir) = act();
+        let (_b, dir, _) = act();
         let backups: Vec<String> = std::fs::read_dir(&dir)
             .unwrap()
             .flatten()
@@ -804,7 +806,7 @@ mod given_a_stopped_copy_one_schema_behind {
 
     #[test]
     fn when_the_stops_are_listed_then_the_copys_schema_is_unchanged() {
-        let (_b, dir) = act();
+        let (_b, dir, _) = act();
         let conn =
             rusqlite::Connection::open(dir.join(orcnotes_core::store::DATABASE_FILE)).unwrap();
         let version: i64 = conn
@@ -815,26 +817,11 @@ mod given_a_stopped_copy_one_schema_behind {
 
     #[test]
     fn when_the_stops_are_listed_then_its_stop_is_among_them() {
-        let (_service, _a, uid, ops) = machine_a();
-        let b = machine_b();
-        copies::apply(&b.data, B, &ops).unwrap();
-        let dir = copies::copy_dir(&b.data, &uid);
-        let conn =
-            rusqlite::Connection::open(dir.join(orcnotes_core::store::DATABASE_FILE)).unwrap();
-        conn.execute(
-            "INSERT INTO sync_state (key, value) VALUES ('copy_stopped', ?1)",
-            [
-                serde_json::json!({ "machine": uid, "seq": 1, "why": "x", "version": "0.5.0" })
-                    .to_string(),
-            ],
-        )
-        .unwrap();
-        conn.pragma_update(None, "user_version", BEHIND).unwrap();
-        drop(conn);
-
-        let stopped = copies::stopped(&b.data).unwrap();
-
-        assert_eq!(stopped.first().map(|copy| copy.machine.clone()), Some(uid));
+        let (_b, _, listed) = act();
+        assert_eq!(
+            listed.first().map(|copy| copy.machine.as_str()),
+            Some(STOPPED)
+        );
     }
 }
 

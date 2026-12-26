@@ -5,9 +5,11 @@
 //! unconnected one, even when the service accepts the connection and never
 //! answers. Reading the outbox and recording a failure fall inside it: each
 //! request gets what's left less [`Budget::RESERVE`], and a write of the send
-//! waits for a database another process holds only within the budget.
+//! waits for a database another process holds only within the budget. The
+//! requests share one connection too, since on a line slow to respond opening
+//! one takes longer than most of them.
 
-use crate::Timeouts;
+use crate::{Client, ServiceUrl, Timeouts};
 use std::cell::OnceCell;
 use std::time::{Duration, Instant};
 
@@ -17,6 +19,7 @@ use std::time::{Duration, Instant};
 pub struct Budget {
     total: Duration,
     started: OnceCell<Instant>,
+    client: OnceCell<Client>,
 }
 
 impl Budget {
@@ -45,6 +48,7 @@ impl Budget {
         Budget {
             total,
             started: OnceCell::new(),
+            client: OnceCell::new(),
         }
     }
 
@@ -73,5 +77,13 @@ impl Budget {
             whole,
             connect: whole.min(Budget::CONNECT),
         })
+    }
+
+    /// The command's client for its next request to the service at `url`,
+    /// within [`Budget::timeouts`], or `None` when too little is left to try.
+    pub fn client(&self, url: &ServiceUrl) -> Option<Client> {
+        let timeouts = self.timeouts()?;
+        let client = self.client.get_or_init(|| Client::new(url, timeouts));
+        Some(client.within(timeouts))
     }
 }

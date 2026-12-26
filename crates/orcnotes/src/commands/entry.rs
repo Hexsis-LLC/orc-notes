@@ -17,6 +17,7 @@ use orcnotes_core::clock;
 use orcnotes_core::entry::{
     self, ChangeNotes, Diff, Entry, EntryEdit, HumanNoteView, ListFilter, NewEntry, VersionDetail,
 };
+use orcnotes_core::finished;
 use orcnotes_core::fog::{self, FogItem};
 use orcnotes_core::link::{self, LinkKind};
 use orcnotes_core::next_step::NextStep;
@@ -25,7 +26,7 @@ use orcnotes_core::reference::Target;
 use orcnotes_core::session::Session;
 use orcnotes_core::session_work::WriteOptions;
 use orcnotes_core::staleness;
-use orcnotes_core::types::{HumanNote, Reason};
+use orcnotes_core::types::{HumanNote, Reason, StalenessRule};
 use orcnotes_core::workspace::Workspace;
 use orcnotes_core::{Error, ErrorCode};
 use rusqlite::Connection;
@@ -75,17 +76,7 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 let (found, deleted_links, fog_items) = ctx.read(|tx, workspace| {
                     let found = entry::get(tx, workspace, id)?;
                     let fog_items = fog::list(tx, workspace, None, Some(&found.id))?;
-                    let mut deleted = Vec::new();
-                    for linked in found
-                        .parent
-                        .iter()
-                        .chain(&found.blocked_by)
-                        .chain(&found.related_to)
-                    {
-                        if entry::get(tx, workspace, linked).is_ok_and(|other| other.deleted) {
-                            deleted.push(linked.clone());
-                        }
-                    }
+                    let deleted = entry::deleted_links(tx, workspace, &found)?;
                     Ok((found, deleted, fog_items))
                 })?;
                 let linked = ctx.group()?.and_then(|group| {
@@ -273,14 +264,7 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
         } => {
             let reason = Reason::new(reason, "reason")?;
             let options = WriteOptions::resolving(id);
-            let replaying = ctx.is_replaying();
             entry_write(ctx, options, id, "Moved", |tx, workspace, session| {
-                // The session it moves to, as the one it acts in, isn't one
-                // this machine's held start also names (review round 2 of
-                // PR #212, M).
-                if !replaying {
-                    crate::context::ensure_no_conflicting_start(tx, workspace, to_session)?;
-                }
                 entry::move_to_session(tx, workspace, session, id, to_session, &reason)
             })
         }
@@ -360,29 +344,10 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             )
         }
         EntryCommand::History { entry: id } => {
-            let (history, linked) = ctx.read(|tx, workspace| {
-                let linked = !orcnotes_core::sync::links::of(tx, workspace.id)?.is_empty();
-                Ok((entry::history(tx, workspace, id)?, linked))
-            })?;
+            let history = ctx.read(|tx, workspace| entry::history(tx, workspace, id))?;
             let text = history
                 .iter()
                 .map(|version| {
-                    // The machine that wrote it, and a version the sync
-                    // service may still renumber, in a workspace another
-                    // machine links (sync-service FR-019); elsewhere the
-                    // text reads as before machines synced, and the JSON
-                    // says both everywhere.
-                    let on = version
-                        .written_on
-                        .as_deref()
-                        .filter(|_| linked)
-                        .map(|machine| format!(" on {machine}"))
-                        .unwrap_or_default();
-                    let unsettled = if version.is_final || !linked {
-                        ""
-                    } else {
-                        "  not final"
-                    };
                     // A confirmation names its note in its change, so it
                     // isn't repeated as the reason.
                     let reason = if only_confirms(&version.changed) {
@@ -391,7 +356,7 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                         format!("  ({})", reason_text(version.reason.as_deref()))
                     };
                     format!(
-                        "v{}  {}  by {}{on}  {}{reason}{unsettled}",
+                        "v{}  {}  by {}  {}{reason}",
                         version.version,
                         clock::age(&version.written_at),
                         version.session,
@@ -420,13 +385,41 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             let diff = ctx.read(|tx, workspace| entry::diff(tx, workspace, id, *from, *to))?;
             Ok(diff_output(&diff))
         }
-        EntryCommand::Delete { entry: id, reason } => {
+        EntryCommand::Delete { entries, reason } => {
             let reason = Reason::new(reason, "reason")?;
+            let [id] = entries.as_slice() else {
+                let deleted = ctx.delete_entries(entries, &reason)?;
+                let lines: Vec<String> = deleted
+                    .iter()
+                    .map(|entry| changed_line("Deleted", entry))
+                    .collect();
+                return Ok(Output::new(
+                    json!({"entries": to_value(&deleted)}),
+                    lines.join("\n"),
+                ));
+            };
             let (deleted, due) = ctx
-                .session_write_with(WriteOptions::on_entry(id), |tx, workspace, session| {
+                .session_write_with(WriteOptions::deleting(id), |tx, workspace, session| {
                     entry::delete(tx, workspace, session, id, &reason)
                 })?;
             Ok(changed("Deleted", &deleted).with_instructions(due))
+        }
+        EntryCommand::KeepFinished { reason } => {
+            let reason = Reason::new(reason, "reason")?;
+            let (logged, due) = ctx.session_write_with(
+                WriteOptions::keeping_finished(),
+                |tx, workspace, session| finished::keep(tx, workspace, session, &reason),
+            )?;
+            let text = format!(
+                "Logged in {}: {}\nOrc Notes asks again once {} more have finished that long ago.",
+                logged.line.session,
+                logged.line.text.trim_end().replace('\n', "\n    "),
+                finished::MORE
+            );
+            Ok(
+                Output::new(json!({"log_line": to_value(&logged.line)}), text)
+                    .with_instructions(due),
+            )
         }
         EntryCommand::Restore {
             entry: id,
@@ -843,6 +836,7 @@ pub fn filter(args: &ListArgs, session: Option<String>) -> ListFilter {
         text: args.text.clone(),
         all: args.all,
         deleted: args.deleted,
+        finished_for: None,
     }
 }
 
@@ -854,7 +848,15 @@ pub fn list(args: &EntryListArgs, ctx: &mut Context) -> CommandResult {
     if args.overdue {
         return list_overdue(&args.filter, ctx);
     }
-    let filter = filter(&args.filter, ctx.session_flag.clone());
+    let finished_for = args
+        .finished_for
+        .as_deref()
+        .map(|text| StalenessRule::parse(text, "--finished-for"))
+        .transpose()?;
+    let filter = ListFilter {
+        finished_for,
+        ..filter(&args.filter, ctx.session_flag.clone())
+    };
     let joined = ctx.each_part(|tx, workspace| {
         Ok((
             entry::list(tx, workspace, &filter)?,
@@ -1108,11 +1110,14 @@ fn with_link_note(result: CommandResult, linked: Cell<Option<String>>) -> Comman
 }
 
 fn changed(verb: &str, entry: &Entry) -> Output {
-    let text = format!(
+    Output::new(json!({"entry": to_value(entry)}), changed_line(verb, entry))
+}
+
+fn changed_line(verb: &str, entry: &Entry) -> String {
+    format!(
         "{verb} {}  [{}/{}]  {} (version {}).",
         entry.id, entry.workflow, entry.status, entry.title, entry.version
-    );
-    Output::new(json!({"entry": to_value(entry)}), text)
+    )
 }
 
 /// An entry as `entry show` prints it, with its fog items: the open ones,

@@ -542,6 +542,19 @@ fn shapes() -> Vec<(String, String)> {
             "agent",
         ]),
     );
+    // e3, finished and restored above, with another finished entry.
+    in_s2(&[
+        "entry",
+        "status",
+        &stale_id,
+        "dropped",
+        "--reason",
+        "done with",
+    ]);
+    record(
+        "entry delete (several)",
+        in_s2(&["entry", "delete", "e3", &stale_id, "--reason", "answered"]),
+    );
     record(
         "workspace set",
         in_s2(&["workspace", "set", "--idle-after", "3d"]),
@@ -758,68 +771,40 @@ fn shapes() -> Vec<(String, String)> {
         env.json(&["harness", "add", "pi-agent", "--name", "Pi Agent"]),
     );
     record("harness list", env.json(&["harness", "list"]));
-    if orcnotes_core::sync::SHARING {
-        // A workspace another machine made, as replay leaves it, linked from a
-        // checkout of its own.
-        env.sql(
-            "INSERT INTO workspaces (gid, name, created_at, received_at)
-             VALUES ('0193b000-0000-7000-8000-000000000002', 'received', 't', 't')",
-        );
-        let checkout = env.root.path().join("checkout");
-        std::fs::create_dir_all(checkout.join(".git")).unwrap();
-        record(
-            "workspace link",
-            env.run_with(
-                &checkout,
-                &[
-                    "--json",
-                    "workspace",
-                    "link",
-                    "received",
-                    "--reason",
-                    "Shared",
-                ],
-                &[],
-            )
-            .json(),
-        );
-    }
     record("sync status", env.json(&["sync", "status"]));
-    if !orcnotes_core::sync::SHARING {
-        // A project of two other machines.
-        use support::linked::{ORIGIN, linked_to, working};
-        working(&service, "pc", Some(ORIGIN));
-        let other = working(&service, "omarchy", Some(ORIGIN));
-        let again = |args: &[&str]| other.json(args);
-        linked_to(&other, "pc");
-        record(
-            "workspace link (already linked)",
-            again(&["workspace", "link", "repo", "--reason", "Again."]),
-        );
-        record("workspace show (linked)", again(&["workspace", "show"]));
-        record("entry list (linked)", again(&["entry", "list"]));
-        let pcs = "orcnotes://pc@repo/entry/e1";
-        let why = ["--reason", "The same work."];
-        record(
-            "entry merge",
-            again(&[&["entry", "merge", pcs, "--into", "e1"], &why[..]].concat()),
-        );
-        record("entry list (merged)", again(&["entry", "list"]));
-        record("entry show (kept)", again(&["entry", "show", "e1"]));
-        record("entry show (merged)", again(&["entry", "show", pcs]));
-        record(
-            "entry unmerge",
-            again(&[&["entry", "unmerge", pcs], &why[..]].concat()),
-        );
-        record(
-            "entry adopt",
-            other.write(&[&["entry", "adopt", pcs], &why[..]].concat()),
-        );
-        record(
-            "workspace unlink",
-            again(&["workspace", "unlink", "--reason", "Two projects."]),
-        );
-    }
+    // A project of two other machines.
+    use support::linked::{ORIGIN, linked_to, working};
+    working(&service, "pc", Some(ORIGIN));
+    let other = working(&service, "omarchy", Some(ORIGIN));
+    let again = |args: &[&str]| other.json(args);
+    linked_to(&other, "pc");
+    record(
+        "workspace link (already linked)",
+        again(&["workspace", "link", "repo", "--reason", "Again."]),
+    );
+    record("workspace show (linked)", again(&["workspace", "show"]));
+    record("entry list (linked)", again(&["entry", "list"]));
+    let pcs = "orcnotes://pc@repo/entry/e1";
+    let why = ["--reason", "The same work."];
+    record(
+        "entry merge",
+        again(&[&["entry", "merge", pcs, "--into", "e1"], &why[..]].concat()),
+    );
+    record("entry list (merged)", again(&["entry", "list"]));
+    record("entry show (kept)", again(&["entry", "show", "e1"]));
+    record("entry show (merged)", again(&["entry", "show", pcs]));
+    record(
+        "entry unmerge",
+        again(&[&["entry", "unmerge", pcs], &why[..]].concat()),
+    );
+    record(
+        "entry adopt",
+        other.write(&[&["entry", "adopt", pcs], &why[..]].concat()),
+    );
+    record(
+        "workspace unlink",
+        again(&["workspace", "unlink", "--reason", "Two projects."]),
+    );
     // A copy waiting to apply its machine's delete again, as one whose
     // write to this machine's own database failed holds it
     // (workspace-delete FR-011).
@@ -863,20 +848,6 @@ mod given_every_command {
         let actual = shapes();
         let expected: Vec<(String, String)> = PINNED_SHAPES
             .iter()
-            .filter(|(name, _)| match *name {
-                "workspace link" => orcnotes_core::sync::SHARING,
-                "workspace link (already linked)"
-                | "workspace show (linked)"
-                | "entry list (linked)"
-                | "entry merge"
-                | "entry list (merged)"
-                | "entry show (kept)"
-                | "entry show (merged)"
-                | "entry unmerge"
-                | "entry adopt"
-                | "workspace unlink" => !orcnotes_core::sync::SHARING,
-                _ => true,
-            })
             .map(|(name, shape)| ((*name).to_owned(), (*shape).to_owned()))
             .collect();
         assert_eq!(actual, expected);
@@ -1684,9 +1655,7 @@ mod given_the_error_codes {
     // track's UPDATES_FROM_PACKAGE_MANAGER (ADR 0004's 2026-11-30 notes),
     // and the sync-service track's SYNC_ codes (ADR 0004's 2026-12-01 note),
     // and the workspace-delete track's six codes from HUMAN_ONLY to
-    // SYNC_DELETE_UNSENT (ADR 0004's 2026-12-03 note), and the sync-service
-    // track's SYNC_LINKED_UNSENT after it (ADR 0004's 2026-12-15 note), and
-    // its MACHINE_UPDATE_REQUIRED after that (ADR 0004's 2026-12-16 note).
+    // SYNC_DELETE_UNSENT (ADR 0004's 2026-12-03 note).
     #[test]
     fn then_they_are_exactly_the_contract_codes() {
         let codes: Vec<&str> = ErrorCode::ALL.iter().map(|code| code.as_str()).collect();
@@ -1776,11 +1745,6 @@ mod given_the_error_codes {
                 "WORKSPACE_NOT_LINKED",
                 "WORKSPACE_LINKED",
                 "WORKSPACE_AMBIGUOUS",
-                "SYNC_COPY_STOPPED",
-                "SYNC_CONFLICT_PENDING",
-                "SYNC_CONFLICT_NOT_FOUND",
-                "SYNC_WORKSPACE_STOPPED",
-                "WORKSPACE_SHARED_FIRST",
                 "SYNC_UPDATE_REQUIRED",
                 "MACHINE_UNKNOWN",
                 "INSTRUCTION_RENUMBERED",
@@ -1801,11 +1765,12 @@ mod given_the_error_codes {
                 "WORKSPACE_DELETED",
                 "WORKSPACE_COPY_SOURCE",
                 "SYNC_DELETE_UNSENT",
-                "SYNC_LINKED_UNSENT",
-                "MACHINE_UPDATE_REQUIRED",
                 "HARNESS_REQUIRED",
                 "HARNESS_EXISTS",
                 "WAKE_ON_FINISHED",
+                "ENTRIES_NOT_DELETABLE",
+                "ENTRY_REMOVED",
+                "FINISHED_ENTRIES_PENDING",
                 "STALE_SESSIONS",
                 "INVALID_INPUT",
                 "INVALID_REFERENCE",
@@ -1841,7 +1806,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "workspace show",
-        "{linked:_,renames:[],settings:{checkpoint_every:{default:_,last_change:_,value:_},checkpoint_min_interval_secs:{default:_,last_change:_,value:_},context_check_after_secs:{default:_,last_change:_,value:_},context_check_every:{default:_,last_change:_,value:_},deadline_warning_secs:{default:_,last_change:_,value:_},drift_after:{default:_,last_change:_,value:_},friction_after:{default:_,last_change:_,value:_}},workspace:{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}}",
+        "{idle_after:{default:_,value:_},linked:_,renames:[],settings:{checkpoint_every:{default:_,last_change:_,value:_},checkpoint_min_interval_secs:{default:_,last_change:_,value:_},context_check_after_secs:{default:_,last_change:_,value:_},context_check_every:{default:_,last_change:_,value:_},deadline_warning_secs:{default:_,last_change:_,value:_},drift_after:{default:_,last_change:_,value:_},friction_after:{default:_,last_change:_,value:_}},workspace:{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}}",
     ),
     (
         "entry add",
@@ -1958,7 +1923,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "changes",
-        "{changes:[{changed:[_],deleted:_,drifting:_,final:_,has_human_note:_,id:_,next_by:_,next_step:_,next_step_changed_at:_,reasons:[{reason:_,version:_}],session:_,status:_,title:_,version:_,written_at:_}],checkpoints:{opened:[{id:_,items:_,opened_at:_,opened_reason:_,pending:_,session:_,settled_at:_}],settled:[{alternatives:[],id:_,kind:_,note:_,outcome:_,session:_,settle:_,settled_at:_,settled_by:_,state:_,subject:_,text:_}]},fog_events:[{at:_,details:{entry:_,session:_,title:_},fog:_,kind:_,reason:_,session:_,title:_}],friction:{occurrences:[],policy_events:[],settlements:[]},retros:[],session_events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],since:_,workspace_renames:[]}",
+        "{changes:[{changed:[_],deleted:_,drifting:_,final:_,has_human_note:_,id:_,next_by:_,next_step:_,next_step_changed_at:_,reasons:[{reason:_,version:_}],session:_,status:_,title:_,version:_,written_at:_}],checkpoints:{opened:[{id:_,items:_,opened_at:_,opened_reason:_,pending:_,session:_,settled_at:_}],settled:[{alternatives:[],id:_,kind:_,note:_,outcome:_,session:_,settle:_,settled_at:_,settled_by:_,state:_,subject:_,text:_}]},fog_events:[{at:_,details:{entry:_,session:_,title:_},fog:_,kind:_,reason:_,session:_,title:_}],friction:{occurrences:[],policy_events:[],settlements:[]},removed_entries:_,retros:[],session_events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],since:_,workspace_renames:[]}",
     ),
     (
         "waiting",
@@ -1990,7 +1955,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "session list",
-        "{sessions:[{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,machine:_,name:_,stale:_,state:_,unfinished_count:_,write_count:_}]}",
+        "{sessions:[{closed_at:_,created_at:_,fog_count:_,harness:_,kept:_,last_activity_at:_,machine:_,name:_,stale:_,state:_,unfinished_count:_,write_count:_}]}",
     ),
     (
         "instructions",
@@ -2108,6 +2073,10 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
         "{changed:_,entry:{blocked_by:[],body:_,checklist:[],created_at:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
     ),
     (
+        "entry delete (several)",
+        "{entries:[{blocked_by:[],body:_,checklist:[],created_at:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}]}",
+    ),
+    (
         "workspace set",
         "{setting_events:[],settings:{checkpoint_every:{default:_,last_change:_,value:_},checkpoint_min_interval_secs:{default:_,last_change:_,value:_},context_check_after_secs:{default:_,last_change:_,value:_},context_check_every:{default:_,last_change:_,value:_},deadline_warning_secs:{default:_,last_change:_,value:_},drift_after:{default:_,last_change:_,value:_},friction_after:{default:_,last_change:_,value:_}},workspace:{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}}",
     ),
@@ -2117,7 +2086,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "workspace show (thresholds set)",
-        "{linked:_,renames:[],settings:{checkpoint_every:{default:_,last_change:_,value:_},checkpoint_min_interval_secs:{default:_,last_change:_,value:_},context_check_after_secs:{default:_,last_change:_,value:_},context_check_every:{default:_,last_change:_,value:_},deadline_warning_secs:{default:_,last_change:_,value:_},drift_after:{default:_,last_change:{at:_,new:_,old:_,session:_,setting:_,user_said:_},value:_},friction_after:{default:_,last_change:_,value:_}},workspace:{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}}",
+        "{idle_after:{default:_,value:_},linked:_,renames:[],settings:{checkpoint_every:{default:_,last_change:_,value:_},checkpoint_min_interval_secs:{default:_,last_change:_,value:_},context_check_after_secs:{default:_,last_change:_,value:_},context_check_every:{default:_,last_change:_,value:_},deadline_warning_secs:{default:_,last_change:_,value:_},drift_after:{default:_,last_change:{at:_,new:_,old:_,session:_,setting:_,user_said:_},value:_},friction_after:{default:_,last_change:_,value:_}},workspace:{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}}",
     ),
     (
         "friction add",
@@ -2150,7 +2119,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "changes (friction)",
-        "{changes:[],checkpoints:{opened:[{id:_,items:_,opened_at:_,opened_reason:_,pending:_,session:_,settled_at:_}],settled:[{alternatives:[],id:_,kind:_,note:_,outcome:_,session:_,settle:_,settled_at:_,settled_by:_,state:_,subject:_,text:_}]},fog_events:[],friction:{occurrences:[{key:_,kind:_,note:_,recorded_at:_,session:_}],policy_events:[{at:_,kind:_,new_mode:_,old_mode:_,scope:_,session:_,user_said:_,workspace:_}],settlements:[{count:_,instruction:_,key:_,kind:_,link:_,note:_,outcome:_,reason:_,session:_,settled_at:_}]},retros:[],session_events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],since:_,workspace_renames:[]}",
+        "{changes:[],checkpoints:{opened:[{id:_,items:_,opened_at:_,opened_reason:_,pending:_,session:_,settled_at:_}],settled:[{alternatives:[],id:_,kind:_,note:_,outcome:_,session:_,settle:_,settled_at:_,settled_by:_,state:_,subject:_,text:_}]},fog_events:[],friction:{occurrences:[{key:_,kind:_,note:_,recorded_at:_,session:_}],policy_events:[{at:_,kind:_,new_mode:_,old_mode:_,scope:_,session:_,user_said:_,workspace:_}],settlements:[{count:_,instruction:_,key:_,kind:_,link:_,note:_,outcome:_,reason:_,session:_,settled_at:_}]},removed_entries:_,retros:[],session_events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],since:_,workspace_renames:[]}",
     ),
     (
         "checkpoint run",
@@ -2170,7 +2139,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "changes (checkpoints)",
-        "{changes:[],checkpoints:{opened:[{id:_,items:_,opened_at:_,opened_reason:_,pending:_,session:_,settled_at:_}],settled:[{alternatives:[],id:_,kind:_,note:_,outcome:_,session:_,settle:_,settled_at:_,settled_by:_,state:_,subject:_,text:_}]},fog_events:[],friction:{occurrences:[{key:_,kind:_,note:_,recorded_at:_,session:_}],policy_events:[{at:_,kind:_,new_mode:_,old_mode:_,scope:_,session:_,user_said:_,workspace:_}],settlements:[{count:_,instruction:_,key:_,kind:_,link:_,note:_,outcome:_,reason:_,session:_,settled_at:_}]},retros:[],session_events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],since:_,workspace_renames:[]}",
+        "{changes:[],checkpoints:{opened:[{id:_,items:_,opened_at:_,opened_reason:_,pending:_,session:_,settled_at:_}],settled:[{alternatives:[],id:_,kind:_,note:_,outcome:_,session:_,settle:_,settled_at:_,settled_by:_,state:_,subject:_,text:_}]},fog_events:[],friction:{occurrences:[{key:_,kind:_,note:_,recorded_at:_,session:_}],policy_events:[{at:_,kind:_,new_mode:_,old_mode:_,scope:_,session:_,user_said:_,workspace:_}],settlements:[{count:_,instruction:_,key:_,kind:_,link:_,note:_,outcome:_,reason:_,session:_,settled_at:_}]},removed_entries:_,retros:[],session_events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],since:_,workspace_renames:[]}",
     ),
     (
         "retro",
@@ -2190,7 +2159,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "changes (retros)",
-        "{changes:[],checkpoints:{opened:[{id:_,items:_,opened_at:_,opened_reason:_,pending:_,session:_,settled_at:_}],settled:[{alternatives:[],id:_,kind:_,note:_,outcome:_,session:_,settle:_,settled_at:_,settled_by:_,state:_,subject:_,text:_}]},fog_events:[],friction:{occurrences:[{key:_,kind:_,note:_,recorded_at:_,session:_}],policy_events:[{at:_,kind:_,new_mode:_,old_mode:_,scope:_,session:_,user_said:_,workspace:_}],settlements:[{count:_,instruction:_,key:_,kind:_,link:_,note:_,outcome:_,reason:_,session:_,settled_at:_}]},retros:[{id:_,links:{entries:[],instructions:[_],issues:[_]},recorded_at:_,session:_,since:_,summary:_}],session_events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],since:_,workspace_renames:[]}",
+        "{changes:[],checkpoints:{opened:[{id:_,items:_,opened_at:_,opened_reason:_,pending:_,session:_,settled_at:_}],settled:[{alternatives:[],id:_,kind:_,note:_,outcome:_,session:_,settle:_,settled_at:_,settled_by:_,state:_,subject:_,text:_}]},fog_events:[],friction:{occurrences:[{key:_,kind:_,note:_,recorded_at:_,session:_}],policy_events:[{at:_,kind:_,new_mode:_,old_mode:_,scope:_,session:_,user_said:_,workspace:_}],settlements:[{count:_,instruction:_,key:_,kind:_,link:_,note:_,outcome:_,reason:_,session:_,settled_at:_}]},removed_entries:_,retros:[{id:_,links:{entries:[],instructions:[_],issues:[_]},recorded_at:_,session:_,since:_,summary:_}],session_events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],since:_,workspace_renames:[]}",
     ),
     (
         "entry reopen",
@@ -2231,12 +2200,8 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
         "{harnesses:[{built_in:_,id:_,machine:_,name:_}]}",
     ),
     (
-        "workspace link",
-        "{already_linked:_,linked:_,workspace:{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}}",
-    ),
-    (
         "sync status",
-        "{connected:_,connection:{connected_at:_,machine:{id:_,name:_,slot:_},removed_at:_,service:{id:_,url:_}},held_instructions:[],last_disconnect:_,machines:[{id:_,last_seen:_,name:_,slot:_,status:_,this:_,version:_}],queued:_,reach:{state:_,why:_},rebuilding:[],replaced:[],retrying:[],service:{id:_,skew_seconds:_,time:_,version:_},stopped:[],stopped_workspaces:[],unlisted_instructions:[],update_required:_}",
+        "{connected:_,connection:{connected_at:_,machine:{id:_,name:_,slot:_},removed_at:_,service:{id:_,url:_}},held_instructions:[],last_disconnect:_,machines:[{id:_,last_seen:_,name:_,slot:_,status:_,this:_,version:_}],old_changes:_,queued:_,reach:{state:_,why:_},rebuilding:[],replaced:[],retrying:[],service:{id:_,skew_seconds:_,time:_,version:_},stopped:[],stopped_workspaces:[],unlisted_instructions:[],update_required:_}",
     ),
     (
         "workspace link (already linked)",
@@ -2244,7 +2209,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "workspace show (linked)",
-        "{linked:{not_here_yet:_,parts:[{as_of:_,machine:{id:_,name:_},read_only:_,stopped:_,workspace:_}]},renames:[],settings:{checkpoint_every:{default:_,last_change:_,value:_},checkpoint_min_interval_secs:{default:_,last_change:_,value:_},context_check_after_secs:{default:_,last_change:_,value:_},context_check_every:{default:_,last_change:_,value:_},deadline_warning_secs:{default:_,last_change:_,value:_},drift_after:{default:_,last_change:_,value:_},friction_after:{default:_,last_change:_,value:_}},workspace:{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}}",
+        "{idle_after:{default:_,value:_},linked:{not_here_yet:_,parts:[{as_of:_,machine:{id:_,name:_},read_only:_,stopped:_,workspace:_}]},renames:[],settings:{checkpoint_every:{default:_,last_change:_,value:_},checkpoint_min_interval_secs:{default:_,last_change:_,value:_},context_check_after_secs:{default:_,last_change:_,value:_},context_check_every:{default:_,last_change:_,value:_},deadline_warning_secs:{default:_,last_change:_,value:_},drift_after:{default:_,last_change:_,value:_},friction_after:{default:_,last_change:_,value:_}},workspace:{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}}",
     ),
     (
         "entry list (linked)",
@@ -2280,7 +2245,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "sync status (a copy retrying a delete)",
-        "{connected:_,connection:{connected_at:_,machine:{id:_,name:_,slot:_},removed_at:_,service:{id:_,url:_}},held_instructions:[],last_disconnect:_,machines:[{id:_,last_seen:_,name:_,slot:_,status:_,this:_,version:_}],queued:_,reach:{state:_,why:_},rebuilding:[],replaced:[],retrying:[{machine:_,seq:_,tries:_,why:_}],service:{id:_,skew_seconds:_,time:_,version:_},stopped:[],stopped_workspaces:[],unlisted_instructions:[],update_required:_}",
+        "{connected:_,connection:{connected_at:_,machine:{id:_,name:_,slot:_},removed_at:_,service:{id:_,url:_}},held_instructions:[],last_disconnect:_,machines:[{id:_,last_seen:_,name:_,slot:_,status:_,this:_,version:_}],old_changes:_,queued:_,reach:{state:_,why:_},rebuilding:[],replaced:[],retrying:[{machine:_,seq:_,tries:_,why:_}],service:{id:_,skew_seconds:_,time:_,version:_},stopped:[],stopped_workspaces:[],unlisted_instructions:[],update_required:_}",
     ),
     (
         "sync disconnect",
@@ -2288,7 +2253,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "sync status (not connected)",
-        "{connected:_,connection:_,held_instructions:[],last_disconnect:{at:_,machine_name:_,paused:_,reason:_,service_url:_},machines:[],queued:_,reach:_,rebuilding:[],replaced:[],retrying:[],service:_,stopped:[],stopped_workspaces:[],unlisted_instructions:[],update_required:_}",
+        "{connected:_,connection:_,held_instructions:[],last_disconnect:{at:_,machine_name:_,paused:_,reason:_,service_url:_},machines:[],old_changes:_,queued:_,reach:_,rebuilding:[],replaced:[],retrying:[],service:_,stopped:[],stopped_workspaces:[],unlisted_instructions:[],update_required:_}",
     ),
 ];
 
@@ -2391,29 +2356,6 @@ mod given_the_sync_refusals {
         assert_eq!(
             shape(&refused["error"]["details"]),
             "{machine:_,machines:[_]}"
-        );
-    }
-
-    #[cfg(feature = "sharing")]
-    #[test]
-    fn when_a_checkout_isnt_linked_then_the_refusals_details_have_exactly_the_contract_fields() {
-        let env = Env::new();
-        std::fs::write(
-            env.repo.join(".git/config"),
-            "[core]\n\tbare = false\n[remote \"origin\"]\n\turl = https://github.com/acme/app.git\n",
-        )
-        .unwrap();
-        env.ok(&["workspace", "list"]);
-        env.sql(
-            "INSERT INTO workspaces (gid, name, created_at, remote_url, received_at)
-                 VALUES ('0193b000-0000-7000-8000-000000000001', 'shared', 't', 'github.com/acme/app', 't')",
-        );
-
-        let refused = env.json(&["session", "start", "s1", "--harness", "claude-code"]);
-
-        assert_eq!(
-            shape(&refused["error"]["details"]),
-            "{repo_root:_,workspace:_}"
         );
     }
 }
@@ -2585,98 +2527,6 @@ mod given_the_agent_friction_fields {
             shape(&settled["data"]["friction"]),
             "[{key:{count:_,key:_,kind:_,last_outcome:_,pending_session:_,state:_,threshold:_,total:_},occurrence:{key:_,kind:_,note:_,recorded_at:_,session:_}}]"
         );
-    }
-}
-
-/// The mac, whose workspace `repo` holds its session s1, and the pc, a
-/// checkout of the same repository that links it, both connected to an
-/// in-process sync service (sync-service FR-021).
-#[cfg(feature = "sharing")]
-mod given_a_session_on_another_machine {
-    use super::*;
-    use support::sync_service::SyncService;
-
-    fn set_origin(env: &Env) {
-        std::fs::write(
-            env.repo.join(".git/config"),
-            "[core]\n\tbare = false\n[remote \"origin\"]\n\turl = git@github.com:Acme/App.git\n",
-        )
-        .unwrap();
-    }
-
-    fn connect(env: &Env, service: &SyncService, name: &str) {
-        let (_, token) = service.add_machine(name);
-        env.ok(&[
-            "sync",
-            "connect",
-            &service.url(),
-            "--token",
-            &token,
-            "--share-workspaces",
-        ]);
-        env.ok(&["sync", "now"]);
-    }
-
-    fn setup() -> (SyncService, Env, Env) {
-        let service = SyncService::start();
-        let mac = Env::new();
-        set_origin(&mac);
-        mac.ok(&["init"]);
-        mac.ok(&["session", "start", "s1", "--harness", "claude-code"]);
-        mac.ack_pending("s1");
-        connect(&mac, &service, "mac");
-        let pc = Env::new();
-        set_origin(&pc);
-        connect(&pc, &service, "pc");
-        pc.ok(&["workspace", "link", "repo", "--reason", "From the pc too."]);
-        pc.ok(&["session", "start", "p1", "--harness", "codex"]);
-        pc.ack_pending("p1");
-        pc.ok(&["sync", "now"]);
-        mac.ok(&["sync", "now"]);
-        (service, mac, pc)
-    }
-
-    #[test]
-    fn when_a_write_in_it_is_refused_then_the_refusals_details_have_exactly_the_contract_fields() {
-        let (_service, _mac, pc) = setup();
-
-        let refused = pc.json(&["--session", "s1", "log", "add", "From the pc."]);
-
-        assert_eq!(shape(&refused["error"]["details"]), "{machine:_,session:_}");
-    }
-
-    #[test]
-    fn when_it_is_resumed_without_a_reason_then_the_refusals_details_have_exactly_the_contract_fields()
-     {
-        let (_service, _mac, pc) = setup();
-
-        let refused = pc.json(&["session", "resume", "s1", "--harness", "codex"]);
-
-        assert_eq!(shape(&refused["error"]["details"]), "{machine:_,session:_}");
-    }
-
-    #[test]
-    fn when_it_is_moved_then_its_resumed_events_details_have_exactly_the_contract_fields() {
-        let (_service, _mac, pc) = setup();
-
-        let resumed = pc.json(&[
-            "session",
-            "resume",
-            "s1",
-            "--reason",
-            "Moving.",
-            "--harness",
-            "codex",
-        ]);
-        let event = resumed["data"]["events"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|event| event["kind"] == "resumed" && event["reason"] == "Moving.")
-            .cloned()
-            .unwrap_or(Value::Null);
-
-        assert_eq!(shape(&event["details"]), "{moved_to:{id:_,name:_}}");
     }
 }
 

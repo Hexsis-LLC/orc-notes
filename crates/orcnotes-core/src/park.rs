@@ -262,7 +262,7 @@ impl Park {
 
 /// The trigger's version a park is written against, as an operation names
 /// it (ADR 0029): by the operation that wrote it, which every machine knows
-/// it by whatever number a rewind gives it, or by its number when no
+/// it by, or by its number when no
 /// operation wrote it, as for a version written before the workspace
 /// synced, which no machine renumbers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

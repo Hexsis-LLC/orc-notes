@@ -216,6 +216,12 @@ pub async fn start(config: Config, options: Options) -> Result<Running, StartErr
         config.public_url
     ));
 
+    if state.store.rewrite_owed().unwrap_or(true) {
+        state.log(
+            "couldn't write the database afresh after an earlier drop, so dropped text may still be readable in its files until a machine asks for a drop again or the service restarts",
+        );
+    }
+
     tokio::spawn(nightly_backups(
         Arc::clone(&state),
         config.data_dir.clone(),
@@ -352,6 +358,7 @@ pub fn router(state: Arc<AppState>) -> Router {
                 .layer(DefaultBodyLimit::max(ops::MAX_SEND_BYTES)),
         )
         .route("/v1/cursor", post(api::cursor))
+        .route("/v1/replaced", post(api::replaced))
         .fallback(web::not_found)
         .layer(middleware::from_fn(timeout));
     Router::new()

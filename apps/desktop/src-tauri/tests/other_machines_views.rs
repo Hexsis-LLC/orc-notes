@@ -54,9 +54,9 @@ fn with_a_copy_of_the_mac_after(sql: &str) -> Seeded {
                 machine: machine(PC, "pc", 2),
                 machines: vec![machine(MAC, "mac", 1), machine(PC, "pc", 2)],
                 connected_at: "2026-12-04T10:00:00.000Z".to_owned(),
-                arrived_at: None,
                 removed_at: None,
                 machines_seq: None,
+                drops_replaced: None,
             }),
             last_disconnect: None,
         })

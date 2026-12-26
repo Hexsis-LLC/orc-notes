@@ -535,3 +535,49 @@ mod given_references_to_what_the_workspace_holds {
         );
     }
 }
+
+mod given_an_entry_removed_for_good {
+    use super::*;
+
+    /// e1, deleted late on 3 January 2026, UTC.
+    fn setup() -> support::Seeded {
+        let seeded = seeded();
+        orcnotes_core::Store::open(seeded.dir.path())
+            .unwrap()
+            .write(|tx| {
+                let deleted =
+                    "UPDATE entries SET deleted_at = '2026-01-03T20:00:00.000Z' WHERE number = 1";
+                tx.execute(deleted, [])?;
+                orcnotes_core::removal::remove_due(tx)
+            })
+            .unwrap();
+        seeded
+    }
+
+    // The app shows this message in the person's time zone by replacing
+    // " on 3 January 2026 and has" in it (apps/desktop/src/lib/api/errors.ts,
+    // `inLocalTime`). If the core words it another way, change errors.ts with
+    // it, or a UTC date reaches people.
+    #[test]
+    fn when_it_is_opened_then_it_is_refused_with_the_date_it_was_deleted() {
+        let refused = commands::entry(&setup().state, None, "ws", "e1").unwrap_err();
+        assert_eq!(
+            (
+                refused.code.as_str(),
+                refused.message.as_str(),
+                refused.details
+            ),
+            (
+                "ENTRY_REMOVED",
+                "e1 was deleted on 3 January 2026 and has been removed for good",
+                Some(json!({"entry": "e1", "deleted_at": "2026-01-03T20:00:00.000Z"}))
+            )
+        );
+    }
+
+    #[test]
+    fn when_its_reference_is_opened_then_it_is_refused_as_removed_too() {
+        let opened = commands::resolve_reference(&setup().state, "orcnotes://ws/entry/e1");
+        assert_eq!(opened.unwrap_err().code, "ENTRY_REMOVED");
+    }
+}

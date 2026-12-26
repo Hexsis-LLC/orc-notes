@@ -54,6 +54,11 @@ impl Sandbox {
 
     /// A command running `script` with `args`, with the stand-ins first on
     /// `PATH`, the temporary `HOME`, and Git's global settings kept out.
+    ///
+    /// On Windows, Git Bash finds only the first folder of a `PATH` joined with
+    /// `:`, and the real program where a second one holds the stand-in. So a
+    /// test whose real program could change something outside this folder is
+    /// `#[cfg(not(windows))]`.
     pub fn command(&self, script: &Path, args: &[&str]) -> Command {
         let mut command = Command::new("bash");
         command

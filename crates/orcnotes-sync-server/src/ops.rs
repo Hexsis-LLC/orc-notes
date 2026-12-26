@@ -1,8 +1,10 @@
 //! Reading the operations machines send (sync-service FR-016, ADR 0017):
 //! the service parses each envelope with the core's types, refusing what it
-//! can't store as written, and never applies a body. It reads one thing
-//! from a body: a workspace's name, from the kinds that set it, for the web
-//! UI.
+//! can't store as written, and never applies a body. It reads a workspace's
+//! name from the bodies of the kinds that set it, for the web UI, and, when a
+//! machine asks it to drop what a full copy replaces, how a copy sent in
+//! parts is numbered, and of what kind, workspace, and machine it is
+//! ([`Joining`]).
 
 use axum::http::StatusCode;
 use orcnotes_core::sync::operation::{ENVELOPE_VERSION, Envelope, Operation};
@@ -35,7 +37,101 @@ pub struct Incoming {
     pub workspace_name: Option<String>,
 }
 
-/// Why the service refused an operation, a send, or a cursor.
+/// The kinds a full copy never replaces, which the machine that sent them
+/// keeps too (prune-old-work FR-002).
+pub use orcnotes_core::sync::full_copy::ALWAYS_KEPT;
+
+/// The kinds that name a workspace and may change something its copy leaves
+/// out, which only the machine's share carries: settling friction may add a
+/// global, harness, or machine instruction. So a workspace's copy replaces
+/// one only together with a machine share sent after it.
+pub const NEEDS_SHARE: [&str; 1] = ["friction.settle"];
+
+/// What a machine asks the service to drop: its earlier operations of each
+/// workspace a full copy it sent replaces, and, when it names a machine
+/// share, those naming no workspace (prune-old-work FR-001).
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct Replaced {
+    #[serde(default)]
+    pub copies: Vec<WorkspaceCopy>,
+    #[serde(default)]
+    pub machine: Option<CopyRange>,
+}
+
+/// One workspace's full copy, by the workspace's global ID and where the
+/// copy's operations are.
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct WorkspaceCopy {
+    pub workspace: String,
+    #[serde(flatten)]
+    pub range: CopyRange,
+}
+
+/// The first and last `machine_seq` of a full copy's operations: the same
+/// number for one sent whole.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+pub struct CopyRange {
+    pub first: i64,
+    pub last: i64,
+}
+
+/// The operation that parts make up, read one part after another in their
+/// machine's order. It takes how each part is numbered, and the kind, the
+/// workspace, and the machine of the whole, and nothing of the work inside.
+#[derive(Debug, Default)]
+pub struct Joining {
+    of: String,
+    parts: i64,
+    held: i64,
+    text: String,
+}
+
+impl Joining {
+    /// Takes the next part, by its envelope's JSON: `false` when it isn't
+    /// the part that comes next of the same operation.
+    pub fn take(&mut self, envelope: &str) -> bool {
+        #[derive(serde::Deserialize)]
+        struct Part {
+            body: Numbered,
+        }
+        #[derive(serde::Deserialize)]
+        struct Numbered {
+            of: String,
+            part: i64,
+            parts: i64,
+            text: String,
+        }
+        let Ok(Part { body }) = serde_json::from_str(envelope) else {
+            return false;
+        };
+        if self.held == 0 {
+            self.of = body.of;
+            self.parts = body.parts;
+        } else if self.of != body.of || self.parts != body.parts {
+            return false;
+        }
+        self.held += 1;
+        self.text.push_str(&body.text);
+        self.held == body.part
+    }
+
+    /// The operation the parts taken make up, once they are all of it.
+    pub fn whole(&self) -> Option<Whole> {
+        let whole = serde_json::from_str(&self.text).ok()?;
+        (self.held == self.parts).then_some(whole)
+    }
+}
+
+/// What the service reads of an operation that parts make up.
+#[derive(Debug, PartialEq, serde::Deserialize)]
+pub struct Whole {
+    pub kind: String,
+    pub workspace: Option<String>,
+    pub machine: String,
+}
+
+/// Why the service refused an operation, a send, a cursor, or an ask to
+/// drop.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Refusal {
     pub status: StatusCode,

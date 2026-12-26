@@ -367,6 +367,11 @@ pub fn reason(text: &str) -> orcnotes_core::types::Reason {
     orcnotes_core::types::Reason::new(text, "reason").unwrap()
 }
 
+/// The user's words, as `session delete` takes them.
+pub fn words(text: &str) -> orcnotes_core::types::UserSaid {
+    orcnotes_core::types::UserSaid::new(text).unwrap()
+}
+
 /// Marks entry number `number` deleted directly in the tables, without a
 /// version, as data written before deletion was guarded may hold it.
 pub fn mark_deleted(test: &mut TestWorkspace, number: i64) {
@@ -728,4 +733,21 @@ pub fn settle_checkpoints_by_sql(
         )?;
         Ok(())
     });
+}
+
+/// How many times the database files in `dir` hold `text`, wherever SQLite
+/// left it.
+pub fn times_in_files(dir: &std::path::Path, text: &str) -> usize {
+    std::fs::read_dir(dir)
+        .unwrap()
+        .map(|file| file.unwrap().path())
+        // SQLite's lock on the shared-memory file keeps Windows from reading
+        // it; it holds page numbers only.
+        .filter(|path| path.is_file() && !path.to_string_lossy().ends_with("-shm"))
+        .map(|path| {
+            let bytes = std::fs::read(&path).unwrap_or_else(|error| panic!("{path:?}: {error}"));
+            let found = bytes.windows(text.len());
+            found.filter(|bytes| *bytes == text.as_bytes()).count()
+        })
+        .sum()
 }

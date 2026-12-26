@@ -6,7 +6,9 @@
 use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
 use crate::instruction::{self, Moment};
-use crate::types::{Reason, validate_name};
+use crate::removal::session_removed;
+use crate::renamed::shell_word;
+use crate::types::{Reason, UserSaid, validate_name};
 use crate::workspace::Workspace;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
@@ -122,8 +124,12 @@ pub fn find(conn: &Connection, workspace: &Workspace, name: &str) -> Result<Sess
     }
     let deleted: Option<String> = conn
         .query_row(
-            "SELECT name FROM sessions WHERE workspace_id = ?1 AND name = ?2
-               AND deleted_at IS NOT NULL ORDER BY deleted_at DESC, id DESC LIMIT 1",
+            concat!(
+                "SELECT name FROM sessions s WHERE workspace_id = ?1 AND name = ?2
+                    AND deleted_at IS NOT NULL AND NOT ",
+                session_removed!(),
+                " ORDER BY deleted_at DESC, id DESC LIMIT 1"
+            ),
             params![workspace.id, name],
             |row| row.get(0),
         )
@@ -346,57 +352,12 @@ pub fn resume(
     name: &str,
     harness: Option<&str>,
 ) -> Result<(Session, Option<HarnessChange>)> {
-    resume_with(conn, workspace, name, harness, None, false)
-}
-
-/// Resumes a session as [`resume`] does, with `reason`, why it resumes,
-/// kept on its `resumed` event. A resume on a machine that links the
-/// workspace of a session that runs on another machine moves the session
-/// here, and needs the reason (`REASON_REQUIRED`); the event also keeps the
-/// machine it moved to (sync-service FR-021). Whether it moves is judged
-/// once, by the machine that writes it, and a replay takes `replayed_move`,
-/// what the operation recorded, so every machine agrees on where it runs. A
-/// resume that doesn't move the session is judged as any write in it is.
-pub fn resume_with(
-    conn: &Connection,
-    workspace: &Workspace,
-    name: &str,
-    harness: Option<&str>,
-    reason: Option<&Reason>,
-    replayed_move: bool,
-) -> Result<(Session, Option<HarnessChange>)> {
     let session = find(conn, workspace, name)?;
     if session.state == SessionState::Closed {
         return Err(Error::new(
             ErrorCode::SessionClosed,
             format!("the session '{name}' is closed; run `orcnotes session reopen {name}` first"),
         ));
-    }
-    let replaying = crate::sync::scope::replaying();
-    let moves = if replaying {
-        replayed_move
-    } else {
-        !runs_here(conn, &session)?
-    };
-    if moves && reason.is_none() && !replaying {
-        let machine = session
-            .machine
-            .as_ref()
-            .map_or("another machine", |machine| machine.name.as_str());
-        return Err(Error::new(
-            ErrorCode::ReasonRequired,
-            format!(
-                "the session '{}' runs on {machine}; moving it to this machine needs a reason: run {}, with the harness you run in here",
-                session.name,
-                move_command(&session.name),
-            ),
-        )
-        .with_details(json!({"session": session.name, "machine": machine})));
-    }
-    // A resume the old machine wrote before it learned of a move, with a
-    // reason or not, is refused on replay as any other write of it is.
-    if !moves {
-        ensure_on_this_machine(conn, &session)?;
     }
     match harness {
         Some(harness) => crate::harness::check(conn, harness)?,
@@ -439,17 +400,6 @@ pub fn resume_with(
         "UPDATE sessions SET harness = COALESCE(?2, harness), last_activity_at = ?3 WHERE id = ?1",
         params![session.id, harness, clock::now()],
     )?;
-    // Moved, it runs on the machine that writes.
-    let moved_to = match moves {
-        true => crate::machine::this_machine(conn)?,
-        false => None,
-    };
-    if let Some(row) = moved_to {
-        conn.execute(
-            "UPDATE sessions SET machine_id = ?2 WHERE id = ?1",
-            params![session.id, row],
-        )?;
-    }
     let change = harness
         .filter(|harness| *harness != session.harness)
         .map(|harness| HarnessChange {
@@ -466,149 +416,22 @@ pub fn resume_with(
         )?;
     }
     reset_active_time(conn, session.id)?;
-    let mut details = start_details(session.write_count);
-    if let (Some(row), Some(Value::Object(map))) = (moved_to, details.as_mut()) {
-        let gid: String = conn.query_row("SELECT gid FROM machines WHERE id = ?1", [row], |r| {
-            r.get(0)
-        })?;
-        map.insert(
-            MOVED_TO.to_owned(),
-            json!({"id": gid, "name": crate::machine::name_of(conn, row)?}),
-        );
-    }
     record_event(
         conn,
         session.id,
         EventKind::Resumed,
-        reason.map(Reason::as_str),
-        details,
+        None,
+        start_details(session.write_count),
     )?;
     Ok((started(conn, workspace, session.id)?, change))
 }
 
-/// The key of a `resumed` event's details naming the machine the resume
-/// moved the session to, `{id, name}`.
-pub(crate) const MOVED_TO: &str = "moved_to";
-
-/// Whether the session runs on this machine: it names none, so it runs on
-/// the machine whose database holds it; or it names one of this machine's
-/// identities. A machine that never connected has no other.
-pub fn runs_here(conn: &Connection, session: &Session) -> Result<bool> {
-    is_here(
-        conn,
-        session.machine.as_ref().map(|machine| machine.id.as_str()),
-    )
-}
-
-/// Whether a session on the machine `gid`, or on none, runs on this
-/// machine, as [`runs_here`] judges it.
-pub fn is_here(conn: &Connection, gid: Option<&str>) -> Result<bool> {
-    // Unless workspaces are shared, only the machine a session runs on
-    // writes in it.
-    if !crate::sync::SHARING {
-        return Ok(true);
-    }
-    let Some(gid) = gid else {
-        return Ok(true);
-    };
-    if crate::sync::scope::writer().is_some_and(|writer| writer.this.gid == gid) {
-        return Ok(true);
-    }
-    let (this, identities, mine): (bool, bool, bool) = conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM sync_state WHERE key = 'this_machine'),
-                EXISTS (SELECT 1 FROM sync_state WHERE key LIKE 'identity:%'),
-                EXISTS (SELECT 1 FROM sync_state
-                         WHERE (key = 'this_machine' AND value = ?1) OR key = ?2)",
-        params![gid, crate::sync::identity::key(gid)],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-    )?;
-    Ok(mine || !(this || identities))
-}
-
-/// Refuses a write in `session`, or `session keep`, `close`, `reopen`, or
-/// `delete` on it, with `SESSION_ON_OTHER_MACHINE` while it runs on
-/// another machine, naming that machine and the resume that moves it here
-/// (sync-service FR-021). A replay is refused only when a resume moved the
-/// session to the machine it runs on and another machine wrote: a write
-/// that machine queued before it learned of the move, which becomes a sync
-/// conflict. A machine removed and added again writes in its own sessions
-/// under its new identity, so a session no resume moved isn't judged again,
-/// and is the machine a resume moved a session to under its old one (issue
-/// #235).
-pub fn ensure_on_this_machine(conn: &Connection, session: &Session) -> Result<()> {
-    if !crate::sync::SHARING {
-        return Ok(());
-    }
-    let Some(machine) = &session.machine else {
-        return Ok(());
-    };
-    let elsewhere = if crate::sync::scope::replaying() {
-        let Some(writer) = crate::sync::scope::writer() else {
-            return Ok(());
-        };
-        !crate::sync::identity::same_machine(conn, &writer.this.gid, &machine.id)?
-            && moved_to(conn, session.id, &machine.id)?
-    } else {
-        !runs_here(conn, session)? || moved_to_former(conn, session.id, &machine.id)?
-    };
-    if !elsewhere {
-        return Ok(());
-    }
-    Err(Error::new(
-        ErrorCode::SessionOnOtherMachine,
-        format!(
-            "the session '{}' runs on {}, so only {} writes in it; run this there, or ask the agent working on {}; to carry the session on here instead, run {}",
-            session.name,
-            machine.name,
-            machine.name,
-            machine.name,
-            move_command(&session.name),
-        ),
-    )
-    .with_details(json!({"session": session.name, "machine": machine.name})))
-}
-
-/// The resume that moves the session `name` here, as a code span that
-/// runs as printed whatever the name holds (review round 1 of #234, L1).
-fn move_command(name: &str) -> String {
-    crate::renamed::code_span(&crate::renamed::command(
-        "orcnotes session resume",
-        &[crate::renamed::Arg::Name(name)],
-        " --reason <why> --harness <harness>",
-    ))
-}
-
-/// Whether a resume moved the session `session_id` to `gid`, an earlier
-/// identity of this machine on the service it's on now that doesn't
-/// resolve to this one: the service still listed it when this machine
-/// connected afresh. Every other machine takes a write in the session from
-/// this identity as another machine's, so this machine refuses it too
-/// (round 1 of #245's review, M1).
-fn moved_to_former(conn: &Connection, session_id: i64, gid: &str) -> Result<bool> {
-    let this: Option<String> = conn
-        .query_row(
-            "SELECT value FROM sync_state WHERE key = ?1",
-            [crate::instruction::THIS_MACHINE],
-            |row| row.get(0),
-        )
-        .optional()?;
-    let Some(this) = this.filter(|this| this != gid) else {
-        return Ok(false);
-    };
-    let service = crate::sync::identity::service_of(conn, &this)?;
-    if service.is_none() || crate::sync::identity::service_of(conn, gid)? != service {
-        return Ok(false);
-    }
-    Ok(!crate::sync::identity::same_machine(conn, &this, gid)? && moved_to(conn, session_id, gid)?)
-}
-
-/// Whether a resume moved the session `session_id` to the machine `gid`.
-fn moved_to(conn: &Connection, session_id: i64, gid: &str) -> Result<bool> {
+/// The global ID of the session of row `session_id`: what this machine keeps
+/// about it in `sync_state` is named by.
+pub(crate) fn gid(conn: &Connection, session_id: i64) -> Result<String> {
     Ok(conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM session_events
-                         WHERE session_id = ?1 AND kind = 'resumed'
-                           AND json_extract(details, '$.moved_to.id') = ?2)",
-        params![session_id, gid],
+        "SELECT gid FROM sessions WHERE id = ?1",
+        [session_id],
         |row| row.get(0),
     )?)
 }
@@ -690,13 +513,30 @@ pub fn reopen(
     started(conn, workspace, session.id)
 }
 
+/// The command that deletes the session `name`, a shell word, as advice gives
+/// it. Whatever gives it says to ask the user first (prune-old-work FR-012).
+pub(crate) fn delete_advice(name: &str) -> String {
+    format!("`orcnotes session delete {name} --user-said \"<their words>\" --reason <text>`")
+}
+
+/// The reason a deleted session's event keeps: `reason`, then the user's
+/// words. They go in one text, so the operation is the one older machines
+/// read (prune-old-work FR-012, NFR-003).
+pub fn deleted_reason(reason: &str, user_said: &str) -> String {
+    format!("{reason} (the user said: \"{user_said}\")")
+}
+
 /// Deletes a closed session, hiding it and its entries until restored, and
-/// keeps the reason on its `deleted` event.
+/// keeps the reason with the user's words on its `deleted` event. An agent
+/// deletes a session only with those words, so it's refused without them,
+/// except on a replay, whose reason already holds them (prune-old-work
+/// FR-012, NFR-005).
 pub fn delete(
     conn: &Connection,
     workspace: &Workspace,
     name: &str,
     reason: &Reason,
+    user_said: Option<&UserSaid>,
 ) -> Result<Session> {
     let session = find(conn, workspace, name)?;
     if session.state != SessionState::Closed {
@@ -705,17 +545,25 @@ pub fn delete(
             format!("the session '{name}' is open; close it before you delete it"),
         ));
     }
+    let reason = match user_said {
+        Some(words) => deleted_reason(reason.as_str(), words.as_str()),
+        None if crate::sync::scope::replaying() => reason.as_str().to_owned(),
+        None => {
+            return Err(Error::new(
+                ErrorCode::InvalidInput,
+                format!(
+                    "only the user decides to delete a session, so ask them first whether to delete '{name}'; only if they say yes, run {}",
+                    delete_advice(&shell_word(name))
+                ),
+            )
+            .with_details(json!({"session": session.name})));
+        }
+    };
     conn.execute(
         "UPDATE sessions SET deleted_at = ?2 WHERE id = ?1",
         params![session.id, clock::now()],
     )?;
-    record_event(
-        conn,
-        session.id,
-        EventKind::Deleted,
-        Some(reason.as_str()),
-        None,
-    )?;
+    record_event(conn, session.id, EventKind::Deleted, Some(&reason), None)?;
     get(conn, session.id)
 }
 
@@ -763,9 +611,10 @@ pub fn restore(
             return Err(Error::new(
                 ErrorCode::InvalidInput,
                 format!(
-                    "{} deleted sessions are named '{name}', deleted at {}; pick one with `orcnotes session restore {name} --deleted-at <time> --reason <text>`, passing one of those times",
+                    "{} deleted sessions are named '{name}', deleted at {}; pick one with `orcnotes session restore {} --deleted-at <time> --reason <text>`, passing one of those times",
                     candidates.len(),
-                    deletion_times(&candidates)
+                    deletion_times(&candidates),
+                    shell_word(name)
                 ),
             )
             .with_details(json!({"session": name, "deleted": candidates})));
@@ -774,10 +623,13 @@ pub fn restore(
     };
     if let Some(other) = find_ignoring_case(conn, workspace, name)? {
         let other = other.name;
+        let quoted = shell_word(&other);
         return Err(Error::new(
             ErrorCode::SessionExists,
             format!(
-                "another session named '{other}' exists, and names are unique regardless of case; to restore this one, run `orcnotes session close {other}` if it is open and `orcnotes session delete {other} --reason <text>`, then `orcnotes session restore {name} --deleted-at {} --reason <text>`",
+                "another session named '{other}' exists, and names are unique regardless of case; to restore this one, ask the user whether to delete that one; if so, run `orcnotes session close {quoted}` if it is open and {}, then `orcnotes session restore {} --deleted-at {} --reason <text>`",
+                delete_advice(&quoted),
+                shell_word(name),
                 chosen.deleted_at
             ),
         )
@@ -813,7 +665,8 @@ enum NameMatch {
     IgnoringCase,
 }
 
-/// The deleted sessions whose name matches `name`, oldest deletion first.
+/// The deleted sessions whose name matches `name`, oldest deletion first,
+/// without those removed for good, whose names are free.
 fn deleted_sessions(
     conn: &Connection,
     workspace: &Workspace,
@@ -828,8 +681,9 @@ fn deleted_sessions(
         "SELECT s.id, s.name, s.harness, s.created_at, s.deleted_at,
             (SELECT COUNT(*) FROM entries e WHERE e.session_id = s.id AND e.deleted_at IS NULL)
          FROM sessions s WHERE s.workspace_id = ?1 AND s.name = ?2{collate}
-           AND s.deleted_at IS NOT NULL
-         ORDER BY s.deleted_at, s.id"
+           AND s.deleted_at IS NOT NULL AND NOT {}
+         ORDER BY s.deleted_at, s.id",
+        session_removed!()
     ))?;
     let rows = stmt.query_map(params![workspace.id, name], |row| {
         Ok(DeletedSession {
@@ -868,7 +722,8 @@ fn shared_name_advice(name: &str, candidates: &[DeletedSession]) -> String {
         if tied == 1 {
             commands.push(format!(
                 "`orcnotes session restore {} --deleted-at {} --reason <text>`",
-                candidate.name, candidate.deleted_at
+                shell_word(&candidate.name),
+                candidate.deleted_at
             ));
         } else {
             ties.push(format!(
@@ -944,8 +799,12 @@ fn deletion_times(candidates: &[DeletedSession]) -> String {
 fn deleted_not_found(conn: &Connection, workspace: &Workspace, name: &str) -> Error {
     let stored: Option<String> = conn
         .query_row(
-            "SELECT name FROM sessions WHERE workspace_id = ?1 AND name = ?2 COLLATE NOCASE
-               AND deleted_at IS NOT NULL ORDER BY deleted_at DESC, id DESC LIMIT 1",
+            concat!(
+                "SELECT name FROM sessions s WHERE workspace_id = ?1 AND name = ?2 COLLATE NOCASE
+                    AND deleted_at IS NOT NULL AND NOT ",
+                session_removed!(),
+                " ORDER BY deleted_at DESC, id DESC LIMIT 1"
+            ),
             params![workspace.id, name],
             |row| row.get(0),
         )
@@ -965,10 +824,12 @@ fn deleted_not_found(conn: &Connection, workspace: &Workspace, name: &str) -> Er
     }
 }
 
-/// Keeps a stale session open on purpose: records a `kept` event with the
-/// reason, which restarts its idle clock without counting a write (spec
-/// FR-041). A closed session isn't stale, so keeping it is refused with
-/// `SESSION_CLOSED`, and a session that isn't stale with `NO_CHANGE`.
+/// Keeps a stale session on purpose, with why, without counting a write. An
+/// open one's idle time restarts (spec FR-041); a closed one isn't stale
+/// again unless it's reopened (prune-old-work FR-011). It records a `kept`
+/// event, unless the keep stays on this machine
+/// ([`crate::staleness::keep_stays_here`]). A session that isn't stale is
+/// refused with `NO_CHANGE`.
 pub fn keep(
     conn: &Connection,
     workspace: &Workspace,
@@ -976,13 +837,11 @@ pub fn keep(
     reason: &Reason,
 ) -> Result<Session> {
     let session = find(conn, workspace, name)?;
-    if session.state == SessionState::Closed {
+    let replaying = crate::sync::scope::replaying();
+    if session.state == SessionState::Closed && replaying {
         return Err(Error::new(
             ErrorCode::SessionClosed,
-            format!(
-                "the session '{}' is closed, so it can't be stale and there's nothing to keep",
-                session.name
-            ),
+            format!("the session '{}' is closed", session.name),
         ));
     }
     let stale = crate::staleness::stale_sessions(conn, workspace, None)?;
@@ -996,13 +855,20 @@ pub fn keep(
         )
         .with_details(json!({"session": session.name})));
     }
-    record_event(
-        conn,
-        session.id,
-        EventKind::Kept,
-        Some(reason.as_str()),
-        None,
-    )?;
+    if !replaying && crate::staleness::keep_stays_here(conn, workspace.id, &session.name)? {
+        crate::staleness::keep_here(conn, &session, reason)?;
+    } else {
+        if !replaying {
+            crate::staleness::forget_keep_here(conn, &session)?;
+        }
+        record_event(
+            conn,
+            session.id,
+            EventKind::Kept,
+            Some(reason.as_str()),
+            None,
+        )?;
+    }
     get(conn, session.id)
 }
 
@@ -1181,7 +1047,8 @@ pub fn recent_events(
 /// The workspace's session events after the time `after`, newest first,
 /// optionally only those about the session named `session`, which must
 /// exist and not be deleted. Without a session, events about deleted
-/// sessions are kept, since their deletion is one of them.
+/// sessions are kept, since their deletion is one of them, but not those
+/// about a session removed for good.
 pub fn events_after(
     conn: &Connection,
     workspace: &Workspace,
@@ -1191,8 +1058,9 @@ pub fn events_after(
     let session_row = filter_row(conn, workspace, session)?;
     let mut stmt = conn.prepare(&format!(
         "{EVENT_SELECT} WHERE s.workspace_id = ?1 AND COALESCE(ev.applied_at, ev.at) > ?2
-           AND (?3 IS NULL OR s.id = ?3)
-         ORDER BY ev.id DESC"
+           AND (?3 IS NULL OR s.id = ?3) AND (s.deleted_at IS NULL OR NOT {})
+         ORDER BY ev.id DESC",
+        session_removed!()
     ))?;
     let rows = stmt.query_map(params![workspace.id, after, session_row], event_from_row)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)

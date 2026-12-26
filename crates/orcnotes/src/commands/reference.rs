@@ -205,17 +205,7 @@ fn shown(
                 }
                 Target::Entry(id) => {
                     let shown = entry::get(tx, &found, id)?;
-                    let mut deleted = Vec::new();
-                    for linked in shown
-                        .parent
-                        .iter()
-                        .chain(&shown.blocked_by)
-                        .chain(&shown.related_to)
-                    {
-                        if entry::get(tx, &found, linked).is_ok_and(|other| other.deleted) {
-                            deleted.push(linked.clone());
-                        }
-                    }
+                    let deleted = entry::deleted_links(tx, &found, &shown)?;
                     let fog_items = fog::list(tx, &found, None, Some(&shown.id))?;
                     match linked {
                         Some((merges, part)) => {
@@ -254,6 +244,7 @@ fn shown(
                         text: view.text.clone(),
                         all: view.all,
                         deleted: view.deleted,
+                        finished_for: None,
                     };
                     let entries = entry::list(tx, &found, &list)?;
                     let text = if entries.is_empty() {

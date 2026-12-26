@@ -552,3 +552,105 @@ mod given_this_machine_renamed_its_own_repo {
         );
     }
 }
+
+/// The Mac has no `repo`, which the PC and the box have. A reference naming
+/// the Mac is refused as the Mac not having it: neither theirs, nor a
+/// machine or an entry that isn't there.
+mod given_a_reference_naming_a_machine_without_that_workspace {
+    use super::*;
+
+    const REFERENCE: &str = "orcnotes://mac@repo/entry/e1";
+
+    fn assert_not_the_macs(refused: &serde_json::Value) {
+        let error = &refused["error"];
+        assert_eq!(
+            (error["code"].as_str(), &error["details"]),
+            (
+                Some("WORKSPACE_NOT_FOUND"),
+                &serde_json::json!({"workspace": "repo", "machine": "mac"})
+            ),
+            "{refused}"
+        );
+    }
+
+    #[test]
+    fn when_it_is_shown_where_this_machine_has_one_then_it_is_refused_as_the_mac_not_having_it() {
+        let service = SyncService::start();
+        let mac = connected_without_repo(&service, "mac");
+        sync_now(&mac);
+        let pc = connected(&service, "pc");
+
+        let refused = pc.json(&["show", REFERENCE]);
+
+        assert_not_the_macs(&refused);
+    }
+
+    /// The reader, which holds the mac's copy, without `repo`, and the
+    /// box's, with it.
+    fn reader(service: &SyncService) -> Env {
+        let mac = connected_without_repo(service, "mac");
+        sync_now(&mac);
+        connected(service, "box");
+        let reader = connected_without_repo(service, "reader");
+        sync_now(&reader);
+        reader
+    }
+
+    fn show(reader: &Env) -> serde_json::Value {
+        reader
+            .run_with(&reader.outside(), &["--json", "show", REFERENCE], &[])
+            .json()
+    }
+
+    fn mark_as_being_rebuilt(reader: &Env, machine: &str) {
+        let held = holdings(reader);
+        let copy = held
+            .copies
+            .iter()
+            .find(|copy| copy.machine.name == machine)
+            .unwrap();
+        std::fs::write(copy.dir.join(orcnotes::copies::REBUILDING), b"").unwrap();
+    }
+
+    #[test]
+    fn when_it_is_shown_where_only_another_copy_has_one_then_it_is_refused_as_the_mac_not_having_it()
+     {
+        let service = SyncService::start();
+        let reader = reader(&service);
+
+        let refused = show(&reader);
+
+        assert_not_the_macs(&refused);
+    }
+
+    #[test]
+    fn when_it_is_shown_while_another_copy_is_rebuilt_then_it_is_refused_as_the_mac_not_having_it()
+    {
+        let service = SyncService::start();
+        let reader = reader(&service);
+        mark_as_being_rebuilt(&reader, "box");
+
+        let refused = show(&reader);
+
+        assert_not_the_macs(&refused);
+    }
+
+    #[test]
+    fn when_it_is_shown_while_the_macs_copy_is_rebuilt_then_it_is_refused_as_the_macs_rebuild() {
+        let service = SyncService::start();
+        let reader = reader(&service);
+        mark_as_being_rebuilt(&reader, "mac");
+
+        let refused = show(&reader);
+
+        let error = &refused["error"];
+        assert_eq!(
+            (&error["code"], &error["details"]["machine"]),
+            (
+                &serde_json::json!("DATABASE_BUSY"),
+                &serde_json::json!("mac")
+            ),
+            "{refused}"
+        );
+    }
+}

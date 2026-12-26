@@ -382,6 +382,7 @@ pub fn replace_parent(
 /// It also works on a deleted entry of the acting session, so a link that
 /// blocks restoring the entry, such as an unfinished blocker, can be removed
 /// first, as the restore's refusal advises; the change is kept in history.
+/// The entry it linked to may have been removed for good.
 pub fn unlink(
     conn: &Connection,
     workspace: &Workspace,
@@ -421,7 +422,7 @@ pub fn unlink(
                     format!("name the entry to unlink from {id}"),
                 )
             })?;
-            let other = entry::find_row(conn, workspace, target)?;
+            let (other, _) = entry::find_any(conn, workspace, target)?;
             let removed = conn.execute(
                 "DELETE FROM links WHERE kind = ?2 AND ((entry_id = ?1 AND target_id = ?3)
                     OR (?2 = 'related_to' AND entry_id = ?3 AND target_id = ?1))",

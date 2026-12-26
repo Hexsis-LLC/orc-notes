@@ -6,6 +6,10 @@
 //! replacing or deleting a file, each upload checked byte for byte
 //! (windows-release FR-013, AC-005; windows-updater FR-007). A stand-in `gh` answers; nothing reaches
 //! GitHub.
+//!
+//! Not on Windows: the release workflow runs the script on Ubuntu, and a person
+//! on a Mac or on Linux.
+#![cfg(not(windows))]
 
 mod support;
 

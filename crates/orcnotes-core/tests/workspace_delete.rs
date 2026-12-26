@@ -1895,50 +1895,6 @@ mod given_a_received_workspace_with_no_sessions {
     }
 }
 
-#[cfg(feature = "sharing")]
-mod given_a_deleted_checkout_whose_remote_a_synced_workspace_shares {
-    use super::*;
-
-    #[test]
-    fn when_the_checkout_is_located_then_it_is_refused_as_not_linked() {
-        let mut seeded = Seeded::new();
-        let repos = tempfile::tempdir().unwrap();
-        let mut roots = Vec::new();
-        for name in ["checkout", "elsewhere"] {
-            let root = repos.path().join(name);
-            support::git::init_repository(&root);
-            support::git::git(
-                &root,
-                &[
-                    "remote",
-                    "add",
-                    "origin",
-                    "https://example.invalid/shared.git",
-                ],
-            );
-            roots.push(root.canonicalize().unwrap());
-        }
-        for (root, name) in roots.iter().zip(["checkout", "synced"]) {
-            let locator = Locator::Repository(root.clone());
-            seeded
-                .store
-                .write(|tx| workspace::init(tx, &locator, Some(name), &InitSource::Empty))
-                .unwrap();
-        }
-        seeded
-            .store
-            .connection()
-            .execute(
-                "UPDATE workspaces SET repo_root = NULL, received_at = ?1 WHERE name = 'synced'",
-                [AT],
-            )
-            .unwrap();
-        workspace::delete(&mut seeded.store, "checkout").unwrap();
-        let error = locate(&mut seeded, Locator::Repository(roots[0].clone()));
-        assert_eq!(error.code, ErrorCode::WorkspaceNotLinked);
-    }
-}
-
 mod given_a_reader_holding_the_write_ahead_log {
     use super::*;
 
@@ -2278,26 +2234,6 @@ const MAP: &[Group] = &[
         rows: "workspace_id = ?1",
     },
     Group {
-        table: "workspace_links",
-        kind: Kind::Owned,
-        rows: "workspace_id = ?1",
-    },
-    Group {
-        table: "sync_conflicts",
-        kind: Kind::Owned,
-        rows: "workspace_id = ?1",
-    },
-    Group {
-        table: "sync_applied",
-        kind: Kind::Owned,
-        rows: "workspace = ?2",
-    },
-    Group {
-        table: "sync_undo",
-        kind: Kind::Owned,
-        rows: "op IN (SELECT op FROM sync_applied WHERE workspace = ?2)",
-    },
-    Group {
         table: "refusals",
         kind: Kind::MachineLocal,
         rows: "workspace_id IS NULL",
@@ -2327,7 +2263,17 @@ const MAP: &[Group] = &[
         kind: Kind::MachineLocal,
         rows: "key NOT LIKE 'shared:%' AND key NOT LIKE 'folder:%'
            AND key NOT LIKE 'located:%' AND key NOT LIKE 'location:%'
-           AND key NOT LIKE 'linked_cursor:%'",
+           AND key NOT LIKE 'linked_cursor:%' AND key NOT LIKE 'finished_hold:%'
+           AND key NOT LIKE 'finished_kept:%' AND key NOT LIKE 'context_left_out:%'
+           AND key NOT LIKE 'session_kept:%'",
+    },
+    Group {
+        table: "sync_state",
+        kind: Kind::Owned,
+        rows: "key IN (SELECT kept.key || ':' || s.gid FROM sessions s,
+                (SELECT 'finished_hold' AS key UNION ALL SELECT 'finished_kept'
+                 UNION ALL SELECT 'context_left_out' UNION ALL SELECT 'session_kept') kept
+                WHERE s.workspace_id = ?1)",
     },
     Group {
         table: "machines",
@@ -2569,6 +2515,19 @@ fn seed_workspace(tx: &Connection, name: &str) -> orcnotes_core::Result<i64> {
         "INSERT INTO sessions (workspace_id, name, harness, created_at, last_activity_at, closed_at, gid, machine_id) VALUES (?1, 's2', 'codex', ?2, ?2, ?2, ?3, 1)",
         &[&w, &AT, &g("s2")],
     )?;
+    // What this machine keeps of its session's holds and of why it was kept
+    // (prune-old-work FR-008, FR-009, FR-011).
+    for key in [
+        "finished_hold",
+        "finished_kept",
+        "context_left_out",
+        "session_kept",
+    ] {
+        id(
+            "INSERT INTO sync_state (key, value) VALUES (?1, '1:1')",
+            &[&format!("{key}:{}", g("s1"))],
+        )?;
+    }
     let wf = id(
         "INSERT INTO workflows (workspace_id, name, created_at, gid) VALUES (?1, 'work', ?2, ?3)",
         &[&w, &AT, &g("wf")],
@@ -2723,29 +2682,6 @@ fn seed_workspace(tx: &Connection, name: &str) -> orcnotes_core::Result<i64> {
     id(
         "INSERT INTO workspace_renames (workspace_id, from_name, to_name, reason, session_id, renamed_at) VALUES (?1, ?2, ?3, 'a clearer name', ?4, ?5)",
         &[&w, &format!("{name}-before"), &name, &s1, &AT],
-    )?;
-    // The machines that link it, its operations applied here with what
-    // undoes them, and a sync conflict (sync-service phase 6).
-    id(
-        "INSERT INTO workspace_links (workspace_id, machine, first, reason, linked_at, op) VALUES (?1, 'gid-machine-other', 1, NULL, ?2, NULL)",
-        &[&w, &AT],
-    )?;
-    id(
-        "INSERT INTO sync_applied (seq, op, workspace, machine, kind, state, applied_at) VALUES (?1, ?2, ?3, 'gid-machine-other', 'entry.add', 'applied', ?4)",
-        &[
-            &w,
-            &format!("op-applied-{name}"),
-            &format!("gid-ws-{name}"),
-            &AT,
-        ],
-    )?;
-    id(
-        "INSERT INTO sync_undo (op, undo) VALUES (?1, '[]')",
-        &[&format!("op-applied-{name}")],
-    )?;
-    id(
-        "INSERT INTO sync_conflicts (number, seq, op, workspace_id, session_id, code, message, raised_at) VALUES (?1, ?1, ?2, ?1, ?3, 'ENTRY_NOT_FOUND', 'gone', ?4)",
-        &[&w, &format!("op-conflict-{name}"), &s1, &AT],
     )?;
     id(
         "INSERT INTO sync_state (key, value) VALUES (?1, '1')",

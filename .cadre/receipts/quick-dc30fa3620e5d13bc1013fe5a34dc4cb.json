@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-dc30fa3620e5d13bc1013fe5a34dc4cb",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "35a8048c2613d5b5e4e8b748c9863bed976594bce284d3fe1997358ea0405390",
+  "baseCommit": "8f43fc3318fb10b00e0c549db64c77715571bd86",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/page-growth-tests-speed.json",
+      "sha256": "e244e35f596199db207e0e3a4b483a654d5db2d3be8ce47eee7bc2f80d8ba58f"
+    }
+  ]
+}

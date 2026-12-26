@@ -33,7 +33,7 @@ use serde::Serialize;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The longest wait before reconnecting.
 pub const MAX_BACKOFF: Duration = Duration::from_secs(30);
@@ -45,7 +45,7 @@ pub const MAX_BACKOFF: Duration = Duration::from_secs(30);
 /// keep-alive reports what one left out.
 struct ReportPace {
     left: u32,
-    filled: std::time::Instant,
+    filled: Instant,
 }
 
 impl ReportPace {
@@ -55,12 +55,12 @@ impl ReportPace {
     fn new() -> ReportPace {
         ReportPace {
             left: ReportPace::BURST,
-            filled: std::time::Instant::now(),
+            filled: Instant::now(),
         }
     }
 
     /// Whether a report may go now, `now` being the time; it counts as made.
-    fn allows(&mut self, now: std::time::Instant) -> bool {
+    fn allows(&mut self, now: Instant) -> bool {
         let earned = now.duration_since(self.filled).as_secs() / ReportPace::APART.as_secs();
         if earned > 0 {
             self.filled = now;
@@ -134,6 +134,9 @@ pub enum Stream {
 /// How often a worker waiting for the database looks for it again, besides
 /// the watcher's wake when it appears.
 const DATABASE_LOOK: Duration = Duration::from_secs(2);
+
+/// How long after a database's space couldn't be cleared it's tried again.
+const CLEAR_AGAIN_AFTER: Duration = Duration::from_secs(60 * 60);
 
 /// Whether the database is one only the CLI may open read-write yet: missing,
 /// or at a schema older than the app's own, whether or not the app still
@@ -218,6 +221,18 @@ impl std::fmt::Debug for SyncWorker {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SyncWorker").finish_non_exhaustive()
     }
+}
+
+/// Logs why the service kept this machine's old changes, in the service's own
+/// words, which Settings › Sync leaves out.
+pub(crate) fn log_kept_changes(why: &str) {
+    crate::applog::line(format!("sync: old changes stay on the service: {why}"));
+}
+
+/// Logs why an old backup of a database is still there after the day's look,
+/// which the next one tries again (prune-old-work FR-018).
+pub(crate) fn log_kept_backup(why: &str) {
+    crate::applog::line(format!("old backups: {why}"));
 }
 
 impl SyncWorker {
@@ -559,16 +574,20 @@ impl SyncWorker {
     /// Takes in what the service's `hello` says: sends again what the
     /// service lost, as after a restore from a backup (review round 2), and
     /// keeps its list of machines, for the CLI too (review round 2 of
-    /// PR #142, M1).
+    /// PR #142, M1). `sent_before` is what this machine had sent before it
+    /// asked for that `hello`.
     fn take_hello(
         &self,
         files: &Files,
         connection: &Connection,
         hello: Hello,
+        sent_before: i64,
         on_change: &dyn Fn(),
     ) {
         let lost = match hello.machine.machine_seq {
-            Some(service_seq) => orcnotes_sync_client::send::resend_lost(files, service_seq),
+            Some(service_seq) => {
+                orcnotes_sync_client::send::resend_lost(files, service_seq, sent_before)
+            }
             // A service before it said, such as 0.4.0.
             None => Ok(0),
         };
@@ -582,12 +601,11 @@ impl SyncWorker {
                 error.message
             )),
         }
-        if let Err(error) = orcnotes_sync_client::connection::save_machines(
+        if let Err(error) = orcnotes_sync_client::connection::save_hello(
             files,
             &connection.service.id,
             &connection.machine.id,
-            &hello.machines,
-            Some(hello.service.last_seq),
+            &hello,
         ) {
             crate::applog::line(format!(
                 "sync: couldn't save the machines the service listed: {}",
@@ -666,45 +684,65 @@ impl SyncWorker {
             }
         };
         // Once this stream has applied everything the service held at its
-        // hello, this machine records what waited for it to catch up on a
-        // service it returned to, as `sync now` does, and sends it (the
-        // owner's decision of 2026-12-17).
-        // A share that keeps failing is logged once for each reason, not on
-        // every keep-alive (round 4 of #268's review, N7).
-        let mut hello_seq: Option<i64> = None;
-        let share_failed: std::cell::RefCell<Option<String>> = std::cell::RefCell::new(None);
-        let share_due = |hello_seq: Option<i64>| {
-            if !orcnotes_core::sync::SHARING {
+        // hello, this machine sends a full copy when one is due and has the
+        // old changes it replaces dropped, as `sync now` does (prune-old-work
+        // FR-005). A failure is logged once for each reason.
+        let round_failed: std::cell::RefCell<Option<String>> = std::cell::RefCell::new(None);
+        // A look at old backups that keeps failing, as on a full disk, is
+        // tried at every keep-alive, and logged once for each reason.
+        let kept_logged: std::cell::RefCell<Vec<String>> = std::cell::RefCell::new(Vec::new());
+        // Rewriting a database that then can't be cleared, as on a full disk,
+        // isn't repeated at every keep-alive.
+        let clear_after = std::cell::Cell::new(Instant::now());
+        let run_round = |hello_seq: Option<i64>| {
+            if !hello_seq.is_some_and(|seq| copies::cursor(dir).is_ok_and(|cursor| cursor >= seq)) {
                 return;
             }
-            let caught_up =
-                hello_seq.is_some_and(|seq| copies::cursor(dir).is_ok_and(|cursor| cursor >= seq));
-            // What this machine wrote after it left sync goes in a share
-            // before anything arrives (issue #285).
-            let recorded = orcnotes::linked::rejoin(dir).and_then(|rejoined| {
-                Ok(rejoined
-                    + if caught_up {
-                        orcnotes::linked::share_due(dir)?
-                    } else {
-                        0
-                    })
-            });
-            match recorded {
-                Ok(recorded) => {
-                    share_failed.replace(None);
-                    if recorded > 0 {
-                        send_queued();
-                    }
-                }
-                Err(error) => {
-                    if share_failed.borrow().as_deref() != Some(error.message.as_str()) {
+            let failed = match orcnotes_sync_client::full_copies::run(
+                &files,
+                orcnotes_sync_client::INTERACTIVE,
+            ) {
+                Ok(round) => {
+                    if round.copied > 0 {
                         crate::applog::line(format!(
-                            "sync: couldn't share what waited for this machine to catch up: {}",
-                            error.message
+                            "sync: sent a full copy of {} workspaces",
+                            round.copied
                         ));
-                        share_failed.replace(Some(error.message));
                     }
+                    if round.dropped > 0 {
+                        crate::applog::line(format!(
+                            "sync: the service dropped {} old changes a full copy replaces",
+                            round.dropped
+                        ));
+                    }
+                    if round.copied > 0 || round.dropped > 0 || round.refused.is_some() {
+                        on_change();
+                    }
+                    round.refused.or(round.stopped)
                 }
+                Err(error) => Some(error.message),
+            };
+            if let Some(why) = &failed
+                && round_failed.borrow().as_ref() != Some(why)
+            {
+                log_kept_changes(why);
+            }
+            round_failed.replace(failed);
+            let kept = copies::look_at_backups(dir);
+            for why in &kept {
+                if !kept_logged.borrow().contains(why) {
+                    log_kept_backup(why);
+                }
+            }
+            kept_logged.replace(kept);
+            if clear_after.get() > Instant::now() {
+                return;
+            }
+            if let Some(why) = copies::clear_space(&files) {
+                crate::applog::line(format!(
+                    "sync: couldn't clear the space that removed work left; trying again in an hour: {why}"
+                ));
+                clear_after.set(Instant::now() + CLEAR_AGAIN_AFTER);
             }
         };
         // Held while it catches up and while live; another app's lock is
@@ -714,15 +752,16 @@ impl SyncWorker {
         // names each machine whose work the catch-up brings, and what the
         // service lost is sent again, as `sync now` does. The stream's hello
         // does both again.
+        let highest_sent = || orcnotes_sync_client::send::highest_sent(&files).unwrap_or(0);
+        let sent_before = highest_sent();
         match client.hello(token) {
-            Ok(hello) => self.take_hello(&files, connection, hello, on_change),
+            Ok(hello) => self.take_hello(&files, connection, hello, sent_before, on_change),
             Err(failure) => crate::applog::line(format!(
                 "sync: couldn't read the machines the service lists before catching up: {failure}"
             )),
         }
         // What this machine queued goes first, as `sync now` sends it, so it
         // doesn't wait for a long catch-up.
-        share_due(None);
         send_queued();
         // The stop at an operation this build can't read, once logged: the
         // stream brings that operation again.
@@ -773,6 +812,7 @@ impl SyncWorker {
             }
         }
         let cursor = copies::cursor(dir).unwrap_or(0);
+        let sent_before = highest_sent();
         let mut events = match stream::open_after(
             url,
             token,
@@ -783,7 +823,7 @@ impl SyncWorker {
             Ok(events) => events,
             Err(failure) => return Ended::from_failure(failure, Opened::No),
         };
-        let opened = std::time::Instant::now();
+        let opened = Instant::now();
         let mut proven = false;
         let mut pace = ReportPace::new();
         crate::applog::line(format!("sync: live with {}", url.as_str()));
@@ -796,6 +836,8 @@ impl SyncWorker {
         // operations after it: a list of machines from a service that gives
         // no seq of its own was read no earlier (review of PR #142, M1).
         let mut stream_seq: Option<i64> = None;
+        // The last operation the service held at this stream's hello.
+        let mut hello_seq: Option<i64> = None;
         loop {
             if self.generation() != seen {
                 return Ended::SettingsChanged;
@@ -811,9 +853,9 @@ impl SyncWorker {
             };
             match item {
                 Ok(Some(Item::KeepAlive)) => {
-                    share_due(hello_seq);
                     send_queued();
                     report();
+                    run_round(hello_seq);
                 }
                 Ok(Some(Item::Event(event))) => match event.event.as_str() {
                     "hello" => {
@@ -826,11 +868,11 @@ impl SyncWorker {
                             // thread of its own so the stream and sends go on
                             // (issue #114, review of PR #129).
                             self.restart_stopped_copies(dir);
-                            self.take_hello(&files, connection, hello, on_change);
+                            self.take_hello(&files, connection, hello, sent_before, on_change);
                         }
-                        share_due(hello_seq);
                         send_queued();
                         report();
+                        run_round(hello_seq);
                     }
                     // Read and applied as a catch-up's page is, so at an
                     // operation this build can't read the machine stops,
@@ -866,8 +908,7 @@ impl SyncWorker {
                                 if applied.applied > 0 {
                                     on_change();
                                 }
-                                share_due(hello_seq);
-                                if pace.allows(std::time::Instant::now()) {
+                                if pace.allows(Instant::now()) {
                                     report();
                                 }
                             }
@@ -1112,7 +1153,7 @@ mod report_pace_tests {
     use super::*;
 
     /// A pace whose first reports are spent, and when they were.
-    fn spent() -> (ReportPace, std::time::Instant) {
+    fn spent() -> (ReportPace, Instant) {
         let mut pace = ReportPace::new();
         let now = pace.filled;
         for _ in 0..ReportPace::BURST {

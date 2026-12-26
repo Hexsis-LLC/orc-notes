@@ -227,32 +227,6 @@ mod given_a_connected_machine {
     }
 }
 
-#[cfg(feature = "sharing")]
-#[test]
-/// A received workspace's location is sync phase 4's to send (#115).
-fn given_a_connected_machine_with_a_synced_workspace_when_a_checkout_is_linked_to_it_then_it_sends_no_location()
- {
-    let service = SyncService::start();
-    let env = Env::new();
-    std::fs::write(
-        env.repo.join(".git/config"),
-        "[core]\n\tbare = false\n[remote \"origin\"]\n\turl = https://github.com/acme/app\n",
-    )
-    .unwrap();
-    env.ok(&["workspace", "list"]);
-    connect(&service, &env, "mac");
-    env.sql(
-        "INSERT INTO workspaces (gid, name, created_at, remote_url, received_at)
-             VALUES ('0193b000-0000-7000-8000-000000000001', 'shared', 't', 'github.com/acme/app', 't')",
-    );
-
-    let before = located(&outbox(&env)).len();
-
-    env.ok(&["workspace", "link", "shared", "--reason", "Shared"]);
-
-    assert_eq!(located(&outbox(&env)).len(), before);
-}
-
 /// Machine A, connected, with its repository's workspace and a named one,
 /// and its operations as the service would number them.
 fn machine_a() -> (SyncService, Env, String, Vec<Relayed>) {

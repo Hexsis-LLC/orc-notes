@@ -6,9 +6,11 @@
 
 mod support;
 
-// Deleting a workspace, which the history has, needs a terminal; and links
-// are refused where workspaces are shared.
-#[cfg(all(unix, not(feature = "sharing")))]
+// Deleting a workspace, which the history has, needs a terminal.
+#[cfg(unix)]
+#[path = "replay/full_copy.rs"]
+mod full_copy;
+#[cfg(unix)]
 #[path = "replay/pages.rs"]
 mod pages;
 
@@ -24,8 +26,7 @@ fn replayed_tables(conn: &rusqlite::Connection) -> Vec<String> {
             "SELECT name FROM sqlite_master WHERE type = 'table'
               AND name NOT IN ('sync_outbox', 'sync_state', 'skill_acks', 'sqlite_sequence',
                                'instruction_renumbers', 'received_machine_shares',
-                               'refusals', 'session_check_prints', 'sync_applied',
-                               'sync_undo')
+                               'refusals', 'session_check_prints')
               ORDER BY name",
         )
         .unwrap();
@@ -765,7 +766,18 @@ fn work(env: &Env) {
         "Not needed.",
     ]);
     close(env, "s2");
-    ok(env, &["session", "delete", "s2", "--reason", "Done."]);
+    ok(
+        env,
+        &[
+            "session",
+            "delete",
+            "s2",
+            "--user-said",
+            "Yes, delete it.",
+            "--reason",
+            "Done.",
+        ],
+    );
     ok(env, &["session", "restore", "s2", "--reason", "Keep it."]);
     ok(
         env,

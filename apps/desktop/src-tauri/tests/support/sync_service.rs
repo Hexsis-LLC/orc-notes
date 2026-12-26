@@ -223,6 +223,11 @@ impl SyncService {
         self._data.path().join(orcnotes_sync_server::store::DB_FILE)
     }
 
+    /// Changes the service's database behind its back.
+    pub fn execute(&self, sql: &str) {
+        self.running().state.store.execute_for_tests(sql).unwrap();
+    }
+
     /// The last operation's `seq` the service holds.
     pub fn last_seq(&self) -> i64 {
         self.running().state.store.last_seq().unwrap()

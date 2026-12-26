@@ -62,6 +62,7 @@ impl FilterArgs {
             text: self.text.clone(),
             all: self.all.unwrap_or(false),
             deleted: self.deleted.unwrap_or(false),
+            finished_for: None,
         }
     }
 
@@ -656,19 +657,7 @@ pub fn entry(state: &AppState, machine: Option<&str>, name: &str, id: &str) -> C
             .into_iter()
             .filter(|item| item.entry.as_deref() == Some(shown.id.as_str()))
             .collect();
-        let mut deleted_links = Vec::new();
-        for linked in shown
-            .parent
-            .iter()
-            .chain(&shown.blocked_by)
-            .chain(&shown.related_to)
-        {
-            if entry::get(tx, &found, linked).is_ok_and(|other| other.deleted)
-                && !deleted_links.contains(linked)
-            {
-                deleted_links.push(linked.clone());
-            }
-        }
+        let deleted_links = entry::deleted_links(tx, &found, &shown)?;
         // The entry carries when its deadline turns near, which only the
         // core can work out, so an open view can mark it near (review cycle
         // 1 of wake-triggers-deadlines, BUG-002).
@@ -1123,6 +1112,7 @@ fn list_filter(filter: &ViewFilter) -> ListFilter {
         text: filter.text.clone(),
         all: filter.all,
         deleted: filter.deleted,
+        finished_for: None,
     }
 }
 
@@ -1482,6 +1472,15 @@ pub fn sync_status(state: &AppState) -> CommandResult {
     } else {
         None
     };
+    // What keeps this machine's old changes on the service, while a full copy
+    // could replace them (prune-old-work FR-006).
+    let old_changes = match &settings.connection {
+        Some(connection) if readable && connection.removed_at.is_none() => state
+            .read(|tx| orcnotes_core::sync::full_copy::held_back(tx, connection))?
+            .map(|held| held.json())
+            .transpose()?,
+        _ => None,
+    };
     let live = state.sync().live();
     Ok(json!({
         "connected": settings.connection.is_some(),
@@ -1493,6 +1492,7 @@ pub fn sync_status(state: &AppState) -> CommandResult {
         "skew_seconds": live.skew_seconds,
         "stopped": live.stopped,
         "update_required": update_required,
+        "old_changes": old_changes,
         "to_share": preview.workspaces,
         "to_share_machine": preview.machine,
         "to_renumber": preview.renumbered,
@@ -1515,6 +1515,12 @@ pub fn sync_now(state: &AppState) -> CommandResult {
     }
     let files = orcnotes_core::sync::settings::Files::in_dir(state.dir());
     let synced = orcnotes::sync_now::sync_now(&files, orcnotes_sync_client::INTERACTIVE)?;
+    if let Some(why) = &synced.refused {
+        crate::sync::log_kept_changes(why);
+    }
+    for why in &synced.kept_backups {
+        crate::sync::log_kept_backup(why);
+    }
     state.sync().reconnect_now();
     let mut value = serde_json::to_value(&synced).map_err(orcnotes_core::Error::from)?;
     value["summary"] = Value::String(synced.summary());
@@ -1666,9 +1672,6 @@ pub fn sync_connect(
         token,
         orcnotes_sync_client::connection::Share::Shown(shown),
         abandoning(&files, abandon_deletes)?,
-        // Dropping a linked workspace's unsent writes is a person's at a
-        // terminal only (sync-service FR-041).
-        orcnotes_sync_client::connection::UnsentWrites::Refuse,
     )?;
     state.sync().settings_changed(true);
     sync_status(state)

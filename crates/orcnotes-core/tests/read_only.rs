@@ -145,11 +145,11 @@ mod given_a_database_one_schema_behind {
 // `owner_machine`, which an older database reads as NULL: every instruction
 // on every machine, owned by this one (sync-service phase 5). Schema 10
 // only adds `harnesses`, which an older database's copy in memory holds
-// empty: no harness registered (ADR 0026). Schema 11 only adds the links,
-// the applied and undo logs, and the sync conflicts, which an older database
-// reads as empty: linked nowhere (sync-service phase 6). Schema 12 only adds
-// the time this machine received a row, which an older database reads as
-// NULL: `--since` then takes the time written (sync-service phase 6).
+// empty: no harness registered (ADR 0026). Schema 11 only adds the tables of
+// the first build of shared workspaces, which the app doesn't read and schema
+// 16 drops (sync-service FR-052). Schema 12 only adds the time this machine
+// received a row, which an older database reads as NULL: `--since` then takes
+// the time written (sync-service phase 6).
 // Schema 13 only adds an entry's wake trigger, park reason, and deadline, and
 // a workspace's deadline warning, which an older database reads as NULL: no
 // park on a trigger and no deadline; the two tables it rebuilds keep every
@@ -163,8 +163,8 @@ mod given_the_schemas_the_app_reads {
     use super::*;
 
     #[test]
-    fn then_they_are_3_to_15() {
-        assert_eq!((OLDEST_READABLE, SCHEMA_VERSION), (3, 15));
+    fn then_they_are_3_to_16() {
+        assert_eq!((OLDEST_READABLE, SCHEMA_VERSION), (3, 16));
     }
 }
 
@@ -248,6 +248,8 @@ mod given_a_database_at_this_schema {
 mod given_a_database_open_read_only_whose_file_is_replaced {
     use super::*;
 
+    // Windows lets nobody rename over a database that is open, or delete it.
+    #[cfg(not(windows))]
     mod when_another_database_is_renamed_over_it {
         use super::*;
 
@@ -267,6 +269,7 @@ mod given_a_database_open_read_only_whose_file_is_replaced {
         }
     }
 
+    #[cfg(not(windows))]
     mod when_it_is_deleted {
         use super::*;
 

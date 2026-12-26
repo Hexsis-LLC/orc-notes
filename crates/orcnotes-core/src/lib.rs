@@ -6,6 +6,7 @@
 //! lives here once.
 
 pub mod adopt;
+pub mod backups;
 pub mod baseline;
 pub mod carry_out;
 pub mod checklist;
@@ -19,6 +20,7 @@ pub mod detect;
 pub mod drift;
 pub mod entry;
 pub mod error;
+pub mod finished;
 pub mod fog;
 pub mod friction;
 pub mod harness;
@@ -43,6 +45,7 @@ pub mod session_work;
 pub mod setup_prompt;
 pub mod skill;
 pub mod skill_ack;
+pub mod space;
 pub mod staleness;
 pub mod store;
 pub mod sync;
@@ -58,6 +61,7 @@ pub mod instruction;
 pub mod instruction_read;
 pub mod reference;
 pub mod refusal;
+pub mod removal;
 pub mod renamed;
 pub mod retro;
 pub mod revisit;

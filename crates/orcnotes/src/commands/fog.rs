@@ -82,12 +82,7 @@ pub fn run(command: &FogCommand, ctx: &mut Context) -> CommandResult {
             reason,
         } => {
             let reason = Reason::new(reason, "reason")?;
-            let replaying = ctx.is_replaying();
             fog_write(ctx, id, "Moved", |tx, workspace, session| {
-                // As `entry move` (review round 2 of PR #212, M).
-                if !replaying {
-                    crate::context::ensure_no_conflicting_start(tx, workspace, to_session)?;
-                }
                 fog::move_to(
                     tx,
                     workspace,

@@ -1,0 +1,142 @@
+//! `orcnotes sync now` sends full copies and has the service drop the changes
+//! they replace, and `orcnotes sync status` says what holds that back
+//! (prune-old-work FR-005 to FR-007).
+
+mod support;
+
+use serde_json::{Value, json};
+use support::machines::{Machine, assert_same, enough_changes, held, number};
+use support::sync_service::SyncService;
+
+fn status(machine: &Machine) -> Value {
+    machine.env.json(&["sync", "status"])["data"].take()
+}
+
+mod given_enough_changes_and_machines_that_read_copies {
+    use super::*;
+
+    #[test]
+    fn when_it_syncs_now_then_it_says_how_many_old_changes_went() {
+        let (_service, mac, _) = enough_changes("0.10.0");
+        let said = mac.env.ok(&["sync", "now"]).stdout;
+
+        assert!(
+            said.contains("old changes that this machine's full copy replaces."),
+            "{said}"
+        );
+    }
+
+    #[test]
+    fn when_it_syncs_now_then_the_service_holds_the_copy_instead_of_the_changes() {
+        let (service, mac, _) = enough_changes("0.10.0");
+        mac.sync();
+
+        let held = held(&service);
+        assert!(held < 30, "{held}");
+    }
+
+    #[test]
+    fn when_it_syncs_now_then_a_new_machine_ends_with_the_same_work() {
+        let (service, mac, _) = enough_changes("0.10.0");
+        mac.sync();
+        let new = Machine::reading(&service, "new");
+        new.sync();
+
+        assert_same(&new.work_of(&mac), &mac.work());
+    }
+
+    /// The next command would fetch them all otherwise, within its 1.5
+    /// seconds (NFR-004).
+    #[test]
+    fn when_it_syncs_now_then_it_has_seen_the_copies_it_sent() {
+        let (service, mac, _) = enough_changes("0.10.0");
+        mac.sync();
+
+        let seen = orcnotes::copies::cursor(&mac.env.data).unwrap();
+        assert_eq!(seen, service.last_seq());
+    }
+
+    #[test]
+    fn when_it_writes_then_the_write_sends_no_copy() {
+        let (service, mac, _) = enough_changes("0.10.0");
+        mac.env.ok(&["sync", "status"]);
+        mac.env.write(&["log", "add", "An ordinary line."]);
+
+        let kinds = "SELECT COUNT(*) FROM operations WHERE kind = 'machine.snapshot'";
+        assert_eq!(number(&service, kinds), 0);
+    }
+
+    #[test]
+    fn when_its_status_is_read_then_nothing_is_held_back() {
+        let (_service, mac, _) = enough_changes("0.10.0");
+        assert_eq!(status(&mac)["old_changes"], Value::Null);
+    }
+}
+
+/// AC-002: with one machine on 0.8.0 listed, nothing goes.
+mod given_enough_changes_and_a_machine_on_0_8_0 {
+    use super::*;
+
+    #[test]
+    fn when_it_syncs_now_then_it_records_no_copy() {
+        let (_service, mac, _) = enough_changes("0.8.0");
+        let before = mac.recorded().len();
+        mac.sync();
+
+        assert_eq!(mac.recorded().len(), before);
+    }
+
+    #[test]
+    fn when_its_status_is_read_then_it_says_what_to_do_about_that_machine() {
+        let (_service, mac, _) = enough_changes("0.8.0");
+        let said = mac.env.ok(&["sync", "status"]).stdout;
+
+        assert!(
+            said.contains("Old changes stay on the service until box updates Orc Notes. Update it to 0.10.0 or later, or, if it's gone, remove it from the service in its web UI."),
+            "{said}"
+        );
+    }
+
+    #[test]
+    fn when_its_status_is_read_as_json_then_it_names_that_machine() {
+        let (_service, mac, _) = enough_changes("0.8.0");
+        assert_eq!(
+            status(&mac)["old_changes"]["machines"],
+            json!([{"name": "box", "version": "0.8.0"}])
+        );
+    }
+
+    #[test]
+    fn when_that_machine_is_removed_then_the_next_sync_has_them_dropped() {
+        let (service, mac, other) = enough_changes("0.8.0");
+        mac.sync();
+        service.remove(&other.uid);
+        mac.sync();
+
+        let held = held(&service);
+        assert!(held < 30, "{held}");
+    }
+}
+
+/// The service no longer holds the copy as it was sent, so it refuses.
+mod given_an_ask_the_service_refuses {
+    use super::*;
+
+    fn act() -> (SyncService, Machine) {
+        let (service, mac, _) = enough_changes("0.10.0");
+        mac.sync();
+        service.execute("UPDATE operations SET workspace = 'x' WHERE kind = 'operation.part'");
+        let store = orcnotes_core::Store::open(&mac.env.data).unwrap();
+        let ask_again = "UPDATE sync_state SET value = json_remove(value, '$.confirmed_at')
+                          WHERE key LIKE 'full_copies:%'";
+        store.connection().execute_batch(ask_again).unwrap();
+        mac.sync();
+        (service, mac)
+    }
+
+    #[test]
+    fn when_its_status_is_read_then_it_gives_the_services_reason() {
+        let (_service, mac) = act();
+        assert_eq!(status(&mac)["old_changes"]["code"], "REPLACED_MISMATCH");
+    }
+}

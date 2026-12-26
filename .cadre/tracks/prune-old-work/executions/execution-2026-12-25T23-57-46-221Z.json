@@ -1,0 +1,1004 @@
+{
+  "decisionAuthority": {
+    "policyVersion": 1,
+    "policy": "ask",
+    "originExecutionId": "2026-12-25T23-57-46-221Z",
+    "authorizedAt": "2026-12-25T23:57:46.221Z",
+    "authorization": "Default ask policy",
+    "baseline": "bef00f24d05e5d2b2db9162f878600ba689a4cdf13f3798a179e1856449c7a10"
+  },
+  "decisions": [],
+  "previousExecutionId": "2026-12-25T09-54-20-213Z",
+  "executionContract": "cohesive-v1",
+  "schemaVersion": 1,
+  "executionId": "2026-12-25T23-57-46-221Z",
+  "trackId": "prune-old-work",
+  "status": "superseded",
+  "checkpoint": "superseded-by-revision",
+  "requestedMode": "parallel",
+  "effectiveMode": "parallel",
+  "approvalMode": "track",
+  "approvalPolicyVersion": 2,
+  "maxWorkers": 3,
+  "planRevision": 2,
+  "planCommit": "d4c0a305fc0ec2aca25be12490ae06c16d2c0fde",
+  "planSource": ".cadre/tracks/prune-old-work/plan.md",
+  "graphDigest": "52837c116f0e5b62a384c6cf0f57d54ab81b1ced31deac28781742984f91e4c1",
+  "baseCommit": "d4c0a305fc0ec2aca25be12490ae06c16d2c0fde",
+  "startedAt": "2026-12-25T23:57:46.221Z",
+  "completedAt": null,
+  "headCommit": null,
+  "nodes": {
+    "P1": {
+      "id": "P1",
+      "kind": "phase",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "d15bbfb00ab7325ca2673f9e7ae4bdae855431ad",
+      "mergeCommit": "d15bbfb00ab7325ca2673f9e7ae4bdae855431ad",
+      "verification": "T1.1 to T1.3 delivered in 9b199a12, ff7393f3 and a6281645, and verified by T1.4 at this commit, which has main 94571a50 merged.",
+      "approval": "Track approval mode, which verifies each phase without a human pause, started by the orchestrator's message in T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116.",
+      "blocker": null
+    },
+    "T1.1": {
+      "commitGroup": "service-drop",
+      "id": "T1.1",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "9b199a12e431d55f67e4bdcb23e13211aaf56f3b",
+      "mergeCommit": null,
+      "verification": "cargo test -p orcnotes-sync-server: every suite passes, tests/replaced.rs 52 of 52; clippy -D warnings and fmt clean; scripts/check-names.sh exit 0. Measured once in a release build: dropping 15,000 made-up changes in a 34 MB database took 0.18 to 0.19 s, a push and a pull that came 20 ms into it waited and succeeded, and a search of the files' bytes found none of the dropped text.",
+      "approval": "Track approval mode, started by the orchestrator's message in T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The service always keeps `machine.add`, beside `workspace.delete` (an addition to FR-002, agreed by the orchestrator in T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116 on 2026-12-25): the machine share doesn't carry a name-only machine, and another machine's copy stops at the next `--runs-on` naming it. tests/replaced.rs places every kind of operation on one side.",
+          "The service runs VACUUM after a drop that removed something, outside the drop's transaction and before the write-ahead log is truncated (an addition to the design, agreed in the same message): secure_delete alone left dropped text readable in the main database file. A failure is logged and the drop stands.",
+          "A range must also be of the kinds a full copy is sent as (`workspace.snapshot` or `machine.snapshot`, and `operation.part`), by label.",
+          "An erased operation also keeps the place of a workspace's first operation when dropping it would make another machine the workspace's first sender, who alone may rename or delete it."
+        ],
+        "failedApproaches": [
+          "secure_delete with a truncated write-ahead log, as a workspace delete does: a raw search still found dropped text in the main file, where SQLite had moved rows between pages."
+        ],
+        "openQuestions": [
+          "A change to a global instruction or friction policy also counts a write, and may open a checkpoint or acknowledge an instruction, in the session that made it. The machine share doesn't carry that; only the session's workspace copy does. Phase 4 should name the machine share only when every workspace whose sessions made such a change since has a newer full copy too.",
+          "A machine's own database has the same gap in phase 5: secure_delete alone can leave removed text readable. The raw-byte tests in crates/orcnotes-sync-server/tests/replaced.rs (in_the_files) are the way to see it.",
+          "A workspace delete on the service has the same gap; it goes to issue #366."
+        ],
+        "nextAction": "Build T1.2: reading an operation that names an instruction not held, arrival times across a replaced workspace, and leftover parts.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-sync-server/src/store.rs",
+            "sha256": "1b3ef04ba15d904d47fbc78c5cce2a4c27dc0baf9ffd9d39f5d08cd3367116f8"
+          },
+          {
+            "path": "crates/orcnotes-sync-server/src/ops.rs",
+            "sha256": "a92b0585bfb0ec921e988b54cff654d9a21ca5b7bf869bf7f9d2dfb0de07ac04"
+          },
+          {
+            "path": "crates/orcnotes-sync-server/src/api.rs",
+            "sha256": "350ef8f42b1c5388ecb3f37c8d387ef0b9e1c7c7914070d3bf702a918f9286f7"
+          },
+          {
+            "path": "crates/orcnotes-sync-server/tests/replaced.rs",
+            "sha256": "ed5852cef95721dddd21cd5ae46da2f63ab984a48e29b19fe8dd61436e18179c"
+          }
+        ]
+      }
+    },
+    "T1.2": {
+      "commitGroup": "copy-reading",
+      "id": "T1.2",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "ff7393f36825e8e98386c5eed83bab7a58359398",
+      "mergeCommit": null,
+      "verification": "cargo test, one binary at a time: tests/copy_reading.rs 17 of 17; the 70 test binaries of the orcnotes crate that read copies, sync or instructions, and its unit tests, all pass with 0 failures; orcnotes-core's unit tests and snapshot_apply, snapshot_migrate, machine_share, outbox, workspace_delete, schema_14, schema_15, instruction_slots and read_only pass. After the last edit (boxing one enum variant for clippy) copy_reading, copies and late_copy were run again and pass. clippy -D warnings clean for orcnotes and orcnotes-core, the sharing feature still compiles, fmt and scripts/check-names.sh clean.",
+      "approval": "Track approval mode, started by the orchestrator's message in T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "A write that carries out a global instruction still pending when its workspace's full copy was taken applies in the copy without that acknowledgement: the full copy carries no pending global instruction, and the copy used to stop there. The design didn't mention this case.",
+          "A context check's answer that names only instructions the copy doesn't hold, and an edit or removal of one it doesn't hold, apply as nothing; the machine share that comes later holds the instruction's final state.",
+          "A full copy's changes keep the time each first arrived, matched by the change's global ID, or by its owner's global ID and its own time where a history row has none.",
+          "Parts of an operation that never finished go when a newer full copy applies, only while each workspace has one writer: with sharing, another machine's parts may wait there too."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Rows a copy replaces, and leftover parts it deletes, aren't overwritten securely in a copy's own database: phase 5's matter, with the machine's own database."
+        ],
+        "nextAction": "T1.3: prove the drop end to end in crates/orcnotes/tests/replaced.rs and write the ADR 0016 and 0017 notes.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/copies.rs",
+            "sha256": "82ffc61f56c9aa748c1e9bd7807787b95292236f6858aceae866cb89023b5de1"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/snapshot.rs",
+            "sha256": "fd7294e2482e4df529191e66dc3ec2328dff92d9dde6adc02dca5c2627e51caf"
+          },
+          {
+            "path": "crates/orcnotes/tests/copy_reading.rs",
+            "sha256": "6a909d7c55d15d1504ee51a9a9074a1db95bae1267b1e5f123e7a8717a2d8544"
+          },
+          {
+            "path": "crates/orcnotes/tests/support/full_copy.rs",
+            "sha256": "d1307b46b27af0fdf59352fb1ab649d3291fe67264705654848d4690b533fda4"
+          }
+        ]
+      }
+    },
+    "T1.3": {
+      "commitGroup": "drop-proof",
+      "id": "T1.3",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1",
+        "T1.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "a6281645d69c9b7347dcd57ca8994781aca94733",
+      "mergeCommit": null,
+      "verification": "cargo test -p orcnotes --test replaced: 19 of 19 in 28 s. 15,000 changes dropped: a new machine and one that stopped partway end with the writer's work, and the new one receives under 100 operations. With a few changes: one that had read everything, one with its own unsent changes, an ask repeated, an ask with a wrong range, the writer or a reader removed and added again. Four made-up orders of 40 steps each, and 56 more seeds run once, 55 of which ended equal; the other was a counter bug in the test's generator, since corrected, and that seed wasn't run again. clippy, fmt, scripts/check-names.sh and the docs' format check clean; every relative link and anchor in the touched docs resolves.",
+      "approval": "Track approval mode, started by the orchestrator's message in T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The end-to-end tests record the full copy and send the ask themselves (tests/support/full_copy.rs), since no command does until phase 4.",
+          "Filing the issues under Left out was skipped as the orchestrator asked, since #366 holds them; workspace delete's readable-text gap was added there."
+        ],
+        "failedApproaches": [
+          "Making 15,000 changes through the CLI's commands and sending them in pages took nearly two minutes in a debug build; the test repeats one recorded line in one transaction and hands the operations to the service's database, as large_pages.rs does."
+        ],
+        "openQuestions": [
+          "Phase 4 must name the machine share only when every workspace whose sessions changed a global instruction or friction policy since has a newer full copy too, and must name only a share its own version recorded.",
+          "Phase 5: a machine's own database can keep removed text readable under secure_delete alone, as the service's did; crates/orcnotes-sync-server/tests/replaced.rs (in_the_files) shows how to see it.",
+          "Sending a long backlog gets slower the longer the outbox is, since each page counts and scans it all: 14,000 operations took about a minute in a debug build."
+        ],
+        "nextAction": "T1.4: verify phase 1 headless, with real 0.6.0, 0.7.0 and 0.8.0 builds.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/tests/replaced.rs",
+            "sha256": "012b4f2fd5fa9db069f510b7e07bdef40d113493ca1f1caa10be76b05adc0ac5"
+          },
+          {
+            "path": "docs/adr/0016-sync-transport.md",
+            "sha256": "3ab0b6daa37de101f4af83a22e0cd4516cf8627cb13957dd98fc6881ac609b8e"
+          },
+          {
+            "path": "docs/adr/0017-sync-service-stores-and-relays.md",
+            "sha256": "b705b7b315cac03b4e3516b9bce41683ea01a2350deb2401466776c420fd8f6b"
+          }
+        ]
+      }
+    },
+    "T1.4": {
+      "id": "T1.4",
+      "kind": "manual-verification",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1",
+        "T1.2",
+        "T1.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "d15bbfb00ab7325ca2673f9e7ae4bdae855431ad",
+      "mergeCommit": null,
+      "verification": "Headless, by the agent, in temporary folders, with main 94571a50 merged. On the merged code: every orcnotes-sync-server suite; orcnotes' copies_replay, replay, restored_backup, unlinked_moves, update_required, waiting, copy_reading, replaced, copies, late_copy, workspace_delete_round_trip and receive_delete; orcnotes-core's snapshot_apply and machine_share; all pass with 0 failures. clippy -D warnings for the three crates, fmt and scripts/check-names.sh clean. AC-001 holds in tests/replaced.rs. AC-002's service half, run once before the merge with the CLIs of the 0.6.0, 0.7.0 and 0.8.0 GitHub releases against this branch's service: three machines of each version, one partway, one up to date and one new, got the same results with and without a drop of 22 operations; 0.7.0 and 0.8.0 ended with the writer's work, and 0.6.0 stops at the newer schema either way. Not covered here: AC-002's client half (phase 4), the old desktop apps' live stream, and a side by side run against the service as it was before this change.",
+      "approval": "Track approval mode, which verifies each phase without a human pause, started by the orchestrator's message in T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116.",
+      "blocker": null
+    },
+    "P2": {
+      "id": "P2",
+      "kind": "phase",
+      "phaseId": "P2",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": "lane-b",
+      "workerHistory": [
+        "lane-b"
+      ],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "fc3e5dbf7e36650f11edd082cb9e1b84318982e3",
+      "mergeCommit": "fc3e5dbf7e36650f11edd082cb9e1b84318982e3",
+      "verification": "T2.1 and T2.2 delivered in 1aac72ff and b179b288 with the review fixes c0ef0a2b and de4ee6ba, merged in pull request #368, and verified by T2.3 at this commit.",
+      "approval": "Track approval mode, which verifies each phase without a human pause, started by the orchestrator's message in T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116.",
+      "blocker": null
+    },
+    "T2.1": {
+      "commitGroup": "delete-many",
+      "id": "T2.1",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "1aac72ffabf3910008cb4ec76db3ff774c08e9bb",
+      "mergeCommit": null,
+      "verification": "Recorded from pull request #368, merged as 680b683f. It reports: orcnotes-core's 2,673 tests, the 23 orcnotes test files its review fixes reach plus its unit tests (701 tests), clippy, fmt, docs lint and check-names all pass; CI's task check green at its head de4ee6ba; a build of the v0.8.0 tag applied three of the deletes from a local service with the same result as the sender. Run again for this record on main 863c42a1: crates/orcnotes/tests/delete_many.rs, 30 of 30.",
+      "approval": "Track approval mode, started by the orchestrator's message in T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116, which has phase 2's tasks recorded from lane B's commits.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Each entry deleted together is sent as its own entry.delete, a child before its parent, recorded through scope::next_operation, so one transaction can record several operations.",
+          "Review fixes c0ef0a2b and de4ee6ba, in the same pull request, count old finished entries once per delete command and list every entry a refused delete can't take."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T2.2: the hold over 200 old finished entries.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/tests/delete_many.rs",
+            "sha256": "b19ca3b74c92147aedf71a5a6903d5c1381c25f7717126888f491e17ac59325d"
+          }
+        ]
+      }
+    },
+    "T2.2": {
+      "commitGroup": "finished-hold",
+      "id": "T2.2",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "T2.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "b179b28828e0aa0e0f36ffaa0e3e379e2e16b514",
+      "mergeCommit": null,
+      "verification": "Recorded from pull request #368, merged as 680b683f, whose checks are named under T2.1. Run again for this record on main 863c42a1: crates/orcnotes/tests/finished_hold.rs, 16 of 16.",
+      "approval": "Track approval mode, started by the orchestrator's message in T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116, which has phase 2's tasks recorded from lane B's commits.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The hold is judged after every other hold, never while a checkpoint is open and never for a write that resolves an overdue entry, so no two holds can lock a session.",
+          "Keeping the entries is sent as an ordinary log.add; the hold itself stays on the machine that judges it."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Other refusals on main print a session name unquoted, so their commands break in a session whose name has a space."
+        ],
+        "nextAction": "T2.3: verify the phase.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/tests/finished_hold.rs",
+            "sha256": "970e01bc13f98ea3804af14b4cfaf1bec2efec477b047d13aec548e6ac5b8c3b"
+          }
+        ]
+      }
+    },
+    "T2.3": {
+      "id": "T2.3",
+      "kind": "manual-verification",
+      "phaseId": "P2",
+      "dependencies": [
+        "T2.1",
+        "T2.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "fc3e5dbf7e36650f11edd082cb9e1b84318982e3",
+      "mergeCommit": null,
+      "verification": "At this commit, which is main 863c42a1 with only the tracks index regenerated: delete_many 30 of 30 and finished_hold 16 of 16, which run the refusal's commands and both sides of the 200-entry limit. Pull request #368, with CI's task check green at de4ee6ba, is merged in it.",
+      "approval": "Track approval mode, which verifies each phase without a human pause, started by the orchestrator's message in T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116.",
+      "blocker": null
+    },
+    "P3": {
+      "id": "P3",
+      "kind": "phase",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "5221d0e32fff10dcf9980c8bcd258cdf326978ee",
+      "mergeCommit": "5221d0e32fff10dcf9980c8bcd258cdf326978ee",
+      "verification": "T3.1 and T3.2 delivered in a96022f2 and 6d68960e with the review fixes c5b11097, a5a96081 and a966a910, merged in pull request #373 as 23dc4fe6, and verified by T3.3 at this commit.",
+      "approval": "Track approval mode, which verifies each phase without a human pause, started by the orchestrator's message in T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116.",
+      "blocker": null
+    },
+    "T3.1": {
+      "commitGroup": "stale-default",
+      "id": "T3.1",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "a96022f22d8e3215112b6a668d58e7bd9ee7b059",
+      "mergeCommit": null,
+      "verification": "Recorded from pull request #373, merged as 23dc4fe6, and the orchestrator's evidence for T3.3. It reports, all passed: core stale_sessions 48, session 44, session_events 22, closed_session 10, delete_guards 18, workspace_settings 31, workspace_delete 94 (1 ignored); CLI stale_sessions 41, session 44, session_events 15, workspace_settings 25, replay 40, copies_replay 38 (1 ignored); CI 7 of 7 green at its head a966a910. Run again by this lane at 03ca4b48, whose tree is main 5221d0e3's: stale_sessions 41 in the CLI and 48 in the core, session_events 15 and 22.",
+      "approval": "Track approval mode, started by the orchestrator's message in T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116, which has phase 3's tasks recorded from pull request #373.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "A keep of a closed session, or of an open one where no idle-after rule is set, stays on the machine that made it, as a sync_state key, since an older release would find nothing to keep and 0.6.0 stops its copy there (fix c5b11097).",
+          "An open session kept under a rule is recorded as session.keep, as before."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.2: session delete with the user's words.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/tests/stale_sessions.rs",
+            "sha256": "a7f57b2fe383b8a1873d19a67fc8fb53ee95311e265bfc33110c5ffab9641acb"
+          }
+        ]
+      }
+    },
+    "T3.2": {
+      "commitGroup": "delete-user-said",
+      "id": "T3.2",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "6d68960e658ed02b65cd592ef51137ba3784765d",
+      "mergeCommit": null,
+      "verification": "Recorded from pull request #373, merged as 23dc4fe6, and the orchestrator's evidence for T3.3. It reports, all passed: CLI deleted_session_guards 26, operations 108, contract 40, strict_loop 26, skill_text 43, with the suites named under T3.1; CI 7 of 7 green at its head a966a910. This commit was made before T3.1's a96022f2, though the plan orders them the other way.",
+      "approval": "Track approval mode, started by the orchestrator's message in T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116, which has phase 3's tasks recorded from pull request #373.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The user's words go in the operation's reason, so session.delete stays the operation 0.8.0 reads, and a replay skips the refusal for missing words."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.3: verify the phase.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/tests/deleted_session_guards.rs",
+            "sha256": "285d9300cb055b25c64013ca7c24c1fa5ac603aecd811c6a988ba8f057620e0d"
+          }
+        ]
+      }
+    },
+    "T3.3": {
+      "id": "T3.3",
+      "kind": "manual-verification",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.1",
+        "T3.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "5221d0e32fff10dcf9980c8bcd258cdf326978ee",
+      "mergeCommit": null,
+      "verification": "From the orchestrator's evidence: 23dc4fe6's tree is identical to a966a910's, where CI was 7 of 7 green and the suites named under T3.1 and T3.2 passed. They cover FR-010's default, its rule, workspace show and clearing; FR-011's refusal text and a kept closed session; FR-012's refusal, the words in the reason and the body 0.8.0 reads; AC-008, running the advised commands; AC-009, both sides of 14 days, open and closed. The trial with the real 0.6.0 and 0.8.0 ran on c5b11097; since then the pull request changed only refusal wording, name quoting, one comment and docs, and merged #369. Three reviews' findings were fixed. At this commit, main with #378 merged after it, this lane ran stale_sessions (41 and 48), session_events (15 and 22), replay 40 and copies_replay 53 (1 ignored) on the same tree, all passed.",
+      "approval": "Track approval mode, which verifies each phase without a human pause, started by the orchestrator's message in T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116.",
+      "blocker": null
+    },
+    "P4": {
+      "id": "P4",
+      "kind": "phase",
+      "phaseId": "P4",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "89a108e832df572f03de2829f34db33320cc87ff",
+      "mergeCommit": "89a108e832df572f03de2829f34db33320cc87ff",
+      "verification": "T4.1 to T4.3 delivered in 5043c46c, 8e01dd1d with efd3ca56 and 64c48136, and 5c4bf4ad, and verified by T4.4 at this commit, which has main 88eee3c5 merged.",
+      "approval": "The orchestrator approved digest fc43e246f61fab29e2112e178046025c6125d6e40a19922f55b2e4dfb0d00e67, over this commit and the journal with T4.3 and T4.4, in T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116 under the owner's standing rules.",
+      "blocker": null
+    },
+    "T4.1": {
+      "commitGroup": "copy-core",
+      "id": "T4.1",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "5043c46c968404ca11958b0a610ec966dfcd59a4",
+      "mergeCommit": null,
+      "verification": "Core: full_copy 53, outbox 2, settings_versions 3, identity_record 1, workspace_delete 94 (1 ignored), all passed; service: replaced 80 passed; clippy with -D warnings on orcnotes-core clean; cargo fmt --check clean; scripts/check-names.sh clean.",
+      "approval": "The orchestrator approved the phase 4 plan in this thread on 2026-12-26, with the addition that workspaces with 200 changes or more join a round.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "A round starts at 2,000 own changes in one workspace, also copies every workspace with 200 or more, at most once in 24 hours.",
+          "The gate needs the hello's drops_replaced and 0.10.0 or later from every other listed machine; a test ties the constant to schema 15.",
+          "What a machine knows about its copies is one sync_state value scoped by its machine ID, so there is no schema change.",
+          "ALWAYS_KEPT lives in the core, shared by the service and the outbox.",
+          "The recording is in full_copy.rs and calls snapshot::take and take_machine; snapshot.rs is unchanged."
+        ],
+        "failedApproaches": [
+          "Checking the raw bytes of the database after emptying: about 3 of 2,000 texts stay in unused page space that SQLite moved rows out of, even with secure_delete."
+        ],
+        "openQuestions": [
+          "The design says no vacuum is needed after a removal; AC-007's raw-bytes search in phase 5 will need one, as the service's drop did."
+        ],
+        "nextAction": "T4.2: the client's ask, sync now, the app's worker, sync status, and the Settings row.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/sync/full_copy.rs",
+            "sha256": "a885723e73305ddbfe8d729463aaee0345c3a408f409a57b2544d09f43af9ff7"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/full_copy.rs",
+            "sha256": "c6da2e4013a77cb58f266f2749e6c6807335e3ce231898f39b00ffc78fbc3c7d"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/outbox.rs",
+            "sha256": "397f36b237e2ac22e43ec1468b9b80c16fb0e37d5d9d2d3c19797458e6d295ca"
+          }
+        ]
+      }
+    },
+    "T4.2": {
+      "commitGroup": "copy-send",
+      "id": "T4.2",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P1",
+        "T4.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "8e01dd1d0e90c43c157de69781d9076ccf433fa4",
+      "mergeCommit": null,
+      "verification": "At 8e01dd1d: the sync client's tests (43), the CLI's full_copies (10), contract (40), replaced (29) and 13 suites that sync, the whole desktop crate including 3 new worker tests, 1411 Vitest tests, svelte-check, ESLint, Prettier, svelte-autofixer, the old-changes and stopped-copy layout tests, Clippy with warnings denied on every crate, rustfmt and check-names all passed.",
+      "approval": "Track-mode execution; the plan for phase 4 was approved in the orchestrator's thread, which approves no digest.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The round runs in sync now and in the app's worker once it has caught up, never in an ordinary write.",
+          "A send refused with SEQ_CONFLICT whose first operation another process has since sent reads the queue again; any other conflict stands.",
+          "Settings › Sync has an Old changes row only while something holds them back; the refused state shows the retry time in the machine's own time zone."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Raw bytes of emptied text can stay in unused pages of the machine's own database even with secure_delete, so the design's 'Vacuuming after a removal: not needed' doesn't hold for phase 5's AC-007."
+        ],
+        "nextAction": "T4.3: the proof, the kill at each step, the restored services, the real 0.8.0 and the timing.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-sync-client/src/full_copies.rs",
+            "sha256": "7d63b491fc59b942305e7c7a6d8a153f3c290a0986ff15afd6f7ecb91b324bda"
+          },
+          {
+            "path": "crates/orcnotes/tests/full_copies.rs",
+            "sha256": "211ffa3cf5bd88741664e18fdb4e4c013bf16e33fcab906cd6bb4f0c38fe149c"
+          },
+          {
+            "path": "apps/desktop/src-tauri/src/sync.rs",
+            "sha256": "156a607c8da87602d17b681d12863a6593cecdb33394e2f897b909d6c0bd927f"
+          }
+        ]
+      }
+    },
+    "T4.3": {
+      "commitGroup": "copy-proof",
+      "id": "T4.3",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P1",
+        "T4.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "5c4bf4ad",
+      "mergeCommit": null,
+      "verification": "Delivered in 5c4bf4ad and verified again on the merge with main 88eee3c5 (50c24d23). AC-002: with the released 0.8.0 CLI listed on a loopback service, `sync now` recorded no copy and the service kept all 15823 operations. AC-004 and AC-005: tests/round_stopped.rs (17) ends a round at each of its four steps, runs two processes in one round, and restores the service from a backup made before the copy and one made between the copy and the drop. tests/replay/full_copy.rs compares a machine that read only the copies with one that read every operation, table by table. tests/replaced.rs runs made-up orders with the machines' own rounds; six longer orders passed once before the merge. NFR-004, release builds, made-up work in six workspaces of 7041, 4283, 2889, 928, 417 and 253 changes: one `sync now` took the service from 15841 operations to 123 in 2.2 s and held the machine's database for at most 0.43 s; an ordinary write took 81 ms before the round and 70 ms after (medians).",
+      "approval": "Track-mode execution; the plan for phase 4 was approved in the orchestrator's thread, which approves no digest.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "A command's catch-up asks for 4 operations first and grows from there; `sync now` catches up again after it sent a round. Without both, commands on a slower line stayed at 1.5 s and left their writes queued after a round.",
+          "Ordinary writes send the rest of a round that was killed before it was sent: 20 ms more each on loopback, 0.16 to 0.27 s over two modelled lines.",
+          "A full copy keeps what changed in a global instruction or policy, when and why, but not which session changed it (ADR 0017)."
+        ],
+        "failedApproaches": [
+          "A first page of 500 in a command's 1.5 s never arrives on a slower line, and nothing of it is kept.",
+          "Measuring many writes in a row on loopback meets the service's limit of 20 requests a second, so writes are paced."
+        ],
+        "openQuestions": [
+          "Another machine with its app closed, on a slower line, needs about 15 to 30 commands or one `sync now` to fetch 22 MB of copies (#366)."
+        ],
+        "nextAction": "T4.4: verify the phase on the merged code, then complete P4. A new schema version needs READERS_SINCE judged again: a core test fails until READERS_JUDGED_AT_SCHEMA is raised.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/tests/round_stopped.rs",
+            "sha256": "3cd29bba3f73fd72f7e6d37d709e737e70243d696faa1bd13da8b71b53d04f84"
+          },
+          {
+            "path": "crates/orcnotes/tests/replay/full_copy.rs",
+            "sha256": "130cd5f0d918e5fd8d8b6cd037a6d8988c587f19017c84a1429e1cb10b6894a4"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/full_copy.rs",
+            "sha256": "0070c9536594cbfd1c1f9bef5a6c28862cccbf9983252c49413c6c75540afa06"
+          },
+          {
+            "path": "docs/adr/0017-sync-service-stores-and-relays.md",
+            "sha256": "e1ce4d761d3466b0ea336c68891ebcffd2c3960b0a5e16470a6620140690ed4c"
+          }
+        ]
+      }
+    },
+    "T4.4": {
+      "id": "T4.4",
+      "kind": "manual-verification",
+      "phaseId": "P4",
+      "dependencies": [
+        "P1",
+        "T4.1",
+        "T4.2",
+        "T4.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "89a108e8",
+      "mergeCommit": null,
+      "verification": "Headless, by the agent, in temporary folders with a service on loopback, with main 88eee3c5 merged. On the merged code, all with 0 failures: the sync client's and the service's suites (344); orcnotes-core's unit tests, full_copy, workspace_delete, settings_versions and identity_record (280); 37 of the CLI's 154 suites, those that sync, copy, link or delete (1035); the whole desktop crate (584); 1412 Vitest tests; the old-changes and stopped-copy layout specs (20); svelte-check, ESLint, Prettier, clippy -D warnings on every crate, rustfmt and scripts/check-names.sh. With release builds of the merged code numbered 0.10.0: AC-004's and AC-005's tests, the six-workspace round and the slower line gave the results recorded for T4.3. With the released 0.8.0 listed, before the merge, nothing was copied or dropped (AC-002). Not run here: the CLI's other 117 suites, the other layout specs, the core's other suites on the merged code, and anything on Windows or Linux; CI runs those.",
+      "approval": "Track approval mode, which verifies each phase without a human pause, started by the orchestrator's message in T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116.",
+      "blocker": null
+    },
+    "P5": {
+      "id": "P5",
+      "kind": "phase",
+      "phaseId": "P5",
+      "dependencies": [
+        "P3",
+        "P4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "9decae50eed67b1bb36fdf9f75738a04a32ac892",
+      "mergeCommit": "9decae50eed67b1bb36fdf9f75738a04a32ac892",
+      "verification": "T5.1 to T5.5 are complete, each with its own evidence; main is merged",
+      "approval": "track mode: the orchestrator approved phase 5's plan by digest 29cf5e41f79f6f251de89ceae482cba3ae264a5223ebe81c90f07ec8461adbfb and asked for T5.1 to T5.5",
+      "blocker": null
+    },
+    "T5.1": {
+      "commitGroup": "remove-core",
+      "id": "T5.1",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P3",
+        "P4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "d075cd1f8da8f96e7ade05c5d7a0186776d056e2",
+      "mergeCommit": null,
+      "verification": "core removal 47 passed, retro and workspace_delete with it (188 in all); orcnotes removed 8, unlink_deleted_entry and retro (31 in all), and the suites of every reader changed; desktop crate 584 passed; clippy with -D warnings on orcnotes-core and orcnotes clean; cargo fmt, docs format and check-names.sh run",
+      "approval": "track mode: the orchestrator approved phase 5's plan by digest 29cf5e41f79f6f251de89ceae482cba3ae264a5223ebe81c90f07ec8461adbfb and asked for T5.1 to T5.5",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Fog promoted into a removed entry goes with it, since its title is the entry's first title",
+          "Log lines of sessions that stay still name removed entries",
+          "A pending checkpoint item about a removed entry stays and reads (removed)",
+          "The date in ENTRY_REMOVED's message is UTC",
+          "A retro needs no filter: a stub's one version is deleted and has nothing before it"
+        ],
+        "failedApproaches": [
+          "A filter in retro.rs changed no output, so it was dropped"
+        ],
+        "openQuestions": [],
+        "nextAction": "T5.2: run remove_due inside full_copy::record_due and once a day on a machine on no service, with temporary indexes",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/removal.rs",
+            "sha256": "477d0610b47d0d115c03c70b188b931647bc927d28f26c98c78937fe9e043347"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/removal.rs",
+            "sha256": "68b51ccc1cb15390351c964fa3a8601726ae1c8a51520b8e51a610f84ac4505d"
+          },
+          {
+            "path": "docs/adr/0004-cli-output-contract.md",
+            "sha256": "fb0691f6c9caa92f24a7482ed6b9fa2ee11feb6592c5ad1a4cfc2043aafc476c"
+          }
+        ]
+      }
+    },
+    "T5.2": {
+      "commitGroup": "remove-everywhere",
+      "id": "T5.2",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P3",
+        "P4",
+        "T5.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "c532c2c027509e7d402fd93def2a7f6831e816b5",
+      "mergeCommit": null,
+      "verification": "orcnotes-core's whole suite: 2746 passed; orcnotes full_copies, round_stopped, replaced, copy_reading, sync_now, sync_local, removed, nonfunctional, log_marks, copies, late_copy: 207 passed; the app's vitest for api, entry and routes 625 passed, svelte-check, eslint and prettier clean, svelte-autofixer with no issues on both components; desktop commands 34 passed; clippy -D warnings clean. Mutations of the round's rules are caught, and with the constant at 7 days every test still passes",
+      "approval": "track mode: the orchestrator approved phase 5's plan by digest 29cf5e41f79f6f251de89ceae482cba3ae264a5223ebe81c90f07ec8461adbfb and asked for T5.1 to T5.5",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "REMOVAL_STARTS_A_ROUND_EVERY is the one constant for how often a removal may start a round; it counts from the last recorded round",
+          "A machine that was never connected looks once a day, marked by the sync_state key removal_looked_at; a paused one waits until it is connected again",
+          "held_back also names an older machine when only deleted work waits"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Whether a removal may start a round daily or weekly, with the owner"
+        ],
+        "nextAction": "T5.3: owe and run VACUUM with a truncating checkpoint for the machine's own file and other machines' copies",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/sync/full_copy.rs",
+            "sha256": "03748c5cddec3b60bfa149a331cee9e23bc4c4a8ece61a5d352562cd9890ed33"
+          },
+          {
+            "path": "crates/orcnotes-core/src/removal.rs",
+            "sha256": "93d15ee61ce6eae3c83508a0d96dd739b74a7753695795f08e9a22f1cf3e9351"
+          },
+          {
+            "path": "apps/desktop/src/lib/api/errors.ts",
+            "sha256": "7e33acc6548f8f26d0f5452389935499900700452ca28bb8609b3e60ef4db5a8"
+          },
+          {
+            "path": "docs/adr/0017-sync-service-stores-and-relays.md",
+            "sha256": "309aa85893791c8bc22f75289efd31f31ef4972381783d4f0f6891ae7b245f37"
+          }
+        ]
+      }
+    },
+    "T5.3": {
+      "commitGroup": "remove-space",
+      "id": "T5.3",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P3",
+        "P4",
+        "T5.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "2c8be6266cdfa2d4a1680ffdf7a6ccdea67095f5",
+      "mergeCommit": null,
+      "verification": "orcnotes-core snapshot_apply, snapshot_migrate, workspace_delete, outbox, full_copy and removal: 301 passed; orcnotes full_copies, round_stopped, copy_reading, sync_now, copies, late_copy, large_pages, restored_backup, removed, removed_everywhere and linking: 208 passed; desktop old_changes 5 passed; clippy -D warnings clean on core, CLI, sync client and app. Leaving out the VACUUM, the sync-now step, the copies' step or the outbox emptying each fails a test",
+      "approval": "track mode: the orchestrator approved phase 5's plan by digest 29cf5e41f79f6f251de89ceae482cba3ae264a5223ebe81c90f07ec8461adbfb and asked for T5.1 to T5.5",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "copies::clear_space clears the machine's own database, once the last round is confirmed, and every copy, at the end of sync now and of the app's round",
+          "The app waits an hour after a clearing that failed",
+          "A removal also empties what the outbox recorded under identities this machine no longer sends as"
+        ],
+        "failedApproaches": [
+          "Clearing inside full_copies::run made the app repeat a failed VACUUM at every keep-alive"
+        ],
+        "openQuestions": [],
+        "nextAction": "T5.4: prove AC-003 to AC-007, AC-011 and NFR-004",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/space.rs",
+            "sha256": "0f0a14bf80d8786fdfca40b3c39713fed3eb45d431decd3d0067571a21a2180e"
+          },
+          {
+            "path": "crates/orcnotes/src/copies.rs",
+            "sha256": "51053b12b9c6f3a05c1c845ee82737b0d9224b0339862c122af65f40392e3a0c"
+          },
+          {
+            "path": "crates/orcnotes/tests/removed_everywhere.rs",
+            "sha256": "f51fb431812d5c67aba5ef0f88a752fedc1317cd5cb314b4f9cd8ba2dfc6811d"
+          }
+        ]
+      }
+    },
+    "T5.4": {
+      "commitGroup": "remove-proof",
+      "id": "T5.4",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P3",
+        "P4",
+        "T5.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "215dd2692cb0d383eca3fe7f1b503e5130d9b664",
+      "mergeCommit": null,
+      "verification": "orcnotes removed_everywhere 33 tests pass: offline partway, service restored from two backups, killed at four points and as another machine applies the copy, restored on day 13 and after 14 days before a removal, both sides of the 14 days, raw bytes, a linked project, a machine on no service. Affected suites: core removal, workspace_delete 154, snapshot_apply and snapshot_migrate 62, deletion unit test 1; orcnotes receive_delete, workspace_delete, workspace_delete_round_trip, workspace_delete_shared, removed_everywhere, round_stopped and sync_now 302, full_copies and replaced 43. Clippy -D warnings clean on core and CLI. Scripted trials with release builds, not in CI: 21 kills at spaced times on a made-up 86 MB database lost nothing and left none of the removed words; a 0.10.0 built from phase 4 read the copy and replayed a renamed status and a new session with the removed one's name; at 86 and 165 MB another writer waited at most 0.6 and 1.4 s in a removal and 0.9 and 1.4 s as another machine read it; an ordinary write took 23 and 23 ms, and 96 and 64 ms, before and after, within the spread",
+      "approval": "track mode: the orchestrator approved phase 5's plan by digest 29cf5e41f79f6f251de89ceae482cba3ae264a5223ebe81c90f07ec8461adbfb and asked for T5.1 to T5.5",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "deletion::checkpoint tries again until its wait is over while another connection's checkpoint runs, since SQLite refuses a second one at once; the workspace delete uses it too"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "The owner decides whether a removal alone may start a round daily or weekly (REMOVAL_STARTS_A_ROUND_EVERY)"
+        ],
+        "nextAction": "T5.5: verify, merge main, open the pull request",
+        "sources": [
+          {
+            "path": "crates/orcnotes/tests/removed_everywhere.rs",
+            "sha256": "22d5fe7d05f912665602a0ce68cc5ff35b2e2dcc1d78f3b69e559cf0607cc22e"
+          },
+          {
+            "path": "crates/orcnotes-core/src/deletion.rs",
+            "sha256": "65c3d064a8687c7de0dc1895da5e0e8fc07e40ce3093f3783cb77f6835f40a34"
+          },
+          {
+            "path": "docs/adr/0017-sync-service-stores-and-relays.md",
+            "sha256": "269428ca33bc928d1da0b0d1c934930b74f57b33245c21525a7c9390f2cada49"
+          }
+        ]
+      }
+    },
+    "T5.5": {
+      "id": "T5.5",
+      "kind": "manual-verification",
+      "phaseId": "P5",
+      "dependencies": [
+        "P3",
+        "P4",
+        "T5.1",
+        "T5.2",
+        "T5.3",
+        "T5.4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "9decae50eed67b1bb36fdf9f75738a04a32ac892",
+      "mergeCommit": null,
+      "verification": "At the merge of main: orcnotes catch_up_before, removed and removed_everywhere 55 tests pass; 26 suites that read deleted work, output, sessions or the skill 736; desktop crate commands 34 and old_changes 5; vitest for the API and routes 580; prettier, eslint, cargo fmt and check-names clean. Release builds: 21 kills lost nothing, a 0.10.0 without phase 5 read the copy and what came after, and the longest wait of another writer was 1.4 s at 165 MB of made-up data. Screenshots of a removed entry's page, its version page and an entry that names it, light and dark, taken headless. The full task check is CI's",
+      "approval": "track mode: the orchestrator approved phase 5's plan by digest 29cf5e41f79f6f251de89ceae482cba3ae264a5223ebe81c90f07ec8461adbfb and asked for T5.1 to T5.5",
+      "blocker": null
+    },
+    "P6": {
+      "id": "P6",
+      "kind": "phase",
+      "phaseId": "P6",
+      "dependencies": [],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T6.1": {
+      "commitGroup": "backups",
+      "id": "T6.1",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T6.2": {
+      "id": "T6.2",
+      "kind": "manual-verification",
+      "phaseId": "P6",
+      "dependencies": [
+        "T6.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P7": {
+      "id": "P7",
+      "kind": "phase",
+      "phaseId": "P7",
+      "dependencies": [
+        "P5"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T7.1": {
+      "commitGroup": "remove-log",
+      "id": "T7.1",
+      "kind": "task",
+      "phaseId": "P7",
+      "dependencies": [
+        "P5"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T7.2": {
+      "id": "T7.2",
+      "kind": "manual-verification",
+      "phaseId": "P7",
+      "dependencies": [
+        "P5",
+        "T7.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P8": {
+      "id": "P8",
+      "kind": "phase",
+      "phaseId": "P8",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T8.1": {
+      "id": "T8.1",
+      "kind": "manual-verification",
+      "phaseId": "P8",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    }
+  }
+}

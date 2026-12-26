@@ -12,10 +12,6 @@ fn main() -> ExitCode {
     let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
     let json = args.iter().any(|arg| arg == "--json");
     let words = words_of(&args);
-    if let Some(refusal) = cli::sharing_refused(&words) {
-        log_usage_error(&words);
-        return output::usage_error(refusal, json);
-    }
     let parsed = cli::Cli::command()
         .try_get_matches_from(&args)
         .and_then(|matches| Ok((cli::Cli::from_arg_matches(&matches)?, matches)))
@@ -149,8 +145,7 @@ fn main() -> ExitCode {
     let mut reader = orcnotes::holders::this_machine(&data_dir);
     if let Some(machine) = &cli.machine {
         let chosen = if cli.command.takes_machine() {
-            orcnotes::holders::Holdings::read(&data_dir)
-                .and_then(|held| held.machine_for(machine, cli.workspace.as_deref()))
+            orcnotes::holders::Holdings::read(&data_dir).and_then(|held| held.machine(machine))
         } else {
             Err(orcnotes_core::Error::new(
                 orcnotes_core::ErrorCode::InvalidInput,
@@ -234,6 +229,24 @@ fn main() -> ExitCode {
     {
         failure.error = error;
     }
+    // Once a day, a machine on no sync service removes the work deleted long
+    // ago, after a write, which it never fails (prune-old-work FR-015).
+    if result.is_ok()
+        && kind == cli::Kind::Write
+        && ctx.committed()
+        && let Err(error) = orcnotes_core::sync::settings::Files::default_location()
+            .and_then(|files| orcnotes_core::removal::remove_daily(ctx.store()?, &files))
+    {
+        ctx.log(format!("removing deleted work: {}", error.message));
+    }
+    // Once a day, after a write, which it never fails, the old backups go
+    // (prune-old-work FR-018).
+    if result.is_ok() && kind == cli::Kind::Write && ctx.committed() {
+        let left = ctx.store().map(orcnotes::copies::prune_backups);
+        for why in left.unwrap_or_default() {
+            ctx.log(format!("old backups: {why}"));
+        }
+    }
     // Another machine merged one of this machine's entries: said once, after
     // a write, which it never fails (sync-service FR-065).
     if result.is_ok() && ctx.committed() {
@@ -264,11 +277,26 @@ fn main() -> ExitCode {
             .map(str::to_owned)
         && let Ok(held) = orcnotes::holders::Holdings::read(&data_dir)
     {
-        if let Ok(Some(copy)) = held.owner_elsewhere(&name) {
+        // A refusal that names the machine it asked, as for a reference
+        // naming one, stands: no other machine's copy answers for it.
+        let asked = failure
+            .error
+            .details
+            .as_ref()
+            .and_then(|details| details["machine"].as_str())
+            .map(str::to_owned);
+        let rebuilding: Vec<_> = held
+            .rebuilding
+            .iter()
+            .filter(|machine| asked.as_ref().is_none_or(|asked| *asked == machine.name))
+            .collect();
+        if asked.is_none()
+            && let Ok(Some(copy)) = held.owner_elsewhere(&name)
+        {
             let init = matches!(cli.command, cli::Command::Init(_));
             let reads_copies = cli.command.takes_machine();
             failure.error = on_other_machine(&args, reads_copies, init, &name, &copy.machine.name);
-        } else if let Some(machine) = held.rebuilding.first() {
+        } else if let Some(machine) = rebuilding.first() {
             // A copy being rebuilt may hold the name: never say a workspace
             // is missing that an agent might then make anew (review round 3
             // of #132, L1). While this machine can resume the rebuild it's
@@ -277,8 +305,7 @@ fn main() -> ExitCode {
             if held.resumable {
                 failure.error = orcnotes::holders::being_rebuilt(&machine.name, true);
             } else {
-                let names: Vec<&str> = held
-                    .rebuilding
+                let names: Vec<&str> = rebuilding
                     .iter()
                     .map(|machine| machine.name.as_str())
                     .collect();
@@ -287,7 +314,7 @@ fn main() -> ExitCode {
                     names.join(", ")
                 ));
                 if let Some(details) = failure.error.details.as_mut() {
-                    details["rebuilding"] = serde_json::json!(held.rebuilding);
+                    details["rebuilding"] = serde_json::json!(rebuilding);
                 }
             }
         }

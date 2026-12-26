@@ -269,7 +269,6 @@ fn given_a_copy_holding_a_checkpoint_its_writer_settled_when_the_next_run_is_rep
 
 /// Moving to another service sends each machine's snapshots again, the mac's
 /// with a checkpoint open in one, and their links after those.
-#[cfg(not(feature = "sharing"))]
 mod given_two_linked_machines_that_moved_to_another_service_with_a_checkpoint_open {
     use super::*;
     use support::linked;

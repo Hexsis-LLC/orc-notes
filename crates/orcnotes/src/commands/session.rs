@@ -17,7 +17,7 @@ use orcnotes_core::reference::Target;
 use orcnotes_core::session::{self, CheckAnswer, Session, SessionState};
 use orcnotes_core::session_work::{self, Resumption, SessionView};
 use orcnotes_core::staleness;
-use orcnotes_core::types::Reason;
+use orcnotes_core::types::{Reason, UserSaid};
 use orcnotes_core::{Error, ErrorCode};
 use serde_json::{Value, json};
 
@@ -25,14 +25,7 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
     match command {
         SessionCommand::Start { name, harness } => {
             let folder = ctx.named_folder()?;
-            let replaying = ctx.is_replaying();
             let (started, due) = ctx.write(|tx, workspace| {
-                // While this machine's start of a session by that name is
-                // held, its next step is to drop it, not to start it again
-                // (review round 3 of PR #212, L).
-                if !replaying {
-                    crate::context::ensure_no_conflicting_start(tx, workspace, name)?;
-                }
                 let started = session::start(tx, workspace, name, harness)?;
                 if let Some(folder) = &folder {
                     orcnotes_core::workspace::record_folder(tx, workspace, folder)?;
@@ -47,26 +40,10 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
             );
             Ok(Output::new(json!({"session": to_value(&started)}), text).with_instructions(due))
         }
-        SessionCommand::Resume {
-            name,
-            harness,
-            reason,
-            moves,
-        } => {
-            let reason = reason
-                .as_deref()
-                .map(|reason| Reason::new(reason, "reason"))
-                .transpose()?;
+        SessionCommand::Resume { name, harness } => {
             let folder = ctx.named_folder()?;
-            let (resumption, due) = ctx.resume_command(name, |tx, workspace| {
-                let resumption = session_work::resume_with(
-                    tx,
-                    workspace,
-                    name,
-                    harness.as_deref(),
-                    reason.as_ref(),
-                    *moves,
-                )?;
+            let (resumption, due) = ctx.session_command(name, |tx, workspace| {
+                let resumption = session_work::resume(tx, workspace, name, harness.as_deref())?;
                 if let Some(folder) = &folder {
                     orcnotes_core::workspace::record_folder(tx, workspace, folder)?;
                 }
@@ -93,9 +70,18 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
             Ok(Output::new(to_value(&view), text))
         }
         SessionCommand::List { all } => {
-            let joined = ctx
+            let mut joined = ctx
                 .each_part(|tx, workspace| staleness::list_sessions(tx, workspace, *all))
                 .map_err(|error| no_workspace_yet(error, ctx))?;
+            // Another machine's part is read from its copy.
+            let copy = ctx.reading().is_some();
+            for read in &mut joined.reads {
+                if copy || read.other().is_some() {
+                    read.value
+                        .iter_mut()
+                        .for_each(staleness::ListedSession::read_from_copy);
+                }
+            }
             let mut rows: Vec<(String, String, Value)> = Vec::new();
             for read in &joined.reads {
                 let values = joined::marked(read.part.as_ref(), to_value(&read.value), |item| {
@@ -110,6 +96,9 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
                     let mut line = session_line(&named);
                     if listed.stale {
                         line.push_str("  stale");
+                    }
+                    if let Some(reason) = &listed.kept {
+                        line.push_str(&format!("  kept: {}", reason.replace('\n', " ")));
                     }
                     rows.push((listed.session.last_activity_at.clone(), line, value));
                 }
@@ -145,10 +134,15 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
             )
             .with_instructions(due))
         }
-        SessionCommand::Delete { name, reason } => {
+        SessionCommand::Delete {
+            name,
+            reason,
+            user_said,
+        } => {
             let reason = Reason::new(reason, "reason")?;
+            let words = user_said.as_deref().map(UserSaid::new).transpose()?;
             let deleted = ctx.session_command(name, |tx, workspace| {
-                session::delete(tx, workspace, name, &reason)
+                session::delete(tx, workspace, name, &reason, words.as_ref())
             })?;
             Ok(simple(
                 &deleted,
@@ -158,18 +152,14 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
                 ),
             ))
         }
-        SessionCommand::Keep { name, reason } => {
+        SessionCommand::Keep { names, reason } => {
             let reason = Reason::new(reason, "reason")?;
-            let kept = ctx.session_command(name, |tx, workspace| {
-                session::keep(tx, workspace, name, &reason)
-            })?;
-            Ok(simple(
-                &kept,
-                format!(
-                    "Kept the session {}: it is no longer stale, and its idle clock restarts now.",
-                    kept.name
-                ),
-            ))
+            let kept = ctx.keep_sessions(names, &reason)?;
+            let text = kept.iter().map(kept_line).collect::<Vec<_>>().join("\n");
+            Ok(match kept.as_slice() {
+                [one] => simple(one, text),
+                _ => Output::new(json!({"sessions": to_value(&kept)}), text),
+            })
         }
         SessionCommand::Check {
             have_all,
@@ -211,6 +201,18 @@ fn no_workspace_yet(error: Error, ctx: &Context) -> Error {
             root.display()
         ),
         ..error
+    }
+}
+
+fn kept_line(session: &Session) -> String {
+    let name = &session.name;
+    match session.state {
+        SessionState::Closed => {
+            format!("Kept the closed session {name}: it isn't stale again unless it's reopened.")
+        }
+        _ => format!(
+            "Kept the session {name}: it is no longer stale, and its idle clock restarts now."
+        ),
     }
 }
 

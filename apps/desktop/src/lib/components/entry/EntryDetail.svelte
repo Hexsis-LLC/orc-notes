@@ -9,7 +9,7 @@
 -->
 <script lang="ts">
 	import SessionLink from '../SessionLink.svelte';
-	import { api, live, type Merge } from '$lib/api';
+	import { api, live, openFailure, type Merge } from '$lib/api';
 	import Deadline from '$lib/format/Deadline.svelte';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
 	import { now } from '$lib/format/clock.svelte';
@@ -86,7 +86,7 @@
 </script>
 
 {#if data.error && !data.value}
-	<p class="error">Couldn't open {entry}: {data.error.message}</p>
+	<p class="error">{openFailure(entry, data.error)}</p>
 {:else if data.value}
 	{@const e = data.value.entry}
 	<!-- A container, so the details go under the note when there's no room

@@ -223,6 +223,22 @@ pub fn op() -> Option<String> {
     CURRENT.with(|current| current.borrow().as_ref().and_then(|scope| scope.op.clone()))
 }
 
+/// Starts the next operation of a write that records several, each with its
+/// own ID and rows, in one transaction, as `entry delete` with several
+/// entries does (prune-old-work FR-008): what follows is recorded under a
+/// new operation ID. The caller has recorded the one before. A replay, which
+/// runs one operation, is left as it is.
+pub fn next_operation() {
+    CURRENT.with(|current| {
+        if let Some(scope) = current.borrow_mut().as_mut()
+            && let Source::Fresh(recorded) = &mut scope.source
+        {
+            *recorded = Recorded::default();
+            scope.op = scope.op.as_ref().map(|_| new_gid());
+        }
+    });
+}
+
 /// What the write in progress has recorded so far, when it's this
 /// machine's own write: what its operation carries.
 pub fn recorded_so_far() -> Option<Recorded> {
@@ -243,6 +259,18 @@ pub fn replaying() -> bool {
             Some(Source::Replay { .. })
         )
     })
+}
+
+/// Runs `check`, unless the write in progress is a replay: a rule that asks
+/// about the machine it runs on is judged once, by the machine that wrote
+/// (ADR 0019). Whether an instruction applies here or was removed by now, or
+/// a workspace is this machine's own, has another answer in a copy, and a
+/// refusal there would stop the copy at work its writer has.
+///
+/// A rule on work the copy holds, such as a workflow's transitions, isn't
+/// one of these and keeps running in a replay.
+pub fn judged_by_its_writer(check: impl FnOnce() -> Result<()>) -> Result<()> {
+    if replaying() { Ok(()) } else { check() }
 }
 
 /// When the write in progress is applied here, if one is in progress.

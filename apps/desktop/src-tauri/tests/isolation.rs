@@ -136,6 +136,10 @@ mod given_the_environment_task_check_runs_the_desktop_tests_in {
     /// from `XDG_DATA_HOME` before `HOME`, so moving `HOME` alone left it at
     /// the real `~/.local/share`. Run outside that script, as a bare `cargo
     /// test`, this fails on purpose: run the desktop tests with `task check`.
+    ///
+    /// Not on Windows, which takes the app-data folder from the person's
+    /// profile whatever the environment says, so no script can move it.
+    #[cfg(not(windows))]
     #[test]
     fn when_the_app_data_folder_is_resolved_then_it_lies_inside_a_file() {
         let base = orcnotes_core::store::app_data_base();
@@ -153,7 +157,9 @@ mod given_the_environment_task_check_runs_the_desktop_tests_in_for_openers {
     /// `scripts/test-desktop.sh` points the session bus inside a regular
     /// file, so nothing a test runs can ask the person's file manager or
     /// browser to open anything over D-Bus (on Linux, `reveal_item_in_dir`
-    /// does). Run as a bare `cargo test`, this fails on purpose.
+    /// does). Run as a bare `cargo test`, this fails on purpose. Windows has no
+    /// session bus.
+    #[cfg(not(windows))]
     #[test]
     fn when_the_session_bus_is_resolved_then_it_lies_inside_a_file() {
         let address = std::env::var("DBUS_SESSION_BUS_ADDRESS").unwrap_or_default();

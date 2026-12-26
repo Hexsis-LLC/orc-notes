@@ -36,23 +36,29 @@ pub fn system_now() -> String {
     format(OffsetDateTime::now_utc())
 }
 
-/// A stamp of this machine's clock that's strictly later than `previous`,
-/// the stamp given before it: this machine's clock, or a millisecond past
-/// `previous` when the clock isn't past it, as when two arrivals land in one
-/// millisecond or the clock steps back. A catch-up stamps each arrival so,
-/// so `--since` one of them never leaves out the next (sync-service FR-019).
-pub fn stamp_after(previous: Option<&str>) -> String {
-    let now = system_now();
-    match previous.and_then(|previous| OffsetDateTime::parse(previous, &Rfc3339).ok()) {
-        Some(previous) if now <= format(previous) => format(previous + Duration::milliseconds(1)),
-        _ => now,
-    }
-}
-
 /// The time `seconds` before now, as stored text. Staleness rules compare
 /// stored times with it, and tests use it to age rows.
 pub fn seconds_ago(seconds: i64) -> String {
     format(instant() - Duration::seconds(seconds))
+}
+
+/// The time `seconds` after the stored time `at`, as stored text, or `None`
+/// when `at` isn't a stored time.
+pub fn later(at: &str, seconds: i64) -> Option<String> {
+    OffsetDateTime::parse(at, &Rfc3339)
+        .ok()
+        .map(|at| format(at + Duration::seconds(seconds)))
+}
+
+/// The day of the stored time `at`, in UTC, as people write it, such as
+/// `3 January 2026`. Text that isn't a stored time comes back unchanged.
+pub fn date(at: &str) -> String {
+    const DATE: &[time::format_description::BorrowedFormatItem<'static>] =
+        format_description!("[day padding:none] [month repr:long] [year]");
+    OffsetDateTime::parse(at, &Rfc3339)
+        .ok()
+        .and_then(|at| at.to_offset(UtcOffset::UTC).format(DATE).ok())
+        .unwrap_or_else(|| at.to_owned())
 }
 
 /// Parses an RFC 3339 time, in any offset, into stored text.
@@ -116,6 +122,13 @@ pub fn seconds_since(at: &str) -> Option<i64> {
     OffsetDateTime::parse(at, &Rfc3339)
         .ok()
         .map(|then| (instant() - then).whole_seconds())
+}
+
+/// Whether `at` was less than `seconds` ago. A time ahead of the clock, which
+/// was set back since, counts as long ago, so nothing waits for it.
+pub(crate) fn within(at: Option<&str>, seconds: i64) -> bool {
+    at.and_then(seconds_since)
+        .is_some_and(|since| (0..seconds).contains(&since))
 }
 
 /// How long ago the stored time `at` was, as [`age_at`] reads it from now.

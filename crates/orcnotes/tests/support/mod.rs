@@ -3,7 +3,9 @@
 //! and repository.
 #![allow(dead_code)]
 
+pub mod full_copy;
 pub mod linked;
+pub mod machines;
 pub mod sync_service;
 #[cfg(unix)]
 pub mod terminal;
@@ -571,4 +573,69 @@ pub fn shell_words(command: &str) -> Vec<String> {
         words.push(word);
     }
     words
+}
+
+/// Adds `count` finished entries to `session` through the core, which
+/// counts no session write, and returns their IDs.
+pub fn finished_entries(env: &Env, session: &str, count: usize) -> Vec<String> {
+    use orcnotes_core::entry::{self, NewEntry};
+    use orcnotes_core::next_step::NextStep;
+    let mut store = orcnotes_core::Store::open(&env.data).unwrap();
+    store
+        .write(|tx| {
+            let workspace = orcnotes_core::workspace::list(tx)?.remove(0);
+            let session = orcnotes_core::session::find(tx, &workspace, session)?;
+            (0..count)
+                .map(|index| {
+                    let new = NewEntry {
+                        title: format!("Finished {index}"),
+                        workflow: "work".to_owned(),
+                        status: "doing".to_owned(),
+                        next_step: Some(NextStep::new(NEXT_STEP, "agent")?),
+                        ..Default::default()
+                    };
+                    let added = entry::add(tx, &workspace, &session, &new)?;
+                    entry::set_status_with(
+                        tx,
+                        &workspace,
+                        &session,
+                        &added.id,
+                        "done",
+                        Default::default(),
+                    )?;
+                    Ok(added.id)
+                })
+                .collect()
+        })
+        .unwrap()
+}
+
+/// Every operation `env` recorded, numbered as the service would.
+pub fn recorded_operations(env: &Env) -> Vec<orcnotes::copies::Relayed> {
+    let mut store = orcnotes_core::Store::open(&env.data).unwrap();
+    let envelopes: Vec<orcnotes_core::sync::operation::Envelope> =
+        store.read(orcnotes_core::sync::outbox::all).unwrap();
+    envelopes
+        .into_iter()
+        .enumerate()
+        .map(|(index, envelope)| orcnotes::copies::Relayed {
+            seq: index as i64 + 1,
+            received_at: "2026-12-03T10:00:00.000Z".to_owned(),
+            envelope,
+        })
+        .collect()
+}
+
+/// Another machine that applied `operations` into its copy.
+pub fn machine_with_copy(operations: &[orcnotes::copies::Relayed]) -> Env {
+    let other = Env::new();
+    other.ok(&["init"]);
+    let applied = orcnotes::copies::apply(
+        &other.data,
+        "0193a1b2-0000-7000-8000-00000000000b",
+        operations,
+    )
+    .unwrap();
+    assert_eq!(applied.applied, operations.len());
+    other
 }

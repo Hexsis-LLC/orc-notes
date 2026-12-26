@@ -292,7 +292,6 @@ fn change_policy(
         }
         Scope::Global => ctx.session_flag.clone(),
     };
-    let replaying = ctx.is_replaying();
     let mut known = None;
     let mut opened = None;
     let result = ctx.store_write(|tx| {
@@ -303,7 +302,7 @@ fn change_policy(
             return Ok((event, Vec::new()));
         };
         let workspace = workspace?;
-        let acting = crate::context::acting_session(tx, &workspace, &name, replaying)?;
+        let acting = orcnotes_core::session::acting(tx, &workspace, &name)?;
         known = Some(acting.name.clone());
         let ids: Vec<&str> = carry_out.iter().map(String::as_str).collect();
         let carry_out = CarryOut::new(&command, &ids);

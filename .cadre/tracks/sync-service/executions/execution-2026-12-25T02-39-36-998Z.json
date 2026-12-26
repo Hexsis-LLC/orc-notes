@@ -14,7 +14,7 @@
   "executionId": "2026-12-25T02-39-36-998Z",
   "trackId": "sync-service",
   "status": "in_progress",
-  "checkpoint": "T6.14:completed",
+  "checkpoint": "T6.16:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "phase",
@@ -2786,16 +2786,72 @@
         "P5",
         "T6.14"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "57fb22b10c2bf8a66e04612489ff1f70b9928e9b",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Commits 931bd040 (the deletion) and c9a99170 (the approved main.rs fix), with main merged in at 5221d0e3 (after #368, #369, #373 and #378) as 57fb22b1. Against that main: 116 files, 601 lines added and 55,603 deleted, and 1,331 fewer test functions. On that commit, every suite ran once: the 321 test binaries of every crate but the desktop app's, 6,703 passed, 0 failed, 4 ignored; the desktop crate through scripts/test-desktop.sh, 580 passed; the front end, 1,406 unit and 339 layout tests passed. Among them, the tests of copies, changes of service and returns: copies_replay 53 passed and 1 ignored, unlinked_moves 35 passed and 1 ignored. Recorded operations of earlier releases are still read (replay.rs and earlier_builds.rs), and first_build_gone.rs finds no command, flag or help text of the first build in the CLI's command tree; it reads that tree because `orcnotes help --json`, which the plan names, doesn't exist. Clippy with warnings denied over the whole workspace, cargo fmt, scripts/check-names.sh, svelte-check and the docs' formatting are clean. The 4 ignored tests are ignored on main too: two timings run by hand, #270 and #330. CI's full check still has to pass on the pushed head before the merge.",
+      "approval": "The orchestrator (T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116) approved digest 2d724f646c83c94e2f1cd31ec87353aadb79de45681816a1b25e33ee82d9f000 for this execution's group delete-sharing under the owner's standing rules.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Every edit keeps what the code did with the sharing feature off.",
+          "JSON fields that came with the first build stay at the one value releases give them, recorded in ADR 0004's note.",
+          "The tables workspace_links, sync_applied, sync_undo and sync_conflicts stay until T6.16.",
+          "A copy that meets an operation only a development build recorded (workspace.link as the first build wrote it, sync.settle, version 2 of the shares and of session.resume) stops with SYNC_UPDATE_REQUIRED. No release recorded one.",
+          "main.rs keeps a refusal that names the machine a reference asked. It's a fault main already had, fixed here with the orchestrator's approval."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Whether to drop the JSON fields left at one value; the pull request lists them."
+        ],
+        "nextAction": "T6.16, the schema step that drops the four tables, once this pull request merges and the orchestrator says so.",
+        "sources": [
+          {
+            "path": "GLOSSARY.md",
+            "sha256": "2670fbc9211def273357ec8fb744526656a37fb6ee53ab7298fffb3827dbd1b7"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/atomic_unit.rs",
+            "sha256": "3c901f98c9ce707a11571da855fc688ec2aa0fee72875232d303a92e3df638fe"
+          },
+          {
+            "path": "crates/orcnotes/src/main.rs",
+            "sha256": "bc1078bc530072ed38d5f4135402ede90c2d5a1345abe55e6cf2725247e0f3d5"
+          },
+          {
+            "path": "crates/orcnotes/tests/copies_replay.rs",
+            "sha256": "e8e4cea5808449529068f15c47e516b8b2c2659031f342358051481c25fcabb0"
+          },
+          {
+            "path": "crates/orcnotes/tests/earlier_builds.rs",
+            "sha256": "9ee84993c86085b83c6225351db737135b8da18ce4bfe4e91a862c8a289ae3cc"
+          },
+          {
+            "path": "crates/orcnotes/tests/first_build_gone.rs",
+            "sha256": "42b6a04f0aee1f20c74d809d6a2f6fe68c62451fed6436eeff017167dd26a230"
+          },
+          {
+            "path": "crates/orcnotes/tests/holders.rs",
+            "sha256": "ef2dd26f2f311e16226db84358075e65df3356025dbd5251ac26eaa4415ae161"
+          },
+          {
+            "path": "crates/orcnotes/tests/replay.rs",
+            "sha256": "f92b9358d02490cb895392353c9570c57a8e88a3231acb228e0fabacaa91ebed"
+          },
+          {
+            "path": "docs/adr/0004-cli-output-contract.md",
+            "sha256": "f0bd5f38019219d428ea312a3c0687853acb43a0ce866f30253179feb1825875"
+          },
+          {
+            "path": "docs/development/cli.md",
+            "sha256": "f843d99f7b68cd2281934546c0e82216234b20a73e810065e711958fb2404782"
+          }
+        ]
+      }
     },
     "T6.16": {
       "commitGroup": "drop-tables",
@@ -2807,16 +2863,66 @@
         "P5",
         "T6.15"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "a6877a44593ee4816f003a097731ddac7c6c621e",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Commit a6877a44 on main at 88eee3c5: 12 files, 340 lines added and 252 deleted. The new tests failed first, then passed. Every orcnotes-core test: 2,610 passed, 1 ignored (a timing run by hand). 16 CLI suites (earlier_builds, replay, migration, late_copy, linking, holders, replaced, restored_backup, update_required, receive_delete, and the copies and workspace_delete ones): 511 passed, 1 ignored (#330). The desktop suites schemas, sync, pending_close and workspace_delete: 141 passed. The service's ops and storage: 40 passed. In earlier_builds.rs the built CLI opens a database at each schema from 1 to 15, 0.6.0's 9 and 0.7.0's and 0.8.0's 15 among them: its entry, session and log read as before, and once it connects another machine reads its entry. A database a development build linked a workspace in keeps its log and sends its next write, and the backup keeps the dropped rows. The databases are built from the shipped migrations, whose SQL is the same in every tag. The installed 0.7.0 CLI was also tried by hand in temporary folders: it leaves the four tables empty, its full copy applies here, a schema 16 full copy stops only that machine's copy there with advice to update, and it refuses the upgraded database. Clippy with warnings denied, cargo fmt, scripts/check-names.sh and the docs' formatting are clean. Not run: the other CLI suites, and Linux and Windows, which CI's full check covers before the merge.",
+      "approval": "The orchestrator (T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116) approved digest e32dade4ef84db29cb9644e8cb09ed1942f6070ffddf5a7d430497fccf004551 for this execution's group drop-tables under the owner's standing rules.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The schema step is 16, the next free number on main and every open branch.",
+          "A row left in one of the four tables is dropped, not kept or refused. Only a development build could write one, nothing reads it since T6.15, and the backup made before the migration, orcnotes.db.backup-v15-<time>, keeps it.",
+          "A full copy or a machine's share from schema 15 applies as it is, since neither ever carried these tables.",
+          "A machine on 0.7.0 to 0.9.0 stops its copy of a machine that sends a full copy at schema 16, says to update, and catches up once updated. Its own work and its other copies go on.",
+          "The first build's leftover sync_state keys, such as linked_cursor, stay as they are: T6.16 names only the tables."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T6.20, phase 6's manual verification, run headless by the agents.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/deletion.rs",
+            "sha256": "d7ae28755db6d4e0e6403fb0dfb30de78c7206b4027ff022ea8b93d5c61b4e1a"
+          },
+          {
+            "path": "crates/orcnotes-core/src/schema.rs",
+            "sha256": "dccf13f9f109405cc786fb82ec766eb5976396535e08799a352cef46cdab0efb"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/snapshot.rs",
+            "sha256": "b7ecfd6d4418de0267130b1cd8df92032a39bc2a13b94a313ed47446dd391113"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/schema_16.rs",
+            "sha256": "ee6968a3d6aea77cb0a51733b11abad0fc4985590f0038fb27283b5ef1a0e7e6"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/snapshot_migrate.rs",
+            "sha256": "a4a18d7a2978cdceb4b8a538b5b95218d6091bd48239bf6bc6da9090ac9c51d6"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/workspace_delete.rs",
+            "sha256": "a15252656d8e8280e929cca63dd9044b6027214bcf11d7998fc2d3d77df00439"
+          },
+          {
+            "path": "crates/orcnotes/tests/earlier_builds.rs",
+            "sha256": "6a3c6d343626d84219dd9b279f2b788c6e0137e639efe3c0bb8308d3e5dd1cd6"
+          },
+          {
+            "path": "docs/adr/0002-storage-location-and-schema-shape.md",
+            "sha256": "8ae6eaf5bf02a00dd6bcb28acfa494a04f87e229b7f9fdcb4d7579b89885e686"
+          },
+          {
+            "path": "docs/adr/0007-desktop-app-read-only-boundary.md",
+            "sha256": "75aaaa4e599b3f94b7d83c316f108bf6e5868404595ab2cbe4402c4e4c86e27b"
+          }
+        ]
+      }
     },
     "T6.17": {
       "commitGroup": "moved-session-switch",

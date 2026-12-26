@@ -4,7 +4,6 @@
 //! couldn't. `orcnotes sync now` and Settings › Sync's Sync now both run it.
 
 use crate::copies::{self, Retrying, Stopped};
-use orcnotes_core::sync::SHARING;
 use orcnotes_core::sync::outbox;
 use orcnotes_core::sync::settings::{self, Files};
 use orcnotes_core::{Error, ErrorCode, Result};
@@ -39,6 +38,20 @@ pub struct Synced {
     /// How many of this machine's sent operations it marked to send again,
     /// because the service no longer held them.
     pub resent: usize,
+    /// How many workspaces it sent a full copy of, because of their many
+    /// changes since the last one (prune-old-work FR-005).
+    pub copied: usize,
+    /// How many of this machine's old changes the service dropped, which its
+    /// full copies replace.
+    pub dropped: u64,
+    /// Why the service refused to drop them, for the app's log; `sync status`
+    /// says it to an agent.
+    #[serde(skip)]
+    pub refused: Option<String>,
+    /// Why it left old backups it would have deleted, for the logs
+    /// (prune-old-work FR-018).
+    #[serde(skip)]
+    pub kept_backups: Vec<String>,
     /// The machines' names by ID, as the service last listed them, for the
     /// text.
     #[serde(skip)]
@@ -71,6 +84,17 @@ impl Synced {
                 " {} {} still {verb} to be sent.",
                 self.waiting,
                 operations(self.waiting)
+            ));
+        }
+        if self.dropped > 0 {
+            let changes = if self.dropped == 1 {
+                "change"
+            } else {
+                "changes"
+            };
+            text.push_str(&format!(
+                " The sync service dropped {} old {changes} that this machine's full copy replaces.",
+                self.dropped
             ));
         }
         for stopped in &self.stopped {
@@ -137,11 +161,6 @@ pub fn sync_now(files: &Files, timeouts: Timeouts) -> Result<Synced> {
         &connection.machine.id,
         &connection.machine.name,
     )?;
-    // What this machine wrote after it left sync goes in a share before
-    // anything arrives (issue #285).
-    if SHARING {
-        crate::linked::rejoin(files.dir())?;
-    }
     // What the service lost, as after a restore from an earlier backup, is
     // sent again, even with nothing new queued (review round 2 of PR #101).
     let resent = send::recover_lost(files, timeouts)
@@ -168,51 +187,27 @@ pub fn sync_now(files: &Files, timeouts: Timeouts) -> Result<Synced> {
     if let Some(stop) = &caught.update_required {
         return Err(update_required(files, stop));
     }
-    // Caught up, this machine shares what waited for it to catch up on a
-    // service it returned to (the owner's decision of 2026-12-17).
-    let shared = if SHARING {
-        crate::linked::share_due(files.dir())?
-    } else {
-        0
-    };
-    // What the catch-up recorded goes now too, as a linked workspace's
-    // `workspace.link` once another service's first snapshot of it replaced
-    // it here (sync-service FR-041), and counts as sent. The catch-up went
-    // through, so a send that fails here only leaves it waiting, for the
-    // next send, as a write's own send does (#251's review, L4).
-    let recorded = waiting(files)?;
-    let mut sent_after = 0;
-    if recorded > queued {
-        send::send(files, timeouts, true);
-        let left = waiting(files)?;
-        sent_after += recorded.saturating_sub(left);
-        // The shares it just sent come back once more, so this one `sync
-        // now` takes back its own share of a workspace it links, which a
-        // write to it waits for, and the refusal's "run `orcnotes sync
-        // now`, then write again" holds even when the next command skips
-        // its catch-up, as while an app is live or within 30 seconds of a
-        // failed request (round 4 of #268's review, N4). What that records
-        // goes too.
-        if shared > 0 && left < recorded {
-            let again = copies::catch_up(files, timeouts)?;
-            if let Some(stop) = &again.update_required {
-                return Err(update_required(files, stop));
-            }
-            caught.received += again.received;
-            caught.applied += again.applied;
-            caught.cursor = again.cursor;
-            caught.rebuilt |= again.rebuilt;
-            caught.ignored.extend(again.ignored);
-            let before = waiting(files)?;
-            if before > left {
-                send::send(files, timeouts, true);
-            }
-            sent_after += before.saturating_sub(waiting(files)?);
-        }
+    // A round the service refuses or doesn't answer fails nothing here: the
+    // next run goes on with it, and `sync status` says what holds it back.
+    let round = orcnotes_sync_client::full_copies::run(files, timeouts)?;
+    // The copies it just sent come back, as every operation does. Taken now,
+    // they don't use up the next command's 1.5 seconds; if this fails, the
+    // next commands and syncs go on with it.
+    if round.sent > 0
+        && let Ok(again) = copies::catch_up(files, timeouts)
+    {
+        caught.received += again.received;
+        caught.applied += again.applied;
+        caught.cursor = again.cursor;
+        caught.rebuilt |= again.rebuilt;
+        caught.ignored.extend(again.ignored);
     }
+    // What it can't clear is tried again by the next.
+    copies::clear_space(files);
+    let kept_backups = copies::look_at_backups(files.dir());
     let waiting = waiting(files)?;
     Ok(Synced {
-        sent: waiting_before.saturating_sub(queued) + sent_after,
+        sent: waiting_before.saturating_sub(queued) + round.sent,
         received: caught.received,
         applied: caught.applied,
         waiting,
@@ -224,6 +219,10 @@ pub fn sync_now(files: &Files, timeouts: Timeouts) -> Result<Synced> {
         ignored: caught.ignored,
         rebuilt: caught.rebuilt,
         resent,
+        copied: round.copied,
+        dropped: round.dropped,
+        refused: round.refused,
+        kept_backups,
         names: files
             .connection()?
             .map(|connection| {
@@ -313,6 +312,11 @@ pub(crate) fn refusal(files: &Files, url: &str, failure: Failure, waiting: Optio
             ),
         ),
         Failure::Refused { code, message, .. } if send::permanent(&failure) => {
+            let back = |except: &str| {
+                format!(
+                    "ask the user to remove this machine in the sync service's web UI and add it again. Then run `orcnotes sync status`, which notices the removal, and `orcnotes sync connect {url} --token <connect-token>` with the new token: that shares its workspaces again as they are here{except}, and the other machines keep what it had sent before, read-only."
+                )
+            };
             let fix = match code.as_str() {
                 "UNSUPPORTED_OPERATION" | "UNKNOWN_KIND" | "INVALID_OPERATION" => format!(
                     "the service is older than this machine's Orc Notes {}: upgrade the sync service to it or later (docs/operations/sync-service.md, Upgrade), then run `orcnotes sync now`",
@@ -320,7 +324,12 @@ pub(crate) fn refusal(files: &Files, url: &str, failure: Failure, waiting: Optio
                 ),
                 "WORKSPACE_ON_OTHER_MACHINE" => "the service holds another machine as the first sender of the workspace this machine deleted, so it won't erase it there; ask the user what to do, since only they settle it until sync decides who owns a workspace".to_owned(),
                 "SEQ_CONFLICT" => format!(
-                    "if this machine's database was restored from an earlier backup, so it lacks changes it already sent, ask the user to remove this machine in the sync service's web UI and add it again. Then run `orcnotes sync status`, which notices the removal, and `orcnotes sync connect {url} --token <connect-token>` with the new token: that shares its workspaces again as they are here, except any deleted after the backup, and the other machines keep what it had sent before, read-only. If nothing was restored, run `orcnotes sync status`, and report it with that output at https://github.com/Hexsis-LLC/orc-notes/issues"
+                    "if this machine's database was restored from an earlier backup, so it lacks changes it already sent, {} If nothing was restored, run `orcnotes sync status`, and report it with that output at https://github.com/Hexsis-LLC/orc-notes/issues",
+                    back(", except any deleted after the backup")
+                ),
+                "SEQ_GAP" => format!(
+                    "if the sync service was restored from an old backup, which lacks changes this machine no longer holds, {} If nothing was restored, run `orcnotes sync status`, and report it with that output at https://github.com/Hexsis-LLC/orc-notes/issues",
+                    back("")
                 ),
                 _ => "this machine and the service disagree about what it sent; run `orcnotes sync status`, and report it with that output at https://github.com/Hexsis-LLC/orc-notes/issues".to_owned(),
             };

@@ -80,7 +80,7 @@ pub fn apply_workspace_delete(
             // sessions, as on its own machine; a name another workspace's
             // session in the copy shares stays (revision 10).
             let names = crate::sync::delete::session_names(tx, *id)?;
-            crate::sync::delete::strip_local_names(tx, &names)?;
+            crate::sync::delete::strip_local_names(tx, None, &names)?;
             remove(tx, *id)?;
         }
         let removed = match target {
@@ -146,7 +146,7 @@ pub fn apply_workspace_delete(
             return Ok(None);
         };
         let names = crate::sync::delete::session_names(tx, id)?;
-        crate::sync::delete::strip_local_names(tx, &names)?;
+        crate::sync::delete::strip_local_names(tx, None, &names)?;
         remove(tx, id)?;
         Ok(Some((name, root)))
     };

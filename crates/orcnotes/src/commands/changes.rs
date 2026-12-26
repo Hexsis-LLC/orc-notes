@@ -23,7 +23,8 @@ use serde_json::{Value, json};
 /// `changes`: the entries changed since a point, then the session events,
 /// fog events, friction (occurrences, settlements, and policy changes), and
 /// checkpoints (openings and settled items), and recorded retros in the same
-/// window, filtered by `--session`.
+/// window, and how many deleted entries were removed for good, filtered by
+/// `--session`.
 pub fn run(args: &ChangesArgs, ctx: &mut Context) -> CommandResult {
     let since = since_everywhere(ctx, Some(entry::parse_since(&args.since)?))?
         .expect("a point stays a point");
@@ -82,7 +83,7 @@ fn on_machine(data: &mut Value, machine: &Value) {
     }
 }
 
-/// Adds `more`'s lists to `data`'s, at every level.
+/// Adds `more`'s lists and counts to `data`'s, at every level.
 fn merge(data: &mut Value, more: Value) {
     match (data, more) {
         (Value::Object(data), Value::Object(more)) => {
@@ -96,6 +97,9 @@ fn merge(data: &mut Value, more: Value) {
             }
         }
         (Value::Array(data), Value::Array(more)) => data.extend(more),
+        (data @ Value::Number(_), Value::Number(more)) => {
+            *data = json!(data.as_i64().unwrap_or(0) + more.as_i64().unwrap_or(0));
+        }
         _ => {}
     }
 }
@@ -123,13 +127,15 @@ fn part(
     let checkpoints = checkpoint::changes_since(tx, workspace, &after, session_row)?;
     let retros = retro::recorded_since(tx, workspace, &after, session_row)?;
     let renames = workspace::renames_since(tx, workspace, &after, session_row)?;
+    let removed = entry::removed_since(tx, workspace, &after, session_row)?;
     let empty = changes.is_empty()
         && events.is_empty()
         && fog_events.is_empty()
         && friction.is_empty()
         && checkpoints.is_empty()
         && retros.is_empty()
-        && renames.is_empty();
+        && renames.is_empty()
+        && removed == 0;
     let text =
         if empty {
             format!("Nothing changed since {}.", args.since)
@@ -209,6 +215,16 @@ fn part(
                     renames.iter().map(crate::commands::workspace::rename_line),
                 ));
             }
+            if removed > 0 {
+                text.push_str(&format!(
+                    "\n\n{removed} deleted {} removed for good.",
+                    if removed == 1 {
+                        "entry was"
+                    } else {
+                        "entries were"
+                    }
+                ));
+            }
             text
         };
     Ok(Changed {
@@ -221,6 +237,7 @@ fn part(
             "checkpoints": to_value(&checkpoints),
             "retros": to_value(&retros),
             "workspace_renames": to_value(&renames),
+            "removed_entries": removed,
         }),
         text,
         empty,

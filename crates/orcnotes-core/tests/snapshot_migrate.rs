@@ -9,10 +9,6 @@ use orcnotes_core::sync::snapshot::{OLDEST_MIGRATABLE, migrate};
 
 fn snapshot(tables: &[&str]) -> WorkspaceSnapshot {
     WorkspaceSnapshot {
-        prior: Vec::new(),
-        conflicts: Vec::new(),
-        ops: Vec::new(),
-        left: None,
         name: "repo".to_owned(),
         remote_url: None,
         tables: tables
@@ -23,7 +19,6 @@ fn snapshot(tables: &[&str]) -> WorkspaceSnapshot {
                 rows: Vec::new(),
             })
             .collect(),
-        linked: false,
     }
 }
 
@@ -217,10 +212,8 @@ mod given_a_schema_9_machine_share {
     }
 }
 
-/// Schema 11 adds the links, the applied log, the undo log, and the sync
-/// conflicts (sync-service phase 6, FR-043), none of which a snapshot
-/// carries: links come from `workspace.link` operations, and the rest is
-/// this machine's own bookkeeping.
+/// Schema 11 adds the tables of the first build of shared workspaces
+/// (sync-service phase 6, FR-043), which no snapshot carries.
 mod given_a_schema_10_snapshot {
     use super::*;
 
@@ -487,6 +480,43 @@ mod given_a_schema_14_machine_share {
         };
         let mut migrated = share();
         migrate_machine(&mut migrated, 14).unwrap();
+        assert_eq!(migrated, share());
+    }
+}
+
+/// Schema 16 drops only tables no snapshot carries (sync-service FR-052), so
+/// a full copy from 0.7.0 to 0.9.0, at schema 15, applies as it is.
+mod given_a_schema_15_snapshot {
+    use super::*;
+
+    #[test]
+    fn when_it_is_migrated_then_its_tables_are_unchanged() {
+        let mut migrated = snapshot(&["workspaces", "entries", "workspace_renames"]);
+        migrate(&mut migrated, 15).unwrap();
+        assert_eq!(
+            migrated,
+            snapshot(&["workspaces", "entries", "workspace_renames"])
+        );
+    }
+}
+
+/// Schema 16 changes none of a machine's own tables.
+mod given_a_schema_15_machine_share {
+    use super::*;
+    use orcnotes_core::sync::operation::MachineSnapshot;
+    use orcnotes_core::sync::snapshot::migrate_machine;
+
+    #[test]
+    fn when_it_is_migrated_then_its_tables_are_unchanged() {
+        let share = || MachineSnapshot {
+            tables: vec![SnapshotTable {
+                table: "instructions".to_owned(),
+                columns: vec!["id".to_owned(), "owner_machine".to_owned()],
+                rows: Vec::new(),
+            }],
+        };
+        let mut migrated = share();
+        migrate_machine(&mut migrated, 15).unwrap();
         assert_eq!(migrated, share());
     }
 }

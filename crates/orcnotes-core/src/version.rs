@@ -9,6 +9,7 @@
 use crate::clock;
 use crate::error::Result;
 use crate::next_step::{self, NextBy};
+use crate::removal::entry_removed;
 use crate::types::StatusGroup;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -268,7 +269,13 @@ pub fn write_version_with(
         ],
     )?;
     conn.execute(
-        "UPDATE entries SET version = ?2, updated_at = ?3 WHERE id = ?1",
+        // An entry removed for good keeps when it was, which `changes` counts by.
+        concat!(
+            "UPDATE entries AS e SET version = ?2, updated_at = CASE
+                 WHEN e.deleted_at IS NOT NULL AND ",
+            entry_removed!(),
+            " THEN updated_at ELSE ?3 END WHERE id = ?1"
+        ),
         params![entry_row, version, now],
     )?;
     Ok(Some(version))

@@ -2,7 +2,7 @@
 	import SessionLink from '$lib/components/SessionLink.svelte';
 	import { resolve } from '$lib/nav/route';
 	import { page } from '$app/state';
-	import { api, live } from '$lib/api';
+	import { api, live, openFailure } from '$lib/api';
 	import '$lib/components/entry/entry-page.css';
 	import EntryNotes from '$lib/components/entry/EntryNotes.svelte';
 	import { glyphFor } from '$lib/components/entries/state';
@@ -60,7 +60,7 @@
 {#if !valid}
 	<p class="entry-page">No version {raw} of {entry}.</p>
 {:else if data.error && !data.value}
-	<p class="entry-page">Couldn't open version {n} of {entry}: {data.error.message}</p>
+	<p class="entry-page">{openFailure(`version ${n} of ${entry}`, data.error)}</p>
 {:else if data.value && snapshot}
 	{@const v = data.value.version}
 	<div class="entry-page">

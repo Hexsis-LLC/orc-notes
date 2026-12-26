@@ -214,6 +214,7 @@ impl Command {
                 | EntryCommand::Next { .. }
                 | EntryCommand::Touch { .. }
                 | EntryCommand::Delete { .. }
+                | EntryCommand::KeepFinished { .. }
                 | EntryCommand::Restore { .. }
                 | EntryCommand::Reopen { .. }
                 | EntryCommand::Link(_)
@@ -265,10 +266,7 @@ impl Command {
                 SyncCommand::Connect { .. }
                 | SyncCommand::Status
                 | SyncCommand::Disconnect { .. }
-                | SyncCommand::Now
-                | SyncCommand::Rebuild { .. } => Kind::Skills,
-                SyncCommand::Show { .. } => Kind::Read,
-                SyncCommand::Settle { .. } => Kind::Write,
+                | SyncCommand::Now => Kind::Skills,
             },
             Command::Machine(command) => match command {
                 MachineCommand::Add { .. } => Kind::Write,
@@ -285,8 +283,6 @@ impl Command {
 const NO_SESSION: &str = "it neither acts in a session nor filters by one";
 const NAMES_ITS_SESSION: &str =
     "a `session` subcommand acts in the session it names as its argument";
-const SETTLES_IN_ITS_SESSION: &str =
-    "`sync settle` acts in the session the conflict holds, which it names";
 const MAPS_AN_ENTRY: &str =
     "`map --entry` maps the entry wherever it is, so it can't be limited to a session";
 
@@ -357,6 +353,7 @@ impl Command {
                 | EntryCommand::Next { .. }
                 | EntryCommand::Touch { .. }
                 | EntryCommand::Delete { .. }
+                | EntryCommand::KeepFinished { .. }
                 | EntryCommand::Restore { .. }
                 | EntryCommand::Reopen { .. }
                 | EntryCommand::Link(_)
@@ -415,10 +412,7 @@ impl Command {
                 SyncCommand::Connect { .. }
                 | SyncCommand::Status
                 | SyncCommand::Disconnect { .. }
-                | SyncCommand::Now
-                | SyncCommand::Show { .. }
-                | SyncCommand::Rebuild { .. } => uses(false),
-                SyncCommand::Settle { .. } => Some(SETTLES_IN_ITS_SESSION),
+                | SyncCommand::Now => uses(false),
             },
             Command::Machine(command) => match command {
                 MachineCommand::Add { .. } => uses(false),
@@ -485,8 +479,6 @@ impl Command {
             // instructions due in a session belong to this machine's
             // sessions.
             Command::Show(_) | Command::Session(SessionCommand::Check { .. }) => false,
-            // `sync show` lists the conflicts in this machine's database and
-            // every copy here.
             Command::Sync(_) => false,
             Command::Instructions(args) => {
                 matches!(args.command, Some(InstructionsCommand::List { .. }))
@@ -562,6 +554,7 @@ impl Command {
                 | EntryCommand::Move { .. }
                 | EntryCommand::Touch { .. }
                 | EntryCommand::Delete { .. }
+                | EntryCommand::KeepFinished { .. }
                 | EntryCommand::Restore { .. }
                 | EntryCommand::Reopen { .. }
                 | EntryCommand::Link(_)
@@ -616,10 +609,7 @@ impl Command {
                 SyncCommand::Connect { .. }
                 | SyncCommand::Status
                 | SyncCommand::Disconnect { .. }
-                | SyncCommand::Now
-                | SyncCommand::Show { .. }
-                | SyncCommand::Settle { .. }
-                | SyncCommand::Rebuild { .. } => takes(false),
+                | SyncCommand::Now => takes(false),
             },
             Command::Machine(command) => match command {
                 MachineCommand::Add { .. } => takes(false),
@@ -762,12 +752,12 @@ pub enum WorkspaceCommand {
             ])
     ))]
     Set {
-        /// Its sessions' staleness rule: an open session idle longer than
+        /// Its sessions' staleness rule: a session idle longer than
         /// this, such as 3d, is stale, and holds starting and resuming
         /// sessions until it is closed or kept.
         #[arg(long, value_name = "DURATION", conflicts_with = "clear_idle_after")]
         idle_after: Option<String>,
-        /// Clear the idle-after rule.
+        /// Clear the idle-after rule, back to the default, 14d.
         #[arg(long)]
         clear_idle_after: bool,
         /// How many log lines may name an entry after its next step last
@@ -881,15 +871,6 @@ pub enum SessionCommand {
         /// Record that the session now runs in this harness.
         #[arg(long)]
         harness: Option<String>,
-        /// Why it resumes here, kept on its events: the session runs on
-        /// this machine from now on. Required to move a session that runs
-        /// on another machine.
-        #[arg(long, hide = !orcnotes_core::sync::SHARING)]
-        reason: Option<String>,
-        /// Whether a replayed resume moves the session, as its operation
-        /// recorded; never given on the command line.
-        #[arg(skip)]
-        moves: bool,
     },
     /// Show a session as `session resume` does, without resuming it: it
     /// records nothing and makes no instruction pending.
@@ -910,12 +891,17 @@ pub enum SessionCommand {
         #[arg(long)]
         reason: String,
     },
-    /// Delete a closed session, hiding it and its entries.
+    /// Delete a closed session, hiding it and its entries. It can be restored
+    /// for 14 days, then it's removed for good. Only the user decides that:
+    /// ask them first.
     Delete {
         name: String,
         /// Why it is deleted, kept on its events.
         #[arg(long)]
         reason: String,
+        /// The user's words that asked for it, kept with the reason.
+        #[arg(long, value_name = "WORDS")]
+        user_said: Option<String>,
     },
     /// Restore a deleted session.
     Restore {
@@ -928,10 +914,13 @@ pub enum SessionCommand {
         #[arg(long)]
         reason: String,
     },
-    /// Keep a stale session open on purpose, restarting its idle clock.
+    /// Keep stale sessions on purpose: all of them or, when any can't be
+    /// kept, none. An open one's idle time starts again; a closed one isn't
+    /// stale again unless it's reopened.
     Keep {
-        name: String,
-        /// Why it stays open, kept on its events.
+        #[arg(required = true, value_name = "NAME")]
+        names: Vec<String>,
+        /// Why they are kept.
         #[arg(long)]
         reason: String,
     },
@@ -1315,7 +1304,8 @@ pub struct ListArgs {
     pub deleted: bool,
 }
 
-/// What `entry list` takes: the shared list filters, and `--overdue`.
+/// What `entry list` takes: the shared list filters, `--overdue`, and
+/// `--finished-for`.
 #[derive(Debug, Clone, Args)]
 pub struct EntryListArgs {
     #[command(flatten)]
@@ -1324,6 +1314,9 @@ pub struct EntryListArgs {
     /// its check-within rule, most overdue first.
     #[arg(long, conflicts_with = "deleted")]
     pub overdue: bool,
+    /// Only entries that finished at least this long ago, such as `7d`.
+    #[arg(long, value_name = "DURATION", conflicts_with_all = ["overdue", "deleted"])]
+    pub finished_for: Option<String>,
 }
 
 #[derive(Debug, Clone, Subcommand)]
@@ -1559,10 +1552,19 @@ pub enum EntryCommand {
         from: i64,
         to: Option<i64>,
     },
-    /// Delete a finished entry, keeping its history.
+    /// Delete one or more finished entries, all or none. Each can be restored
+    /// for 14 days, then it's removed for good with its history.
     Delete {
-        entry: String,
-        /// Why it is deleted, kept in its history.
+        #[arg(value_name = "ENTRY", required = true)]
+        entries: Vec<String>,
+        /// Why they are deleted, kept in each one's history.
+        #[arg(long)]
+        reason: String,
+    },
+    /// Keep the session's old finished entries when Orc Notes holds its
+    /// writes over them, with why: the reason goes to the session's log.
+    KeepFinished {
+        /// Why they are kept.
         #[arg(long)]
         reason: String,
     },
@@ -2232,12 +2234,6 @@ pub enum SyncCommand {
         /// person can, at a terminal, by typing each workspace's name.
         #[arg(long)]
         abandon_deletes: bool,
-        /// Connect afresh, under a new identity or to another service, even
-        /// though writes to a linked workspace haven't reached the service
-        /// this machine was on, which drops them. Only a person can, at a
-        /// terminal, by typing each workspace's name.
-        #[arg(long, hide = !orcnotes_core::sync::SHARING)]
-        abandon_unsent: bool,
     },
     /// Show the sync service, this machine, and every other machine's
     /// status.
@@ -2259,43 +2255,6 @@ pub enum SyncCommand {
     /// Send everything this machine queued and fetch the other machines'
     /// work now, without waiting after a failed send.
     Now,
-    /// Show the sync conflicts this machine holds, its copies' included:
-    /// each with the refusal, the session it holds, the operations held with
-    /// it, and the exact commands that settle it.
-    #[command(hide = !orcnotes_core::sync::SHARING)]
-    Show {
-        /// One conflict, such as sc12.
-        id: Option<String>,
-    },
-    /// Settle a sync conflict holding a session of this machine, in that
-    /// session: --redo applies the operations it holds again, in order,
-    /// once what refused them is put right; --drop lets them go. Every
-    /// machine settles it the same way.
-    #[command(hide = !orcnotes_core::sync::SHARING)]
-    Settle {
-        /// The conflict, such as sc12.
-        id: String,
-        /// Apply the held operations again, in order.
-        #[arg(long, conflicts_with = "drop", required_unless_present = "drop")]
-        redo: bool,
-        /// Let the held operations go: they never apply anywhere.
-        #[arg(long)]
-        drop: bool,
-        /// Why, kept with the conflict on every machine.
-        #[arg(long, value_name = "TEXT")]
-        reason: String,
-    },
-    /// Sync a linked workspace again whose sync stopped here, from where it
-    /// stopped: `orcnotes sync status` lists each one, and a write to it is
-    /// refused with SYNC_WORKSPACE_STOPPED until then.
-    #[command(hide = !orcnotes_core::sync::SHARING)]
-    Rebuild {
-        /// The workspace's name.
-        workspace: String,
-        /// Why, kept in this machine's sync records.
-        #[arg(long, value_name = "TEXT")]
-        reason: String,
-    },
 }
 
 /// An on-or-off switch.
@@ -2398,27 +2357,6 @@ pub fn command_name(matches: &clap::ArgMatches) -> String {
         current = sub;
     }
     names.join(" ")
-}
-
-/// The refusal of a command line that is only of use with workspaces shared
-/// between machines, unless they are ([`orcnotes_core::sync::SHARING`]). It's
-/// judged before the line is parsed, so one with an argument missing or left
-/// over gets it too, and it exits 2 as a usage error does.
-pub fn sharing_refused(words: &[String]) -> Option<&'static str> {
-    let given = |flag: &str| {
-        words
-            .iter()
-            .any(|word| word == flag || word.starts_with(&format!("{flag}=")))
-    };
-    let shares = match command_path_of(words).as_str() {
-        "sync show" | "sync settle" | "sync rebuild" => true,
-        "sync connect" => given("--abandon-unsent"),
-        "session resume" => given("--reason"),
-        _ => false,
-    };
-    (shares && !orcnotes_core::sync::SHARING).then_some(
-        "error: workspaces aren't shared between machines in this release, so nothing was done\n",
-    )
 }
 
 /// The subcommand path `words` name, such as `entry status`, read from the

@@ -51,7 +51,8 @@ function inTauri(): boolean {
  * The data one view shows, kept current (FR-019, FR-027, ADR 0008). It
  * fetches once, again on every `data-changed` event, and again on a manual
  * refresh. While it fetches again it keeps the value it has, so the view
- * keeps its scroll position, focus, and filters.
+ * keeps its scroll position, focus, and filters. It keeps it when a read
+ * fails too, unless what it read was removed for good.
  */
 export class LiveQuery<T> {
 	value = $state.raw<T | undefined>(undefined);
@@ -93,6 +94,9 @@ export class LiveQuery<T> {
 				return;
 			}
 			this.error = error;
+			// An entry removed for good leaves no text behind, not on an open
+			// page either (prune-old-work FR-017).
+			if (error.code === 'ENTRY_REMOVED') this.value = undefined;
 			// A database that isn't ready isn't stale data: the database
 			// screen says so where work is read, and Add a project and
 			// Settings, which open without one, aren't "Not up to date"

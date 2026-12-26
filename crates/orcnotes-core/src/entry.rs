@@ -9,9 +9,10 @@ use crate::link::{self, LinkKind};
 use crate::next_step::{self, NextBy, NextStep};
 use crate::note_shape;
 use crate::park::ParkGiven;
+use crate::removal::entry_removed;
 use crate::renamed::{Arg, code_span, command, flag};
 use crate::session::Session;
-use crate::types::{HumanNote, Reason, StatusGroup};
+use crate::types::{HumanNote, Reason, StalenessRule, StatusGroup};
 use crate::version::{self, Snapshot, entry_id};
 use crate::workflow;
 use crate::workspace::Workspace;
@@ -173,14 +174,43 @@ pub struct EntrySummary {
 }
 
 /// Finds an entry row by ID in a workspace, including deleted entries but not
-/// those of a deleted session.
+/// those of a deleted session. One removed for good is refused with
+/// `ENTRY_REMOVED`, whatever became of its session (prune-old-work FR-017).
 pub fn find_row(conn: &Connection, workspace: &Workspace, id: &str) -> Result<i64> {
+    match find_any(conn, workspace, id)? {
+        (row, None) => Ok(row),
+        (_, Some(deleted_at)) => Err(Error::new(
+            ErrorCode::EntryRemoved,
+            format!(
+                "{id} was deleted on {} and has been removed for good",
+                clock::date(&deleted_at)
+            ),
+        )
+        .with_details(json!({"entry": id, "deleted_at": deleted_at}))),
+    }
+}
+
+/// [`find_row`] that also finds an entry removed for good, with when it was
+/// deleted.
+pub(crate) fn find_any(
+    conn: &Connection,
+    workspace: &Workspace,
+    id: &str,
+) -> Result<(i64, Option<String>)> {
     let number = parse_id(id)?;
     conn.query_row(
-        "SELECT e.id FROM entries e JOIN sessions s ON s.id = e.session_id
-          WHERE e.workspace_id = ?1 AND e.number = ?2 AND s.deleted_at IS NULL",
+        concat!(
+            "SELECT id, CASE WHEN removed THEN deleted_at END FROM (
+                 SELECT e.id, e.deleted_at, s.deleted_at IS NOT NULL AS hidden,
+                        e.deleted_at IS NOT NULL AND ",
+            entry_removed!(),
+            " AS removed
+                   FROM entries e JOIN sessions s ON s.id = e.session_id
+                  WHERE e.workspace_id = ?1 AND e.number = ?2)
+              WHERE removed OR NOT hidden"
+        ),
         params![workspace.id, number],
-        |row| row.get(0),
+        |row| Ok((row.get(0)?, row.get(1)?)),
     )
     .optional()?
     .ok_or_else(|| {
@@ -190,6 +220,36 @@ pub fn find_row(conn: &Connection, workspace: &Workspace, id: &str) -> Result<i6
         )
         .with_details(json!({"entry": id}))
     })
+}
+
+/// The entries `entry` links to that are deleted, those removed for good
+/// among them, each once.
+pub fn deleted_links(
+    conn: &Connection,
+    workspace: &Workspace,
+    entry: &Entry,
+) -> Result<Vec<String>> {
+    let mut deleted: Vec<String> = Vec::new();
+    for linked in entry
+        .parent
+        .iter()
+        .chain(&entry.blocked_by)
+        .chain(&entry.related_to)
+    {
+        let gone = match find_any(conn, workspace, linked) {
+            Ok((_, Some(_))) => true,
+            Ok((row, None)) => conn.query_row(
+                "SELECT deleted_at IS NOT NULL FROM entries WHERE id = ?1",
+                [row],
+                |r| r.get(0),
+            )?,
+            Err(_) => false,
+        };
+        if gone && !deleted.contains(linked) {
+            deleted.push(linked.clone());
+        }
+    }
+    Ok(deleted)
 }
 
 /// Loads an entry by its row ID.
@@ -1956,7 +2016,7 @@ pub(crate) fn ensure_reopened_not_under_finished(
                     reopen_advice(finished)
                 ),
                 Some(session) => format!(
-                    "{rule}; {finished} belongs to the deleted session '{}', so to reopen it first, {}, reopen it with {}, then {child}; or remove {child} from {finished} with {unlink}; if you restored '{}', then hide it again with {}",
+                    "{rule}; {finished} belongs to the deleted session '{}', so to reopen it first, {}, reopen it with {}, then {child}; or remove {child} from {finished} with {unlink}; if you restored '{}', then ask the user whether to hide it again, and if so run {}",
                     session.name,
                     take_over_advice(session, finished, acting),
                     reopen_advice(finished),
@@ -2009,7 +2069,7 @@ pub(crate) fn ensure_reopened_not_under_finished(
                     reopen_advice(finished)
                 ),
                 Some(session) => format!(
-                    "{rule}; {finished} belongs to the deleted session '{}', so {}, then reopen it first with {} or remove the link with {unlink}, then reopen {blocker}, then hide '{}' again with {}",
+                    "{rule}; {finished} belongs to the deleted session '{}', so {}, then reopen it first with {} or remove the link with {unlink}, then reopen {blocker}, then ask the user whether to hide '{}' again, and if so run {}",
                     session.name,
                     take_over_advice(session, finished, acting),
                     reopen_advice(finished),
@@ -2065,13 +2125,14 @@ impl DeletedSession {
     /// The command that restores it, picking it by its deletion time when
     /// another deleted session shares its name.
     pub(crate) fn restore_command(&self) -> String {
+        let name = crate::renamed::shell_word(&self.name);
         if self.shared {
             format!(
-                "`orcnotes session restore {} --deleted-at {} --reason <text>`",
-                self.name, self.deleted_at
+                "`orcnotes session restore {name} --deleted-at {} --reason <text>`",
+                self.deleted_at
             )
         } else {
-            format!("`orcnotes session restore {} --reason <text>`", self.name)
+            format!("`orcnotes session restore {name} --reason <text>`")
         }
     }
 
@@ -2079,7 +2140,7 @@ impl DeletedSession {
     /// following the advice doesn't undo another session's delete. It is
     /// restored closed, so it can be deleted at once.
     pub(crate) fn delete_command(&self) -> String {
-        format!("`orcnotes session delete {} --reason <text>`", self.name)
+        crate::session::delete_advice(&crate::renamed::shell_word(&self.name))
     }
 
     /// Its item in a refusal's `details.deleted_sessions`.
@@ -2134,8 +2195,9 @@ fn deleted_sessions_advice(deleted: &[(String, DeletedSession)], acting: &str) -
         })
         .collect();
     format!(
-        "; for each entry of a deleted session ({}), first restore its session and take the entry over with `orcnotes entry move <entry> --to-session {acting} --reason <text>`, then hide each session again with `orcnotes session delete <session> --reason <text>`",
-        listed.join("; ")
+        "; for each entry of a deleted session ({}), first restore its session and take the entry over with `orcnotes entry move <entry> --to-session {acting} --reason <text>`, then ask the user whether to hide each session again, and if so run {}",
+        listed.join("; "),
+        crate::session::delete_advice("<session>")
     )
 }
 
@@ -2769,9 +2831,8 @@ pub struct VersionInfo {
     /// The machine that wrote it, by name, or `None` for a version written
     /// before the machine connected (sync-service FR-019).
     pub written_on: Option<String>,
-    /// Whether its number is settled: `false` while its operation, or one
-    /// before it, waits for the sync service's order, which may still
-    /// renumber it (sync-service FR-019, ADR 0028).
+    /// Whether its number is settled: always `true`, since a write is final
+    /// once it's made (ADR 0031).
     #[serde(rename = "final")]
     pub is_final: bool,
     pub session: String,
@@ -2799,9 +2860,8 @@ pub struct VersionDetail {
     /// The machine that wrote it, by name, or `None` for a version written
     /// before the machine connected (sync-service FR-019).
     pub written_on: Option<String>,
-    /// Whether its number is settled: `false` while its operation, or one
-    /// before it, waits for the sync service's order, which may still
-    /// renumber it (sync-service FR-019, ADR 0028).
+    /// Whether its number is settled: always `true`, since a write is final
+    /// once it's made (ADR 0031).
     #[serde(rename = "final")]
     pub is_final: bool,
     pub session: String,
@@ -2815,16 +2875,6 @@ pub struct VersionDetail {
     pub human_note_unchanged: bool,
     pub snapshot: Snapshot,
 }
-
-/// The first version of the entry's history up to `v`, the version row in
-/// the query, whose operation waits for the sync service's order, or NULL
-/// when none does: confirmed operations always come before unconfirmed
-/// ones, so a version is final exactly when this is NULL (sync-service
-/// FR-019, ADR 0028).
-const UNSETTLED: &str = "(SELECT w.version FROM entry_versions w
-      JOIN sync_applied a ON a.op = w.op
-     WHERE w.entry_id = v.entry_id AND w.version <= v.version AND a.state = 'unconfirmed'
-     LIMIT 1)";
 
 /// The name of the machine that wrote `v`, the version row in the query:
 /// as the machines this one knows name it, or, for this machine, which may
@@ -2840,7 +2890,6 @@ fn version_rows(conn: &Connection, row: i64, only: Option<i64>) -> Result<Vec<Ve
         "SELECT v.version, v.written_at, s.name, v.changed, v.snapshot, v.reason,
                 v.human_note IS NOT NULL,
                 {WRITTEN_ON},
-                {UNSETTLED} IS NULL,
                 v.human_note_unchanged
            FROM entry_versions v
            JOIN sessions s ON s.id = v.session_id
@@ -2857,7 +2906,6 @@ fn version_rows(conn: &Connection, row: i64, only: Option<i64>) -> Result<Vec<Ve
             r.get::<_, bool>(6)?,
             r.get::<_, Option<String>>(7)?,
             r.get::<_, bool>(8)?,
-            r.get::<_, bool>(9)?,
         ))
     })?;
     let mut versions = Vec::new();
@@ -2871,14 +2919,13 @@ fn version_rows(conn: &Connection, row: i64, only: Option<i64>) -> Result<Vec<Ve
             reason,
             has_human_note,
             written_on,
-            is_final,
             human_note_unchanged,
         ) = item?;
         versions.push(VersionInfo {
             version,
             written_at,
             written_on,
-            is_final,
+            is_final: true,
             session,
             changed: serde_json::from_str(&changed)?,
             reason,
@@ -3048,6 +3095,20 @@ pub struct ListFilter {
     pub all: bool,
     /// List only deleted entries.
     pub deleted: bool,
+    /// List only entries that finished at least this long ago.
+    pub finished_for: Option<StalenessRule>,
+}
+
+impl ListFilter {
+    /// Whether the filter names finished entries itself, so the list
+    /// doesn't leave them out.
+    fn takes_finished(&self) -> bool {
+        self.deleted
+            || self.all
+            || self.group.is_some()
+            || self.status.is_some()
+            || self.finished_for.is_some()
+    }
 }
 
 /// The query that [`summary_from_row`] reads, with each entry's drift in
@@ -3196,12 +3257,11 @@ pub fn list(
     filter: &ListFilter,
 ) -> Result<Vec<EntrySummary>> {
     validate_filter(conn, workspace, filter)?;
-    let finished =
-        if filter.deleted || filter.all || filter.group.is_some() || filter.status.is_some() {
-            Finished::Kept
-        } else {
-            Finished::Left
-        };
+    let finished = if filter.takes_finished() {
+        Finished::Kept
+    } else {
+        Finished::Left
+    };
     let (conditions, args) = list_conditions(conn, workspace, filter, finished)?;
     let sql = format!(
         "{} {conditions} ORDER BY (SELECT MAX(v.id) FROM entry_versions v WHERE v.entry_id = e.id) DESC",
@@ -3221,8 +3281,8 @@ pub fn list(
 
 /// How many finished entries match a text filter that leaves them out, as
 /// one without `--all` does: `None` without text or with `--all`, and 0 when
-/// the filter lists finished entries anyway, by its status, group, or
-/// deleted entries (agent-friction FR-016).
+/// the filter lists finished entries anyway, by its status, group, deleted
+/// entries, or how long ago they finished (agent-friction FR-016).
 pub fn finished_matches(
     conn: &Connection,
     workspace: &Workspace,
@@ -3231,7 +3291,7 @@ pub fn finished_matches(
     if filter.text.is_none() || filter.all {
         return Ok(None);
     }
-    if filter.deleted || filter.group.is_some() || filter.status.is_some() {
+    if filter.takes_finished() {
         return Ok(Some(0));
     }
     validate_filter(conn, workspace, filter)?;
@@ -3265,7 +3325,10 @@ fn list_conditions(
     let mut sql = "WHERE e.workspace_id = ? AND s.deleted_at IS NULL".to_owned();
     let mut args: Vec<SqlValue> = vec![workspace.id.into()];
     if filter.deleted {
-        sql.push_str(" AND e.deleted_at IS NOT NULL");
+        sql.push_str(concat!(
+            " AND e.deleted_at IS NOT NULL AND NOT ",
+            entry_removed!()
+        ));
     } else {
         sql.push_str(" AND e.deleted_at IS NULL");
     }
@@ -3292,6 +3355,19 @@ fn list_conditions(
     }
     if filter.needs_human {
         sql.push_str(" AND st.needs_human = 1");
+    }
+    if let Some(ago) = filter.finished_for {
+        sql.push_str(&format!(
+            " AND st.status_group = 'done' AND {} <= ?",
+            crate::deadline::FINISHED_AT_SQL
+        ));
+        let latest = clock::ago(time::Duration::seconds(ago.secs())).ok_or_else(|| {
+            Error::new(
+                ErrorCode::InvalidInput,
+                format!("--finished-for '{ago}' reaches back before any date; use a shorter duration, such as 7d"),
+            )
+        })?;
+        args.push(latest.into());
     }
     if let Some(parent) = &filter.parent {
         sql.push_str(" AND p.number = ?");
@@ -3535,6 +3611,27 @@ pub struct Change {
     pub confirmed: Option<VersionReason>,
 }
 
+/// How many entries were removed for good after the stored time `after`, in
+/// the workspace or the session `session_row` (prune-old-work FR-017).
+/// Another machine's count from when the copy without them arrived here, as
+/// every other change of its does. [`changes_since`] leaves them out.
+pub fn removed_since(
+    conn: &Connection,
+    workspace: &Workspace,
+    after: &str,
+    session_row: Option<i64>,
+) -> Result<i64> {
+    Ok(conn.query_row(
+        "SELECT COUNT(*) FROM entries e
+          WHERE e.workspace_id = ?1 AND e.deleted_at IS NOT NULL
+            AND (?3 IS NULL OR e.session_id = ?3)
+            AND (SELECT v.applied_at FROM entry_versions v
+                  WHERE v.entry_id = e.id AND v.changed = '[\"removed\"]') > ?2",
+        params![workspace.id, after, session_row],
+        |row| row.get(0),
+    )?)
+}
+
 /// Lists the entries changed since a point, in the workspace or one session,
 /// most recent first, with every field that changed since. A session that
 /// isn't found is refused.
@@ -3565,7 +3662,7 @@ pub fn changes_since(
             (None, Some(id))
         }
     };
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare(concat!(
         "SELECT e.id, v.id, v.changed, v.version, v.reason FROM entry_versions v
            JOIN entries e ON e.id = v.entry_id
            JOIN sessions s ON s.id = e.session_id
@@ -3573,8 +3670,11 @@ pub fn changes_since(
             AND (?2 IS NULL OR COALESCE(v.applied_at, v.written_at) > ?2)
             AND (?3 IS NULL OR v.id > ?3)
             AND (?4 IS NULL OR s.id = ?4)
+            AND (e.deleted_at IS NULL OR NOT ",
+        entry_removed!(),
+        ")
           ORDER BY v.id",
-    )?;
+    ))?;
     let rows = stmt.query_map(
         params![workspace.id, time_after, id_after, session_row],
         |r| {
@@ -3617,13 +3717,11 @@ pub fn changes_since(
     let mut changes = Vec::new();
     for (row, (_, fields, reasons, confirmed)) in ordered {
         let entry = load(conn, row)?;
-        let (written_at, is_final): (String, bool) = conn.query_row(
-            &format!(
-                "SELECT v.written_at, {UNSETTLED} IS NULL FROM entry_versions v
-                  WHERE v.entry_id = ?1 ORDER BY v.version DESC LIMIT 1"
-            ),
+        let written_at: String = conn.query_row(
+            "SELECT v.written_at FROM entry_versions v
+              WHERE v.entry_id = ?1 ORDER BY v.version DESC LIMIT 1",
             [row],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| r.get(0),
         )?;
         changes.push(Change {
             id: entry.id,
@@ -3639,7 +3737,7 @@ pub fn changes_since(
             drifting: entry.drifting,
             version: entry.version,
             written_at,
-            is_final,
+            is_final: true,
             changed: fields,
             reasons,
             confirmed,
@@ -3664,7 +3762,7 @@ pub fn delete(
 ) -> Result<Entry> {
     let entry = get_live(conn, workspace, id)?;
     ensure_in_acting_session(conn, &entry, acting)?;
-    ensure_deletable(conn, workspace, acting, &entry)?;
+    ensure_deletable(conn, workspace, acting, &entry, &[])?;
     conn.execute(
         "UPDATE entries SET deleted_at = ?2 WHERE id = ?1",
         params![entry.row, clock::now()],
@@ -3677,8 +3775,118 @@ pub fn delete(
     load(conn, entry.row)
 }
 
-/// Refuses to delete `entry` while it is unfinished, has a live child, blocks
-/// a live unfinished entry, or holds open fog, listing what blocks it. A
+/// The order in which one command deletes the entries `ids`: each child
+/// before its parent, and otherwise as they were given, so each delete
+/// passes the rules of [`delete`] by itself, here and wherever its operation
+/// replays (prune-old-work FR-008). They are judged by where the command
+/// ends: a child that goes too doesn't keep its parent, and one that can't go
+/// does. When any can't go, the refusal is `ENTRIES_NOT_DELETABLE`, listing
+/// each with the refusal [`delete`] would give it, and the caller deletes
+/// none.
+pub fn delete_order(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    ids: &[String],
+) -> Result<Vec<String>> {
+    let mut numbers = Vec::new();
+    for id in ids {
+        // A name that is no ID is refused with the others below.
+        let Ok(number) = parse_id(id) else { continue };
+        if numbers.contains(&number) {
+            return Err(Error::new(
+                ErrorCode::InvalidInput,
+                format!("{id} is named twice; name each entry once"),
+            ));
+        }
+        numbers.push(number);
+    }
+    let mut going = Vec::new();
+    for id in ids {
+        if let Ok(row) = find_row(conn, workspace, id) {
+            going.push(row);
+        }
+    }
+    // An entry that can't go keeps its parent, so each one found has the
+    // rest judged again.
+    let (found, kept) = loop {
+        let mut found = Vec::new();
+        let mut kept: Vec<(&str, Error)> = Vec::new();
+        for id in ids {
+            let judged = get_live(conn, workspace, id).and_then(|entry| {
+                ensure_in_acting_session(conn, &entry, acting)?;
+                ensure_deletable(conn, workspace, acting, &entry, &going)?;
+                Ok(entry)
+            });
+            match judged {
+                Ok(entry) => found.push(entry),
+                Err(error)
+                    if matches!(
+                        error.code,
+                        ErrorCode::Storage | ErrorCode::DatabaseBusy | ErrorCode::Io
+                    ) =>
+                {
+                    return Err(error);
+                }
+                Err(error) => kept.push((id, error)),
+            }
+        }
+        let still: Vec<i64> = found.iter().map(|entry| entry.row).collect();
+        if still.len() == going.len() {
+            break (found, kept);
+        }
+        going = still;
+    };
+    if !kept.is_empty() {
+        let lines: Vec<String> = kept
+            .iter()
+            .map(|(id, error)| format!("  {id}: {}", error.message))
+            .collect();
+        let listed: Vec<Value> = kept
+            .iter()
+            .map(|(id, error)| {
+                json!({
+                    "entry": id,
+                    "code": error.code.as_str(),
+                    "message": error.message,
+                    "details": error.details,
+                })
+            })
+            .collect();
+        return Err(Error::new(
+            ErrorCode::EntriesNotDeletable,
+            format!(
+                "nothing was deleted, because {} of the {} entries can't be:\n{}\nPut each right or leave it out, then run the command again.",
+                kept.len(),
+                ids.len(),
+                lines.join("\n")
+            ),
+        )
+        .with_details(json!({"entries": listed})));
+    }
+    // How many of an entry's ancestors go too: the deepest goes first.
+    let parents: std::collections::HashMap<&str, Option<&str>> = found
+        .iter()
+        .map(|entry| (entry.id.as_str(), entry.parent.as_deref()))
+        .collect();
+    let depth = |id: &str| {
+        std::iter::successors(parents.get(id).copied().flatten(), |parent| {
+            parents.get(parent).copied().flatten()
+        })
+        .take_while(|parent| parents.contains_key(parent))
+        .count()
+    };
+    let mut order: Vec<(usize, String)> = found
+        .iter()
+        .map(|entry| (depth(&entry.id), entry.id.clone()))
+        .collect();
+    order.sort_by_key(|(depth, _)| std::cmp::Reverse(*depth));
+    Ok(order.into_iter().map(|(_, id)| id).collect())
+}
+
+/// Refuses to delete `entry` while it is unfinished, has a live child other
+/// than those `going` with it, by row, blocks a live unfinished entry, or
+/// holds open fog, listing what blocks it. A
 /// child of a deleted session still counts, but it is hidden, so the refusal
 /// names its session in the message and `details.deleted_sessions`, and says
 /// to restore the session and take the child over into `acting` first (spec
@@ -3688,6 +3896,7 @@ fn ensure_deletable(
     workspace: &Workspace,
     acting: &Session,
     entry: &Entry,
+    going: &[i64],
 ) -> Result<()> {
     let id = &entry.id;
     if entry.status_group != StatusGroup::Done {
@@ -3711,13 +3920,18 @@ fn ensure_deletable(
     }
     let children: Vec<(String, String, Option<i64>)> = {
         let mut stmt = conn.prepare(
-            "SELECT c.number, c.title, CASE WHEN s.deleted_at IS NOT NULL THEN s.id END
+            "SELECT c.number, c.title, CASE WHEN s.deleted_at IS NOT NULL THEN s.id END, c.id
                FROM entries c JOIN sessions s ON s.id = c.session_id
               WHERE c.parent_id = ?1 AND c.deleted_at IS NULL ORDER BY c.number",
         )?;
         stmt.query_map([entry.row], |r| {
-            Ok((entry_id(r.get(0)?), r.get(1)?, r.get(2)?))
+            Ok((
+                r.get::<_, i64>(3)?,
+                (entry_id(r.get(0)?), r.get(1)?, r.get(2)?),
+            ))
         })?
+        .filter(|child| !matches!(child, Ok((row, _)) if going.contains(row)))
+        .map(|child| child.map(|(_, child)| child))
         .collect::<rusqlite::Result<_>>()?
     };
     if !children.is_empty() {
@@ -3740,7 +3954,7 @@ fn ensure_deletable(
         }
         let message = match (children.as_slice(), deleted.as_slice()) {
             ([(child, _, _)], [(_, session)]) => format!(
-                "{id} has the live child {child}; {child} belongs to the deleted session '{}', so {}, then delete it with `orcnotes entry delete {child} --reason <text>` or remove it from {id} with `orcnotes entry unlink {child} --part-of {id} --reason <text>`, then hide '{}' again with {}",
+                "{id} has the live child {child}; {child} belongs to the deleted session '{}', so {}, then delete it with `orcnotes entry delete {child} --reason <text>` or remove it from {id} with `orcnotes entry unlink {child} --part-of {id} --reason <text>`, then ask the user whether to hide '{}' again, and if so run {}",
                 session.name,
                 take_over_advice(session, child, &acting.name),
                 session.name,
