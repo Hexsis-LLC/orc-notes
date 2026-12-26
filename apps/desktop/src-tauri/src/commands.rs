@@ -1073,9 +1073,26 @@ pub fn resolve_reference(state: &AppState, text: &str) -> CommandResult {
             }
             Target::Instruction(_) => unreachable!("resolved above"),
         })
-    })?;
+    });
+    let route = route.map_err(|error| naming_the_machine(error, &located.holder))?;
     let elsewhere = elsewhere(&parsed, &located, notice.is_some());
     Ok(json!({ "route": route, "notice": notice, "elsewhere": elsewhere }))
+}
+
+/// The refusal of a former name found in another machine's copy, naming that
+/// machine, so the app opens the new name there: a reference that names no
+/// machine would open this machine's own workspace of that name (issue #333).
+fn naming_the_machine(
+    mut refused: CommandError,
+    holder: &orcnotes::holders::Holder,
+) -> CommandError {
+    if refused.code == orcnotes_core::ErrorCode::WorkspaceRenamed.as_str()
+        && let Some(copy) = holder.copy()
+        && let Some(details) = &mut refused.details
+    {
+        details["machine"] = json!(copy.machine.name);
+    }
+    refused
 }
 
 /// Each other machine that holds the same name, with the reference that

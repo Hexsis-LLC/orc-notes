@@ -1,8 +1,10 @@
 import { render, screen } from '@testing-library/svelte';
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Filter } from '$lib/api';
 import { clearMocks, mockBackend } from '$lib/api/testing';
 import { workspaceContext } from '$lib/components/workspace/context';
+import { currentView } from '$lib/nav/current.svelte';
 import { settle, summary, testSessions, testWorkflows } from '$lib/testing/entries';
 import Page from './+page.svelte';
 
@@ -80,5 +82,35 @@ describe('Given entries in two workflows', () => {
 				'done'
 			]);
 		});
+	});
+});
+
+describe('Given e8 inside e7, which is inside e6 (issue #334)', () => {
+	const nested = [
+		summary('e6', { status_group: 'in_progress', title: 'Desktop app track' }),
+		summary('e7', { status_group: 'in_progress', title: 'Build the map', parent: 'e6' }),
+		summary('e8', { status_group: 'todo', title: 'Draw the dots', parent: 'e7' })
+	];
+
+	beforeEach(() => {
+		mockBackend({
+			entries: ({ filter }) => {
+				const parent = (filter as Filter).parent;
+				return { entries: parent ? nested.filter((e) => e.parent === parent) : nested, fog: [] };
+			}
+		});
+	});
+
+	afterEach(() => clearMocks());
+
+	it("When Kanban shows e7's children, then the breadcrumb is the lineage up from e7, a level inside Kanban", async () => {
+		await show('?parent=e7');
+
+		expect(currentView.crumbs.map((c) => [c.id ?? c.label, c.href])).toEqual([
+			['orc-notes', '/w/orc-notes'],
+			['Kanban', '/w/orc-notes/kanban'],
+			['e6', '/w/orc-notes/kanban?parent=e6'],
+			['e7', undefined]
+		]);
 	});
 });

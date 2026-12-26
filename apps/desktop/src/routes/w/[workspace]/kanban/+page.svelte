@@ -11,19 +11,35 @@
 	import { glyphFor } from '$lib/components/entries/state';
 	import StatusGlyph from '$lib/components/StatusGlyph.svelte';
 	import { getWorkspace } from '$lib/components/workspace/context';
-	import { setCurrentTarget } from '$lib/nav/current.svelte';
+	import { setCrumbs, setCurrentTarget } from '$lib/nav/current.svelte';
 	import { filterFromParams } from '$lib/nav/filter';
+	import { childrenLineage } from '$lib/nav/lineage';
+	import { lineageLinks } from '$lib/nav/lineage-links';
 
 	const workspace = getWorkspace();
 	let name = $derived(page.params.workspace ?? '');
 	let filter = $derived(filterFromParams(page.url.searchParams));
 
 	const result = live(
-		() => api.entries(page.params.workspace ?? '', filterFromParams(page.url.searchParams)),
+		async () => {
+			const ws = page.params.workspace ?? '';
+			const asked = filterFromParams(page.url.searchParams);
+			const [listed, links] = await Promise.all([
+				api.entries(ws, asked),
+				lineageLinks(ws, asked.parent)
+			]);
+			return { entries: listed.entries, links };
+		},
 		{ key: () => page.params.workspace }
 	);
 
 	setCurrentTarget(() => ({ kind: 'view', workspace: name, filter }));
+
+	// Kanban of a parent's children is a level inside it (FR-041).
+	setCrumbs(() => {
+		if (!filter.parent) return null;
+		return childrenLineage(name, filter.parent, result.value?.links ?? {}, 'kanban');
+	});
 
 	/** Done entries are left out unless Show done (or Show deleted) is on. */
 	const hidden = (group: string) => group === 'done' && !filter.all && !filter.deleted;

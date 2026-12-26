@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-b202bfa1c5a0f59d2335952134392b71",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "69d6b3f4487ce1aca7be6d22de8a9dce151126b1743d4db6832dd3278d1e3374",
+  "baseCommit": "f71120db47d0ade2663c28a3e2d7567ff621870b",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/desktop-link-breadcrumb-checklist-review.json",
+      "sha256": "0e55f489e4b0d5a34c0bf2142338c1fcd7c93e83ee70e8f6193c9d6e2ade9044"
+    }
+  ]
+}

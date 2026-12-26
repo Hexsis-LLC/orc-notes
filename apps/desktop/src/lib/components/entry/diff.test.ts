@@ -54,3 +54,28 @@ describe('Given a changed deadline, stored in UTC', () => {
 		expect(value).toMatch(/01:30:00.*GMT\+5:30/);
 	});
 });
+
+describe('Given a changed checklist, as the core gives its items (issue #335)', () => {
+	const item = (number: number, text: string, state: string) => ({
+		number,
+		text,
+		state,
+		evidence: state === 'ticked' ? 'All green.' : null,
+		reason: state === 'waived' ? 'Not needed.' : null,
+		added_at: '2026-12-05T20:00:00.000Z',
+		settled_at: state === 'open' ? null : '2026-12-05T21:00:00.000Z'
+	});
+
+	it('When it is read as a value, then each item reads as its text and whether it is open, ticked, or waived', () => {
+		const value = fieldValue(
+			[
+				item(1, 'Run the tests', 'ticked'),
+				item(2, 'Read the log', 'open'),
+				item(3, 'Time it', 'waived')
+			],
+			'checklist'
+		);
+
+		expect(value).toBe('Run the tests (ticked), Read the log (open), Time it (waived)');
+	});
+});

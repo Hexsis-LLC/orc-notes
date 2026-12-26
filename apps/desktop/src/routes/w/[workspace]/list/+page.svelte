@@ -11,9 +11,9 @@
 	import { itemKey } from '$lib/nav/machine';
 	import { placeKey } from '$lib/nav/places';
 	import { setCrumbs, setCurrentTarget } from '$lib/nav/current.svelte';
-	import { chainTo, childrenLineage, type Link } from '$lib/nav/lineage';
+	import { childrenLineage } from '$lib/nav/lineage';
+	import { lineageLinks } from '$lib/nav/lineage-links';
 	import { filterFromParams, filterToSearch } from '$lib/nav/filter';
-	import { nameOf } from '$lib/nav/machine';
 
 	const workspace = getWorkspace();
 	let name = $derived(page.params.workspace ?? '');
@@ -42,15 +42,7 @@
 					})
 				)
 			);
-			// Filtered to a parent's children, the lineage runs up from that parent.
-			const parent = page.url.searchParams.get('parent');
-			const links: Record<string, Link> = parent
-				? Object.fromEntries(
-						(await api.entries(ws, { all: true })).entries
-							.filter((e) => itemKey(ws, e) === ws)
-							.map((e) => [e.id, e])
-					)
-				: {};
+			const links = await lineageLinks(ws, asked.parent);
 			return { entries: listed.entries, leads, links, anyDone };
 		},
 		{ key: () => page.params.workspace }
@@ -60,13 +52,8 @@
 
 	// The list of a parent's children is a level inside it (FR-041).
 	setCrumbs(() => {
-		const parent = filter.parent;
-		if (!parent) return null;
-		const links = result.value?.links ?? {};
-		const chain = chainTo(parent, (id) => links[id]);
-		return chain.length > 0
-			? childrenLineage(name, chain, 'list')
-			: [{ label: nameOf(name) }, { label: 'List' }, { id: parent, label: '' }];
+		if (!filter.parent) return null;
+		return childrenLineage(name, filter.parent, result.value?.links ?? {}, 'list');
 	});
 
 	let entries = $derived(result.value?.entries ?? []);
