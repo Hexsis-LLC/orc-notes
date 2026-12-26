@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-7bb15554002497e1552d7db27df08d37",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "20732fe19d71c960aa6cd1de5e27648b6c2f10c8438611decfd052fa61d6e529",
+  "baseCommit": "72c1264b583e9e624574dad951759c2908a2f7e3",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/aur-docs-0-9-0.json",
+      "sha256": "7d416e1efef60ef41466ea39d95b7755ff158b1cdaf7474275e4fc9edacebab2"
+    }
+  ]
+}
