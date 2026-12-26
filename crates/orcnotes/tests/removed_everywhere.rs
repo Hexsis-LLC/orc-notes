@@ -5,7 +5,7 @@
 mod support;
 
 use serde_json::Value;
-use support::linked::linked;
+use support::linked::{connect_with, linked};
 use support::machines::{
     DELETED, Machine, a_text, assert_same, last_seq_of, reports, times_in_files,
 };
@@ -140,6 +140,23 @@ mod given_a_machine_that_stopped_partway_through_work_removed_since {
         let service = SyncService::start();
         let mac = Machine::working(&service, "mac");
         let away = Machine::working(&service, "box");
+        // The box holds some of the deleted work before it ends: how much it
+        // keeps of the page it ends in depends on how fast it applies it.
+        let add = ["entry", "add", "zebra draft", "--workflow", "work"];
+        let doing = [
+            "--status",
+            "doing",
+            "--next-step",
+            "zebra",
+            "--next-by",
+            "agent",
+        ];
+        let draft = mac.env.write(&[&add[..], &doing].concat());
+        let draft = draft["data"]["entry"]["id"].as_str().unwrap();
+        mac.env.write(&["entry", "status", draft, "done"]);
+        mac.env
+            .write(&["entry", "delete", draft, "--reason", "zebra dropped"]);
+        mac.sync();
         away.sync();
         mac.delete_work();
         mac.sync();
@@ -300,6 +317,56 @@ mod given_a_removal_that_is_killed {
     }
 }
 
+/// The mac was offline when it removed the work, three days ago, so its copy
+/// without it reaches the box now.
+mod given_a_removal_three_days_ago_whose_copy_arrives_now {
+    use super::*;
+
+    fn setup() -> (Machine, Machine, SyncService) {
+        let (service, mac, other) = deleted_work();
+        mac.deleted_since(17 * DAY);
+        orcnotes_core::Store::open(&mac.env.data)
+            .unwrap()
+            .write(orcnotes_core::removal::remove_due)
+            .unwrap();
+        mac.env.sql(&format!(
+            "UPDATE entries SET updated_at = '{}' WHERE title = '(removed)'",
+            orcnotes_core::clock::seconds_ago(3 * DAY)
+        ));
+        mac.replace_its_changes();
+        other.sync();
+        (mac, other, service)
+    }
+
+    /// How many of the mac's removed entries `other` counts over the last
+    /// hour.
+    fn counted(other: &Machine) -> Value {
+        let macs = ["--machine", "mac", "--workspace", "repo"];
+        let changes = [&["changes", "--since", "1h"][..], &macs].concat();
+        other.env.json(&changes)["data"]["removed_entries"].take()
+    }
+
+    #[test]
+    fn when_the_other_machine_lists_the_last_hours_changes_then_it_counts_the_entry() {
+        let (_mac, other, _service) = setup();
+        assert_eq!(counted(&other), 1);
+    }
+
+    #[test]
+    fn when_a_newer_copy_arrives_two_hours_later_then_it_doesnt_count_the_entry_again() {
+        let (mac, other, _service) = setup();
+        let copy = other.copy_of(&mac).join("orcnotes.db");
+        let arrived = "UPDATE entry_versions SET applied_at = ?1";
+        rusqlite::Connection::open(copy)
+            .unwrap()
+            .execute(arrived, [orcnotes_core::clock::seconds_ago(2 * 3_600)])
+            .unwrap();
+        mac.replace_its_changes();
+        other.sync();
+        assert_eq!(counted(&other), 0);
+    }
+}
+
 /// AC-007 in a linked project: each machine judges and removes only its own
 /// part, and the project reads as before.
 mod given_a_linked_project_whose_two_machines_each_deleted_work {
@@ -431,6 +498,78 @@ mod given_a_machine_on_no_sync_service_whose_work_was_deleted_14_days_ago {
         mac.connect(&service, "mac");
         mac.sync();
         assert_eq!(times_in_the_services_files(&service), 0);
+    }
+}
+
+/// Its share waits to be sent, and nothing on it says that it's connected. A
+/// connect that hasn't saved its settings yet looks the same to another
+/// process.
+mod given_a_first_connect_that_shared_deleted_work_due_and_couldnt_save_its_settings {
+    use super::*;
+
+    /// The share was made `ago` seconds ago.
+    fn setup(ago: i64) -> (SyncService, Machine, String) {
+        let service = SyncService::start();
+        let mut mac = Machine::alone();
+        let entry = mac.delete_work();
+        mac.deleted_since(14 * DAY);
+        let (uid, token) = service.add_machine("mac");
+        let in_the_way = mac.env.data.join("sync-token");
+        std::fs::create_dir(&in_the_way).unwrap();
+        let connect = ["sync", "connect", &service.url(), "--token", &token];
+        let refused = mac
+            .env
+            .json(&[&connect[..], &["--share-workspaces"]].concat());
+        assert_eq!(refused["ok"], false, "{refused}");
+        std::fs::remove_dir(&in_the_way).unwrap();
+        mac.uid = uid;
+        mac.env.sql(&format!(
+            "UPDATE sync_outbox SET recorded_at = '{}';
+             DELETE FROM sync_state WHERE key = 'removal_looked_at'",
+            orcnotes_core::clock::seconds_ago(ago)
+        ));
+        (service, mac, entry)
+    }
+
+    fn write(mac: &Machine) {
+        mac.env.write(&["log", "add", "Still here."]);
+    }
+
+    #[track_caller]
+    fn assert_connecting_again_sends_its_work(service: &SyncService, mac: &Machine) {
+        connect_with(&mac.env, service, &service.new_token(&mac.uid));
+        mac.sync();
+        assert_a_new_machine_holds_the_work_of(service, mac);
+    }
+
+    #[test]
+    fn when_it_writes_under_an_hour_after_the_share_then_the_entry_can_still_be_restored() {
+        let (_service, mac, entry) = setup(3_600 - 60);
+        write(&mac);
+        let restored = restore(&mac, &entry);
+        assert_eq!(restored["ok"], true, "{restored}");
+    }
+
+    #[test]
+    fn when_it_writes_under_an_hour_after_the_share_and_connects_again_then_its_work_is_sent() {
+        let (service, mac, _) = setup(3_600 - 60);
+        write(&mac);
+        assert_connecting_again_sends_its_work(&service, &mac);
+    }
+
+    #[test]
+    fn when_it_writes_an_hour_after_the_share_then_the_entry_cant_be_restored() {
+        let (_service, mac, entry) = setup(3_600);
+        write(&mac);
+        let refused = restore(&mac, &entry);
+        assert_eq!(refused["error"]["code"], "ENTRY_REMOVED", "{refused}");
+    }
+
+    #[test]
+    fn when_it_writes_an_hour_after_the_share_and_connects_again_then_its_work_is_sent() {
+        let (service, mac, _) = setup(3_600);
+        write(&mac);
+        assert_connecting_again_sends_its_work(&service, &mac);
     }
 }
 

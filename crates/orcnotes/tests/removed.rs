@@ -6,6 +6,8 @@ mod support;
 use orcnotes_core::{Store, removal};
 use serde_json::{Value, json};
 use support::Env;
+use support::linked::{ORIGIN, linked, working};
+use support::sync_service::SyncService;
 
 mod given_an_entry_removed_for_good_and_a_finished_one_it_blocked {
     use super::*;
@@ -107,6 +109,64 @@ mod given_an_entry_removed_for_good_and_a_finished_one_it_blocked {
     fn when_changes_are_listed_as_json_then_they_count_the_removed_entries() {
         let changes = setup().json(&["changes", "--since", "1h"]);
         assert_eq!(changes["data"]["removed_entries"], 1);
+    }
+}
+
+/// The refusal is this machine's own to give: the other's `e1` is another
+/// entry.
+mod given_a_linked_project_whose_two_machines_have_an_e1_and_this_ones_removed {
+    use super::*;
+
+    fn setup() -> (SyncService, Env) {
+        let service = SyncService::start();
+        working(&service, "mac", Some(ORIGIN));
+        let pc = working(&service, "pc", Some(ORIGIN));
+        linked(&pc);
+        pc.write(&["entry", "status", "e1", "dropped", "--reason", "not needed"]);
+        pc.write(&["entry", "delete", "e1", "--reason", "not needed"]);
+        pc.sql("UPDATE entries SET deleted_at = '2026-01-03T09:00:00.000Z' WHERE number = 1");
+        Store::open(&pc.data)
+            .unwrap()
+            .write(removal::remove_due)
+            .unwrap();
+        (service, pc)
+    }
+
+    #[track_caller]
+    fn assert_refused(args: &[&str]) {
+        let (_service, pc) = setup();
+        let read = pc.json(args);
+        assert_eq!(read["error"]["code"], "ENTRY_REMOVED", "{read}");
+    }
+
+    #[test]
+    fn when_it_is_shown_then_it_is_refused_as_removed() {
+        assert_refused(&["entry", "show", "e1"]);
+    }
+
+    #[test]
+    fn when_its_history_is_listed_then_it_is_refused_as_removed() {
+        assert_refused(&["entry", "history", "e1"]);
+    }
+
+    #[test]
+    fn when_two_of_its_versions_are_compared_then_it_is_refused_as_removed() {
+        assert_refused(&["entry", "diff", "e1", "1", "2"]);
+    }
+
+    #[test]
+    fn when_its_children_are_listed_then_it_is_refused_as_removed() {
+        assert_refused(&["entry", "list", "--parent", "e1"]);
+    }
+
+    #[test]
+    fn when_the_other_machines_reference_is_shown_then_it_shows_that_machines() {
+        let (_service, pc) = setup();
+        let shown = pc.json(&["show", "orcnotes://mac@repo/entry/e1"]);
+        assert_eq!(
+            shown["data"]["entry"]["title"], "Ship mac's parser",
+            "{shown}"
+        );
     }
 }
 

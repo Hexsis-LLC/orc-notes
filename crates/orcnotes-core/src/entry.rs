@@ -3613,7 +3613,8 @@ pub struct Change {
 
 /// How many entries were removed for good after the stored time `after`, in
 /// the workspace or the session `session_row` (prune-old-work FR-017).
-/// [`changes_since`] leaves them out.
+/// Another machine's count from when the copy without them arrived here, as
+/// every other change of its does. [`changes_since`] leaves them out.
 pub fn removed_since(
     conn: &Connection,
     workspace: &Workspace,
@@ -3623,7 +3624,8 @@ pub fn removed_since(
     Ok(conn.query_row(
         concat!(
             "SELECT COUNT(*) FROM entries e
-              WHERE e.workspace_id = ?1 AND e.deleted_at IS NOT NULL AND e.updated_at > ?2
+              WHERE e.workspace_id = ?1 AND e.deleted_at IS NOT NULL
+                AND (SELECT v.applied_at FROM entry_versions v WHERE v.entry_id = e.id) > ?2
                 AND (?3 IS NULL OR e.session_id = ?3) AND ",
             entry_removed!()
         ),

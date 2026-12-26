@@ -235,7 +235,7 @@ pub fn delete(store: &mut Store, name: &str) -> Result<Deleted> {
         };
         let names = crate::sync::delete::session_names(tx, target.id)?;
         let Some(gid) = target.gid.clone().filter(|_| shared) else {
-            crate::sync::delete::strip_local_names(tx, &names)?;
+            crate::sync::delete::strip_local_names(tx, None, &names)?;
             remove(tx, target.id)?;
             return Ok((target, false));
         };
@@ -243,7 +243,7 @@ pub fn delete(store: &mut Store, name: &str) -> Result<Deleted> {
         crate::sync::delete::ensure_deletable(tx, &files, &target.name, &gid)?;
         let sessions = crate::sync::delete::session_gids(tx, target.id)?;
         let before = crate::sync::delete::all_gids(tx)?;
-        crate::sync::delete::strip_local_names(tx, &names)?;
+        crate::sync::delete::strip_local_names(tx, None, &names)?;
         remove(tx, target.id)?;
         let after = crate::sync::delete::all_gids(tx)?;
         let owned = before.difference(&after).cloned().collect();

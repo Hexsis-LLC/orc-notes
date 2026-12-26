@@ -853,7 +853,10 @@ fn remove_rows_indexed(conn: &Connection, workspace: i64) -> Result<()> {
 const ARRIVALS: &[(&str, &str, &str)] = &[
     (
         "entry_versions",
-        "(SELECT gid FROM entries WHERE id = t.entry_id) || ' ' || t.version",
+        // The one version left of a removed entry arrived with the removal,
+        // not when the version whose number it has did.
+        "(SELECT gid FROM entries WHERE id = t.entry_id) || ' ' || t.version
+            || CASE WHEN t.changed = '[\"removed\"]' THEN ' removed' ELSE '' END",
         "applied_at",
     ),
     ("workflow_changes", "t.changed_at", "applied_at"),

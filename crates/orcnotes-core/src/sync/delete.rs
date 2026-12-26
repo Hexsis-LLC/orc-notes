@@ -151,18 +151,23 @@ pub(crate) fn session_names(tx: &Connection, workspace: i64) -> Result<BTreeSet<
     Ok(names)
 }
 
-/// Removes the names in `names` from the `details` of the global
-/// instruction events, which list the sessions an instruction was pending
-/// in when it was removed (FR-005). `names` holds only names no other
-/// workspace's session has, so nothing of another workspace changes.
-pub(crate) fn strip_local_names(tx: &Connection, names: &BTreeSet<String>) -> Result<()> {
+/// Removes the names in `names` from the `details` of the events of the
+/// instructions of `workspace`, or, with none, of the global ones, which list
+/// the sessions an instruction was pending in when it was removed (FR-005).
+/// For the global ones `names` holds only names no other workspace's session
+/// has, so nothing of another workspace changes.
+pub(crate) fn strip_local_names(
+    tx: &Connection,
+    workspace: Option<i64>,
+    names: &BTreeSet<String>,
+) -> Result<()> {
     let rows: Vec<(i64, String)> = tx
         .prepare(
             "SELECT id, details FROM instruction_events
               WHERE details IS NOT NULL
-                AND instruction_id IN (SELECT id FROM instructions WHERE workspace_id IS NULL)",
+                AND instruction_id IN (SELECT id FROM instructions WHERE workspace_id IS ?1)",
         )?
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .query_map([workspace], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
     for (id, details) in rows {
         if let Some(stripped) = without_names(&details, names) {

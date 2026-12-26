@@ -121,7 +121,7 @@ status: accepted
 
 > Amended on 2026-12-25: `orcnotes session delete` takes `--user-said <words>`, and without it is refused with `INVALID_INPUT` (prune-old-work FR-012). The words are kept in the `deleted` event's reason, as `<reason> (the user said: "<words>")`.
 
-> Amended on 2026-12-26: the code `ENTRY_REMOVED` is new, listed after `ENTRIES_NOT_DELETABLE`, with `details: {entry, deleted_at}`: the entry was deleted more than 14 days ago and has been removed for good, so any command that names it refuses (prune-old-work FR-017), except `entry unlink`, which can still remove a link to it. `changes` gains `removed_entries`, how many were removed since the point, and `entry list --deleted` leaves them out.
+> Amended on 2026-12-26: the code `ENTRY_REMOVED` is new, listed after `ENTRIES_NOT_DELETABLE`, with `details: {entry, deleted_at}`: the entry was deleted more than 14 days ago and has been removed for good, so any command that names it refuses (prune-old-work FR-017), except `entry unlink`, which can still remove a link to it. In a linked project a short ID names this machine's own entry first, so it's refused even if another machine has an entry with that ID, which its full reference still reads. `changes` gains `removed_entries`, how many were removed since the point, counting another machine's from when the copy without them arrived, and `entry list --deleted` leaves them out.
 
 Agents parse the `ornotes` CLI's output and branch on its exit codes, so its output is a contract that follows semantic versioning. A breaking change needs the owner's approval and a major version.
 

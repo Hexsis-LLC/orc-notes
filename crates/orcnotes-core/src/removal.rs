@@ -17,8 +17,8 @@ use crate::error::Result;
 use crate::park::blocker_finished_at;
 use crate::space;
 use crate::store::Store;
-use crate::sync::full_copy;
 use crate::sync::settings::{self, Files};
+use crate::sync::{delete, full_copy, outbox};
 use crate::version::{self, entry_id};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
@@ -169,7 +169,8 @@ const REMOVE: &[&str] = &[
             AND l.id NOT IN (SELECT id FROM going_lines)
           ORDER BY l.id DESC LIMIT 1)
       WHERE opened_log_mark IN (SELECT id FROM going_lines)",
-    // The sessions' own records. The refusal log names a session by its name.
+    // The sessions' own records. The refusal log names a session by its name,
+    // in the case it was typed in.
     "DELETE FROM checkpoints WHERE session_id IN (SELECT id FROM going_sessions)",
     "DELETE FROM retro_links WHERE retro_id IN (SELECT id FROM retros
         WHERE session_id IN (SELECT id FROM going_sessions))",
@@ -187,7 +188,7 @@ const REMOVE: &[&str] = &[
          WHERE id IN (SELECT id FROM going_sessions))",
     "DELETE FROM refusals WHERE EXISTS (SELECT 1 FROM sessions s
          WHERE s.id IN (SELECT id FROM going_sessions)
-           AND s.workspace_id = refusals.workspace_id AND s.name = refusals.session)",
+           AND s.workspace_id = refusals.workspace_id AND s.name = refusals.session COLLATE NOCASE)",
     "DELETE FROM session_events WHERE session_id IN (SELECT id FROM going_sessions)
         AND id NOT IN (SELECT MAX(id) FROM session_events
              WHERE kind = 'deleted' AND session_id IN (SELECT id FROM going_sessions)
@@ -209,7 +210,9 @@ const REMOVE: &[&str] = &[
 
 /// Empties the entries that go. Each keeps when it finished as its one
 /// version's time, which the entries it blocked or woke read. One removed
-/// earlier, whose session goes now, keeps when it was removed.
+/// earlier, whose session goes now, keeps when it was removed. That's also
+/// when its version arrived, so another machine counts the removal from when
+/// the copy without the entry does ([`crate::entry::removed_since`]).
 const EMPTY_ENTRIES: &[&str] = &[
     "UPDATE entries AS e SET
         deleted_at = COALESCE(deleted_at, (SELECT s.deleted_at FROM sessions s WHERE s.id = e.session_id))
@@ -233,7 +236,8 @@ const EMPTY_ENTRIES: &[&str] = &[
     "DELETE FROM entry_versions WHERE entry_id IN (SELECT id FROM going_entries)
         AND id NOT IN (SELECT id FROM kept_versions)",
     "UPDATE entry_versions SET changed = '[\"removed\"]', reason = NULL, human_note = NULL,
-            wake_on_version = NULL, human_note_unchanged = 0
+            wake_on_version = NULL, human_note_unchanged = 0,
+            applied_at = (SELECT updated_at FROM entries WHERE id = entry_id)
       WHERE id IN (SELECT id FROM kept_versions)",
 ];
 
@@ -244,11 +248,18 @@ const LOOKED_AT: &str = "removal_looked_at";
 /// How often a machine on no sync service looks, in seconds.
 const LOOKS_EVERY: i64 = 86_400;
 
+/// How long a machine on no sync service leaves everything as it is after it
+/// recorded a share that is still to be sent, in seconds. A connect commits
+/// its share a moment before it saves its settings, which are what says that
+/// the machine is connected.
+const SHARE_WAITS: i64 = 3_600;
+
 /// On a machine on no sync service, looks once a day for what is due and
 /// removes it, after a write of its own has committed (FR-015). A connected
 /// machine removes in its round, and one whose sync is paused once it's
 /// connected again. Then it clears the space they left. It doesn't wait for
-/// another process that holds the database: the next write looks again.
+/// another process that holds the database, nor for a connect that may be
+/// under way ([`SHARE_WAITS`]): a later write looks again.
 pub fn remove_daily(store: &mut Store, files: &Files) -> Result<Removed> {
     let looked = |conn: &Connection| -> Result<bool> {
         let at: Option<String> = conn
@@ -264,7 +275,8 @@ pub fn remove_daily(store: &mut Store, files: &Files) -> Result<Removed> {
         return Ok(Removed::default());
     }
     let removed = store.write_within(std::time::Duration::ZERO, |tx| {
-        if looked(tx)? {
+        let unsent = outbox::newest_unsent_at(tx)?;
+        if looked(tx)? || clock::within(unsent.as_deref(), SHARE_WAITS) {
             return Ok(Removed::default());
         }
         tx.execute(
@@ -275,8 +287,14 @@ pub fn remove_daily(store: &mut Store, files: &Files) -> Result<Removed> {
         if !is_due(tx)? {
             return Ok(Removed::default());
         }
-        // What it had recorded for a service that removed it since.
+        // What it recorded for a service that removed it since, or for one
+        // whose connect failed once it had shared its work. That share goes
+        // unsent, so the next connect has to make it again. One after a
+        // disconnect does so anyway (`Backlog::Fresh`).
         full_copy::empty_left(tx, None)?;
+        if unsent.is_some() && files.read()?.last_disconnect.is_none() {
+            outbox::forget_shares(tx)?;
+        }
         remove_due(tx)
     })?;
     space::clear(store)?;
@@ -363,6 +381,7 @@ pub fn remove_due(tx: &Connection) -> Result<Removed> {
                 let takes_time = sql.contains("?1");
                 tx.execute(sql, rusqlite::params_from_iter(takes_time.then(clock::now)))?;
             }
+            empty_names(tx)?;
             // Before the snapshots, which name the session.
             tx.execute(
                 "UPDATE sessions SET name = ?1 WHERE id IN (SELECT id FROM going_sessions)",
@@ -393,6 +412,51 @@ fn take_snapshots(tx: &Connection) -> Result<()> {
         update.execute(params![row, snapshot])?;
     }
     Ok(())
+}
+
+/// Empties the names of the sessions that go from what stays: fog that was in
+/// one before it moved, and an instruction removed while it was pending in one.
+/// The history of an entry that moved out of one keeps its name.
+fn empty_names(tx: &Connection) -> Result<()> {
+    for place in ["$.session", "$.from.session", "$.to.session"] {
+        tx.execute(
+            &format!(
+                "UPDATE fog_events AS t SET details = json_set(details, '{place}', ?1)
+                  WHERE EXISTS (SELECT 1 FROM going_sessions g JOIN sessions s ON s.id = g.id
+                                  JOIN fog_items f ON f.id = t.fog_id
+                                 WHERE s.workspace_id = f.workspace_id
+                                   AND s.name = json_extract(t.details, '{place}'))"
+            ),
+            [TITLE],
+        )?;
+    }
+    let names = |sql: &str, param: Option<i64>| -> Result<BTreeSet<String>> {
+        Ok(tx
+            .prepare(sql)?
+            .query_map(rusqlite::params_from_iter(param), |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?)
+    };
+    let workspaces: Vec<i64> = tx
+        .prepare("SELECT DISTINCT workspace_id FROM going_sessions")?
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for workspace in workspaces {
+        let going = names(
+            "SELECT name FROM sessions WHERE workspace_id = ?1
+                AND id IN (SELECT id FROM going_sessions)",
+            Some(workspace),
+        )?;
+        delete::strip_local_names(tx, Some(workspace), &going)?;
+    }
+    // A global instruction's events don't say whose session a name is, so one
+    // that a session of another workspace has stays.
+    let going = names(
+        "SELECT name FROM sessions WHERE id IN (SELECT id FROM going_sessions)
+            AND name NOT IN (SELECT name FROM sessions
+                              WHERE id NOT IN (SELECT id FROM going_sessions))",
+        None,
+    )?;
+    delete::strip_local_names(tx, None, &going)
 }
 
 /// Empties the titles of the entries that go from the `blocker_finished`

@@ -9,6 +9,7 @@
 mod support;
 
 use orcnotes_core::entry::{self, ListFilter, Since};
+use orcnotes_core::instruction::{self, Layer};
 use orcnotes_core::link::{self, LinkKind};
 use orcnotes_core::removal::{self, Removed};
 use orcnotes_core::session::{self, Session};
@@ -506,7 +507,8 @@ mod given_entries_deleted_14_days_ago {
         let mut work = setup();
         work.remove();
         work.sql(&format!(
-            "UPDATE entries SET updated_at = '{}' WHERE title = '(removed)'",
+            "UPDATE entries SET updated_at = '{0}' WHERE title = '(removed)';
+             UPDATE entry_versions SET applied_at = '{0}' WHERE changed = '[\"removed\"]'",
             clock::seconds_ago(3 * DAY)
         ));
         let (workspace, stays) = (work.test.workspace.clone(), work.stays.clone());
@@ -728,6 +730,81 @@ mod given_a_session_deleted_14_days_ago {
         }
 
         assert_eq!(work.remove().sessions, 2);
+    }
+}
+
+/// What stays can name the session that goes.
+mod given_records_that_stay_naming_a_session_deleted_14_days_ago {
+    use super::*;
+
+    /// Removes the session once `named` has written what names it, and gives
+    /// every cell that still holds its name, but for the history of an entry
+    /// that moved out of it, which keeps it.
+    fn left(named: impl FnOnce(&mut Work)) -> Vec<String> {
+        let mut work = Work::new();
+        named(&mut work);
+        work.delete_lane(14 * DAY);
+        work.remove();
+        let mut held = work.holding("giraffe");
+        held.retain(|cell| !cell.starts_with("entry_versions."));
+        held
+    }
+
+    /// An entry added in the lane and moved out of it, with its open fog.
+    fn moved_out(work: &mut Work) {
+        let workspace = work.test.workspace.clone();
+        let lane = work.test.read(|tx| session::find(tx, &workspace, LANE));
+        let moved = add_entry(&mut work.test, &lane, "Moves out", "work", "doing");
+        work.test.write(|tx| {
+            fog::add(tx, &workspace, &lane, "Which port?", Some(&moved.id))?;
+            entry::move_to_session(tx, &workspace, &lane, &moved.id, "stays", &reason("theirs"))
+        });
+    }
+
+    #[test]
+    fn when_it_is_removed_then_the_open_fog_of_an_entry_moved_out_of_it_doesnt_name_it() {
+        assert_eq!(left(moved_out), Vec::<String>::new());
+    }
+
+    /// An instruction of `layer`, removed while it was pending in the lane.
+    fn instruction_removed(work: &mut Work, layer: Layer) {
+        let workspace = work.test.workspace.clone();
+        let place = (layer == Layer::Workspace).then_some(&workspace);
+        work.test.write(|tx| {
+            let cadence = "every:5".parse()?;
+            instruction::add(tx, layer, None, place, cadence, "Say why.", None)?;
+            tx.execute(
+                "INSERT INTO instruction_events (instruction_id, kind, details, at)
+                 SELECT MAX(id), 'removed', ?1, '2026-01-01' FROM instructions",
+                [json!({"sessions": [LANE, "stays"]}).to_string()],
+            )?;
+            Ok(())
+        });
+    }
+
+    #[test]
+    fn when_it_is_removed_then_a_global_instructions_history_doesnt_name_it() {
+        let left = left(|work| instruction_removed(work, Layer::Global));
+        assert_eq!(left, Vec::<String>::new());
+    }
+
+    #[test]
+    fn when_it_is_removed_then_a_workspaces_instructions_history_doesnt_name_it() {
+        let left = left(|work| instruction_removed(work, Layer::Workspace));
+        assert_eq!(left, Vec::<String>::new());
+    }
+
+    /// The refusal log keeps a name as it was typed.
+    #[test]
+    fn when_it_is_removed_then_a_refusal_that_named_it_in_another_case_goes() {
+        let left = left(|work| {
+            work.sql(&format!(
+                "INSERT INTO refusals (code, command, workspace_id, session, refused_at)
+                 VALUES ('NO_CHANGE', 'entry edit', {}, 'giraffe-LANE', '2026-01-01')",
+                work.test.workspace.id
+            ));
+        });
+        assert_eq!(left, Vec::<String>::new());
     }
 }
 

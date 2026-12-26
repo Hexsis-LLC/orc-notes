@@ -781,8 +781,9 @@ fn to_empty(
 }
 
 /// Empties the operations recorded under any identity but `machine`, which this
-/// machine no longer sends as: they may hold what was just removed. Connecting
-/// as one again sends its work as new full copies.
+/// machine no longer sends as: they may hold what was just removed. Where
+/// one of them was still to be sent, the caller has the next connect share the
+/// work again.
 pub(crate) fn empty_left(tx: &Database, machine: Option<&str>) -> Result<()> {
     let left: Vec<i64> = tx
         .prepare(&format!(
