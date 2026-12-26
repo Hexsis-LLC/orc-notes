@@ -35,7 +35,7 @@ status: accepted
 >   - On another machine with its app closed, over those two lines, each command took its whole 1.5 seconds and left its write queued until it had fetched the 22 MB: 9 commands on the faster line, or one `sync now` of 3 s. On the slower one it was about 30, or one of 20 s, measured before a command's requests shared a connection.
 >   - With 300 small operations waiting on a line with a 90 ms round trip, one command fetched them all and sent its write in 1.2 s, and the next ones took 0.7 s.
 
-> Amended on 2026-12-25: the service may forget the changes a newer full copy from the same machine replaces ([decision](../product-decisions.md#let-the-service-forget-changes-a-newer-full-copy-replaces)), and work deleted for 14 days goes from it for good ([decision](../product-decisions.md#remove-deleted-work-for-good-after-14-days)). The first is built, as the next note says, and the second on 2026-12-26, as the first note says.
+> Amended on 2026-12-25: the service may forget the changes a newer full copy from the same machine replaces ([decision](../product-decisions.md#let-the-service-forget-changes-a-newer-full-copy-replaces)), and work deleted for 14 days goes from it for good ([decision](../product-decisions.md#remove-deleted-work-for-good-after-14-days)). The first is built, as the next note says, and the second on 2026-12-26, as the note of that day for removing deleted work for good says.
 
 > Amended on 2026-12-25, for dropping replaced changes (`prune-old-work` phase 1): a machine that has sent a full copy of its work asks `POST /v1/replaced` to drop what the copy replaces ([ADR 0016](0016-sync-transport.md) has the request). Machines ask from 0.10.0 on, as the note of 2026-12-26 says.
 >
