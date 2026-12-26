@@ -6,6 +6,7 @@
 use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
 use crate::instruction::{self, Moment};
+use crate::removal::session_removed;
 use crate::renamed::shell_word;
 use crate::types::{Reason, UserSaid, validate_name};
 use crate::workspace::Workspace;
@@ -123,8 +124,12 @@ pub fn find(conn: &Connection, workspace: &Workspace, name: &str) -> Result<Sess
     }
     let deleted: Option<String> = conn
         .query_row(
-            "SELECT name FROM sessions WHERE workspace_id = ?1 AND name = ?2
-               AND deleted_at IS NOT NULL ORDER BY deleted_at DESC, id DESC LIMIT 1",
+            concat!(
+                "SELECT name FROM sessions s WHERE workspace_id = ?1 AND name = ?2
+                    AND deleted_at IS NOT NULL AND NOT ",
+                session_removed!(),
+                " ORDER BY deleted_at DESC, id DESC LIMIT 1"
+            ),
             params![workspace.id, name],
             |row| row.get(0),
         )
@@ -660,7 +665,8 @@ enum NameMatch {
     IgnoringCase,
 }
 
-/// The deleted sessions whose name matches `name`, oldest deletion first.
+/// The deleted sessions whose name matches `name`, oldest deletion first,
+/// without those removed for good, whose names are free.
 fn deleted_sessions(
     conn: &Connection,
     workspace: &Workspace,
@@ -675,8 +681,9 @@ fn deleted_sessions(
         "SELECT s.id, s.name, s.harness, s.created_at, s.deleted_at,
             (SELECT COUNT(*) FROM entries e WHERE e.session_id = s.id AND e.deleted_at IS NULL)
          FROM sessions s WHERE s.workspace_id = ?1 AND s.name = ?2{collate}
-           AND s.deleted_at IS NOT NULL
-         ORDER BY s.deleted_at, s.id"
+           AND s.deleted_at IS NOT NULL AND NOT {}
+         ORDER BY s.deleted_at, s.id",
+        session_removed!()
     ))?;
     let rows = stmt.query_map(params![workspace.id, name], |row| {
         Ok(DeletedSession {
@@ -792,8 +799,12 @@ fn deletion_times(candidates: &[DeletedSession]) -> String {
 fn deleted_not_found(conn: &Connection, workspace: &Workspace, name: &str) -> Error {
     let stored: Option<String> = conn
         .query_row(
-            "SELECT name FROM sessions WHERE workspace_id = ?1 AND name = ?2 COLLATE NOCASE
-               AND deleted_at IS NOT NULL ORDER BY deleted_at DESC, id DESC LIMIT 1",
+            concat!(
+                "SELECT name FROM sessions s WHERE workspace_id = ?1 AND name = ?2 COLLATE NOCASE
+                    AND deleted_at IS NOT NULL AND NOT ",
+                session_removed!(),
+                " ORDER BY deleted_at DESC, id DESC LIMIT 1"
+            ),
             params![workspace.id, name],
             |row| row.get(0),
         )
@@ -1036,7 +1047,8 @@ pub fn recent_events(
 /// The workspace's session events after the time `after`, newest first,
 /// optionally only those about the session named `session`, which must
 /// exist and not be deleted. Without a session, events about deleted
-/// sessions are kept, since their deletion is one of them.
+/// sessions are kept, since their deletion is one of them, but not those
+/// about a session removed for good.
 pub fn events_after(
     conn: &Connection,
     workspace: &Workspace,
@@ -1046,8 +1058,9 @@ pub fn events_after(
     let session_row = filter_row(conn, workspace, session)?;
     let mut stmt = conn.prepare(&format!(
         "{EVENT_SELECT} WHERE s.workspace_id = ?1 AND COALESCE(ev.applied_at, ev.at) > ?2
-           AND (?3 IS NULL OR s.id = ?3)
-         ORDER BY ev.id DESC"
+           AND (?3 IS NULL OR s.id = ?3) AND (s.deleted_at IS NULL OR NOT {})
+         ORDER BY ev.id DESC",
+        session_removed!()
     ))?;
     let rows = stmt.query_map(params![workspace.id, after, session_row], event_from_row)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)

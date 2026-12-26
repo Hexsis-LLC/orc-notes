@@ -59,6 +59,7 @@ pub mod instruction;
 pub mod instruction_read;
 pub mod reference;
 pub mod refusal;
+pub mod removal;
 pub mod renamed;
 pub mod retro;
 pub mod revisit;

@@ -1,0 +1,111 @@
+//! What the CLI says about deleted work that has been removed for good
+//! (prune-old-work FR-017).
+
+mod support;
+
+use orcnotes_core::{Store, removal};
+use serde_json::{Value, json};
+use support::Env;
+
+mod given_an_entry_removed_for_good_and_a_finished_one_it_blocked {
+    use super::*;
+
+    /// e1 is gone, deleted on 3 January 2026; e2, which it blocked, stays.
+    fn setup() -> Env {
+        let env = Env::with_session();
+        for title in ["the first", "the second"] {
+            env.write(&[
+                "entry",
+                "add",
+                title,
+                "--workflow",
+                "work",
+                "--status",
+                "doing",
+            ]);
+        }
+        env.write(&["entry", "link", "e2", "--blocked-by", "e1"]);
+        env.write(&["entry", "status", "e1", "done"]);
+        env.write(&["entry", "status", "e2", "done"]);
+        env.write(&["entry", "delete", "e1", "--reason", "shipped"]);
+        env.sql("UPDATE entries SET deleted_at = '2026-01-03T09:00:00.000Z' WHERE number = 1");
+        Store::open(&env.data)
+            .unwrap()
+            .write(removal::remove_due)
+            .unwrap();
+        env
+    }
+
+    /// The refusal of the command `args`: its code, message, and details.
+    fn refusal(args: &[&str]) -> Value {
+        setup().json(args)["error"].clone()
+    }
+
+    #[test]
+    fn when_it_is_shown_then_the_refusal_says_when_it_was_deleted() {
+        let error = refusal(&["entry", "show", "e1"]);
+        assert_eq!(
+            (&error["code"], &error["message"], &error["details"]),
+            (
+                &json!("ENTRY_REMOVED"),
+                &json!("e1 was deleted on 3 January 2026 and has been removed for good"),
+                &json!({"entry": "e1", "deleted_at": "2026-01-03T09:00:00.000Z"})
+            )
+        );
+    }
+
+    #[test]
+    fn when_its_reference_is_shown_then_it_is_refused_as_removed() {
+        let error = refusal(&["show", "orcnotes://repo/entry/e1"]);
+        assert_eq!(error["code"], "ENTRY_REMOVED");
+    }
+
+    #[test]
+    fn when_its_history_is_listed_then_it_is_refused_as_removed() {
+        let error = refusal(&["entry", "history", "e1"]);
+        assert_eq!(error["code"], "ENTRY_REMOVED");
+    }
+
+    #[test]
+    fn when_it_is_restored_then_it_is_refused_as_removed() {
+        let error = refusal(&[
+            "--session",
+            "s1",
+            "entry",
+            "restore",
+            "e1",
+            "--reason",
+            "needed",
+        ]);
+        assert_eq!(error["code"], "ENTRY_REMOVED");
+    }
+
+    #[test]
+    fn when_the_one_that_stays_is_shown_then_it_names_its_blocker_as_deleted() {
+        let run = setup().ok(&["entry", "show", "e2"]);
+        assert!(run.stdout.contains("e1 (deleted)"), "{}", run.stdout);
+    }
+
+    #[test]
+    fn when_the_reference_of_the_one_that_stays_is_shown_then_it_names_its_blocker_as_deleted() {
+        let run = setup().ok(&["show", "orcnotes://repo/entry/e2"]);
+        assert!(run.stdout.contains("e1 (deleted)"), "{}", run.stdout);
+    }
+
+    #[test]
+    fn when_changes_are_listed_then_one_line_says_how_many_entries_were_removed() {
+        let run = setup().ok(&["changes", "--since", "1h"]);
+        let lines: Vec<&str> = run
+            .stdout
+            .lines()
+            .filter(|line| line.contains("removed for good"))
+            .collect();
+        assert_eq!(lines, vec!["1 deleted entry was removed for good."]);
+    }
+
+    #[test]
+    fn when_changes_are_listed_as_json_then_they_count_the_removed_entries() {
+        let changes = setup().json(&["changes", "--since", "1h"]);
+        assert_eq!(changes["data"]["removed_entries"], 1);
+    }
+}

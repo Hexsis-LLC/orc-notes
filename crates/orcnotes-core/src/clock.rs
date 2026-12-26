@@ -50,6 +50,17 @@ pub fn later(at: &str, seconds: i64) -> Option<String> {
         .map(|at| format(at + Duration::seconds(seconds)))
 }
 
+/// The day of the stored time `at`, in UTC, as people write it, such as
+/// `3 January 2026`. Text that isn't a stored time comes back unchanged.
+pub fn date(at: &str) -> String {
+    const DATE: &[time::format_description::BorrowedFormatItem<'static>] =
+        format_description!("[day padding:none] [month repr:long] [year]");
+    OffsetDateTime::parse(at, &Rfc3339)
+        .ok()
+        .and_then(|at| at.to_offset(UtcOffset::UTC).format(DATE).ok())
+        .unwrap_or_else(|| at.to_owned())
+}
+
 /// Parses an RFC 3339 time, in any offset, into stored text.
 pub fn parse_rfc3339(text: &str) -> Result<String> {
     OffsetDateTime::parse(text, &Rfc3339)

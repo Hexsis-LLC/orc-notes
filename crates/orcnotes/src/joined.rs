@@ -158,6 +158,7 @@ fn names_nothing(code: ErrorCode) -> bool {
         code,
         ErrorCode::SessionNotFound
             | ErrorCode::EntryNotFound
+            | ErrorCode::EntryRemoved
             | ErrorCode::WorkflowNotFound
             | ErrorCode::StatusNotFound
     )

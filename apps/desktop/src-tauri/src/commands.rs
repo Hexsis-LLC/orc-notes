@@ -657,19 +657,7 @@ pub fn entry(state: &AppState, machine: Option<&str>, name: &str, id: &str) -> C
             .into_iter()
             .filter(|item| item.entry.as_deref() == Some(shown.id.as_str()))
             .collect();
-        let mut deleted_links = Vec::new();
-        for linked in shown
-            .parent
-            .iter()
-            .chain(&shown.blocked_by)
-            .chain(&shown.related_to)
-        {
-            if entry::get(tx, &found, linked).is_ok_and(|other| other.deleted)
-                && !deleted_links.contains(linked)
-            {
-                deleted_links.push(linked.clone());
-            }
-        }
+        let deleted_links = entry::deleted_links(tx, &found, &shown)?;
         // The entry carries when its deadline turns near, which only the
         // core can work out, so an open view can mark it near (review cycle
         // 1 of wake-triggers-deadlines, BUG-002).

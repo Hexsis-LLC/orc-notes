@@ -10,6 +10,7 @@ use crate::friction;
 use crate::instruction::{self, Instruction, PendingInstruction};
 use crate::log::{self, LogLine};
 use crate::next_step::NextStep;
+use crate::removal::entry_removed;
 use crate::session::{self, EventKind, HarnessChange, Session, SessionEvent, SessionState};
 use crate::version::{Snapshot, entry_id};
 use crate::workspace::Workspace;
@@ -638,14 +639,16 @@ pub fn summary(
     workspace: &Workspace,
     session: &Session,
 ) -> Result<SessionSummary> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare(concat!(
         "SELECT e.number, e.title, v.version, v.written_at, s.name, v.changed, v.snapshot
            FROM entry_versions v
            JOIN entries e ON e.id = v.entry_id
            JOIN sessions s ON s.id = v.session_id
-          WHERE e.session_id = ?1
+          WHERE e.session_id = ?1 AND (e.deleted_at IS NULL OR NOT ",
+        entry_removed!(),
+        ")
           ORDER BY v.id DESC LIMIT ?2",
-    )?;
+    ))?;
     let rows = stmt.query_map(params![session.id, RECENT_VERSIONS], |row| {
         Ok((
             row.get::<_, i64>(0)?,
