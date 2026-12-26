@@ -436,6 +436,10 @@ pub const SETTINGS_FILE: &str = "settings.json";
 /// How often an automatic check may run: at most once a day.
 pub const CHECK_EVERY: time::Duration = time::Duration::DAY;
 
+/// How long `orcnotes update` believes a check that found nothing newer. After
+/// that a release may have come out, so it has the app look again (issue #370).
+pub const RECENT_CHECK: time::Duration = time::Duration::minutes(5);
+
 /// The settings the CLI and the app share, in `<data folder>/settings.json`.
 /// A missing file or field takes its default, so an older file still reads.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -598,25 +602,19 @@ pub fn is_due(settings: &Settings, now: OffsetDateTime) -> bool {
     }
 }
 
-/// When the next automatic check comes due, a day after the last check or
-/// the last failed one, whichever is later, if that's still after `now`.
-/// `None` when none has run, or when it's already due: the app checks only
-/// while it's open, so a due check may wait until it's opened.
-pub fn next_check_at(settings: &Settings, now: OffsetDateTime) -> Option<String> {
-    let parsed = |at: &Option<String>| {
-        at.as_deref()
-            .and_then(|at| OffsetDateTime::parse(at, &Rfc3339).ok())
-    };
-    parsed(&settings.last_checked_at)
-        .max(parsed(&settings.last_attempted_at))
-        .map(|last| last + CHECK_EVERY)
-        .filter(|next| *next > now)
-        .map(clock::format)
+/// Until when the last check still counts as recent at `now`,
+/// [`RECENT_CHECK`] after it finished, so `orcnotes update` can believe that
+/// nothing newer is out rather than have the app look again. `None` when no
+/// check has finished, when it finished longer ago, or when its time is ahead
+/// of `now`, as after the clock is set back.
+pub fn recent_until_at(settings: &Settings, now: OffsetDateTime) -> Option<String> {
+    let last = OffsetDateTime::parse(settings.last_checked_at.as_deref()?, &Rfc3339).ok()?;
+    (last <= now && now - last < RECENT_CHECK).then(|| clock::format(last + RECENT_CHECK))
 }
 
-/// [`next_check_at`] the current time.
-pub fn next_check_from_now(settings: &Settings) -> Option<String> {
-    next_check_at(settings, OffsetDateTime::now_utc())
+/// [`recent_until_at`] the current time.
+pub fn recent_until(settings: &Settings) -> Option<String> {
+    recent_until_at(settings, OffsetDateTime::now_utc())
 }
 
 /// Whether `version`, a release newer than `current`, still needs its one
@@ -882,6 +880,39 @@ mod tests {
                     .unwrap()
                     .reason,
                 Some(CHECKS_OFF_REASON)
+            );
+        }
+    }
+
+    mod given_a_check_that_finished {
+        use super::*;
+
+        fn checked_at(at: OffsetDateTime) -> Settings {
+            Settings {
+                last_checked_at: Some(clock::format(at)),
+                ..Settings::default()
+            }
+        }
+
+        #[test]
+        fn when_it_was_a_minute_ago_then_it_is_recent_until_five_minutes_after_it() {
+            assert_eq!(
+                recent_until_at(&checked_at(NOW - time::Duration::minutes(1)), NOW),
+                Some(clock::format(NOW + time::Duration::minutes(4)))
+            );
+        }
+
+        #[test]
+        fn when_it_was_five_minutes_ago_then_it_is_no_longer_recent() {
+            assert_eq!(recent_until_at(&checked_at(NOW - RECENT_CHECK), NOW), None);
+        }
+
+        // The clock was set back since, so nothing says how old the check is.
+        #[test]
+        fn when_its_time_is_still_to_come_then_it_isnt_recent() {
+            assert_eq!(
+                recent_until_at(&checked_at(NOW + time::Duration::hours(1)), NOW),
+                None
             );
         }
     }

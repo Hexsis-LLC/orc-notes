@@ -7,12 +7,15 @@
 
 #![cfg(any(target_os = "macos", windows))]
 
+mod support;
+
 use orcnotes_desktop::updater::{self, TIMEOUTS, Timeouts};
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::time::Duration;
 #[cfg(target_os = "macos")]
 use std::time::Instant;
+use tauri::Manager;
 use tauri::test::{MockRuntime, mock_builder, mock_context, noop_assets};
 use tauri_plugin_updater::{Update, UpdaterBuilder, UpdaterExt};
 
@@ -244,6 +247,52 @@ mod given_an_update_on_a_server {
     }
 }
 
+// `orcnotes update` has the app look for the newest release, and the CLI's next
+// run reads what it found (issue #370).
+mod given_an_app_whose_release_server_has_nothing_newer {
+    use super::*;
+    use orcnotes_core::updates::{self, Settings};
+
+    mod when_it_is_asked_to_install_the_update {
+        use super::*;
+
+        fn act() -> (updater::Install, Settings) {
+            let server = serve(|mut stream| {
+                let _ = stream.write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n");
+            });
+            let seeded = support::seeded();
+            let settings = updates::settings_path(seeded.state.dir());
+            let app = app_checking(&format!("http://{server}/latest.json"));
+            app.manage(seeded.state);
+            app.manage(updater::Loaded::default());
+            let installed = tauri::async_runtime::block_on(updater::install(app.handle())).unwrap();
+            (installed, updates::read(&settings).unwrap())
+        }
+
+        #[test]
+        fn then_it_installs_nothing() {
+            assert_eq!(act().0, updater::Install::Idle);
+        }
+
+        #[test]
+        fn then_it_records_this_version_as_the_newest_release() {
+            assert_eq!(
+                act().1.latest_release.as_deref(),
+                Some(orcnotes_core::VERSION)
+            );
+        }
+
+        #[test]
+        fn then_it_records_that_it_checked_just_now() {
+            let checked = act().1.last_checked_at.unwrap();
+            assert!(
+                checked >= orcnotes_core::clock::seconds_ago(60),
+                "{checked}"
+            );
+        }
+    }
+}
+
 mod given_a_download_that_stops_partway {
     use super::*;
 
@@ -358,12 +407,21 @@ impl Host {
 /// A mock app with the updater plugin. The plugin reads its settings from the
 /// app's config; a test gives the endpoint to the builder.
 fn app() -> tauri::App<MockRuntime> {
+    app_with(serde_json::json!({ "pubkey": "" }))
+}
+
+/// [`app`], whose own checks and installs ask `endpoint`.
+fn app_checking(endpoint: &str) -> tauri::App<MockRuntime> {
+    app_with(serde_json::json!({ "pubkey": "", "endpoints": [endpoint] }))
+}
+
+fn app_with(updater: serde_json::Value) -> tauri::App<MockRuntime> {
     let mut context = mock_context(noop_assets());
     context
         .config_mut()
         .plugins
         .0
-        .insert("updater".to_owned(), serde_json::json!({ "pubkey": "" }));
+        .insert("updater".to_owned(), updater);
     mock_builder()
         .plugin(updater::plugin())
         .build(context)

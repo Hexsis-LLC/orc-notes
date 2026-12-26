@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-343fbdefcecd61716110e963daddccdc",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "75f433355a22d0107016be55b30244bfc8e88ab951cbdcc8bc8a641b3354dbde",
+  "baseCommit": "51f062a12a1a357795393a0c552b3942b0739c19",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/update-looks-now.json",
+      "sha256": "322e9a956b6459d9af1971db1536d7aa7f3233c72815a36a65f4f829c9526a4c"
+    }
+  ]
+}
