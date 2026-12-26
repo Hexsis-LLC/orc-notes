@@ -34,4 +34,4 @@ When a harness compacts an agent's conversation, the agent loses the rules Orc N
 - **The context check as a pending instruction.** Rejected: acknowledging it would say nothing about which instructions the agent still holds.
 - **Counting from the last checkpoint or acknowledgement.** Rejected: neither shows that the agent checked its context.
 
-Accepted on 2026-12-02, by the implementation agent under the owner's approval of the `retro-findings` track, relayed by the orchestrator. Numbered 0022 for now: renumber it to the next free number when it merges.
+Accepted on 2026-12-02, by the implementation agent under the owner's approval of the `retro-findings` track, relayed by the orchestrator.

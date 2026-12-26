@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "operationId": "review-4c213bddf055b6d2df309506c2ac8306",
+  "kind": "review",
+  "status": "completed",
+  "approvalDigest": "4497756fd537c340ece3067a26c0b279d5a9fc868d023e3a7560067837b9dd72",
+  "baseCommit": "ad0699072e9410a77e8bd8c60d7ae1aa01c99693",
+  "artifacts": [
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "45813348dc85c2283533ceb8c89a704e6edd3f11b58b515f70c1f1a4d4e7d47a"
+    },
+    {
+      "path": ".cadre/tracks/windows-updater/state.json",
+      "sha256": "688702c8dff6bc3a1d5dc8934cf2b3500154d1c4d179640d2c6b8efcc42c5712"
+    }
+  ]
+}

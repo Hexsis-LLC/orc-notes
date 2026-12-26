@@ -3,8 +3,8 @@
   "trackId": "close-to-menu-bar",
   "title": "Ask whether closing the window keeps Orc Notes running",
   "type": "feature",
-  "status": "ready_for_review",
-  "checkpoint": "ready_for_review",
+  "status": "completed",
+  "checkpoint": "completed",
   "revision": 1,
   "dependencies": [],
   "commits": {
@@ -32,7 +32,25 @@
     "headCommit": "9491540fd6f52503d541250605b68b8c5064c41c",
     "completedAt": "2026-12-11T20:23:29.245Z"
   },
-  "reviewCycles": [],
+  "reviewCycles": [
+    {
+      "cycle": 1,
+      "reviewedAt": "2026-12-26T14:17:40.766Z",
+      "outcome": "clean",
+      "executionId": "2026-12-11T19-34-24-567Z",
+      "planRevision": 1,
+      "graphDigest": "9d04eb771dd6029527ba6f6dc9edfad5e0a0dd5bfb3ec3d28b3688a21fe71c0a",
+      "reviewedHead": "9491540fd6f52503d541250605b68b8c5064c41c",
+      "commitRange": "267cb2789030f706c63c2b95e71ec04df4c78dda..9491540fd6f52503d541250605b68b8c5064c41c",
+      "reviewEvidence": "Closing review of the whole track by an agent that wrote none of it, on 2026-12-26: 0 High, 0 Medium, 0 Low. It was a review by reading: no test, build or trial was run. Read against the specification (revision 1), the plan, the execution journal, pull request #199 with its review, and docs/product-decisions.md, on main at 9877fe01: deciding a close, window.json, the three commands, the close prompt, Settings, General, the menu bar item, the Dock, the design and install documents, and the notes on ADRs 0007 and 0014. The specification and main differ on purpose. FR-002 says the window can be kept running on macOS always; main keeps running only while the menu bar item exists, and on Linux only while the tray icon was built and a bar hosts it. The code and the documents are right, by an orchestrator decision, the Never stranded part of the decision in docs/product-decisions.md, and it serves NFR-001. At the reviewed head 9491540f the code still did what FR-002 says. The change came in 70f34e43, after the track's completed execution and in the same pull request, with tests, and CI was green there (run 48874333541). The same commit makes Keep running in the prompt check again and quit where the window can no longer be kept running, where FR-005 says it hides. The specification stays as it is. Evidence, from the track's own record unless said otherwise. AC-001 to AC-005 tests alone: Rust tests for the decision, window.json and the commands, and front-end tests for the prompt and Settings; AC-003's 41 commands were the list then, and it has grown since. AC-006 layout and accessibility tests alone, in a headless browser over made-up data. AC-007 met only in part: the headless screenshots were taken and looked at by the building agent, with the menu bar simulated on a light and a dark bar, and went to the orchestrator; they were not attached to the pull request, as the criterion asks. AC-008 CI green at 9491540f (run 48864907875). Not checked, for example, as the record or the pull request's review says: the real menu bar item, the Dock icon hiding and coming back, and what VoiceOver calls the menu bar item. The record also names no close of the window in a running app, on macOS or on Linux. The track's learning.md was never filled in; the journal holds the evidence. Changed later: on Windows, where there is no tray icon yet, closing the window quits, the prompt never shows and Settings has no General group (2026-12-25). The orchestrator decides on this completion under the owner's standing rules.",
+      "approvalConfirmation": {
+        "status": "approved",
+        "proposalDigest": "9cc4bb4521d9d3af269534c628aa8b6c6225cd6309d8dc944d3f056277b43025",
+        "confirmedAt": "2026-12-26T14:18:11.889Z",
+        "method": "explicit-apply"
+      }
+    }
+  ],
   "history": [
     {
       "action": "track",
@@ -41,6 +59,10 @@
     {
       "action": "implement",
       "commit": "op:implement-045b5f47481c2f2c20b4f9a8f0d67ec3"
+    },
+    {
+      "action": "review",
+      "commit": "op:review-c9bcca278a8de6377886157d42865301"
     }
   ]
 }
