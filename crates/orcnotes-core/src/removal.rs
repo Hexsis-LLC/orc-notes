@@ -213,6 +213,13 @@ const GATHER: &[&str] = &[
        SELECT id FROM log_lines WHERE session_id IN (SELECT id FROM going_sessions)
        UNION SELECT id FROM due_lines",
     "CREATE UNIQUE INDEX temp.going_lines_id ON going_lines(id)",
+    // Where a mark on a line that goes moves to, which has to be found
+    // without stepping over the lines that go: there can be 100,000 of them,
+    // and as many marks.
+    "CREATE TEMP TABLE staying_lines AS
+       SELECT s.workspace_id, l.id FROM log_lines l JOIN sessions s ON s.id = l.session_id
+        WHERE l.id NOT IN (SELECT id FROM going_lines)",
+    "CREATE UNIQUE INDEX temp.staying_lines_id ON staying_lines(workspace_id, id)",
     // An entry removed earlier that is linked to one going loses that link,
     // so its snapshot changes too.
     concat!(
@@ -246,6 +253,7 @@ const GATHERED: &[&str] = &[
     "kept_versions",
     "going_fog",
     "going_lines",
+    "staying_lines",
     "emptied",
     "freed_names",
 ];
@@ -274,17 +282,13 @@ const REMOVE: &[&str] = &[
     // A mark on a line that goes moves to the last one before it that stays
     // in its workspace, which tells the same lines apart.
     "UPDATE entries SET next_step_log_mark = (
-         SELECT l.id FROM log_lines l JOIN sessions s ON s.id = l.session_id
-          WHERE l.id < next_step_log_mark AND s.workspace_id = entries.workspace_id
-            AND l.id NOT IN (SELECT id FROM going_lines)
-          ORDER BY l.id DESC LIMIT 1)
+         SELECT MAX(l.id) FROM staying_lines l
+          WHERE l.id < next_step_log_mark AND l.workspace_id = entries.workspace_id)
       WHERE next_step_log_mark IN (SELECT id FROM going_lines)",
     "UPDATE checkpoints SET opened_log_mark = (
-         SELECT l.id FROM log_lines l JOIN sessions s ON s.id = l.session_id
-          WHERE l.id < opened_log_mark AND s.workspace_id = (
-                SELECT workspace_id FROM sessions WHERE id = checkpoints.session_id)
-            AND l.id NOT IN (SELECT id FROM going_lines)
-          ORDER BY l.id DESC LIMIT 1)
+         SELECT MAX(l.id) FROM staying_lines l
+          WHERE l.id < opened_log_mark AND l.workspace_id = (
+                SELECT workspace_id FROM sessions WHERE id = checkpoints.session_id))
       WHERE opened_log_mark IN (SELECT id FROM going_lines)",
     // The sessions' own records. The refusal log names a session by its name,
     // in the case it was typed in. In an older database a session that stays

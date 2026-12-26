@@ -20,9 +20,9 @@ use std::time::Duration;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-/// How many days a backup is kept, even one of the two. The owner hasn't
-/// decided this limit yet (prune-old-work, open question 1): without it, the
-/// two stay whatever their age: [`prune`] then never drops one of `kept`.
+/// How many days a backup is kept, even one of the two. Only the owner
+/// changes it (docs/product-decisions.md, "Keep two local backups, none over
+/// 30 days old").
 const KEPT_DAYS: u64 = 30;
 
 /// The `sync_state` key that holds when a look last began.

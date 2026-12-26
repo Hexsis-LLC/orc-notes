@@ -17,10 +17,16 @@ const OLD: i64 = 40 * DAY;
 /// follows them all. So a removal takes the old line, c1 and c2.
 pub fn write_old_log(env: &Env) {
     write_log(env);
+    age_log(env);
+}
+
+/// Makes each `zebra` line in the log [`write_log`] left, and its first two
+/// checkpoints, 40 days old.
+pub fn age_log(env: &Env) {
     let (started, old) = (seconds_ago(50 * DAY), seconds_ago(OLD));
     env.sql(&format!(
         "UPDATE sessions SET created_at = '{started}' WHERE name = 's1';
-         UPDATE log_lines SET written_at = '{old}' WHERE text = 'zebra line';
+         UPDATE log_lines SET written_at = '{old}' WHERE text LIKE 'zebra%';
          UPDATE checkpoints SET opened_at = '{old}', settled_at = '{old}' WHERE number < 3;
          UPDATE checkpoint_items SET settled_at = '{old}'
           WHERE checkpoint_id IN (SELECT id FROM checkpoints WHERE number < 3);"
@@ -38,7 +44,7 @@ pub fn write_log(env: &Env) {
 }
 
 /// Opens the checkpoint `c<number>` and settles each of its items.
-fn settle_a_checkpoint(env: &Env, number: i64) {
+pub fn settle_a_checkpoint(env: &Env, number: i64) {
     let opened = env.write(&["checkpoint", "run"]);
     let checkpoint = &opened["data"]["checkpoint"];
     assert_eq!(checkpoint["id"], format!("c{number}"));

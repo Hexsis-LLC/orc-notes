@@ -279,7 +279,7 @@ Changed on 2026-11-29: `ornotes session show <name>` prints the same summary as 
 
 Changed on 2026-11-29: resuming a session also shows each unfinished and waiting entry's next step, each log line's follow-ups, the open checkpoint's pending items, and the pending friction keys, and a log line can create follow-up entries in the same command ([follow-ups](#turn-promises-in-the-log-into-follow-up-entries), [checkpoints](#run-checkpoints-for-the-agent-and-settle-each-item)). The "checkpoint file" this decision rules out is a file kept beside OR Notes, not a **Checkpoint**, which OR Notes runs itself.
 
-Changed on 2026-12-25: the log is no longer append-only for good. Lines are still never edited, but a session still in use drops its old ones after 30 days ([decision](#drop-old-log-lines-and-settled-checkpoints-after-30-days)), and a deleted session's log goes with it after 14 days ([decision](#remove-deleted-work-for-good-after-14-days)). The second was built on 2026-12-26; the first is decided, not built yet.
+Changed on 2026-12-25: the log is no longer append-only for good. Lines are still never edited, but a session still in use drops its old ones after 30 days ([decision](#drop-old-log-lines-and-settled-checkpoints-after-30-days)), and a deleted session's log goes with it after 14 days ([decision](#remove-deleted-work-for-good-after-14-days)). Both were built on 2026-12-26.
 
 ## Manage all project tooling with asdf
 
@@ -523,7 +523,7 @@ Changed on 2026-12-14: a checkpoint also raises `deadline_near` from the workspa
 
 Changed on 2026-12-14: while a checkpoint is open, `log add` goes through when the line declares its promise, with `--follow-up` or `--no-promise`, and meets every other hold as before; an undeclared line stays held. Checkpoints raise no item for a line written with `--no-promise` ([decision](#take-the-recommended-options-for-agent-friction)).
 
-Changed on 2026-12-25: a session still in use drops its settled checkpoints after 30 days. Decided, not built yet ([decision](#drop-old-log-lines-and-settled-checkpoints-after-30-days)).
+Changed on 2026-12-25: a session still in use drops its settled checkpoints after 30 days, built on 2026-12-26 ([decision](#drop-old-log-lines-and-settled-checkpoints-after-30-days)).
 
 ## Track friction and bring it to the user
 
@@ -1247,11 +1247,11 @@ Accepted on 2026-12-25. Asked whether deleted work may be removed for good, the 
 
 This narrows "A deleted entry is hidden, kept in history, and restorable" in [Version every change to an entry](#version-every-change-to-an-entry) and "Every reason is kept in history" in [Require a reason for every consequential change](#require-a-reason-for-every-consequential-change).
 
-Built so far, in the release after 0.8.0: `entry delete` takes many entries at once, and a session that holds 200 or more entries finished more than 7 days ago can't write until the agent deletes some or keeps them with a reason ([ADR 0006](adr/0006-acknowledgement-model.md)).
+Built on 2026-12-25, in the release after 0.9.0: `entry delete` takes many entries at once, and a session that holds 200 or more entries finished more than 7 days ago can't write until the agent deletes some or keeps them with a reason ([ADR 0006](adr/0006-acknowledgement-model.md)).
 
 Built on 2026-12-26: each machine removes its own work that was deleted at least 14 days ago, in `orcnotes sync now` or the app, once every machine can read the full copy that takes it from the service and the other machines ([ADR 0017](adr/0017-sync-service-stores-and-relays.md)). A machine on no sync service, never connected or disconnected after it was removed from its service, does it after a write, once a day. One whose sync is paused waits until it connects again. A removed entry keeps its ID, status, and dates, so what links to it still reads, and a command that names it says when it was deleted ([ADR 0002](adr/0002-storage-location-and-schema-shape.md)).
 
-How long a backup on the machine itself may still hold removed text is [open](#how-long-a-local-backup-may-keep-removed-work).
+Changed on 2026-12-26: a removal alone sends a full copy at most once a week, so deleted work can stay up to a week longer than the 14 days ([decision](#send-a-removal-to-the-other-machines-at-most-once-a-week)). A backup on the machine itself can hold removed text for about 30 more days ([decision](#keep-two-local-backups-none-over-30-days-old)).
 
 ## Let the service forget changes a newer full copy replaces
 
@@ -1269,7 +1269,14 @@ Accepted on 2026-12-25. Asked whether old log lines and settled checkpoints shou
 
 This changes the "append-only" log in [Keep the orchestrator's log in OR Notes](#keep-the-orchestrators-log-in-or-notes), and narrows [Run checkpoints for the agent and settle each item](#run-checkpoints-for-the-agent-and-settle-each-item).
 
-Decided, not built yet: today a session still in use keeps every log line and checkpoint.
+Built on 2026-12-26, in the same removal as deleted work, and sent [at most once a week](#send-a-removal-to-the-other-machines-at-most-once-a-week). Only an open session drops any: a closed session keeps its log until it's deleted. A quiet session's log may end up empty. These stay longer than 30 days:
+
+- everything in a session that has never had a retro;
+- a line no checkpoint has covered yet, or that a checkpoint item still names;
+- a line that counts toward the drift of an unfinished entry;
+- a session's latest checkpoint, and an item of an older one about an unfinished entry, so a later checkpoint doesn't ask again.
+
+Nothing records that a line went, so a read that reaches back that far says that older ones may have been removed: the app's Log tab, `orcnotes log`, `session show`, and the reads of checkpoints ([ADR 0002](adr/0002-storage-location-and-schema-shape.md)). What must last, such as an approval, belongs in an entry or a doc.
 
 ## Treat a session as stale after 14 idle days by default
 
@@ -1277,13 +1284,22 @@ Accepted on 2026-12-25. Asked when a session is stale if no agent set a rule, th
 
 This changes "Built-in thresholds stay rejected: every rule is the agent's own" in [Enforce the staleness rules agents declare](#enforce-the-staleness-rules-agents-declare), for sessions only: a status still has no check-within rule until an agent sets one.
 
+## Keep two local backups, none over 30 days old
+
+Accepted on 2026-12-26. Orc Notes backs a database up beside itself before an update that changes its schema, and before a connect that renumbers instructions, and a backup made before a removal still holds the removed text. Asked how long a backup on the machine may keep it, the owner chose the recommended option, relayed by the orchestrator: "Two, up to 30 days (Recommended)". So at most two backups of a database stay, and none that's over 30 days old, even when it's one of the two. Removed text can stay on that machine for about 30 more days. The cost: 30 days after the last backup there is none, so no way back from a damaged database there, or to an older release with its data.
+
+The other choice was to keep the newest two, whatever their age.
+
+Built on 2026-12-26 ([cli.md](development/cli.md#delete-old-backups)). The data folder kept from before the rename to Orc Notes stays untouched, with its text, until the person deletes it. So do backups from before the database that's there now was made, or, when an older release made it, from before its first row.
+
+## Send a removal to the other machines at most once a week
+
+Accepted on 2026-12-26. Removing old work means sending a full copy of the workspace it went from, and an open session has something to remove almost every day. Asked how often a removal alone may start that, the owner chose the recommended option, relayed by the orchestrator: "Once a week (Recommended)", whose text was "Less data sent. Deleted work can stay on the service and other machines up to a week longer than the 14 days."
+
+So a machine that removes something sends it within a week of its last full copies. It removes nothing until then, on the machine itself too, so its own database and the others' never disagree. This covers removed entries and sessions as well as old log lines and checkpoints. Full copies that many changes start, at most once a day, take what is due with them. It narrows [Remove deleted work for good after 14 days](#remove-deleted-work-for-good-after-14-days) and [Drop old log lines and settled checkpoints after 30 days](#drop-old-log-lines-and-settled-checkpoints-after-30-days), whose limits are the earliest time something goes.
+
+Built on 2026-12-26 ([ADR 0017](adr/0017-sync-service-stores-and-relays.md)).
+
 ## Open
 
-### How long a local backup may keep removed work
-
-Orc Notes backs a database up beside itself before an update that changes its schema, and before a connect that renumbers instructions. A backup made before a removal still holds the removed text. The choices:
-
-- **Two backups, and none over 30 days old.** Removed text can stay on that machine for about 30 more days. But 30 days after the last backup there is none, so no way back from a damaged database there, or to an older release with its data.
-- **The newest two, whatever their age.** There is always a backup, and removed text can stay in it for months.
-
-Built on 2026-12-26 as planned while this is open: the first ([cli.md](development/cli.md#delete-old-backups)), so that changing to the second is small. Either way, the data folder kept from before the rename to Orc Notes stays untouched, with its text, until the person deletes it. So do backups from before the database that's there now was made, or, when an older release made it, from before its first row.
+No question is open now.
