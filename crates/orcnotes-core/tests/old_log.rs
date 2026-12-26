@@ -358,6 +358,26 @@ mod given_old_lines_a_checkpoint_or_an_entry_still_needs {
     }
 
     #[test]
+    fn when_the_entry_goes_in_the_same_removal_then_the_line_goes_with_it() {
+        assert!(!naming_an_entry(Work::delete_the_entry_long_ago).holds_line());
+    }
+
+    #[test]
+    fn when_the_entrys_session_goes_in_the_same_removal_then_the_line_goes_with_it() {
+        let mut work = naming_an_entry(|work| {
+            work.sql(&format!(
+                "INSERT INTO sessions (workspace_id, name, harness, created_at, last_activity_at,
+                                       closed_at, deleted_at)
+                 SELECT workspace_id, 'gone', harness, created_at, created_at, '{0}', '{0}'
+                   FROM sessions WHERE name = 'lane';
+                 UPDATE entries SET session_id = last_insert_rowid()",
+                clock::seconds_ago(removal::AFTER_DAYS * DAY)
+            ));
+        });
+        assert!(!work.holds_line());
+    }
+
+    #[test]
     fn when_a_mark_was_on_a_line_that_goes_then_later_lines_still_count() {
         let mut work = Work::with_old_log();
         work.entry("Open");
@@ -366,6 +386,44 @@ mod given_old_lines_a_checkpoint_or_an_entry_still_needs {
         work.remove();
 
         assert_eq!(work.drift(), 1);
+    }
+}
+
+/// Opened 31 days ago, and it still asks what an old line promised.
+mod given_an_unsettled_old_checkpoint {
+    use super::*;
+
+    fn setup() -> Work {
+        let mut work = Work::new();
+        let line = work.line("zebra line", OLD + DAY, &[]);
+        let open = work.settled_checkpoint(OLD + DAY);
+        work.item(open, "log_line", Subject::Line(line), None);
+        work.sql(
+            "UPDATE checkpoint_items SET outcome = NULL, settled_at = NULL
+              WHERE log_line_id IS NOT NULL;
+             UPDATE checkpoints SET settled_at = NULL",
+        );
+        work
+    }
+
+    fn assert_kept(mut work: Work) {
+        work.retro(HOUR);
+        work.remove();
+        let kept = (work.items_of(1), work.holds_line());
+        let both = vec![ItemKind::Friction, ItemKind::LogLine];
+        assert_eq!(kept, (both, true), "c1's items, and the line");
+    }
+
+    #[test]
+    fn when_it_is_the_latest_then_it_stays_with_its_items_and_the_line() {
+        assert_kept(setup());
+    }
+
+    #[test]
+    fn when_a_later_one_was_settled_then_it_stays_with_its_items_and_the_line() {
+        let mut work = setup();
+        work.settled_checkpoint(DAY);
+        assert_kept(work);
     }
 }
 
@@ -417,14 +475,8 @@ mod given_an_old_checkpoint_with_an_item_about_an_entry {
         assert_eq!(work.checkpoints(), ["c2"]);
     }
 
-    /// Deletes the entry, as long enough ago to be removed for good, and
-    /// runs the removal.
     fn remove_the_entry(work: &mut Work) {
-        support::mark_deleted(&mut work.test, 1);
-        work.sql(&format!(
-            "UPDATE entries SET deleted_at = '{}'",
-            clock::seconds_ago(removal::AFTER_DAYS * DAY)
-        ));
+        work.delete_the_entry_long_ago();
         work.remove();
     }
 
@@ -591,6 +643,15 @@ impl Work {
         let (workspace, lane) = (self.test.workspace.clone(), self.lane.clone());
         self.test
             .write(|tx| set_status(tx, &workspace, &lane, id, "done"));
+    }
+
+    /// Deletes `e1`, as long enough ago to be removed for good.
+    fn delete_the_entry_long_ago(&mut self) {
+        support::mark_deleted(&mut self.test, 1);
+        self.sql(&format!(
+            "UPDATE entries SET deleted_at = '{}'",
+            clock::seconds_ago(removal::AFTER_DAYS * DAY)
+        ));
     }
 
     fn new_next_step(&mut self) {

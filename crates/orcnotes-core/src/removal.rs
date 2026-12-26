@@ -83,8 +83,12 @@ const DUE_ENTRIES: &str = concat!(
 );
 
 /// The old log lines and settled checkpoints that are due (FR-014), as the
-/// start of a query, with the latest time that is old enough as its `?1`:
+/// start of a query, with the latest time that is old enough as its `?2`, and
+/// as its `?1` the one for deleted work:
 ///
+/// - `going`: the entries the same removal takes for good. What stays for an
+///   unfinished entry doesn't stay for one of these, or it would be due at
+///   once after the removal;
 /// - `old_limits`: each open session of this machine's own that has a retro
 ///   and a checkpoint, with the latest time that goes, and its latest
 ///   checkpoint, which stays, and that one's log mark;
@@ -99,12 +103,17 @@ const DUE_ENTRIES: &str = concat!(
 ///   promised.
 static OLD_WORK: LazyLock<String> = LazyLock::new(|| {
     let unfinished = concat!(
-        "JOIN statuses st ON st.id = e.status_id AND st.status_group != 'done' WHERE NOT ",
+        "JOIN statuses st ON st.id = e.status_id AND st.status_group != 'done'
+          WHERE e.id NOT IN (SELECT id FROM going) AND NOT ",
         entry_removed!()
     );
     format!(
-        "WITH old_limits AS MATERIALIZED (
-             SELECT s.id AS session_id, s.workspace_id, MIN(?1, r.recorded_at) AS upto,
+        "WITH going AS MATERIALIZED (
+             SELECT id FROM ({DUE_ENTRIES})
+             UNION SELECT e.id FROM entries e
+                    WHERE e.session_id IN (SELECT id FROM ({DUE_SESSIONS}))),
+         old_limits AS MATERIALIZED (
+             SELECT s.id AS session_id, s.workspace_id, MIN(?2, r.recorded_at) AS upto,
                     c.id AS latest, IFNULL(c.opened_log_mark, 0) AS covered
                FROM sessions s
                JOIN workspaces w ON w.id = s.workspace_id
@@ -184,7 +193,9 @@ pub fn is_due(conn: &Connection) -> Result<bool> {
     );
     Ok(
         conn.query_row(&deleted, [due_by(AFTER_DAYS)], |row| row.get(0))?
-            || conn.query_row(&old, [due_by(LOG_AFTER_DAYS)], |row| row.get(0))?,
+            || conn.query_row(&old, [due_by(AFTER_DAYS), due_by(LOG_AFTER_DAYS)], |row| {
+                row.get(0)
+            })?,
     )
 }
 
@@ -474,14 +485,24 @@ fn with_references_indexed<T>(tx: &Connection, f: impl FnOnce() -> Result<T>) ->
 pub fn remove_due(tx: &Connection) -> Result<Removed> {
     let (deleted_by, old_by) = (due_by(AFTER_DAYS), due_by(LOG_AFTER_DAYS));
     let old = |table: &str| format!("{} SELECT id, workspace_id FROM {table}", *OLD_WORK);
-    for (table, by, due) in [
-        ("going_sessions", &deleted_by, DUE_SESSIONS.to_owned()),
-        ("due_entries", &deleted_by, DUE_ENTRIES.to_owned()),
-        ("due_checkpoints", &old_by, old("old_checkpoints")),
-        ("due_items", &old_by, old("old_items")),
-        ("due_lines", &old_by, old("old_lines")),
+    for (table, due) in [
+        ("going_sessions", DUE_SESSIONS),
+        ("due_entries", DUE_ENTRIES),
     ] {
-        tx.execute(&format!("CREATE TEMP TABLE {table} AS {due}"), [by])?;
+        tx.execute(
+            &format!("CREATE TEMP TABLE {table} AS {due}"),
+            [&deleted_by],
+        )?;
+    }
+    for (table, due) in [
+        ("due_checkpoints", old("old_checkpoints")),
+        ("due_items", old("old_items")),
+        ("due_lines", old("old_lines")),
+    ] {
+        tx.execute(
+            &format!("CREATE TEMP TABLE {table} AS {due}"),
+            [&deleted_by, &old_by],
+        )?;
     }
     for sql in GATHER {
         tx.execute(sql, [])?;
