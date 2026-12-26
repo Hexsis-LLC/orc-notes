@@ -245,6 +245,57 @@ mod given_a_backup_that_cannot_be_deleted {
     }
 }
 
+mod given_a_connect_that_backed_the_database_up_beside_a_backup_past_30_days {
+    use super::*;
+
+    /// The mac, in slot 2, whose next write backs its database up again
+    /// before it gives its instruction a number of that slot, with a look
+    /// due.
+    fn setup() -> (SyncService, Machine, PathBuf) {
+        let service = SyncService::start();
+        Machine::reading(&service, "pc");
+        let mut mac = Machine::alone();
+        let add = ["instructions", "add", "Be kind.", "--layer", "global"];
+        mac.env.write(&[&add[..], &["--cadence", "start"]].concat());
+        let old = old_backup(&mac.env.data);
+        mac.connect(&service, "mac");
+        looked_yesterday(&mac);
+        (service, mac, old)
+    }
+
+    #[test]
+    fn when_the_next_write_backs_it_up_again_then_every_backup_stays() {
+        let (_service, mac, old) = setup();
+        write(&mac);
+        assert!(old.exists());
+        assert_eq!(labels(&mac), ["renumber", "renumber", "slot-numbers"]);
+    }
+
+    #[test]
+    fn when_a_write_comes_a_day_after_that_then_the_old_one_goes() {
+        let (_service, mac, old) = setup();
+        write(&mac);
+        looked_yesterday(&mac);
+        write(&mac);
+        assert!(!old.exists());
+        assert_eq!(labels(&mac), ["renumber", "slot-numbers"]);
+    }
+
+    /// The labels of the backups beside the machine's database, sorted.
+    fn labels(machine: &Machine) -> Vec<String> {
+        let mut labels: Vec<String> = std::fs::read_dir(&machine.env.data)
+            .unwrap()
+            .filter_map(|entry| {
+                let name = entry.unwrap().file_name().into_string().unwrap();
+                let rest = name.split_once(".backup-")?.1;
+                Some(rest.rsplit_once('-')?.0.to_owned())
+            })
+            .collect();
+        labels.sort();
+        labels
+    }
+}
+
 mod given_a_connected_machine_with_backups_past_30_days {
     use super::*;
 

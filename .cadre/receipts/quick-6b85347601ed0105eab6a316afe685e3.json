@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-6b85347601ed0105eab6a316afe685e3",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "88f7ca6986476e97b9bbd84d676012655535aad0721d4a69b9a57c66d1e6f584",
+  "baseCommit": "58fba6f39304aa279d359ab607e9b57fcd376b29",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/backup-counts-as-days-look.json",
+      "sha256": "3d0fa14170f819e9392290dc1a4f929267a6cd0ba19ce216df2feeaaf51ed5e7"
+    }
+  ]
+}

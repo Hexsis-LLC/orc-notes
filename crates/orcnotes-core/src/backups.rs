@@ -3,8 +3,8 @@
 //! migration and a connect to a sync service write ([`crate::store`]).
 //!
 //! These are a person's way back, so a file is deleted only when everything
-//! about it says that it's one of ours, and only in a daily look, never as
-//! part of making another one.
+//! about it says that it's one of ours, and only in a daily look, never in
+//! the run that made another one.
 //!
 //! The data folder that the rename kept as a backup ([`crate::data_move`])
 //! lies outside the data folder, and is never looked at.
@@ -128,11 +128,12 @@ pub fn database_made_at(store: &mut Store) -> Result<OffsetDateTime> {
     })
 }
 
-/// Counts a migration as the day's look, in its transaction, so nothing goes
-/// in the run that migrated the database. A machine that never looked still
-/// has its first look to come, which deletes nothing.
-pub(crate) fn migrated(tx: &Connection) -> Result<()> {
-    tx.execute(
+/// Counts making a backup as the day's look, so nothing goes in the run that
+/// made one: a migration calls it in its transaction, and [`Store::back_up`]
+/// for every other backup. A machine that never looked still has its first
+/// look to come, which deletes nothing.
+pub(crate) fn count_as_look(conn: &Connection) -> Result<()> {
+    conn.execute(
         "UPDATE sync_state SET value = ?2 WHERE key = ?1",
         params![LOOKED_AT, clock::now()],
     )?;

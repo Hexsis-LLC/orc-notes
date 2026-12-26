@@ -59,7 +59,7 @@ pub fn migrate(conn: &mut Connection, before: impl FnOnce(i64) -> Result<()>) ->
         if current == 0 {
             crate::backups::database_made(&tx)?;
         } else {
-            crate::backups::migrated(&tx)?;
+            crate::backups::count_as_look(&tx)?;
         }
     }
     tx.commit()?;

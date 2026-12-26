@@ -1,0 +1,365 @@
+{
+  "schemaVersion": 1,
+  "quickId": "backup-counts-as-days-look",
+  "title": "Count making any backup as that day's look at old backups",
+  "intent": "Making any backup of a database in the data folder counts as that day's look at old backups, as a migration does, so nothing goes right after a new backup (prune-old-work AC-010). A machine that never looked still has its first look to come. A mark that can't be written fails no command.",
+  "outcome": "The walk of prune-old-work's phase 8 found that a connect which renumbers instructions, and then a write that moves the machine's own instructions to its slot, each made a backup, and that an old backup went right after the second one when the day's look was due. Only a migration counted as that day's look. Now Store::back_up, where every labelled backup of the database is made, marks the day's look before it makes the file, through the function a migration already used, renamed from migrated to count_as_look. It only moves the mark of a machine that has looked before, so a first look still only marks the day and deletes nothing. A mark that can't be written is ignored, so the command that made the backup doesn't fail for it. A new label needs no call of its own. docs/development/cli.md says it. One desktop test's fixture marked the last look and then made its old backup through back_up; it now makes the backup first, and what it shows is unchanged. Not covered: the migration of a copy, a file of its own in its own folder, doesn't count as the look of the data folder.",
+  "acceptance": [
+    "After a connect that made a renumber backup, a write that makes a slot-numbers backup with the look due deletes no backup.",
+    "A look a day after that deletes the backup that is over 30 days old.",
+    "A backup with any of the labels renumber, slot-numbers, replace, and abandon counts as that day's look.",
+    "On a machine that never looked, a backup leaves the first look still to come.",
+    "A backup is still made when the day's look can't be marked."
+  ],
+  "affectedPaths": [
+    "apps/desktop/src-tauri/tests/old_changes.rs",
+    "crates/orcnotes-core/src/backups.rs",
+    "crates/orcnotes-core/src/schema.rs",
+    "crates/orcnotes-core/src/store.rs",
+    "crates/orcnotes-core/tests/backups.rs",
+    "crates/orcnotes/tests/backups.rs",
+    "docs/development/cli.md"
+  ],
+  "verification": [
+    {
+      "check": "The two tests of the fault, without the fix: the core's, that no look begins after a backup with any label, and the CLI's, of a connect and then a write with the look due",
+      "result": "passed",
+      "evidence": "Both failed as they should. In the CLI's, the old backup was gone."
+    },
+    {
+      "check": "cargo test -p orcnotes-core -p orcnotes, 32 test files: those that make, read, or count backups, migrate a database, connect, or move data",
+      "result": "passed",
+      "evidence": "All 802 tests passed."
+    },
+    {
+      "check": "cargo test -p orcnotes-core --lib",
+      "result": "passed",
+      "evidence": "All 131 tests passed."
+    },
+    {
+      "check": "scripts/test-desktop.sh for old_changes, data_move_record, and failed_look_log",
+      "result": "passed",
+      "evidence": "All passed. One test of old_changes failed first, because its fixture marked the look before it made its old backup; it passes with the two in the other order."
+    },
+    {
+      "check": "Mutation: a mark that can't be written fails the backup, then restored",
+      "result": "passed",
+      "evidence": "when_the_days_look_cannot_be_marked_then_the_backup_is_still_made failed as it should."
+    },
+    {
+      "check": "Mutation: a backup marks a machine that never looked, then restored",
+      "result": "passed",
+      "evidence": "when_it_never_looked_and_made_a_backup_then_its_first_look_is_still_to_come failed as it should."
+    },
+    {
+      "check": "cargo clippy -p orcnotes-core -p orcnotes -p orcnotes-desktop --all-targets -- -D warnings; cargo fmt --all --check; Prettier on docs/; scripts/check-names.sh",
+      "result": "passed",
+      "evidence": "All clean."
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "e39c72a55d872c6b44af15d7d525cf84736b8d6dc1eb288889ea01811aab4daa"
+    },
+    {
+      "path": ".cadre/patterns/actionable-refusals.md",
+      "sha256": "4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"
+    },
+    {
+      "path": ".cadre/patterns/core-invariant-guards.md",
+      "sha256": "1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "a4b270f582052015fc33fba26a7e6afd211183400cec5e923882b9d580a9c4dc"
+    },
+    {
+      "path": ".cadre/patterns/scope-guards-to-the-change.md",
+      "sha256": "cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "bc2fde63512c8c86c1e124bcd31e338663abad90cbbd41ca52f30eda72a360b8"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "69c02486a9333698465765d213f7d261f2e4d44ba6e332cb2db38587299ce102"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "4d7a1c48748c7e97182318d7d03c9cf5d2f780aa39866632844387cf9a6f5cc0"
+    },
+    {
+      "path": ".cadre/tracks/agent-friction/state.json",
+      "sha256": "b2fa23ad00a743916bbd5f8299d27189f3167f8ad13fd00fdc7ff6bf9125b9e4"
+    },
+    {
+      "path": ".cadre/tracks/close-to-menu-bar/executions/execution-2026-12-11T19-34-24-567Z.json",
+      "sha256": "e0f7847aa51993b16913882c342e8cd4ed5b6b719b905720bce46cdcc2e19813"
+    },
+    {
+      "path": ".cadre/tracks/close-to-menu-bar/plan.md",
+      "sha256": "c987549c39986e9f455eda763812afd538bc7f40576466e7d164880697fc24cc"
+    },
+    {
+      "path": ".cadre/tracks/close-to-menu-bar/spec.md",
+      "sha256": "46ef219f4230ed60241ead81f2ef21cf326cca30161fad09a81cc8a344f13073"
+    },
+    {
+      "path": ".cadre/tracks/close-to-menu-bar/state.json",
+      "sha256": "fab3f3d91773cbb132a50962de9f4f08435f8256256b92e7829ac6c8fefdf878"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/state.json",
+      "sha256": "9441d7ee3f25706d09872bc0710c7e037cbe70eac9dbfe8f87bd376cdb5a90f6"
+    },
+    {
+      "path": ".cadre/tracks/harness-agent-skills/plan.md",
+      "sha256": "9298d36f76b3f1c948ede21f6f94662db367e2bed3f964a7982d7898feb9d72f"
+    },
+    {
+      "path": ".cadre/tracks/harness-agent-skills/spec.md",
+      "sha256": "bd77cc7afd61b62a31062fad6aa9faa1999cb053e08c5eafc0f5511dbc3663f9"
+    },
+    {
+      "path": ".cadre/tracks/harness-agent-skills/state.json",
+      "sha256": "58c32964ad0610b458583f3e327c66e1c7a50f2ca78c3354c18fc6261136b4fa"
+    },
+    {
+      "path": ".cadre/tracks/prune-old-work/executions/execution-2026-12-26T06-26-29-909Z.json",
+      "sha256": "98024e478b7c68bf4380991e7e41d768872862e1c7381b31626c1d702197aaa0"
+    },
+    {
+      "path": ".cadre/tracks/prune-old-work/plan.md",
+      "sha256": "d7a79eaf2b265cc752a64dc9b5977c19c4ba4d47669b25ba96e405783705afb8"
+    },
+    {
+      "path": ".cadre/tracks/prune-old-work/spec.md",
+      "sha256": "bcc2e468bb732223e25723353ba8150dc69c70d956d57090e03a6244e714198d"
+    },
+    {
+      "path": ".cadre/tracks/prune-old-work/state.json",
+      "sha256": "6b0fb7689831a68d86f669cd6a90bb43127a23a440de025fbd0f1c15fa4f4e3b"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/state.json",
+      "sha256": "89e3d9bfcc06c3d6545ab18562066b338241b7f2037f00caa758d07c67189b6f"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/state.json",
+      "sha256": "7d63f566d6927d07dec94d506a3b7de75280c22fc6d1afaca2a53a220aa74590"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/executions/execution-2026-12-02T12-33-35-318Z.json",
+      "sha256": "a38de0cc4c6c0ca43c9f0e5b18354569518eead4b00e20eac4e0da760b7d09d5"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/plan.md",
+      "sha256": "0b7412f0a7feb1f2ff3e414841a7c97bb39083e70c77e0aec8ee369593a3e81f"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/spec.md",
+      "sha256": "6892b17ad3923683922564554ab855da1b964cf154dc809d37de4766f085a20e"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/state.json",
+      "sha256": "eb2cb3c19d2a5472f589612279de76bdb17706d075615fc52734ae77dd59a2e7"
+    },
+    {
+      "path": ".cadre/tracks/session-overview-harness/state.json",
+      "sha256": "70eb5d102a673ea0fed685d0e70ba2012ecfd44e1f2997cfaa0e0ff262526649"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/executions/execution-2026-12-25T02-39-36-998Z.json",
+      "sha256": "61520cb8a5606bb9b6e5f6183af2dde94ffe9cb9be1a43a55056d0e8d19a56e4"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/plan.md",
+      "sha256": "ebdfca005d6d3303e51956770e2d36ababeeda8039dbabf5a3b2e9b460d2463f"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/spec.md",
+      "sha256": "3398946d056ab4687df1529cefc6d276a13edca0cf9a5fc308e4b5c028734ff6"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/state.json",
+      "sha256": "5a396f035e95ed699f3e0a2d7a00df5819f78d0fa09adfa876e29abe749820fd"
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/state.json",
+      "sha256": "d44e099c6a1313787b52249b60e1563c98d7371e6a9a277eceffe31c0e9dc0b7"
+    },
+    {
+      "path": ".cadre/tracks/wake-triggers-deadlines/state.json",
+      "sha256": "c92df944a21437ec0d6e2509e5100f2c36ed6212472ee2fda1ed9256ab318179"
+    },
+    {
+      "path": ".cadre/tracks/windows-release/executions/execution-2026-12-25T02-39-20-948Z.json",
+      "sha256": "85fc18279921441baaae3845e9db166b04b091cc4d80a19fea24d5d4a8f745fa"
+    },
+    {
+      "path": ".cadre/tracks/windows-release/plan.md",
+      "sha256": "badfa065b9559a0df4caac84f6ec8fff0f3c523b664fd59a32f44439ba326b95"
+    },
+    {
+      "path": ".cadre/tracks/windows-release/spec.md",
+      "sha256": "363c51f6822d58540bb976003a70ade0714f144d615afd979f5cf8591d7fd575"
+    },
+    {
+      "path": ".cadre/tracks/windows-release/state.json",
+      "sha256": "8a2951d4e291df80a1b0f29126e805e5474b61beec7baffcdca3de8de5a9c7ec"
+    },
+    {
+      "path": ".cadre/tracks/windows-updater/executions/execution-2026-12-25T06-34-29-977Z.json",
+      "sha256": "593622568693ef968f21738a2da354e24ccc16db68bac99c26726a0c8b31c961"
+    },
+    {
+      "path": ".cadre/tracks/windows-updater/plan.md",
+      "sha256": "54ee03a07ee03965aaa4010881c92b5a680e621cbc6e781e1dd8c4b233fd9998"
+    },
+    {
+      "path": ".cadre/tracks/windows-updater/spec.md",
+      "sha256": "2b46a9cdf263403926a134ac03026aeb7d05ffe0f8442d58234b3989697a48ab"
+    },
+    {
+      "path": ".cadre/tracks/windows-updater/state.json",
+      "sha256": "a371fbc0b65b4f23e53fcab015c32660426920f478aec3a445644841de09d447"
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/state.json",
+      "sha256": "2b655a9ba1ae186035db35aebc05ed82fd298e91346fcbc2de6da1dab7df31a8"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/executions/execution-2026-12-04T13-49-51-750Z.json",
+      "sha256": "b97908f9cec7b860c573668a0e38d0c751d162065042be7cce72f6ae0f50012f"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/plan.md",
+      "sha256": "3423d413a8dbef03bf26009dec0a676bd42a6c4c41642e783f6f28ce6dee346f"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/spec.md",
+      "sha256": "47f2e57a80c09fa1215cfee5c6ba03810f629ce6cf1362c084ad43fcaa0adf8c"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/state.json",
+      "sha256": "14ea422e5a400dbbe631686e51feb7457a78ab05974b6e35a5aec531e24baf1e"
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/state.json",
+      "sha256": "e5383f10605f7c3926990b2f4a2ca1e3734b089cbfcbe5fb4fd9d1207be12f88"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [],
+  "relatedQuickIds": [],
+  "operation": "op:quick-6b85347601ed0105eab6a316afe685e3",
+  "product": {
+    "baseCommit": "58fba6f39304aa279d359ab607e9b57fcd376b29",
+    "verificationDigest": "d45b755ec6c36684b3fce7dbd697ce9aecb12d8e732a9363985b1f7f512b6fae",
+    "changes": [
+      {
+        "path": "apps/desktop/src-tauri/tests/old_changes.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "5c7d7de0b30448fc7b534fcf3668870f93a36f946e72197f396032060607165c"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "0004bf98f222d1d30dc6c0595fdc942400d33da692af4be398e60bb707379f01"
+        }
+      },
+      {
+        "path": "crates/orcnotes-core/src/backups.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "2dee270e68fac57f3f70cf8fbd479b17abcfcedbde3c89d3f628a588286f7c2e"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "ca062c0463ebcf9933735a83c2f4d3a92154f5ddc135f078297a6b5c403aed5c"
+        }
+      },
+      {
+        "path": "crates/orcnotes-core/src/schema.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "9e53dba685a68d072ca11f4d563cb995c782e67105eed8a36d4e754a40fd617a"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "e71c4d60978a97d6954d9d1f88b397ba2df97df86f67e649aca54e392692bbac"
+        }
+      },
+      {
+        "path": "crates/orcnotes-core/src/store.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "33407822b63d146b8114e8f8e636fe2ed9ea553795a267db7e40390f89aa795b"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "817a32aa1a83140f196a795545eb95c1a7070f24e30d6688bde945cf256d4cc6"
+        }
+      },
+      {
+        "path": "crates/orcnotes-core/tests/backups.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "447a09bbe5333f583d1942e0b2cf17169afc1d62753783e48c2ff41b21e7fec4"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "48ca1177436430bc6c131b07cee6d80ee3069fe2b0ca72dfc069bd39186b2bba"
+        }
+      },
+      {
+        "path": "crates/orcnotes/tests/backups.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "4ec9763aebe9bfc805c8fa73ef7e927e74c0d878131b2fae9c3645427c5ba2b9"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "780aade4d9dd246d0a3ae8909c3fccb952cc2550c4d958b54a9f00d55ea80214"
+        }
+      },
+      {
+        "path": "docs/development/cli.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "deafc305db11455e1a5d2419cc80265746250693effa8c422e9e6e8cb66f5b8b"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "544893a9fc22a0a74fa7d4051ec9142eac75e236c5e7868b458b200d4b4c574b"
+        }
+      }
+    ]
+  }
+}

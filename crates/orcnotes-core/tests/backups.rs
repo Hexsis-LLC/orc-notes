@@ -609,6 +609,36 @@ mod given_a_machine {
     }
 
     #[test]
+    fn when_it_made_a_backup_of_any_label_then_no_look_begins() {
+        let begins = ["renumber", "slot-numbers", "replace", "abandon"].map(|label| {
+            let folder = Folder::new();
+            looked(&folder, 2 * DAY);
+            folder.store().back_up(label).unwrap();
+            (label, folder.begins())
+        });
+        assert_eq!(begins.map(|(label, _)| (label, false)), begins);
+    }
+
+    #[test]
+    fn when_it_never_looked_and_made_a_backup_then_its_first_look_is_still_to_come() {
+        let folder = Folder::new();
+        folder.store().back_up("renumber").unwrap();
+        assert_eq!(folder.marks(), 0);
+    }
+
+    #[test]
+    fn when_the_days_look_cannot_be_marked_then_the_backup_is_still_made() {
+        let folder = Folder::new();
+        looked(&folder, 2 * DAY);
+        folder.sql(
+            "CREATE TRIGGER held BEFORE UPDATE ON sync_state
+             BEGIN SELECT RAISE(ABORT, 'held'); END",
+        );
+        let made = folder.store().back_up("renumber").unwrap();
+        assert!(made.exists());
+    }
+
+    #[test]
     fn when_this_run_migrated_it_then_no_look_begins() {
         let folder = Folder::at_version(SCHEMA_VERSION - 1);
         looked(&folder, 2 * DAY);

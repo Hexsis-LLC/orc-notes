@@ -145,7 +145,13 @@ impl Store {
     /// before a change that can't be undone by a later write, such as
     /// renumbering instructions when the machine connects. Run outside a
     /// write: `VACUUM INTO` refuses to run in a transaction.
+    ///
+    /// It counts as the day's look at the old backups, so nothing deletes one
+    /// right after it. It's marked first, so another process has no moment to
+    /// begin a look in between, and a mark that can't be written stops
+    /// nothing.
     pub fn back_up(&self, label: &str) -> Result<PathBuf> {
+        let _ = crate::backups::count_as_look(&self.conn);
         let stamp: String = clock::system_now()
             .chars()
             .filter(|c| c.is_ascii_digit())
