@@ -639,6 +639,49 @@ mod given_a_machine {
     }
 
     #[test]
+    fn when_the_look_cannot_be_marked_before_the_copy_then_it_is_marked_after_it() {
+        let folder = Folder::new();
+        looked(&folder, 2 * DAY);
+        let store = folder.store();
+        let conn = store.connection();
+        // Refuses one update. FAIL keeps what the trigger did before it.
+        conn.execute_batch(
+            "CREATE TEMP TABLE held AS SELECT 1;
+             CREATE TEMP TRIGGER hold BEFORE UPDATE ON main.sync_state
+              WHEN EXISTS (SELECT 1 FROM held)
+             BEGIN DELETE FROM held; SELECT RAISE(FAIL, 'held'); END",
+        )
+        .unwrap();
+        store.back_up("renumber").unwrap();
+        assert!(!folder.begins());
+    }
+
+    #[test]
+    fn when_a_backup_fails_then_a_look_that_was_due_still_begins() {
+        let folder = Folder::new();
+        looked(&folder, 2 * DAY);
+        let store = folder.store();
+        store.connection().execute_batch("BEGIN").unwrap();
+        store.back_up("renumber").unwrap_err(); // No copy is made in a transaction.
+        store.connection().execute_batch("COMMIT").unwrap();
+        assert!(folder.begins());
+    }
+
+    #[test]
+    fn when_a_backup_fails_and_the_earlier_look_cannot_be_put_back_then_the_error_is_the_copys() {
+        let folder = Folder::new();
+        looked(&folder, 2 * DAY);
+        folder.sql(
+            "CREATE TRIGGER held BEFORE UPDATE ON sync_state WHEN NEW.value < OLD.value
+             BEGIN SELECT RAISE(ABORT, 'held'); END",
+        );
+        let store = folder.store();
+        store.connection().execute_batch("BEGIN").unwrap();
+        let error = store.back_up("renumber").unwrap_err();
+        assert!(error.message.contains("VACUUM"), "{error:?}");
+    }
+
+    #[test]
     fn when_this_run_migrated_it_then_no_look_begins() {
         let folder = Folder::at_version(SCHEMA_VERSION - 1);
         looked(&folder, 2 * DAY);

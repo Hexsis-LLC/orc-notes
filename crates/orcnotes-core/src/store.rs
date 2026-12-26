@@ -1,6 +1,7 @@
 //! The SQLite store: where the database lives, how connections are set up, and
 //! how each command runs in one transaction (ADR 0002).
 
+use crate::backups;
 use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
 use crate::schema;
@@ -148,20 +149,29 @@ impl Store {
     ///
     /// It counts as the day's look at the old backups, so nothing deletes one
     /// right after it. It's marked first, so another process has no moment to
-    /// begin a look in between, and a mark that can't be written stops
-    /// nothing.
+    /// begin a look in between, and again after the copy when that failed. A
+    /// backup that wasn't made puts the earlier look back, since a look that
+    /// was due can free the space it needed. A mark that can't be written
+    /// stops nothing.
     pub fn back_up(&self, label: &str) -> Result<PathBuf> {
-        let _ = crate::backups::count_as_look(&self.conn);
+        let before = backups::looked_at(&self.conn);
+        let marked = backups::count_as_look(&self.conn);
         let stamp: String = clock::system_now()
             .chars()
             .filter(|c| c.is_ascii_digit())
             .collect();
         let dir = self.path.parent().unwrap_or_else(|| Path::new("."));
-        copy_to_new_file(
+        let made = copy_to_new_file(
             &self.conn,
             dir,
             &format!("{DATABASE_FILE}.backup-{label}-{stamp}"),
-        )
+        );
+        let _ = match (&made, marked, before) {
+            (Ok(_), Err(_), _) => backups::count_as_look(&self.conn).map(drop),
+            (Err(_), Ok(at), Ok(Some(before))) => backups::put_look_back(&self.conn, &at, &before),
+            _ => Ok(()),
+        };
+        made
     }
 
     /// The underlying connection, for reads outside a command transaction.
