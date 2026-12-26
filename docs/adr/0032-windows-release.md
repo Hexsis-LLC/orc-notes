@@ -20,7 +20,7 @@ On 2026-12-25 the owner decided that Orc Notes ships for Windows in the same rel
 - **A name without a version.** `https://github.com/Hexsis-LLC/orc-notes/releases/latest/download/orc-notes_x64-setup.exe` always gives the newest, which is how the advice can name it, as with the `.deb` and the `.rpm` ([ADR 0020](0020-deb-and-rpm-packages.md#the-releases-files)).
 - **Its folder on the person's PATH** ([PATH](#path)). Where it's missing, or a program was open before the install, `orcnotes` run by its full path refuses with `NOT_INSTALLED_CLI`, and `details.add_to_path` names the folder. The running CLI knows it's the installed one by the app and the uninstaller beside it, which a build folder doesn't have together.
 - **No runtime to install.** The app and the CLI carry the C runtime inside them (`crt-static`). The app uses WebView2, which Windows 10 and 11 have.
-- **Unsigned.** Windows may show "Windows protected your PC" for a new file.
+- **Unsigned**, for now ([decision](../product-decisions.md#release-orc-notes-for-windows-alongside-macos-and-linux)). Windows may show "Windows protected your PC" for a new file.
 
 ## PATH
 
@@ -75,6 +75,6 @@ Rejected: waiting until no `orcnotes.exe` runs, since one started between the wa
 
 ## Left for later
 
-A CI job that runs the tests on Windows, code signing, an updater, a tray icon, an installer that adds PATH, a build for Windows on ARM, and file permissions that keep other users of the machine out of the data folder beyond what `%APPDATA%` gives.
+A CI job that runs the tests on Windows, code signing ([decision](../product-decisions.md#release-orc-notes-for-windows-alongside-macos-and-linux), [issue #346](https://github.com/Hexsis-LLC/orc-notes/issues/346)), an updater, a tray icon, an installer that adds PATH, a build for Windows on ARM, and file permissions that keep other users of the machine out of the data folder beyond what `%APPDATA%` gives.
 
 Accepted on 2026-12-25 ([decision](../product-decisions.md#release-orc-notes-for-windows-alongside-macos-and-linux)).

@@ -282,8 +282,12 @@ pub async fn build_reference(
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn resolve_reference(state: State<'_, AppState>, reference: String) -> CommandResult {
-    commands::resolve_reference(&state, &reference)
+pub async fn resolve_reference(
+    state: State<'_, AppState>,
+    reference: String,
+    written_on: Option<String>,
+) -> CommandResult {
+    commands::resolve_reference(&state, &reference, written_on.as_deref())
 }
 
 #[tauri::command(rename_all = "snake_case")]

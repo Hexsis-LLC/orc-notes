@@ -5,10 +5,13 @@
 
 	let {
 		source,
+		writtenOn,
 		class: className = '',
 		headingLevel = 3
 	}: {
 		source: string;
+		/** The other machine that wrote the text, by its global ID, or null for this one: where a link that names no machine opens. */
+		writtenOn: string | null;
 		class?: string;
 		/** The HTML heading level a `#` heading takes, so the text's headings nest under the page's. */
 		headingLevel?: number;
@@ -18,7 +21,7 @@
 </script>
 
 <div class={['md', className]}>
-	<MarkdownNode node={tree} top={headingLevel} />
+	<MarkdownNode node={tree} top={headingLevel} {writtenOn} />
 </div>
 
 <style>

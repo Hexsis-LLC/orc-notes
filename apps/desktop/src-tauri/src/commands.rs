@@ -981,13 +981,17 @@ fn view_search(workspace: &str, filter: ViewFilter) -> String {
 }
 
 /// The app route a reference opens, after checking that what it names
-/// exists (FR-017, ADR 0009).
-pub fn resolve_reference(state: &AppState, text: &str) -> CommandResult {
+/// exists (FR-017, ADR 0009). `written_on` is the machine, by its global ID,
+/// whose text the reference is a link in, when that's another machine's.
+pub fn resolve_reference(state: &AppState, text: &str, written_on: Option<&str>) -> CommandResult {
     let parsed = reference::parse(text)?;
-    // The one resolver the CLI shares finds it here or in another machine's
-    // read-only copy (sync-service FR-027, ADR 0009).
     let held = orcnotes::holders::Holdings::read(state.dir())?;
-    let mut located = held.resolve(&parsed)?;
+    let mut located = match where_written(&held, &parsed, written_on)? {
+        Some(located) => located,
+        // The one resolver the CLI shares finds it here or in another
+        // machine's read-only copy (sync-service FR-027, ADR 0009).
+        None => held.resolve(&parsed)?,
+    };
     // A shared workspace opens as one, whichever machine's part the reference
     // names, but for a session's, a parent's, or an entry's view, which is
     // that machine's (FR-064).
@@ -1077,6 +1081,30 @@ pub fn resolve_reference(state: &AppState, text: &str) -> CommandResult {
     let route = route.map_err(|error| naming_the_machine(error, &located.holder))?;
     let elsewhere = elsewhere(&parsed, &located, notice.is_some());
     Ok(json!({ "route": route, "notice": notice, "elsewhere": elsewhere }))
+}
+
+/// Where a link that names no machine opens from the text of the machine
+/// `written_on`: in that machine's copy, when it holds the workspace, by a
+/// former name too (ADR 0025, issue #325). `None` when the link names a
+/// machine or no workspace, or the copy doesn't hold it, so the shared
+/// resolver decides.
+fn where_written(
+    held: &orcnotes::holders::Holdings,
+    parsed: &Reference,
+    written_on: Option<&str>,
+) -> CommandResult<Option<orcnotes::holders::Located>> {
+    let names_only_a_workspace = parsed.machine.is_none() && !parsed.workspace.is_empty();
+    let Some(writer) = written_on.filter(|_| names_only_a_workspace) else {
+        return Ok(None);
+    };
+    let holding = held.copies_holding(&parsed.workspace)?;
+    Ok(holding
+        .into_iter()
+        .find(|copy| copy.machine.id == writer)
+        .map(|copy| orcnotes::holders::Located {
+            holder: orcnotes::holders::Holder::Copy(copy),
+            elsewhere: Vec::new(),
+        }))
 }
 
 /// The refusal of a former name found in another machine's copy, naming that

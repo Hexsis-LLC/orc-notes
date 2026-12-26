@@ -1,0 +1,530 @@
+{
+  "schemaVersion": 1,
+  "quickId": "links-in-other-machines-notes",
+  "title": "Open a link in another machine's note on that machine, and record that the Windows installer stays unsigned for now (issue #325)",
+  "intent": "Fix issue #325 as the owner decided on 2026-12-26: in the desktop app, an orcnotes:// link that names no machine, inside Markdown text another machine wrote, opens on the machine that owns the text when its copy here holds that workspace, with no notice, and by today's rules otherwise. Record that decision and the owner's decision to leave the Windows installer unsigned for now, which leaves #346 open, in the decision register, ADR 0025, ADR 0032, and the desktop app's design doc.",
+  "outcome": "In the desktop app, an orcnotes:// link that names no machine, inside an entry's human note or agent notes, opens on the machine that owns the entry when its copy here holds the workspace, by its name now or a former one, with no notice about another machine's. resolve_reference takes that machine as written_on and looks there before it asks the resolver the CLI shares, which is unchanged. Markdown.svelte, the one component that renders Markdown, requires the machine, and the human note and the agent notes give it from the entry's own workspace key, so Waiting on you, which shows several machines' notes, gives each its own. Links that name a machine, global and harness instructions, this machine's own text, the Open reference field, deep links, and the CLI work as before. The register, ADRs 0003, 0009, 0025, and 0032, and the design doc record both of the owner's decisions of 2026-12-26.",
+  "acceptance": [
+    "With the workspace on both machines, a link without a machine in the other machine's text opens on that machine, and no notice shows.",
+    "On a page with text from both machines, each note's link opens on its own machine, in an unlinked and in a linked workspace.",
+    "When the text's machine holds no workspace of that name, today's rules decide.",
+    "A link that names a machine opens on that machine, and a link to a global instruction opens as today.",
+    "A workspace the text's machine renamed is followed on that machine, and an old ornotes:// link opens there too.",
+    "A link in this machine's own text opens as today.",
+    "The decision register says the Windows installer stays unsigned for now and that issue #346 stays open."
+  ],
+  "affectedPaths": [
+    "apps/desktop/src-tauri/examples/bench_reads.rs",
+    "apps/desktop/src-tauri/src/commands.rs",
+    "apps/desktop/src-tauri/src/ipc.rs",
+    "apps/desktop/src-tauri/tests/boundary.rs",
+    "apps/desktop/src-tauri/tests/commands.rs",
+    "apps/desktop/src-tauri/tests/ipc.rs",
+    "apps/desktop/src-tauri/tests/linked.rs",
+    "apps/desktop/src-tauri/tests/other_machines_views.rs",
+    "apps/desktop/src-tauri/tests/renamed.rs",
+    "apps/desktop/src-tauri/tests/support/mod.rs",
+    "apps/desktop/src-tauri/tests/workspace_delete.rs",
+    "apps/desktop/src/lib/api/commands.ts",
+    "apps/desktop/src/lib/api/fixtures/index.ts",
+    "apps/desktop/src/lib/components/entry/AgentNotes.svelte",
+    "apps/desktop/src/lib/components/entry/EntryDetail.svelte.test.ts",
+    "apps/desktop/src/lib/components/entry/EntryNotes.svelte",
+    "apps/desktop/src/lib/components/entry/HumanNote.svelte",
+    "apps/desktop/src/lib/markdown/Markdown.svelte",
+    "apps/desktop/src/lib/markdown/Markdown.test.ts",
+    "apps/desktop/src/lib/markdown/MarkdownNode.svelte",
+    "apps/desktop/src/lib/nav/open.test.ts",
+    "apps/desktop/src/lib/nav/open.ts",
+    "apps/desktop/src/lib/testing/entries.ts",
+    "apps/desktop/src/routes/w/[workspace]/entry/[entry]/versions.svelte.test.ts",
+    "apps/desktop/src/routes/waiting/waiting.svelte.test.ts",
+    "docs/adr/0003-references-and-ids.md",
+    "docs/adr/0009-desktop-app-deep-links-and-routes.md",
+    "docs/adr/0025-read-other-machines-work-and-qualify-references.md",
+    "docs/adr/0032-windows-release.md",
+    "docs/design/desktop-app.md",
+    "docs/product-decisions.md"
+  ],
+  "verification": [
+    {
+      "check": "The new tests before the change, with written_on accepted and ignored",
+      "result": "passed",
+      "evidence": "All 5 Rust tests and all 13 Vitest tests of another machine's text failed, each opening this machine's entry; the new tests of today's rules passed."
+    },
+    {
+      "check": "scripts/test-desktop.sh for boundary, commands, deep_link, ipc, linked, other_machines_views, renamed, and workspace_delete",
+      "result": "passed",
+      "evidence": "10, 34, 4, 10, 57, 39, 7, and 33 tests passed on macOS."
+    },
+    {
+      "check": "Vitest over src/lib/markdown, src/lib/nav, src/lib/api, src/lib/components/entry, src/lib/components/shell, and src/routes",
+      "result": "passed",
+      "evidence": "60 files, 953 tests passed."
+    },
+    {
+      "check": "svelte-check, Prettier, ESLint, the docs format check, svelte-autofixer on the five changed components, cargo fmt, clippy on orcnotes-desktop with all targets and warnings denied, scripts/check-names.sh after git add, and a check of every relative link and anchor in the changed docs",
+      "result": "passed",
+      "evidence": "No findings."
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "ed2860972d4b7426c503c667b45ba5d07b7f95d0ec4170a9945545e8a715d7f5"
+    },
+    {
+      "path": ".cadre/patterns/actionable-refusals.md",
+      "sha256": "002a562644a33f64852e9eb28c9bb6a99a474d0fbd223967ba462d6244f8d4c3"
+    },
+    {
+      "path": ".cadre/patterns/core-invariant-guards.md",
+      "sha256": "1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "6326321393aa27fed95f812acffbea916a12dd54320c0b73b118125aeecab7e9"
+    },
+    {
+      "path": ".cadre/patterns/scope-guards-to-the-change.md",
+      "sha256": "cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "cfbcf4336dd8a61b95c65ee798191cf43bdfe2dbfe8c7ed42cfa3a9fed04b480"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "d6e18bb40030216982826c838eaa1fda4d3d6903d2bf00f679a1e9e971378294"
+    },
+    {
+      "path": ".cadre/quick/desktop-link-breadcrumb-checklist.json",
+      "sha256": "730639bdbc800573321343df1d72f598a0c8a208a917e06cf7b58871ec47b9c2"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "2abe3b4ab6f4ecee37e7bb296998542c7bccd2c18b7d6491340a8c4b5a03f06d"
+    },
+    {
+      "path": ".cadre/tracks/harness-agent-skills/plan.md",
+      "sha256": "9298d36f76b3f1c948ede21f6f94662db367e2bed3f964a7982d7898feb9d72f"
+    },
+    {
+      "path": ".cadre/tracks/harness-agent-skills/spec.md",
+      "sha256": "bd77cc7afd61b62a31062fad6aa9faa1999cb053e08c5eafc0f5511dbc3663f9"
+    },
+    {
+      "path": ".cadre/tracks/harness-agent-skills/state.json",
+      "sha256": "b15a922f45c71a45925af16e6cb7beb407289474fdc0c0979ccbe182595aec4f"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/executions/execution-2026-12-25T02-39-36-998Z.json",
+      "sha256": "61520cb8a5606bb9b6e5f6183af2dde94ffe9cb9be1a43a55056d0e8d19a56e4"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/plan.md",
+      "sha256": "ebdfca005d6d3303e51956770e2d36ababeeda8039dbabf5a3b2e9b460d2463f"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/spec.md",
+      "sha256": "3398946d056ab4687df1529cefc6d276a13edca0cf9a5fc308e4b5c028734ff6"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/state.json",
+      "sha256": "a4027ca4e1efcab1429e048c3491252809431cf275b439afcc7fb4ca0371a3fe"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/executions/execution-2026-12-04T13-49-51-750Z.json",
+      "sha256": "b97908f9cec7b860c573668a0e38d0c751d162065042be7cce72f6ae0f50012f"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/plan.md",
+      "sha256": "3423d413a8dbef03bf26009dec0a676bd42a6c4c41642e783f6f28ce6dee346f"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/spec.md",
+      "sha256": "47f2e57a80c09fa1215cfee5c6ba03810f629ce6cf1362c084ad43fcaa0adf8c"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/state.json",
+      "sha256": "c328794cd9c4a85c1ba673807ffb14fc9a21ac3f849142c451160e818fff92c7"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [],
+  "relatedQuickIds": [
+    "desktop-link-breadcrumb-checklist"
+  ],
+  "operation": "op:quick-2aa2f1ff417bdc7ad3dd5f3889bbd6a4",
+  "product": {
+    "baseCommit": "e3aabaea3e80b213b016644573dbc83d1edea2b9",
+    "verificationDigest": "9444c48d25933ef4e0cd597dd728ebd0524b941f9eba54404b092507e25053d1",
+    "changes": [
+      {
+        "path": "apps/desktop/src-tauri/examples/bench_reads.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "a105a5b124cc716e10761134f9c9e3c94c86c3754a62b50746b037f671bdc0ff"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "8e5c90d783e730c84585d8493c057d09f3cf9e5459946a5bba38629183c59a62"
+        }
+      },
+      {
+        "path": "apps/desktop/src-tauri/src/commands.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "74f2abf4050e28598e3e177de8bf0b185f92b392007da360aeb0862d5649f42b"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "bdabea584e2e0117e60b69dd451d1acb725009c2fa87d274d09549474eeb84ff"
+        }
+      },
+      {
+        "path": "apps/desktop/src-tauri/src/ipc.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "9e1d1ef8ac075cd9bcf42fcff2fac08a9203a1bcc69eb5a3768abdb0f96e1e78"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "4e93a1d078240a475c9fba1326c2d4e9ef01b00ed74444766df4d3aff4369e39"
+        }
+      },
+      {
+        "path": "apps/desktop/src-tauri/tests/boundary.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "f1560ac5d7ce1925040d46a2b19e902090647012b2c26ee8664cc8b80d400811"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "6bfffafdb07df48d278b2d8984507d6145f0ae4aad6873d22c71225e85777090"
+        }
+      },
+      {
+        "path": "apps/desktop/src-tauri/tests/commands.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "90521e8188bf7a63948bd1bbb94fd379619af9fd6ee7a71e2980dff90f5741b5"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "5317d559ec1b7938dc4f9f1cacc741150d3b39d67294ab19594daaee0645b516"
+        }
+      },
+      {
+        "path": "apps/desktop/src-tauri/tests/ipc.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "be66e67340d4798ff4d7d3164b7c296c0f696c1144d631998f21a023a0a4ba9f"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "a5279d6241c266ac4e62c5c8d22195b9e2e316d3f056935fe6ae31b3c51de614"
+        }
+      },
+      {
+        "path": "apps/desktop/src-tauri/tests/linked.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "57f2c3cccfb8ccf67f95d82f759e5810afe4f0a54d6bb3c3d7dddc08b9bd7e27"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "7b402c4639c111feb3aed2bf4c7a5b1b74290e1f41023849f0ee4f438c68b7ef"
+        }
+      },
+      {
+        "path": "apps/desktop/src-tauri/tests/other_machines_views.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "87ec4a1ed18dbe76bc4e0d94fc4d6dfd33f3e5e4872ffb7e1ba28601870e2f40"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "d3df41548acb4b4dcf115151732a6a5d17a8487384c9193c5e28e8f906e43512"
+        }
+      },
+      {
+        "path": "apps/desktop/src-tauri/tests/renamed.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "7d50231ae4773f76f57ce03ea640352d8bef3320b5ae473f9cde28b84c8d80c7"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "a2ddab6b886cc8ad68980a8f5bed5eed1fea71b4e3ee38da1adb0c303bc2e1a6"
+        }
+      },
+      {
+        "path": "apps/desktop/src-tauri/tests/support/mod.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "a02ef7277135d67d4f612bae7f90d5fb95948ed7d7d6f66ee9f997bee909bfe8"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "339fe9020caca7dd4c4a51929072375e68120f70593a2bdb5fa3bdaf7ff898ac"
+        }
+      },
+      {
+        "path": "apps/desktop/src-tauri/tests/workspace_delete.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "9a3c42593dd47bca44e2f7463857ab3e3997a15a5fb25f0140f6ac9eec9cdf10"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "0e5a678a502b2a2f21db55fe1ce8792e0b33f06c0ccd5f1551c94d4479ce7e6b"
+        }
+      },
+      {
+        "path": "apps/desktop/src/lib/api/commands.ts",
+        "before": {
+          "mode": "100644",
+          "sha256": "4f973121def37779585ae3aed7dc6cbce7484d1320767628b61275a1feedcc66"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "22c16c4b02d52070fe6cb32555bfd0d59cc5a54ca18f3e9bb27fe4e2cb5cfb3a"
+        }
+      },
+      {
+        "path": "apps/desktop/src/lib/api/fixtures/index.ts",
+        "before": {
+          "mode": "100644",
+          "sha256": "e1ac46d5f324142073b7c5150b07c44afc4aa421ccf3bcc6d67b0bd3558c8dcb"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "17cb8360635a0d0443889764a37148e4c85ee8f30ca6e6e561c596227f31d47e"
+        }
+      },
+      {
+        "path": "apps/desktop/src/lib/components/entry/AgentNotes.svelte",
+        "before": {
+          "mode": "100644",
+          "sha256": "10444474c7136f8afb0b616295a53a943c0363d9ff2af96fa938c9272efc46ce"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "295d73e2916936b18966600dc61b0ccc5468c402a5b93d865768eb179491352b"
+        }
+      },
+      {
+        "path": "apps/desktop/src/lib/components/entry/EntryDetail.svelte.test.ts",
+        "before": {
+          "mode": "100644",
+          "sha256": "40c9f05d6bdc402d207d5295e520f3db9625a16c3ae589ef9ab9f9ac7536f52a"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "d08ead70746a2823df087fdd5064af0757527dd84f237ae6e40b93cba2029659"
+        }
+      },
+      {
+        "path": "apps/desktop/src/lib/components/entry/EntryNotes.svelte",
+        "before": {
+          "mode": "100644",
+          "sha256": "bc3d1823cdd33ea811b31faecd6a8af7e8076010f6696b3f572658d13c912abb"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "dbef9b5adbdc866284a35679d3c9a6173eca2736f863813e02be9b8f2224559d"
+        }
+      },
+      {
+        "path": "apps/desktop/src/lib/components/entry/HumanNote.svelte",
+        "before": {
+          "mode": "100644",
+          "sha256": "9d3f0292f484fcaaae279c1ebb264eae5d7f2e3ac3b76b938edbf60b51f6d69b"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "56bc6e4b811560e90c3888317b1c4bfcdcc13243a5665783b93d9b937562506b"
+        }
+      },
+      {
+        "path": "apps/desktop/src/lib/markdown/Markdown.svelte",
+        "before": {
+          "mode": "100644",
+          "sha256": "c8d8891b02ea320e26d6372be192911cefa880776c1c83a3de40b284488394d0"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "959d44d17d37ee92fe0c33ab27f24f79e0277ca2c3c8371480cfa62eff17adda"
+        }
+      },
+      {
+        "path": "apps/desktop/src/lib/markdown/Markdown.test.ts",
+        "before": {
+          "mode": "100644",
+          "sha256": "47b0b6aa889035f1c0181f57fc15ec7847cd51982506bd24a37f03259c6d9043"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "805258f610ae6b1b9e250e62e31e9e0c1a51db75f451c78de521efd27779972a"
+        }
+      },
+      {
+        "path": "apps/desktop/src/lib/markdown/MarkdownNode.svelte",
+        "before": {
+          "mode": "100644",
+          "sha256": "db7c7af9c7b284fbebfac4b0ab8028a2cccaf24ca910c225b5b1ba14e8d33c89"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "65f5bb3b1a67af1d3acfd3bc883ed78576cb4bedd2b45eaee0bb31feb05de796"
+        }
+      },
+      {
+        "path": "apps/desktop/src/lib/nav/open.test.ts",
+        "before": {
+          "mode": "100644",
+          "sha256": "011cd3e41fed7c697814bb8583160014c60e2910cbfd812ffe8268043b578238"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "97b255b2ea729d30efa92ec210828a6fc4b6fd97479c5cf89fd5f0601e8ff2f9"
+        }
+      },
+      {
+        "path": "apps/desktop/src/lib/nav/open.ts",
+        "before": {
+          "mode": "100644",
+          "sha256": "6c2c30eb4ea94126f64d448c8f6613632418db25104bfc21ba3513d1f6556e6c"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "65f5335000a7e327ac36516f096c9d0bd005e253807365e9c9333495059d5c3f"
+        }
+      },
+      {
+        "path": "apps/desktop/src/lib/testing/entries.ts",
+        "before": {
+          "mode": "100644",
+          "sha256": "6611aa1bac4684cd8dbd00a161f5812f2b5badb8b2e350a42af506ce766f1627"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "d171523c6bc4c7db0c2e95d567f16558192f4c3b8d633e43712d2afd258c8a29"
+        }
+      },
+      {
+        "path": "apps/desktop/src/routes/w/[workspace]/entry/[entry]/versions.svelte.test.ts",
+        "before": {
+          "mode": "100644",
+          "sha256": "7d0495da16a2e26e661882f0443b2cde6d518329c2cf353dc369c13055edf8fc"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "8e853db8ce003eb7bed25b2f3984fd9a1f914c74145c4bc433701c98d314c879"
+        }
+      },
+      {
+        "path": "apps/desktop/src/routes/waiting/waiting.svelte.test.ts",
+        "before": {
+          "mode": "100644",
+          "sha256": "76f1b6ae24be26173749685bac9ac36f8f5b4918aee78b572f703e205cc9523d"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "e2aac64f4f95cb28bfa991a014b89ec88e7ca1d580410f1a5767700102dd9772"
+        }
+      },
+      {
+        "path": "docs/adr/0003-references-and-ids.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "8b42864cf57246a21684e302f89fec1a2863f905221d5d2ff940b8f2ff3fb2dd"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "beb6e05d751939649fd880bb1f21f2c384782e1cea86961430e4effccbb9d828"
+        }
+      },
+      {
+        "path": "docs/adr/0009-desktop-app-deep-links-and-routes.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "bb70369a642cbae3f5eaf583554e7b8293f67772cdf040770c3da8f7635fa72a"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "8df41ee5381ef1168f95e57c2066196095d59c6b36f85a2bba765700e3836f98"
+        }
+      },
+      {
+        "path": "docs/adr/0025-read-other-machines-work-and-qualify-references.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "04c721a68fd0f87fcf154407bf0c2878e33505daed2d4bbf40c57a85da1bfc13"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "1c77af585d7613beb9e044b8b1049a09ebec82bd82f34d047822eb70bbcc7169"
+        }
+      },
+      {
+        "path": "docs/adr/0032-windows-release.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "df06143d121ee34418fe80f6f51049accf8e15232abbc9b0402d60c485095570"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "87c2174723f603cae5c1dab7af2c5b297064a879871f042079ef0693432c077f"
+        }
+      },
+      {
+        "path": "docs/design/desktop-app.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "fb495f22cfa671f7ccbb6658bd5159897960539406d58ab31666db8c20b139d9"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "9df7888028449934aba3436a0fa087fd4edd24a9a8c6d3ebe21c8516d20a54e5"
+        }
+      },
+      {
+        "path": "docs/product-decisions.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "b51ac3e6e29f6d55c115c3c5947c53ce34a41193402706458709910d679e6125"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "990219693bcbfe17d14708c8bcf9587d2a54e22561e4cf64b4f0a9b716e6ba3b"
+        }
+      }
+    ]
+  }
+}

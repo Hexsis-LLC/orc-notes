@@ -147,7 +147,8 @@ mod given_a_workspace_linked_on_two_machines {
             let (shared, read) = act();
             for entry in rows(&read, "entries") {
                 let opened =
-                    commands::resolve_reference(&shared.state, &text(&entry, "reference")).unwrap();
+                    commands::resolve_reference(&shared.state, &text(&entry, "reference"), None)
+                        .unwrap();
                 let machine = if entry["read_only"] == true {
                     format!("/m/{MAC}")
                 } else {
@@ -230,15 +231,25 @@ mod given_a_workspace_linked_on_two_machines {
     #[test]
     fn when_the_other_machines_workspace_reference_is_opened_then_it_opens_the_shared_workspace() {
         let shared = setup();
-        let opened = commands::resolve_reference(&shared.state, "orcnotes://mac@ws").unwrap();
+        let opened = commands::resolve_reference(&shared.state, "orcnotes://mac@ws", None).unwrap();
         assert_eq!(opened["route"], "/w/ws");
     }
 
     #[test]
     fn when_the_workspaces_plain_reference_is_opened_then_no_notice_offers_the_other_machine() {
         let shared = setup();
-        let opened = commands::resolve_reference(&shared.state, "orcnotes://ws").unwrap();
+        let opened = commands::resolve_reference(&shared.state, "orcnotes://ws", None).unwrap();
         assert_eq!(opened["notice"], Value::Null);
+    }
+
+    // Each machine has its own e1 in the one list, so a link in a note means
+    // its own machine's (issue #325).
+    #[test]
+    fn when_a_link_in_the_other_machines_text_is_opened_then_it_opens_that_machines_entry() {
+        let shared = setup();
+        let opened =
+            commands::resolve_reference(&shared.state, "orcnotes://ws/entry/e1", Some(MAC));
+        assert_eq!(opened.unwrap()["route"], format!("/m/{MAC}/w/ws/entry/e1"));
     }
 
     mod when_the_workspace_is_deleted {
@@ -653,7 +664,7 @@ mod given_a_linked_machine_whose_copy_cannot_be_read {
     #[test]
     fn when_a_reference_is_opened_then_it_opens() {
         let shared = setup();
-        let opened = commands::resolve_reference(&shared.state, "orcnotes://box@ws/entry/e1");
+        let opened = commands::resolve_reference(&shared.state, "orcnotes://box@ws/entry/e1", None);
         assert_eq!(opened.unwrap()["route"], format!("/m/{BOX}/w/ws/entry/e1"));
     }
 }

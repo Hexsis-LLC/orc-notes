@@ -214,7 +214,7 @@ mod given_a_workspace_deleted_in_the_app {
     fn when_its_reference_is_resolved_then_it_is_refused_as_deleted() {
         let seeded = support::seeded();
         commands::workspace_delete(&seeded.state, "ws", "ws").unwrap();
-        let refused = commands::resolve_reference(&seeded.state, "orcnotes://ws");
+        let refused = commands::resolve_reference(&seeded.state, "orcnotes://ws", None);
         assert_eq!(code(refused), "WORKSPACE_DELETED");
     }
 

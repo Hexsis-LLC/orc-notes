@@ -1154,8 +1154,14 @@ const handlers: Record<string, (args: Args) => unknown> = {
 		};
 	},
 	build_reference: ({ target }) => ({ reference: buildReference(target as ReferenceTarget) }),
-	resolve_reference: ({ reference }) => {
+	resolve_reference: ({ reference, written_on }) => {
 		const text = String(reference);
+		// A link in Omarchy's text that names no machine opens its orc-notes
+		// (ADR 0025).
+		if (written_on === omarchyMachine.id && /^orcnotes:\/\/orc-notes(?![^/?])/.test(text)) {
+			const theirs = text.replace('//', `//${omarchyMachine.name}@`);
+			return { ...resolveReference(theirs), notice: null, elsewhere: [] };
+		}
 		const { route } = resolveReference(text);
 		// This machine's orc-notes opened, and Omarchy has one too
 		// (sync-service FR-027, FR-030).

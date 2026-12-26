@@ -7,7 +7,7 @@
 <script lang="ts">
 	import SessionLink from '../SessionLink.svelte';
 	import Markdown from '$lib/markdown/Markdown.svelte';
-	import { nameOf } from '$lib/nav/machine';
+	import { nameOf, splitKey } from '$lib/nav/machine';
 	import { harnessName } from '$lib/format/harness.svelte';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
 	import CopyLink from '../CopyLink.svelte';
@@ -71,7 +71,12 @@
 			{/if}
 		</header>
 		<!-- A note's `##` sections sit one level under "Note for you". -->
-		<Markdown source={note} class="note-body" headingLevel={level} />
+		<Markdown
+			source={note}
+			writtenOn={splitKey(workspace).machine}
+			class="note-body"
+			headingLevel={level}
+		/>
 		<p class="answer">
 			<Icon name="session" />
 			<span>

@@ -9,6 +9,7 @@ use orcnotes_core::sync::settings::{Connection, Files, Machine, Service, Setting
 use orcnotes_core::types::Reason;
 use orcnotes_core::{session, workspace};
 use orcnotes_desktop::commands::{self, TargetArgs};
+use orcnotes_desktop::error::CommandError;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use support::{Seeded, seeded};
@@ -226,7 +227,7 @@ mod given_a_copy_of_another_machine {
         let seeded = with_a_copy_of_the_mac();
 
         let resolved =
-            commands::resolve_reference(&seeded.state, "orcnotes://mac@ws/entry/e1").unwrap();
+            commands::resolve_reference(&seeded.state, "orcnotes://mac@ws/entry/e1", None).unwrap();
 
         assert_eq!(resolved["route"], format!("/m/{MAC}/w/ws/entry/e1"));
     }
@@ -236,7 +237,7 @@ mod given_a_copy_of_another_machine {
         let seeded = with_a_copy_of_the_mac();
 
         let resolved =
-            commands::resolve_reference(&seeded.state, "orcnotes://ws/entry/e1").unwrap();
+            commands::resolve_reference(&seeded.state, "orcnotes://ws/entry/e1", None).unwrap();
 
         assert_eq!(
             (
@@ -254,7 +255,7 @@ mod given_a_copy_of_another_machine {
         let seeded = with_a_copy_of_the_mac();
 
         let resolved =
-            commands::resolve_reference(&seeded.state, "orcnotes://ws/entry/e1").unwrap();
+            commands::resolve_reference(&seeded.state, "orcnotes://ws/entry/e1", None).unwrap();
 
         assert_eq!(
             resolved["elsewhere"],
@@ -270,7 +271,7 @@ mod given_a_copy_of_another_machine {
         let seeded = with_a_copy_of_the_mac();
 
         let resolved =
-            commands::resolve_reference(&seeded.state, "orcnotes://mac@ws/entry/e1").unwrap();
+            commands::resolve_reference(&seeded.state, "orcnotes://mac@ws/entry/e1", None).unwrap();
 
         assert_eq!(resolved["elsewhere"], json!([]));
     }
@@ -280,7 +281,7 @@ mod given_a_copy_of_another_machine {
         let seeded = with_a_copy_of_the_mac();
         let reference = format!("orcnotes://mac@/instruction/{}", seeded.global);
 
-        let resolved = commands::resolve_reference(&seeded.state, &reference).unwrap();
+        let resolved = commands::resolve_reference(&seeded.state, &reference, None).unwrap();
 
         assert_eq!(
             resolved["route"],
@@ -370,15 +371,16 @@ mod given_a_copy_of_the_mac_whose_ws_the_mac_deleted {
     #[test]
     fn when_its_reference_is_resolved_then_it_is_refused_as_deleted() {
         let seeded = with_the_macs_ws_deleted();
-        let refused = commands::resolve_reference(&seeded.state, "orcnotes://mac@ws").unwrap_err();
+        let refused =
+            commands::resolve_reference(&seeded.state, "orcnotes://mac@ws", None).unwrap_err();
         assert_eq!(refused.code, "WORKSPACE_DELETED");
     }
 
     #[test]
     fn when_a_reference_names_a_workspace_the_mac_never_had_then_it_is_refused_as_not_found() {
         let seeded = with_the_macs_ws_deleted();
-        let refused =
-            commands::resolve_reference(&seeded.state, "orcnotes://mac@never-made").unwrap_err();
+        let refused = commands::resolve_reference(&seeded.state, "orcnotes://mac@never-made", None)
+            .unwrap_err();
         assert_eq!(refused.code, "WORKSPACE_NOT_FOUND");
     }
 
@@ -427,7 +429,8 @@ mod given_a_copy_of_the_mac_whose_ws_the_mac_renamed_beside_this_machines_own_ws
         let seeded = with_the_macs_ws_renamed();
 
         let refused =
-            commands::resolve_reference(&seeded.state, "orcnotes://mac@ws/entry/e1").unwrap_err();
+            commands::resolve_reference(&seeded.state, "orcnotes://mac@ws/entry/e1", None)
+                .unwrap_err();
 
         let details = refused.details.unwrap_or_default();
         assert_eq!(
@@ -445,9 +448,94 @@ mod given_a_copy_of_the_mac_whose_ws_the_mac_renamed_beside_this_machines_own_ws
         let seeded = with_the_macs_ws_renamed();
 
         let resolved =
-            commands::resolve_reference(&seeded.state, "orcnotes://mac@renamed/entry/e1").unwrap();
+            commands::resolve_reference(&seeded.state, "orcnotes://mac@renamed/entry/e1", None)
+                .unwrap();
 
         assert_eq!(resolved["route"], format!("/m/{MAC}/w/renamed/entry/e1"));
+    }
+}
+
+/// Opens `link` from text the Mac wrote, such as an entry's human note in
+/// its copy here.
+fn open_from_the_macs_text(seeded: &Seeded, link: &str) -> Result<Value, CommandError> {
+    commands::resolve_reference(&seeded.state, link, Some(MAC))
+}
+
+// The machine that owns the text is the one its writer meant (issue #325,
+// ADR 0025).
+mod given_text_the_mac_wrote_with_a_workspace_ws_on_both_machines {
+    use super::*;
+
+    #[test]
+    fn when_a_link_without_a_machine_opens_then_it_routes_to_the_macs_copy() {
+        let opened =
+            open_from_the_macs_text(&with_a_copy_of_the_mac(), "orcnotes://ws/entry/e1").unwrap();
+
+        assert_eq!(opened["route"], format!("/m/{MAC}/w/ws/entry/e1"));
+    }
+
+    #[test]
+    fn when_a_link_without_a_machine_opens_then_no_notice_offers_another_machine() {
+        let opened =
+            open_from_the_macs_text(&with_a_copy_of_the_mac(), "orcnotes://ws/entry/e1").unwrap();
+
+        assert_eq!(
+            (&opened["notice"], &opened["elsewhere"]),
+            (&Value::Null, &json!([]))
+        );
+    }
+
+    #[test]
+    fn when_a_link_naming_this_machine_opens_then_it_routes_here() {
+        let opened =
+            open_from_the_macs_text(&with_a_copy_of_the_mac(), "orcnotes://pc@ws/entry/e1")
+                .unwrap();
+
+        assert_eq!(opened["route"], "/w/ws/entry/e1");
+    }
+
+    #[test]
+    fn when_a_link_to_a_global_instruction_opens_then_it_focuses_this_machines() {
+        let seeded = with_a_copy_of_the_mac();
+        let link = format!("orcnotes:///instruction/{}", seeded.global);
+
+        let opened = open_from_the_macs_text(&seeded, &link).unwrap();
+
+        assert_eq!(
+            opened["route"],
+            format!("/instructions?focus={}", seeded.global)
+        );
+    }
+
+    #[test]
+    fn when_the_mac_renamed_its_ws_then_a_link_to_ws_is_refused_with_the_macs_new_name() {
+        let refused =
+            open_from_the_macs_text(&with_the_macs_ws_renamed(), "orcnotes://ws/entry/e1")
+                .unwrap_err();
+
+        let details = refused.details.unwrap_or_default();
+        assert_eq!(
+            (refused.code.as_str(), &details["now"], &details["machine"]),
+            ("WORKSPACE_RENAMED", &json!("renamed"), &json!("mac"))
+        );
+    }
+}
+
+mod given_text_the_mac_wrote_naming_a_workspace_only_this_machine_holds {
+    use super::*;
+
+    #[test]
+    fn when_a_link_without_a_machine_opens_then_it_routes_here() {
+        let seeded = with_a_copy_of_the_mac();
+        let copy = orcnotes::copies::copy_dir(seeded.dir.path(), MAC);
+        rusqlite::Connection::open(copy.join("orcnotes.db"))
+            .unwrap()
+            .execute("UPDATE workspaces SET name = 'kept' WHERE name = 'ws'", [])
+            .unwrap();
+
+        let opened = open_from_the_macs_text(&seeded, "orcnotes://ws/entry/e1").unwrap();
+
+        assert_eq!(opened["route"], "/w/ws/entry/e1");
     }
 }
 
@@ -473,7 +561,7 @@ mod given_only_the_mac_had_ws_and_renamed_it_to_a_name_this_machine_has {
             .unwrap();
 
         let refused =
-            commands::resolve_reference(&seeded.state, "orcnotes://ws/entry/e1").unwrap_err();
+            commands::resolve_reference(&seeded.state, "orcnotes://ws/entry/e1", None).unwrap_err();
 
         let details = refused.details.unwrap_or_default();
         assert_eq!(
@@ -502,7 +590,8 @@ mod given_this_machine_renamed_its_own_ws_to_mine {
         rename_ws(&copy, "renamed");
 
         let refused =
-            commands::resolve_reference(&seeded.state, "orcnotes://mac@ws/entry/e1").unwrap_err();
+            commands::resolve_reference(&seeded.state, "orcnotes://mac@ws/entry/e1", None)
+                .unwrap_err();
 
         let details = refused.details.unwrap_or_default();
         assert_eq!(
@@ -526,9 +615,10 @@ mod given_this_machine_renamed_its_own_ws_to_mine {
             })
             .unwrap();
 
-        let resolved = commands::resolve_reference(&seeded.state, "orcnotes://mac@ws/entry/e1")
-            .map(|resolved| resolved["route"].clone())
-            .map_err(|refused| refused.code);
+        let resolved =
+            commands::resolve_reference(&seeded.state, "orcnotes://mac@ws/entry/e1", None)
+                .map(|resolved| resolved["route"].clone())
+                .map_err(|refused| refused.code);
 
         assert_eq!(resolved, Ok(json!(format!("/m/{MAC}/w/ws/entry/e1"))));
     }
@@ -542,7 +632,8 @@ mod given_this_machine_renamed_its_own_ws_to_mine {
             .unwrap();
 
         let refused =
-            commands::resolve_reference(&seeded.state, "orcnotes://mac@ws/entry/e1").unwrap_err();
+            commands::resolve_reference(&seeded.state, "orcnotes://mac@ws/entry/e1", None)
+                .unwrap_err();
 
         let details = refused.details.unwrap_or_default();
         assert_eq!(
@@ -555,8 +646,8 @@ mod given_this_machine_renamed_its_own_ws_to_mine {
     fn when_a_reference_names_this_machine_and_ws_then_it_is_refused_with_this_machines_new_name() {
         let (seeded, _copy) = setup();
 
-        let refused =
-            commands::resolve_reference(&seeded.state, "orcnotes://pc@ws/entry/e1").unwrap_err();
+        let refused = commands::resolve_reference(&seeded.state, "orcnotes://pc@ws/entry/e1", None)
+            .unwrap_err();
 
         let details = refused.details.unwrap_or_default();
         assert_eq!(

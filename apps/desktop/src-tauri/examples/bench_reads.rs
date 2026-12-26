@@ -235,7 +235,7 @@ fn reads() -> Vec<(&'static str, Read)> {
         ),
         (
             "resolve_reference",
-            Box::new(|s| commands::resolve_reference(s, "orcnotes://bench/entry/e500")),
+            Box::new(|s| commands::resolve_reference(s, "orcnotes://bench/entry/e500", None)),
         ),
     ]
 }

@@ -211,6 +211,24 @@ describe('Given an old link to a workspace of the same name on Omarchy and the B
 	});
 });
 
+// A link in another machine's text opens there (issue #325).
+describe("Given an old link without a machine in Omarchy's text", () => {
+	beforeEach(() => {
+		mockIPC((command, args) => {
+			if (command !== 'resolve_reference') return null;
+			const { reference, written_on } = args as { reference: string; written_on?: string };
+			const machine = written_on ? `/m/${written_on}` : '';
+			return { route: `${machine}/w/${reference.slice('orcnotes://'.length)}` };
+		});
+	});
+
+	it('When it is followed, then it opens on Omarchy', async () => {
+		await openReference('ornotes://ws/entry/e1', 'id-omarchy');
+
+		expect(vi.mocked(goto).mock.calls.at(-1)?.[0]).toBe('/m/id-omarchy/w/ws/entry/e1');
+	});
+});
+
 /**
  * The core, refusing `deleted` as a deleted workspace's reference and
  * resolving any other, so a test of the refusal can't pass on another form.
