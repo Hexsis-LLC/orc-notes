@@ -82,6 +82,28 @@ mod given_a_seeded_workspace_in_a_mock_app {
     }
 
     #[test]
+    fn when_resolve_reference_is_invoked_with_the_machine_that_wrote_it_then_it_opens_there() {
+        let seeded = support::seeded();
+        let copy = orcnotes::copies::copy_dir(seeded.dir.path(), "id-mac");
+        std::fs::create_dir_all(&copy).unwrap();
+        rusqlite::Connection::open(seeded.dir.path().join("orcnotes.db"))
+            .unwrap()
+            .execute(
+                "VACUUM INTO ?1",
+                [copy.join("orcnotes.db").to_string_lossy().into_owned()],
+            )
+            .unwrap();
+        let (_app, webview) = webview(seeded.state);
+        let opened = invoke(
+            &webview,
+            "resolve_reference",
+            json!({"reference": "orcnotes://ws/entry/e1", "written_on": "id-mac"}),
+        )
+        .unwrap();
+        assert_eq!(opened["route"], "/m/id-mac/w/ws/entry/e1");
+    }
+
+    #[test]
     fn when_a_command_fails_then_the_error_has_the_contracts_fields() {
         let seeded = support::seeded();
         let (_app, webview) = webview(seeded.state);

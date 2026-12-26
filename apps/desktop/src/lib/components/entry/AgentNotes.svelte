@@ -5,9 +5,11 @@
 -->
 <script lang="ts">
 	import Markdown from '$lib/markdown/Markdown.svelte';
+	import { splitKey } from '$lib/nav/machine';
 	import Icon from '../Icon.svelte';
 
-	let { body, collapsed }: { body: string; collapsed: boolean } = $props();
+	let { body, workspace, collapsed }: { body: string; workspace: string; collapsed: boolean } =
+		$props();
 </script>
 
 <details class="agent" open={!collapsed}>
@@ -18,7 +20,7 @@
 	</summary>
 	<div class="body">
 		{#if body.trim()}
-			<Markdown source={body} />
+			<Markdown source={body} writtenOn={splitKey(workspace).machine} />
 		{:else}
 			<p class="empty">The agent hasn't written a body for this entry.</p>
 		{/if}

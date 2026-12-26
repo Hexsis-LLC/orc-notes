@@ -281,13 +281,14 @@ export const api = {
 			...machine
 		});
 	},
-	resolveReference: (reference: string) =>
+	/** `writtenOn` is the other machine whose text the reference is a link in, by its global ID. */
+	resolveReference: (reference: string, writtenOn: string | null = null) =>
 		call<{
 			route: string;
 			notice: string | null;
 			/** Each other machine with a workspace of the same name, and the reference that opens it. */
 			elsewhere?: { machine: MachineRef; reference: string }[];
-		}>('resolve_reference', { reference }),
+		}>('resolve_reference', writtenOn ? { reference, written_on: writtenOn } : { reference }),
 	setupPrompt: (options: SetupOptions) => call<{ prompt: string }>('setup_prompt', { options }),
 	appVersions: () => call<AppVersions>('app_versions'),
 	skillInstall: (harness: string) => call<SkillStatus>('skill_install', { harness }),

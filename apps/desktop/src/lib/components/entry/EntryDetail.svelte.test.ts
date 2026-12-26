@@ -7,11 +7,18 @@ import { clearMocks, emitDataChanged, mockBackend, type Backend } from '$lib/api
 import { currentView } from '$lib/nav/current.svelte';
 import { dismissedFog } from '$lib/prefs/preferences.svelte';
 import { localDate, localDateTime } from '$lib/format/time';
-import { settle, summary, testSessions, testWorkflows } from '$lib/testing/entries';
+import {
+	resolveWhereWritten,
+	settle,
+	summary,
+	testSessions,
+	testWorkflows
+} from '$lib/testing/entries';
 import { workspaceContext } from '../workspace/context';
 import EntryDetail from './EntryDetail.svelte';
 
-vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
+const goto = vi.hoisted(() => vi.fn());
+vi.mock('$app/navigation', () => ({ goto }));
 
 const fog = (
 	id: string,
@@ -78,9 +85,9 @@ function backendHandlers(
 	};
 }
 
-async function show(focusNote = false) {
+async function show(focusNote = false, workspace = 'ws') {
 	render(EntryDetail, {
-		props: { workspace: 'ws', entry: 'e1', focusNote },
+		props: { workspace, entry: 'e1', focusNote },
 		context: workspaceContext({
 			value: {
 				workspace: { name: 'ws', repo_root: null, created_at: '', last_activity_at: null },
@@ -130,6 +137,41 @@ describe('Given an entry with a human note and a body', () => {
 		it('Then the body shows', () => {
 			expect(agentNotes().open && agentNotes().textContent).toContain('The agent body.');
 		});
+	});
+});
+
+// A link without a machine means the machine whose text it's in (issue #325).
+describe.each([
+	{ whose: "Omarchy's", workspace: 'ws@id-omarchy', opens: '/m/id-omarchy/w/ws/entry/e2' },
+	{ whose: "this machine's", workspace: 'ws', opens: '/w/ws/entry/e2' }
+])('Given $whose entry whose notes link to e2 without a machine', ({ workspace, opens }) => {
+	beforeEach(async () => {
+		goto.mockReset();
+		const handlers = backendHandlers('See [the ask](orcnotes://ws/entry/e2).');
+		mockBackend({
+			...handlers,
+			entry: () => {
+				const shown = handlers.entry();
+				return {
+					...shown,
+					entry: { ...shown.entry, body: 'See [the work](orcnotes://ws/entry/e2).' }
+				};
+			},
+			resolve_reference: resolveWhereWritten
+		});
+		await show(false, workspace);
+	});
+
+	afterEach(() => clearMocks());
+
+	it.each([
+		['the human note', 'the ask'],
+		["the agent's notes", 'the work']
+	])('When the link in %s is followed, then it opens on that machine', async (_, name) => {
+		await userEvent.click(screen.getByText(name));
+		await settle();
+
+		expect(goto.mock.calls.map(([route]) => route)).toEqual([opens]);
 	});
 });
 

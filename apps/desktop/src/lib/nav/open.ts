@@ -24,22 +24,29 @@ export function forgetOldLinkExplained(): void {
  * a deep link, and an orcnotes:// link in Markdown (ADR 0009). The core
  * parses and resolves the reference, then the app goes to its route. On
  * failure the current view stays as it was and the error comes back.
+ *
+ * `writtenOn` is the other machine, by its global ID, whose text the
+ * reference is a link in: one that names no machine opens there when that
+ * machine has the workspace (ADR 0025, issue #325).
  */
 export async function openReference(
-	text: string
+	text: string,
+	writtenOn: string | null = null
 ): Promise<{ ok: true } | { ok: false; error: ApiError }> {
-	return openingReference(() => open(text, null));
+	return openingReference(() => open(text, null, null, writtenOn));
 }
 
 /**
  * Opens `text`; `explained` is the old OR Notes link it came from, when a
  * retry under a workspace's new name opens it, so that link is still
- * explained, and `renamed` is the rename that retry follows.
+ * explained, and `renamed` is the rename that retry follows. A retry names
+ * its machine when that's another one, so it passes no `writtenOn`.
  */
 async function open(
 	text: string,
 	explained: string | null,
-	renamed: Rename | null = null
+	renamed: Rename | null = null,
+	writtenOn: string | null = null
 ): Promise<{ ok: true } | { ok: false; error: ApiError }> {
 	const reference = text.trim();
 	if (!reference) {
@@ -53,7 +60,7 @@ async function open(
 	const rewritten = rewriteOldReference(reference) ?? explained;
 	const resolving = rewriteOldReference(reference) ?? reference;
 	try {
-		const { route, notice, elsewhere = [] } = await api.resolveReference(resolving);
+		const { route, notice, elsewhere = [] } = await api.resolveReference(resolving, writtenOn);
 		// Only the route says whose workspace was renamed, by its machine's ID,
 		// so the view remembered for it moves here, before its new name opens.
 		if (renamed) {

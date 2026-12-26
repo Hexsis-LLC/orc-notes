@@ -1,10 +1,11 @@
 import { render, screen, within } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearMocks, mockBackend, type Backend } from '$lib/api/testing';
 import VersionList from '$lib/components/entry/VersionList.svelte';
 import { workspaceContext } from '$lib/components/workspace/context';
-import { settle, testSessions, testWorkflows } from '$lib/testing/entries';
+import { resolveWhereWritten, settle, testSessions, testWorkflows } from '$lib/testing/entries';
 import ComparePage from './compare/[range]/+page.svelte';
 import { currentView } from '$lib/nav/current.svelte';
 import VersionPage from './version/[n]/+page.svelte';
@@ -18,7 +19,8 @@ vi.mock('$app/state', () => ({
 		url: new URL('http://app/')
 	}
 }));
-vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
+const goto = vi.hoisted(() => vi.fn());
+vi.mock('$app/navigation', () => ({ goto }));
 
 // e1, edited twice: created, then its body changed, then its status.
 const history = {
@@ -184,5 +186,47 @@ describe('Given an entry edited twice', () => {
 				/Removed: The original body\..*Added: The new body\./
 			);
 		});
+	});
+});
+
+// A link without a machine means the machine whose text it's in (issue #325).
+describe("Given version 1 of Omarchy's e1, whose agent notes link to e2 without a machine", () => {
+	beforeEach(async () => {
+		goto.mockReset();
+		state.params = { workspace: 'ws@id-omarchy', entry: 'e1', n: '1' };
+		mockBackend({
+			version: () => ({
+				version: {
+					entry: 'e1',
+					version: 1,
+					written_at: '2026-11-28T00:00:00.000Z',
+					session: 's1',
+					changed: ['created'],
+					snapshot: {
+						title: 'Ship it',
+						body: 'See [the work](orcnotes://ws/entry/e2).',
+						workflow: 'work',
+						status: 'todo',
+						status_group: 'todo',
+						needs_human: false
+					}
+				}
+			}),
+			human_note: () => ({ entry: 'e1', version: 1, human_note: null }),
+			history: () => history,
+			resolve_reference: resolveWhereWritten
+		});
+		render(VersionPage, { context: context() });
+		await settle();
+		flushSync();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('When the link is followed, then it opens on Omarchy', async () => {
+		await userEvent.click(screen.getByRole('link', { name: 'the work' }));
+		await settle();
+
+		expect(goto.mock.calls.map(([route]) => route)).toEqual(['/m/id-omarchy/w/ws/entry/e2']);
 	});
 });

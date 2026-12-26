@@ -236,7 +236,11 @@ pub fn every_read(state: &AppState) -> Vec<(&'static str, Result<Value, String>)
         ),
         (
             "resolve_reference",
-            run(commands::resolve_reference(state, "orcnotes://ws/entry/e1")),
+            run(commands::resolve_reference(
+                state,
+                "orcnotes://ws/entry/e1",
+                None,
+            )),
         ),
     ]
 }

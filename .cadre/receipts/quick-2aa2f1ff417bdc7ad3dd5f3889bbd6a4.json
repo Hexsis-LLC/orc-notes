@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-2aa2f1ff417bdc7ad3dd5f3889bbd6a4",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "5d522f96e5e4dd1a580703612b931113f54c7ec666ff1427f2b1f1253d7fa1bb",
+  "baseCommit": "e3aabaea3e80b213b016644573dbc83d1edea2b9",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/links-in-other-machines-notes.json",
+      "sha256": "bfc128cf6fc6c50709a47d59d9f02ef89b44ec2980b0955ef11c20e10578db64"
+    }
+  ]
+}

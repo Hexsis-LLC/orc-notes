@@ -1,11 +1,14 @@
 import { render, screen, within } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearMocks, mockBackend } from '$lib/api/testing';
 import { exactTime } from '$lib/format/time';
-import { settle, summary, testSessions } from '$lib/testing/entries';
+import { resolveWhereWritten, settle, summary, testSessions } from '$lib/testing/entries';
 import Page from './+page.svelte';
 
+const goto = vi.hoisted(() => vi.fn());
+vi.mock('$app/navigation', () => ({ goto }));
 vi.mock('$app/state', () => ({ page: { params: {}, url: new URL('http://app/waiting') } }));
 
 const hours = (n: number) => new Date(Date.UTC(2026, 10, 28, n)).toISOString();
@@ -285,6 +288,77 @@ describe('Given an entry waiting on you here and one in a workspace of the same 
 			);
 			expect(link.getAttribute('href')).toBe(`/m/${omarchy.id}/w/orc-notes/entry/e1`);
 		});
+	});
+});
+
+// A shared workspace's one group, holding each machine's e1 (sync-service
+// FR-064): a link means the machine whose note it's in (issue #325).
+describe("Given one group with this machine's e1 and Omarchy's, whose notes each link to e2", () => {
+	const omarchy = { id: 'id-omarchy', name: 'Omarchy' };
+	const here = { id: 'id-mac', name: 'Mac' };
+	const part = { workspace: 'orc-notes', as_of: null, stopped: null };
+
+	beforeEach(async () => {
+		goto.mockReset();
+		mockBackend({
+			waiting_on_you: () => ({
+				total: 2,
+				workspaces: [
+					{
+						workspace: 'orc-notes',
+						machine: here,
+						read_only: false,
+						parts: [
+							{ ...part, machine: here, read_only: false },
+							{ ...part, machine: omarchy, read_only: true }
+						],
+						not_here_yet: 0,
+						entries: [
+							summary('e1', {
+								...asked,
+								title: 'Ask here',
+								has_human_note: true,
+								workspace: 'orc-notes',
+								machine: here,
+								read_only: false
+							}),
+							summary('e1', {
+								...asked,
+								title: 'Ask on Omarchy',
+								has_human_note: true,
+								workspace: 'orc-notes',
+								machine: omarchy,
+								read_only: true
+							})
+						]
+					}
+				]
+			}),
+			workspace,
+			entry,
+			human_note: () => ({
+				entry: 'e1',
+				version: 1,
+				human_note: 'See [the plan](orcnotes://orc-notes/entry/e2).'
+			}),
+			resolve_reference: resolveWhereWritten
+		});
+		render(Page);
+		await settle();
+		flushSync();
+	});
+
+	afterEach(() => clearMocks());
+
+	it.each([
+		["Omarchy's", 'Ask on Omarchy', '/m/id-omarchy/w/orc-notes/entry/e2'],
+		["this machine's", 'Ask here', '/w/orc-notes/entry/e2']
+	])('When the link in %s note is followed, then it opens there', async (_, title, opens) => {
+		const item = screen.getByRole('article', { name: title });
+		await userEvent.click(within(item).getByRole('link', { name: 'the plan' }));
+		await settle();
+
+		expect(goto.mock.calls.map(([route]) => route)).toEqual([opens]);
 	});
 });
 

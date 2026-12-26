@@ -43,7 +43,7 @@
 		{focus}
 		{level}
 	/>
-	<AgentNotes {body} collapsed={note !== null} />
+	<AgentNotes {body} {workspace} collapsed={note !== null} />
 </div>
 
 <style>

@@ -464,7 +464,7 @@ mod given_references_to_what_the_workspace_holds {
     use super::*;
 
     fn route(seeded: &support::Seeded, reference: &str) -> String {
-        commands::resolve_reference(&seeded.state, reference).unwrap()["route"]
+        commands::resolve_reference(&seeded.state, reference, None).unwrap()["route"]
             .as_str()
             .unwrap()
             .to_owned()
@@ -517,7 +517,7 @@ mod given_references_to_what_the_workspace_holds {
         ]
         .iter()
         .map(|reference| {
-            commands::resolve_reference(&seeded.state, reference)
+            commands::resolve_reference(&seeded.state, reference, None)
                 .unwrap_err()
                 .code
         })
@@ -577,7 +577,7 @@ mod given_an_entry_removed_for_good {
 
     #[test]
     fn when_its_reference_is_opened_then_it_is_refused_as_removed_too() {
-        let opened = commands::resolve_reference(&setup().state, "orcnotes://ws/entry/e1");
+        let opened = commands::resolve_reference(&setup().state, "orcnotes://ws/entry/e1", None);
         assert_eq!(opened.unwrap_err().code, "ENTRY_REMOVED");
     }
 }

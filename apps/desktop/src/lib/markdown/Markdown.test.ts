@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearMocks, mockBackend, type Backend } from '$lib/api/testing';
 import Markdown from './Markdown.svelte';
+import { resolveWhereWritten, settle } from '$lib/testing/entries';
 import { linkKind } from './parse';
 
 const goto = vi.hoisted(() => vi.fn());
@@ -37,7 +38,7 @@ describe('Given an entry body with hostile Markdown', () => {
 	beforeEach(() => {
 		goto.mockReset();
 		backend = mockBackend({ resolve_reference: () => ({ route: '/w/orc-notes/entry/e12' }) });
-		container = render(Markdown, { source: body }).container;
+		container = render(Markdown, { source: body, writtenOn: null }).container;
 	});
 
 	afterEach(() => clearMocks());
@@ -99,6 +100,44 @@ describe('Given an entry body with hostile Markdown', () => {
 	});
 });
 
+// A link without a machine means the machine whose text it's in (issue #325).
+describe('Given Markdown Omarchy wrote, with a link in each kind of block', () => {
+	beforeEach(() => {
+		goto.mockReset();
+		mockBackend({ resolve_reference: resolveWhereWritten });
+		render(Markdown, {
+			source: [
+				'## The [heading](orcnotes://ws/entry/e2)',
+				'A **strong [paragraph](orcnotes://ws/entry/e2)**.',
+				'> A [quote](orcnotes://ws/entry/e2).',
+				'- [ ] A [task](orcnotes://ws/entry/e2)',
+				'1. An item\n\n   with a [list paragraph](orcnotes://ws/entry/e2)',
+				'| A [column](orcnotes://ws/entry/e2) |\n| --- |\n| A [cell](orcnotes://ws/entry/e2) |',
+				'![An image](orcnotes://ws/entry/e2)'
+			].join('\n\n'),
+			writtenOn: 'id-omarchy'
+		});
+	});
+
+	afterEach(() => clearMocks());
+
+	it.each([
+		'heading',
+		'paragraph',
+		'quote',
+		'task',
+		'list paragraph',
+		'column',
+		'cell',
+		'An image'
+	])('When the %s link is followed, then it opens on Omarchy', async (name) => {
+		await userEvent.click(screen.getByRole('link', { name }));
+		await settle();
+
+		expect(goto.mock.calls.map(([route]) => route)).toEqual(['/m/id-omarchy/w/ws/entry/e2']);
+	});
+});
+
 describe('Given link URLs', () => {
 	it('When one is orcnotes://, then it routes in the app', () => {
 		expect(linkKind('orcnotes://orc-notes/entry/e1')).toBe('app');
@@ -124,7 +163,7 @@ describe('Given Markdown with # and ## headings', () => {
 
 	describe('When it renders without a heading level', () => {
 		beforeEach(() => {
-			render(Markdown, { source });
+			render(Markdown, { source, writtenOn: null });
 		});
 
 		it('Then # is a level-3 heading and ## a level-4 heading', () => {
@@ -136,7 +175,7 @@ describe('Given Markdown with # and ## headings', () => {
 
 	describe('When it renders with heading level 4', () => {
 		beforeEach(() => {
-			render(Markdown, { source, headingLevel: 4 });
+			render(Markdown, { source, writtenOn: null, headingLevel: 4 });
 		});
 
 		it('Then # is a level-4 heading and ## a level-5 heading', () => {

@@ -60,3 +60,12 @@ export function settle(): Promise<void> {
 		.then(() => new Promise((resolve) => setTimeout(resolve, 0)))
 		.then(() => new Promise((resolve) => setTimeout(resolve, 0)));
 }
+
+/**
+ * `resolve_reference` for a workspace every machine holds: a link that names
+ * no machine opens on the machine that wrote the text it's in.
+ */
+export function resolveWhereWritten({ reference, written_on }: Record<string, unknown>) {
+	const machine = written_on ? `/m/${written_on}` : '';
+	return { route: `${machine}/w/${String(reference).slice('orcnotes://'.length)}`, notice: null };
+}

@@ -4,6 +4,8 @@ status: accepted
 
 # Read other machines' work from their copies, and name the machine in references
 
+> Amended on 2026-12-26: in the app, a link that names no machine, inside text another machine wrote, opens on that machine when its copy here holds the workspace, by its name now or a former one, with no notice. This narrows "Every reference from before keeps its meaning" and "the two never resolve differently" below, and adds a row to the table. Only the app knows whose text a link is in, so it passes that machine to `resolve_reference`, which looks there before it asks the shared resolver; the resolver and the CLI don't change ([decision](../product-decisions.md#show-every-machines-work-in-the-main-views-read-only), [issue #325](https://github.com/Hexsis-LLC/orc-notes/issues/325)). An entry adopted from another machine is this machine's text, so its links open as this machine's.
+
 > Amended on 2026-12-23: 0.7.0 ships without shared workspaces ([decision](../product-decisions.md#ship-070-without-shared-workspaces)), so in it every other machine's workspace is still read from that machine's copy, not "from 0.7.0" on as the note of 2026-12-12 below says.
 
 > Amended on 2026-12-23: the note of 2026-12-12 below no longer holds. No workspace leaves its machine's copy for this machine's database: every other machine's part of a shared workspace is read from that machine's copy, and joined with this machine's own when read ([decision](../product-decisions.md#rebuild-shared-workspaces-from-parts-each-written-by-one-machine), [ADR 0031](0031-shared-workspaces-from-parts.md)).
@@ -22,13 +24,14 @@ Until two-way sync, a machine keeps every other machine's work in a **Read-only 
 
 A reference may name the owning machine before its workspace, `orcnotes://<machine>@<workspace>/…`, in every form of [ADR 0003](0003-references-and-ids.md) and ADR 0009, and before the empty host of a global or harness instruction, `orcnotes://<machine>@/instruction/<i>`. The machine's name is percent-encoded by ADR 0003's rule and matched ignoring case, since the service keeps names unique ignoring case.
 
-| The reference                                  | Resolves to                                                                                                  |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Names this machine                             | This machine's database.                                                                                     |
-| Names another machine                          | That machine's copy only; an unknown name is `MACHINE_UNKNOWN`.                                              |
-| Names none, and this machine holds the name    | This machine's, as before, with a notice giving every other machine's reference to a workspace of that name. |
-| Names none, and one other machine holds it     | That machine's copy.                                                                                         |
-| Names none, and several other machines hold it | Refused with `REFERENCE_AMBIGUOUS`, listing each machine's reference.                                        |
+| The reference                                     | Resolves to                                                                                                  |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Names this machine                                | This machine's database.                                                                                     |
+| Names another machine                             | That machine's copy only; an unknown name is `MACHINE_UNKNOWN`.                                              |
+| Names none, in another machine's text, in the app | That machine's copy when it holds the name, with no notice; otherwise the rows below.                        |
+| Names none, and this machine holds the name       | This machine's, as before, with a notice giving every other machine's reference to a workspace of that name. |
+| Names none, and one other machine holds it        | That machine's copy.                                                                                         |
+| Names none, and several other machines hold it    | Refused with `REFERENCE_AMBIGUOUS`, listing each machine's reference.                                        |
 
 Every reference from before keeps its meaning. A reference is built with the machine when the workspace is another machine's, or when another machine holds a workspace with the same name, so a reference copied on the Mac from the Linux machine's workspace opens the same entry on the Linux machine, where the qualifier names itself. Otherwise it's built as before.
 

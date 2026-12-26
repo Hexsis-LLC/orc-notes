@@ -12,20 +12,27 @@
 	import Self from './MarkdownNode.svelte';
 	import { linkKind } from './parse';
 
-	/** `top` is the HTML level a `#` heading takes. */
-	let { node, top = 3 }: { node: Nodes; top?: number } = $props();
+	/**
+	 * `top` is the HTML level a `#` heading takes, and `writtenOn` the other
+	 * machine that wrote the text, by its global ID, or null for this one.
+	 */
+	let {
+		node,
+		top = 3,
+		writtenOn
+	}: { node: Nodes; top?: number; writtenOn: string | null } = $props();
 
 	let children = $derived('children' in node ? (node.children as RootContent[]) : []);
 
 	function activate(event: MouseEvent, url: string) {
 		event.preventDefault();
-		if (linkKind(url) === 'app') void openReference(url);
+		if (linkKind(url) === 'app') void openReference(url, writtenOn);
 		else openUrl(url).catch(() => toasts.error(`Couldn't open ${url}`));
 	}
 </script>
 
 {#snippet kids()}
-	{#each children as child, i (i)}<Self node={child} {top} />{/each}
+	{#each children as child, i (i)}<Self node={child} {top} {writtenOn} />{/each}
 {/snippet}
 
 {#snippet anchor(
@@ -87,9 +94,9 @@
 		{:else}
 			{#each children as child, i (i)}
 				{#if child.type === 'paragraph'}
-					{#each child.children as inline, j (j)}<Self node={inline} {top} />{/each}
+					{#each child.children as inline, j (j)}<Self node={inline} {top} {writtenOn} />{/each}
 				{:else}
-					<Self node={child} {top} />
+					<Self node={child} {top} {writtenOn} />
 				{/if}
 			{/each}
 		{/if}
@@ -102,7 +109,11 @@
 					<tr>
 						{#each node.children[0].children as cell, i (i)}
 							<th style:text-align={node.align?.[i] ?? undefined}>
-								{#each cell.children as inline, j (j)}<Self node={inline} {top} />{/each}
+								{#each cell.children as inline, j (j)}<Self
+										node={inline}
+										{top}
+										{writtenOn}
+									/>{/each}
 							</th>
 						{/each}
 					</tr>
@@ -113,7 +124,11 @@
 					<tr>
 						{#each row.children as cell, i (i)}
 							<td style:text-align={node.align?.[i] ?? undefined}>
-								{#each cell.children as inline, j (j)}<Self node={inline} {top} />{/each}
+								{#each cell.children as inline, j (j)}<Self
+										node={inline}
+										{top}
+										{writtenOn}
+									/>{/each}
 							</td>
 						{/each}
 					</tr>

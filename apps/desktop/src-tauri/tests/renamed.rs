@@ -89,7 +89,7 @@ mod given_ws_renamed_to_renamed {
     fn when_a_reference_to_ws_is_resolved_then_the_refusal_names_its_new_name() {
         let seeded = renamed();
         let error =
-            commands::resolve_reference(&seeded.state, "orcnotes://ws/entry/e1").unwrap_err();
+            commands::resolve_reference(&seeded.state, "orcnotes://ws/entry/e1", None).unwrap_err();
         assert_eq!(
             (
                 error.code.as_str(),

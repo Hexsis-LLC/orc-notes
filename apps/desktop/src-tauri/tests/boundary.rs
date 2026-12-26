@@ -253,7 +253,7 @@ fn run_every_read(state: &AppState) {
     let target: TargetArgs =
         serde_json::from_value(json!({"kind": "workspace", "workspace": "ws"})).unwrap();
     let _ = commands::build_reference(state, None, &target);
-    let _ = commands::resolve_reference(state, "orcnotes://ws/entry/e1");
+    let _ = commands::resolve_reference(state, "orcnotes://ws/entry/e1", None);
     let _ = commands::setup_prompt(&SetupArgs {
         harness: "claude-code".to_owned(),
         ..Default::default()
