@@ -1,0 +1,216 @@
+{
+  "schemaVersion": 1,
+  "quickId": "release-check-own-half",
+  "title": "Run only the Mac's own half of a published build when checking a release",
+  "intent": "In docs/operations/release.md, have the owner's Mac run only its own half of a published build, and check the Intel half with lipo and vtool",
+  "outcome": "Step 8 of Cut a release in docs/operations/release.md now says to run only the Apple silicon half of the unpacked app's CLI on the owner's Mac, because running the Intel half with arch -x86_64 makes macOS 27 show them an \"App Update Required\" notice. It gives the lipo -archs and vtool -show-build commands that check the Intel half of both programs without running it, says what they must show, and leaves any run of the Intel half to a GitHub runner. No other doc or script asks for a run of the Intel half.",
+  "acceptance": [
+    "Step 8 has only the Mac's own half run on the owner's Mac, and says why.",
+    "Step 8 checks the Intel half with lipo -archs and vtool -show-build, and leaves running it to a GitHub runner.",
+    "Only docs/operations/release.md changes."
+  ],
+  "affectedPaths": [
+    "docs/operations/release.md"
+  ],
+  "verification": [
+    {
+      "check": "the step's commands on the published 0.10.0 archive, in a temporary folder",
+      "result": "passed",
+      "evidence": "lipo -archs printed \"x86_64 arm64\" for orcnotes and orcnotes-desktop; vtool -arch x86_64 -show-build gave version 10.12 for orcnotes and minos 13.0 for orcnotes-desktop, neither newer than install.md's macOS 13; arch -arm64 orcnotes --version printed \"orcnotes 0.10.0\" with HOME, ORCNOTES_DATA_DIR and CLAUDE_CONFIG_DIR set to temporary folders. The Intel half was never run."
+    },
+    {
+      "check": "prettier 3.10.1 --check on docs/operations/release.md",
+      "result": "passed",
+      "evidence": "All matched files use Prettier code style."
+    },
+    {
+      "check": "scripts/check-names.sh after git add",
+      "result": "passed",
+      "evidence": "Exit 0."
+    },
+    {
+      "check": "search of docs/, scripts/, .github/, packaging/, README.md, skills/ and .cadre's guidance for the same instruction",
+      "result": "passed",
+      "evidence": "No other place runs the Intel half. scripts/release/build-macos.sh checks both halves with lipo -archs and runs the CLI's --version once, without arch, so it runs the machine's own half."
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "e39c72a55d872c6b44af15d7d525cf84736b8d6dc1eb288889ea01811aab4daa"
+    },
+    {
+      "path": ".cadre/patterns/actionable-refusals.md",
+      "sha256": "4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"
+    },
+    {
+      "path": ".cadre/patterns/core-invariant-guards.md",
+      "sha256": "1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "a4b270f582052015fc33fba26a7e6afd211183400cec5e923882b9d580a9c4dc"
+    },
+    {
+      "path": ".cadre/patterns/scope-guards-to-the-change.md",
+      "sha256": "cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "bc2fde63512c8c86c1e124bcd31e338663abad90cbbd41ca52f30eda72a360b8"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "69c02486a9333698465765d213f7d261f2e4d44ba6e332cb2db38587299ce102"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "4d7a1c48748c7e97182318d7d03c9cf5d2f780aa39866632844387cf9a6f5cc0"
+    },
+    {
+      "path": ".cadre/tracks/agent-friction/state.json",
+      "sha256": "b2fa23ad00a743916bbd5f8299d27189f3167f8ad13fd00fdc7ff6bf9125b9e4"
+    },
+    {
+      "path": ".cadre/tracks/close-to-menu-bar/state.json",
+      "sha256": "0b75dd3970adc4f6f8566e92826070aeee7d38de43456b896a1ccb4d489224e5"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/state.json",
+      "sha256": "9441d7ee3f25706d09872bc0710c7e037cbe70eac9dbfe8f87bd376cdb5a90f6"
+    },
+    {
+      "path": ".cadre/tracks/harness-agent-skills/plan.md",
+      "sha256": "9298d36f76b3f1c948ede21f6f94662db367e2bed3f964a7982d7898feb9d72f"
+    },
+    {
+      "path": ".cadre/tracks/harness-agent-skills/spec.md",
+      "sha256": "bd77cc7afd61b62a31062fad6aa9faa1999cb053e08c5eafc0f5511dbc3663f9"
+    },
+    {
+      "path": ".cadre/tracks/harness-agent-skills/state.json",
+      "sha256": "58c32964ad0610b458583f3e327c66e1c7a50f2ca78c3354c18fc6261136b4fa"
+    },
+    {
+      "path": ".cadre/tracks/prune-old-work/state.json",
+      "sha256": "a4b2c932aa11d78dd00ff4a3873fbe146a6d800bd3ab1958a0747f7a42687896"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/state.json",
+      "sha256": "89e3d9bfcc06c3d6545ab18562066b338241b7f2037f00caa758d07c67189b6f"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/state.json",
+      "sha256": "7d63f566d6927d07dec94d506a3b7de75280c22fc6d1afaca2a53a220aa74590"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/state.json",
+      "sha256": "8edd23e8de801d6979e5229773829e722f800f63d67e8b065cdbbf4abd3cced6"
+    },
+    {
+      "path": ".cadre/tracks/session-overview-harness/state.json",
+      "sha256": "70eb5d102a673ea0fed685d0e70ba2012ecfd44e1f2997cfaa0e0ff262526649"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/executions/execution-2026-12-25T02-39-36-998Z.json",
+      "sha256": "61520cb8a5606bb9b6e5f6183af2dde94ffe9cb9be1a43a55056d0e8d19a56e4"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/plan.md",
+      "sha256": "ebdfca005d6d3303e51956770e2d36ababeeda8039dbabf5a3b2e9b460d2463f"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/spec.md",
+      "sha256": "3398946d056ab4687df1529cefc6d276a13edca0cf9a5fc308e4b5c028734ff6"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/state.json",
+      "sha256": "5a396f035e95ed699f3e0a2d7a00df5819f78d0fa09adfa876e29abe749820fd"
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/state.json",
+      "sha256": "d44e099c6a1313787b52249b60e1563c98d7371e6a9a277eceffe31c0e9dc0b7"
+    },
+    {
+      "path": ".cadre/tracks/wake-triggers-deadlines/state.json",
+      "sha256": "c92df944a21437ec0d6e2509e5100f2c36ed6212472ee2fda1ed9256ab318179"
+    },
+    {
+      "path": ".cadre/tracks/windows-release/state.json",
+      "sha256": "57d66de743d048c257126e6e754c4d1ef98835a5a01d6323f6d26f18aef246db"
+    },
+    {
+      "path": ".cadre/tracks/windows-updater/state.json",
+      "sha256": "688702c8dff6bc3a1d5dc8934cf2b3500154d1c4d179640d2c6b8efcc42c5712"
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/state.json",
+      "sha256": "2b655a9ba1ae186035db35aebc05ed82fd298e91346fcbc2de6da1dab7df31a8"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/executions/execution-2026-12-04T13-49-51-750Z.json",
+      "sha256": "b97908f9cec7b860c573668a0e38d0c751d162065042be7cce72f6ae0f50012f"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/plan.md",
+      "sha256": "3423d413a8dbef03bf26009dec0a676bd42a6c4c41642e783f6f28ce6dee346f"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/spec.md",
+      "sha256": "47f2e57a80c09fa1215cfee5c6ba03810f629ce6cf1362c084ad43fcaa0adf8c"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/state.json",
+      "sha256": "14ea422e5a400dbbe631686e51feb7457a78ab05974b6e35a5aec531e24baf1e"
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/state.json",
+      "sha256": "e5383f10605f7c3926990b2f4a2ca1e3734b089cbfcbe5fb4fd9d1207be12f88"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [],
+  "relatedQuickIds": [],
+  "operation": "op:quick-7492aee4e4b816c2d9f1b910df192729",
+  "product": {
+    "baseCommit": "33fbb33c8afedbcf6c799e3c6019f2b82a7ce1de",
+    "verificationDigest": "0d2a052061c342c6ba2a27a945d4d4ae027bd24d3f5c71dd05758d336d9f3523",
+    "changes": [
+      {
+        "path": "docs/operations/release.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "b726f2f640ff740fcb551961f6914059a7c126afce38f6955b4eae1401de31fb"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "23dd7961c9f02a43d29bb231a8080d74028e805bf2621e4c16a0c72622b2e4d5"
+        }
+      }
+    ]
+  }
+}

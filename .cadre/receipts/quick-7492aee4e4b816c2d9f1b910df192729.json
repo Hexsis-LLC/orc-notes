@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-7492aee4e4b816c2d9f1b910df192729",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "3e87135d25f7f57a03ac4754a9d76c71b710a271d7aa96a6e52491233fbd82c6",
+  "baseCommit": "33fbb33c8afedbcf6c799e3c6019f2b82a7ce1de",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/release-check-own-half.json",
+      "sha256": "0a0a8513526ba8a83b9ea99878989ce4e633e393c792d45f937acc9d080eeba2"
+    }
+  ]
+}

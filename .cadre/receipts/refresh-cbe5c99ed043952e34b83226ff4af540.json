@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "operationId": "refresh-cbe5c99ed043952e34b83226ff4af540",
+  "kind": "refresh",
+  "status": "completed",
+  "approvalDigest": "126d72f942b4d7c119752b76a0f25e8765387da0c899ecf47d6992fcc9a7621e",
+  "baseCommit": "0254f28ed8664cb503c83b35202bf157c01821e7",
+  "artifacts": [
+    {
+      "path": ".cadre/.gitignore",
+      "sha256": "df85675758b7363ee66be34ecc8c4fa10776c6922982fb70ee6c55422a1119e0"
+    },
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "ed2860972d4b7426c503c667b45ba5d07b7f95d0ec4170a9945545e8a715d7f5"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "cfbcf4336dd8a61b95c65ee798191cf43bdfe2dbfe8c7ed42cfa3a9fed04b480"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "d6e18bb40030216982826c838eaa1fda4d3d6903d2bf00f679a1e9e971378294"
+    },
+    {
+      "path": ".cadre/refreshes/refresh-20261226b.md",
+      "sha256": "9315996cc6a949552ede9c03929b19d60bf6cd1752372d41e227fc8f84a28348"
+    },
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "5e9b569fdd90fef2c3bb2d208f134dfa782900628929f70458f668a41e36d574"
+    },
+    {
+      "path": ".cadre/tracks/harness-agent-skills/state.json",
+      "sha256": "b15a922f45c71a45925af16e6cb7beb407289474fdc0c0979ccbe182595aec4f"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/state.json",
+      "sha256": "a4027ca4e1efcab1429e048c3491252809431cf275b439afcc7fb4ca0371a3fe"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/state.json",
+      "sha256": "c328794cd9c4a85c1ba673807ffb14fc9a21ac3f849142c451160e818fff92c7"
+    }
+  ]
+}

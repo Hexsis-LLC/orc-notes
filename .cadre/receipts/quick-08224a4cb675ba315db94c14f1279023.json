@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-08224a4cb675ba315db94c14f1279023",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "5b4764349aa3573125dbd81bd6e5e5dbb97955fd3ee79b8a5c17a131a287291c",
+  "baseCommit": "f14f7f608b9c4d34b891cf23131861be9af8874e",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/release-pin-mac-half.json",
+      "sha256": "3f0bdfe15aa84ae6bad6709918685d2c38bab79f5da7e5fdfea55162efddf0ed"
+    }
+  ]
+}

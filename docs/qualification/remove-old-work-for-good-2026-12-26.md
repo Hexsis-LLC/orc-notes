@@ -1,6 +1,6 @@
 # Removing old work for good, checked on 2026-12-26
 
-This records the track-level check of `prune-old-work` (T8.1, [its 12 acceptance criteria](../../.cadre/tracks/prune-old-work/spec.md#acceptance-criteria)) before a release holds it. The check found one fault, in AC-010, which is fixed. With the fix, all 12 criteria hold, some by the walk, some by tests, and most by both. [Not checked](#not-checked) lists what neither covers.
+This records the track-level check of `prune-old-work` (T8.1, [its 12 acceptance criteria](../../.cadre/archive/prune-old-work/spec.md#acceptance-criteria)) before a release holds it. The check found one fault, in AC-010, which is fixed. With the fix, all 12 criteria hold, some by the walk, some by tests, and most by both. [Not checked](#not-checked) lists what neither covers.
 
 ## What ran on which commit
 
@@ -156,4 +156,4 @@ What FR-014 keeps, each with its test, is in `core/old_log.rs`: `given_an_old_lo
 - The walk ran on macOS alone. CI runs the tests on Linux and Windows too.
 - The service's nightly backups: its timer didn't follow the walk's clock, so none was made. A nightly backup holds removed text until the service deletes that backup.
 - No real data and no deployed service took part, so how long a removal or a copy takes on real ones isn't known from this. Phases 5 and 7 timed made-up databases of 50 and 150 MB (NFR-004), and this check didn't time them again.
-- The cases the spec leaves out, under [Left out](../../.cadre/tracks/prune-old-work/spec.md#left-out).
+- The cases the spec leaves out, under [Left out](../../.cadre/archive/prune-old-work/spec.md#left-out).
