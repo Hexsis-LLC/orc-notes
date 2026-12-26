@@ -54,8 +54,9 @@ Orc Notes backs a database up beside itself before a migration (`orcnotes.db.bac
 - **When:** once a day, after a write has committed and at the end of `sync now` and of the app's round, never right after making a backup. A machine's first look only marks the day, in the `sync_state` key `backups_looked_at`, and a migration counts as that day's look. A copy being applied or rebuilt waits for the next day.
 - **What it never touches:** a file whose whole name isn't one Orc Notes gives, a link, a folder and what's in it, a file that isn't an SQLite database, and a `v<N>` file at another schema. A new label needs a place in `backups::LABELS`, or its backups stay for good.
 - **An unfinished backup**, whose process ended partway, is never one of the two, and goes after 30 days with its journal.
-- **Backups of a database that was replaced** stay until the person deletes them, and aren't among the two. A new database holds when it was made, in the `sync_state` key `database_made_at`, which `schema::migrate` writes. A whole backup in the data folder from before that is of an earlier database, which was deleted or moved aside, and may be all that's left of it. A database without the key, made by an older release, counts as the one its backups are of. Copies' folders have no such rule, since a copy is made again from the service.
+- **Backups of a database that was replaced** stay until the person deletes them, and aren't among the two. A new database holds when it was made, in the `sync_state` key `database_made_at`, which `schema::migrate` writes. One an older release made has no such key, so `backups::database_made_at` takes the earliest time in its own rows: the first acknowledged skill, workspace, or session. With none of those, every whole backup in the data folder stays. A whole backup in the data folder from before that time is of an earlier database, which was deleted or moved aside, and may be all that's left of it. Copies' folders have no such rule, since a copy is made again from the service.
 - **A damaged database** keeps its last backups: when all that's left is over 30 days old, they go only if the database passes `PRAGMA quick_check`.
+- **Before you put a backup back,** move the other backups out of the data folder. The next looks take them for the restored database's own, and may delete a newer one with work the restored database lacks.
 - **A backup that can't be deleted** fails no command. `--verbose` and the app's log say why, and the next day tries again.
 
 A debug build deletes backups only in a temporary folder, so no test or development run can delete a person's.
@@ -75,18 +76,19 @@ Look for that backup in the data folder first. Orc Notes may delete it once it's
 3. In the data folder, move the database and everything beside it aside, then copy the backup into its place:
 
    ```sh
-   mkdir before-going-back
-   mv orcnotes.db* before-going-back/
-   cp before-going-back/orcnotes.db.backup-v<N>-<time> orcnotes.db
+   aside="before-going-back-$(date +%Y%m%d-%H%M%S)" &&
+     mkdir "$aside" &&
+     mv orcnotes.db* "$aside"/ &&
+     cp "$aside"/orcnotes.db.backup-v<N>-<time> orcnotes.db
    ```
 
-   Move all of `orcnotes.db*`: a write-ahead log left behind belongs to the other database. Orc Notes deletes nothing in `before-going-back`.
+   Move all of `orcnotes.db*`: a write-ahead log left behind belongs to the other database. The folder's name holds the time, so going back again later replaces nothing in it, and a step that fails stops the rest. Orc Notes deletes nothing in that folder.
 
 4. On a machine connected to a sync service, do step 3 in each folder in `sync/machines` too. These hold the other machines' work, each with its own backup, and the older release can't read them as they are. One with no such backup was made since the update, or its backup was deleted since: leave it, and that machine's work can't be read here until you update again.
 5. Run `orcnotes session list`, which shows the sessions as they were before the update.
 6. A connected machine that wrote since the update has to be added to its service again, as [When a machine's own database is restored](../operations/sync-service.md#when-a-machines-own-database-is-restored) says.
 
-Tried on 2026-12-26 on macOS with the released 0.8.0 and made-up data, alone and with a second machine on a service.
+Tried on 2026-12-26 on macOS with the released 0.8.0 and made-up data, alone, twice in a row, and with a second machine on a service.
 
 ## Settle stale sessions
 

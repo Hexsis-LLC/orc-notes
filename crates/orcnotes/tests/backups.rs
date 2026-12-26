@@ -6,6 +6,7 @@ mod support;
 
 use orcnotes::copies;
 use orcnotes_core::names::legacy;
+use orcnotes_core::schema::{SCHEMA_VERSION, create_at_version};
 use orcnotes_core::store::DATABASE_FILE;
 use orcnotes_core::{Store, clock};
 use std::path::{Path, PathBuf};
@@ -59,16 +60,6 @@ mod given_a_machine_on_no_sync_service_with_a_backup_past_30_days {
         assert!(backup.exists());
     }
 
-    /// As one an older release made.
-    #[test]
-    fn when_its_database_holds_no_time_it_was_made_and_it_writes_then_the_backup_goes() {
-        let (mac, backup) = setup();
-        mac.env
-            .sql("DELETE FROM sync_state WHERE key = 'database_made_at'");
-        write(&mac);
-        assert!(!backup.exists());
-    }
-
     /// The app promises that the folder is kept, untouched.
     #[test]
     fn when_the_data_folder_from_before_the_rename_is_beside_it_then_its_backups_stay() {
@@ -101,16 +92,10 @@ mod given_a_new_database_beside_a_lost_ones_backup_past_30_days {
         (mac, backup)
     }
 
-    /// A write that needs no session, which the new database has none of.
-    fn write(mac: &Machine) -> support::Run {
-        let start = ["session", "start", "s2", "--harness", "claude-code"];
-        mac.env.ok(&[&["--verbose"], &start[..]].concat())
-    }
-
     #[test]
     fn when_the_machine_writes_then_the_backup_stays() {
         let (mac, backup) = setup();
-        write(&mac);
+        write_without_a_session(&mac);
         assert!(backup.exists());
     }
 
@@ -119,14 +104,14 @@ mod given_a_new_database_beside_a_lost_ones_backup_past_30_days {
         let (mac, backup) = setup();
         mac.env
             .sql("UPDATE sync_state SET value = 'soon' WHERE key = 'database_made_at'");
-        write(&mac);
+        write_without_a_session(&mac);
         assert!(backup.exists());
     }
 
     #[test]
     fn when_the_machine_writes_then_verbose_says_why_the_backup_stays() {
         let (mac, _) = setup();
-        let run = write(&mac);
+        let run = write_without_a_session(&mac);
         assert!(
             run.stderr.contains("made before the database there"),
             "{run:?}"
@@ -139,8 +124,59 @@ mod given_a_new_database_beside_a_lost_ones_backup_past_30_days {
         delete_database(&mac);
         std::fs::copy(&backup, mac.env.data.join(DATABASE_FILE)).unwrap();
         looked_yesterday(&mac);
-        write(&mac);
+        write_without_a_session(&mac);
         assert!(!backup.exists());
+    }
+}
+
+/// A backup past 30 days, beside a database that an older release made. That
+/// holds no time it was made, so its first rows say how old it is.
+mod given_an_older_releases_database_beside_a_backup_past_30_days {
+    use super::*;
+
+    /// The database's first row is `first` seconds old, or it has none.
+    fn setup(first: Option<i64>) -> (Machine, PathBuf) {
+        let mac = Machine::alone();
+        let backup = old_backup(&mac.env.data);
+        delete_database(&mac);
+        let conn = rusqlite::Connection::open(mac.env.data.join(DATABASE_FILE)).unwrap();
+        orcnotes_core::sync::scope::register(&conn).unwrap();
+        create_at_version(&conn, SCHEMA_VERSION - 1).unwrap();
+        if let Some(age) = first {
+            let sql = "INSERT INTO skill_acks (version, content_hash, acked_at)
+                       VALUES ('0.1.0', 'made-up', ?1)";
+            conn.execute(sql, [clock::seconds_ago(age)]).unwrap();
+        }
+        looked_yesterday(&mac);
+        (mac, backup)
+    }
+
+    fn act(mac: &Machine) {
+        mac.env.ok(&["skills", "ack"]);
+        mac.env.ok(&["init"]);
+        looked_yesterday(mac);
+        write_without_a_session(mac);
+    }
+
+    #[test]
+    fn when_its_first_row_is_5_days_old_and_the_machine_writes_then_the_backup_stays() {
+        let (mac, backup) = setup(Some(5 * DAY));
+        act(&mac);
+        assert!(backup.exists());
+    }
+
+    #[test]
+    fn when_its_first_row_is_40_days_old_and_the_machine_writes_then_the_backup_goes() {
+        let (mac, backup) = setup(Some(40 * DAY));
+        act(&mac);
+        assert!(!backup.exists());
+    }
+
+    #[test]
+    fn when_it_has_no_row_and_its_backups_are_looked_at_then_the_backup_stays() {
+        let (mac, backup) = setup(None);
+        copies::look_at_backups(&mac.env.data);
+        assert!(backup.exists());
     }
 }
 
@@ -325,6 +361,12 @@ fn stamp(age: i64) -> String {
 
 fn looked_yesterday(machine: &Machine) {
     mark(&machine.env.data, "backups_looked_at", 25 * 60 * 60);
+}
+
+/// A write for a new database, which holds no session yet.
+fn write_without_a_session(machine: &Machine) -> support::Run {
+    let start = ["session", "start", "s2", "--harness", "claude-code"];
+    machine.env.ok(&[&["--verbose"], &start[..]].concat())
 }
 
 fn write(machine: &Machine) {

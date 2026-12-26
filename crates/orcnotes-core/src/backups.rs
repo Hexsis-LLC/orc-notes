@@ -29,7 +29,7 @@ const KEPT_DAYS: u64 = 30;
 const LOOKED_AT: &str = "backups_looked_at";
 
 /// The `sync_state` key that holds when this database was made. One an older
-/// release made has none. It's about this file alone: nothing sends it, and
+/// release made has none ([`database_made_at`]). It's about this file alone: nothing sends it, and
 /// a backup put back brings its own, or none.
 const MADE_AT: &str = "database_made_at";
 
@@ -94,19 +94,38 @@ pub(crate) fn database_made(tx: &Connection) -> Result<()> {
     record(tx, MADE_AT, &clock::system_now())
 }
 
-/// When the database of `store` was made, or `None` when an older release
-/// made it, which kept no time: its backups then count as its own.
-pub fn database_made_at(store: &mut Store) -> Result<Option<OffsetDateTime>> {
-    let Some(at) = store.read(|conn| read(conn, MADE_AT))? else {
-        return Ok(None);
+/// The earliest time a row of the database itself shows. No row of these
+/// tables is given a time from before its write, and nothing deletes an
+/// acknowledged skill, which every write needs. A workspace received from
+/// another machine, which only an unreleased build kept here, has that
+/// machine's times.
+const FIRST_ROW: &str = "SELECT MIN(at) FROM (
+    SELECT acked_at AS at FROM skill_acks
+    UNION ALL
+    SELECT created_at FROM workspaces WHERE received_at IS NULL
+    UNION ALL
+    SELECT s.created_at FROM sessions s JOIN workspaces w ON w.id = s.workspace_id
+     WHERE w.received_at IS NULL)";
+
+/// When the database of `store` was made. One an older release made holds no
+/// such time, and counts as made at its first row: no backup from before that
+/// can hold work of this database. With no row it counts as made now, so every
+/// backup is of an earlier one. A first row that was deleted only makes the
+/// time later, which keeps more.
+pub fn database_made_at(store: &mut Store) -> Result<OffsetDateTime> {
+    let made = store.read(|conn| match read(conn, MADE_AT)? {
+        Some(at) => Ok(Some(at)),
+        None => Ok(conn.query_row(FIRST_ROW, [], |row| row.get(0))?),
+    })?;
+    let Some(at) = made else {
+        return Ok(OffsetDateTime::now_utc());
     };
-    match OffsetDateTime::parse(&at, &Rfc3339) {
-        Ok(at) => Ok(Some(at)),
-        Err(_) => Err(Error::new(
+    OffsetDateTime::parse(&at, &Rfc3339).map_err(|_| {
+        Error::new(
             ErrorCode::Storage,
             format!("can't read when the database was made: {at}"),
-        )),
-    }
+        )
+    })
 }
 
 /// Counts a migration as the day's look, in its transaction, so nothing goes

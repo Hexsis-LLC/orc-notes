@@ -880,7 +880,7 @@ pub fn prune_backups(store: &mut Store) -> Vec<String> {
     }
     let data = store.data_dir();
     let mut left = match orcnotes_core::backups::database_made_at(store) {
-        Ok(made) => orcnotes_core::backups::prune(&data, made),
+        Ok(made) => orcnotes_core::backups::prune(&data, Some(made)),
         Err(error) => vec![error.message],
     };
     let copies = std::fs::read_dir(copies_dir(&data));

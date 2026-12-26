@@ -173,25 +173,67 @@ mod given_a_database_made_5_days_ago {
     }
 }
 
-mod given_a_folder_with_no_database {
+#[test]
+fn given_a_folder_with_no_database_when_one_is_made_there_then_it_holds_the_time() {
+    let before = clock::system_now();
+    let folder = Folder::new();
+    let after = clock::system_now();
+    let made = folder.made_at();
+    assert!(before <= made && made <= after, "{made}");
+}
+
+/// It holds no time it was made.
+mod given_a_database_an_older_release_made {
     use super::*;
 
-    /// When the database in `folder` says it was made.
-    fn made_at(folder: &Folder) -> Option<String> {
-        let made = backups::database_made_at(&mut folder.store()).unwrap();
-        made.map(clock::format)
+    const FIRST: &str = "2026-01-02T03:04:05.006Z";
+    const LATER: &str = "2026-02-02T03:04:05.006Z";
+
+    /// One with a skill acknowledged, a workspace of its own, and a session
+    /// in it, made at these times.
+    fn setup(acked: &str, workspace: &str, session: &str) -> Folder {
+        let folder = Folder::at_version(SCHEMA_VERSION - 1);
+        folder.store().connection().execute_batch(&format!(
+            "INSERT INTO skill_acks (version, content_hash, acked_at) VALUES ('0.1.0', 'made-up', '{acked}');
+             INSERT INTO workspaces (id, name, created_at) VALUES (1, 'own', '{workspace}');
+             INSERT INTO sessions (workspace_id, name, harness, created_at, last_activity_at)
+             VALUES (1, 's1', 'claude-code', '{session}', '{session}');"
+        )).unwrap();
+        folder
     }
 
     #[test]
-    fn when_one_is_made_there_then_it_holds_the_time() {
+    fn when_its_first_row_is_an_acknowledged_skill_then_that_is_when_it_was_made() {
+        assert_eq!(setup(FIRST, LATER, LATER).made_at(), FIRST);
+    }
+
+    #[test]
+    fn when_its_first_row_is_a_workspace_then_that_is_when_it_was_made() {
+        assert_eq!(setup(LATER, FIRST, LATER).made_at(), FIRST);
+    }
+
+    #[test]
+    fn when_its_first_row_is_a_session_then_that_is_when_it_was_made() {
+        assert_eq!(setup(LATER, LATER, FIRST).made_at(), FIRST);
+    }
+
+    /// Another machine made it, maybe before this database.
+    #[test]
+    fn when_an_older_workspace_came_from_another_machine_then_it_does_not_count() {
+        let folder = setup(LATER, LATER, LATER);
+        folder.store().connection().execute_batch(&format!(
+            "INSERT INTO workspaces (id, name, created_at, received_at) VALUES (2, 'theirs', '{FIRST}', '{LATER}');
+             INSERT INTO sessions (workspace_id, name, harness, created_at, last_activity_at)
+             VALUES (2, 's1', 'claude-code', '{FIRST}', '{FIRST}');"
+        )).unwrap();
+        assert_eq!(folder.made_at(), LATER);
+    }
+
+    #[test]
+    fn when_it_has_no_such_row_then_it_counts_as_made_now() {
+        let folder = Folder::at_version(SCHEMA_VERSION - 1);
         let before = clock::system_now();
-        let made = made_at(&Folder::new()).unwrap();
-        assert!(before <= made && made <= clock::system_now(), "{made}");
-    }
-
-    #[test]
-    fn when_one_an_older_release_made_is_opened_then_it_holds_no_time() {
-        assert_eq!(made_at(&Folder::at_version(SCHEMA_VERSION - 1)), None);
+        assert!(folder.made_at() >= before);
     }
 }
 
@@ -597,6 +639,11 @@ impl Folder {
 
     fn store(&self) -> Store {
         Store::open(self.dir.path()).unwrap()
+    }
+
+    /// When the database counts as made.
+    fn made_at(&self) -> String {
+        clock::format(backups::database_made_at(&mut self.store()).unwrap())
     }
 
     fn begins(&self) -> bool {
