@@ -382,6 +382,10 @@ pub struct CheckpointSummary {
     pub settled_at: Option<String>,
     pub items: i64,
     pub pending: i64,
+    /// Whether some of its items were removed, as [`Checkpoint`] says it, so
+    /// `items` counts only those that stay.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub items_removed: bool,
     /// The session's write count when it opened, for [`opened_label`].
     #[serde(skip)]
     pub opened_write_count: i64,
@@ -1104,7 +1108,9 @@ const SUMMARY_SELECT: &str = "SELECT c.number, s.name, c.opened_at, c.opened_by,
         (SELECT COUNT(*) FROM checkpoint_items i WHERE i.checkpoint_id = c.id),
         (SELECT COUNT(*) FROM checkpoint_items i
           WHERE i.checkpoint_id = c.id AND i.outcome IS NULL),
-        c.opened_write_count
+        c.opened_write_count,
+        NOT EXISTS (SELECT 1 FROM checkpoint_items i
+                     WHERE i.checkpoint_id = c.id AND i.kind = 'friction')
    FROM checkpoints c JOIN sessions s ON s.id = c.session_id";
 
 /// The checkpoints `filter` selects, in the order they opened.
@@ -1124,6 +1130,7 @@ fn summaries(
             items: row.get(5)?,
             pending: row.get(6)?,
             opened_write_count: row.get(7)?,
+            items_removed: row.get(8)?,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)

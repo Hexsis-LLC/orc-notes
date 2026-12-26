@@ -297,6 +297,37 @@ mod given_an_old_checkpoint_that_keeps_only_an_item_about_an_unfinished_entry {
         );
     }
 
+    /// Of the two checkpoints that stay, c2 lost its other items.
+    fn listed(number: usize) -> Value {
+        let mut listed = setup().json(&["--session", "s1", "checkpoint", "list"]);
+        let checkpoint = listed["data"]["checkpoints"][number - 2].take();
+        assert_eq!(checkpoint["id"], format!("c{number}"));
+        checkpoint
+    }
+
+    #[test]
+    fn when_the_checkpoints_are_listed_then_it_says_that_items_were_removed() {
+        assert_eq!(listed(2)["items_removed"], true);
+    }
+
+    #[test]
+    fn when_the_checkpoints_are_listed_then_one_with_all_its_items_says_nothing_of_them() {
+        assert_eq!(listed(3).get("items_removed"), None);
+    }
+
+    #[test]
+    fn when_the_checkpoints_are_listed_then_only_its_line_says_that_items_were_removed() {
+        let text = setup()
+            .ok(&["--session", "s1", "checkpoint", "list"])
+            .stdout;
+        let said: Vec<_> = text
+            .lines()
+            .filter(|line| line.contains("some items removed"))
+            .map(|line| line.split_whitespace().next().unwrap())
+            .collect();
+        assert_eq!(said, ["c2"], "{text}");
+    }
+
     #[test]
     fn when_a_removed_item_of_it_is_settled_then_the_refusal_says_it_was_removed() {
         let settle = ["checkpoint", "settle", "c2.1", "--outcome", "no-promise"];

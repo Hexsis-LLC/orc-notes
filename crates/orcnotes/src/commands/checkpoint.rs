@@ -200,9 +200,14 @@ fn list(ctx: &mut Context) -> CommandResult {
 }
 
 /// A checkpoint as `checkpoint list` lists it: `<id>  opened <age> (<why>)
-/// in <session>  <state>`.
+/// in <session>  <state>`, and whether some of its items were removed.
 pub fn summary_line(summary: &CheckpointSummary) -> String {
-    format!("{}  opened {}", summary.id, opening_text(summary))
+    let removed = if summary.items_removed {
+        ", some items removed"
+    } else {
+        ""
+    };
+    format!("{}  opened {}{removed}", summary.id, opening_text(summary))
 }
 
 /// A checkpoint's opening as `changes` lists it: `opened <id> <age>
