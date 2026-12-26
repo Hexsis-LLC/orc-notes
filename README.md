@@ -166,11 +166,13 @@ Orc Notes creates its database the first time a command needs it: `orcnotes skil
 
 ## Update
 
-On macOS, the app checks for a new release at most once a day, and its sidebar and Settings › Updates show when one is out. **Update app** in Settings downloads and installs it, with the CLI inside the app, and **Restart Orc Notes** then starts the new version. To have the app download and install it from the terminal, run:
+On macOS, the app checks for a new release by itself at most once a day, and its sidebar and Settings › Updates show when one is out. **Update app** in Settings downloads and installs it, with the CLI inside the app, and **Restart Orc Notes** then starts the new version. To have the app download and install it from the terminal, run:
 
 ```sh
 orcnotes update
 ```
+
+`orcnotes update` has the app look for the newest release right away, unless it looked in the last five minutes and found nothing newer.
 
 On macOS, `brew upgrade` leaves Orc Notes alone, because the app updates itself. If the app ever can't, reinstall the newest release with `brew upgrade --cask --greedy orc-notes`, which keeps your data.
 
@@ -192,7 +194,7 @@ Each connected machine sends its work to your service as operations, as soon as 
 
 When you work on one repository from several machines, ask your agent to link them, or run `orcnotes workspace link <workspace> --reason <text>` in the repository on one of them. Every linked machine then shows them as one project, in the app and the CLI, with each entry marked with its machine. Each machine still changes only its own work, and an agent can merge entries that are the same work or carry on another machine's. `orcnotes workspace unlink` takes a machine out again.
 
-> **Upgrade in this order.** Deploy the service from the release tag `v0.8.0` or a later one. When a new release comes out, upgrade the service before your machines, then every machine soon after, and link projects only once every machine runs 0.8.0 or later: an older one shows nothing new from the others until you update it.
+> **Upgrade in this order.** Deploy the service from the release tag `v0.10.0` or a later one, before any machine runs 0.10.0: an older service refuses that machine's work, which then waits on the machine until you upgrade the service. When a new release comes out, upgrade the service before your machines, then every machine soon after, and link projects only once every machine runs 0.8.0 or later: an older one shows nothing new from the others until you update it.
 
 ### Deploy the sync service
 
@@ -207,7 +209,7 @@ Then deploy it on the platform you use:
 <details>
 <summary><b>On Dokploy</b></summary>
 
-1. Create a **Compose** service (not Stack) from `https://github.com/Hexsis-LLC/orc-notes`, at the release tag `v0.8.0` or a later one, with the compose path `./deploy/sync/docker-compose.yml`.
+1. Create a **Compose** service (not Stack) from `https://github.com/Hexsis-LLC/orc-notes`, at the release tag `v0.10.0` or a later one, with the compose path `./deploy/sync/docker-compose.yml`.
 2. Under **Domains**, add your domain for the service `orcnotes-sync`, container port `8080`, with Let's Encrypt.
 3. Under **Environment**, set `ORCNOTES_SYNC_ADMIN_SECRET` to your secret and `ORCNOTES_SYNC_PUBLIC_URL` to your address, such as `https://sync.example.com`.
 4. Deploy.
@@ -217,7 +219,7 @@ Then deploy it on the platform you use:
 <details>
 <summary><b>On Coolify</b></summary>
 
-1. Add a resource from `https://github.com/Hexsis-LLC/orc-notes`, at the release tag `v0.8.0` or a later one, with the **Docker Compose** build pack. Set **Base Directory** to `/deploy/sync` and **Docker Compose Location** to `/docker-compose.yml`.
+1. Add a resource from `https://github.com/Hexsis-LLC/orc-notes`, at the release tag `v0.10.0` or a later one, with the **Docker Compose** build pack. Set **Base Directory** to `/deploy/sync` and **Docker Compose Location** to `/docker-compose.yml`.
 2. Set the domain on the service `orcnotes-sync` with its port, such as `https://sync.example.com:8080`.
 3. Set `ORCNOTES_SYNC_ADMIN_SECRET` to your secret and `ORCNOTES_SYNC_PUBLIC_URL` to your address, without the port.
 4. Deploy.
@@ -237,20 +239,22 @@ Then open your address, sign in with the secret, and add your machines. `https:/
 
 ## Privacy
 
-Orc Notes works offline. It has no accounts and no telemetry, and nothing about your work leaves your machine unless you connect it to your own sync service. On macOS and Windows it uses the network for the update check, at most once a day, which you can turn off in the app's Settings or with `orcnotes update checks off`. On Linux it never checks for updates.
+Orc Notes works offline. It has no accounts and no telemetry, and nothing about your work leaves your machine unless you connect it to your own sync service. On macOS and Windows it uses the network for updates: it checks for one by itself at most once a day, and checks or downloads when you press **Check now** or **Update app** or run `orcnotes update`. You can turn all of that off in the app's Settings or with `orcnotes update checks off`. On Linux it never checks for updates.
 
 <details>
 <summary><b>What a connected machine sends to your sync service</b></summary>
 
 Beyond that, Orc Notes reaches only the sync service you host, and only once you connect a machine to it; nothing goes through Hexsis. Every request to the service sends the version of Orc Notes and the machine's clock time, which the service uses to flag a clock that's off. Connecting sends the one-time connect token; after that, each request sends this machine's own token.
 
-A connected machine sends its work as operations: a snapshot of each of its workspaces when it first connects to the service, then each write the CLI makes. A workspace's operations carry what Orc Notes records in it, such as its name, its Git remote URL for a workspace made in a repository, sessions, entries, log, and history. They also carry where the workspace lives on your machine, its repository's root or, for a workspace outside any repository, the folder it was made in, so your other machines can show it; the service relays it to your other machines and never shows it in its web UI.
+A connected machine sends its work as operations: a snapshot of each of its workspaces when it first connects to the service, then each write the CLI makes. From 0.10.0, once every machine runs it, a machine also sends a full copy of a workspace again after many changes, or when it removes old deleted work, and the service then drops the changes that copy replaces. A workspace's operations carry what Orc Notes records in it, such as its name, its Git remote URL for a workspace made in a repository, sessions, entries, log, and history. They also carry where the workspace lives on your machine, its repository's root or, for a workspace outside any repository, the folder it was made in, so your other machines can show it; the service relays it to your other machines and never shows it in its web UI.
 
 The machine also shares its own global and harness instructions, its global friction policies, and the harnesses its agents registered, and tells the service which operations it has applied. It fetches the other machines' operations from the service, keeps a live connection to it while the app runs, and asks it for every machine's status for `orcnotes sync status`. `orcnotes sync disconnect` stops it all, and reaches no network itself.
 
 </details>
 
 Your data stays in `~/Library/Application Support/com.hexsis.orcnotes` on macOS, in `~/.local/share/com.hexsis.orcnotes` on Linux, and in `%APPDATA%\com.hexsis.orcnotes` on Windows.
+
+Work your agent deletes can be restored for 14 days, then it's removed for good. In a session still in use, log lines go after 30 days, once the agent has looked back over them in a retro. On a machine that syncs, both can take up to a week longer, and backups hold the removed text until they age out: for about 30 more days on the machine, and in the sync service's nightly backups, of which it keeps the newest 7 unless you set another number. A machine that syncs removes nothing while its sync is paused, or until every other machine runs 0.10.0 or later.
 
 ## Uninstall
 
