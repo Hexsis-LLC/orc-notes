@@ -63,17 +63,34 @@ mod given_a_machine_on_no_sync_service_with_a_backup_past_30_days {
     /// The app promises that the folder is kept, untouched.
     #[test]
     fn when_the_data_folder_from_before_the_rename_is_beside_it_then_its_backups_stay() {
-        let (mac, _) = setup();
+        let (mac, _, kept) = beside_the_folder_from_before_the_rename();
+        write(&mac);
+        assert!(kept.exists());
+    }
+
+    /// So a look did run beside that folder.
+    #[test]
+    fn when_the_data_folder_from_before_the_rename_is_beside_it_then_the_machines_own_backup_goes()
+    {
+        let (mac, own, _) = beside_the_folder_from_before_the_rename();
+        write(&mac);
+        assert!(!own.exists());
+    }
+
+    /// The machine, its own backup, and one in the folder that the rename kept.
+    fn beside_the_folder_from_before_the_rename() -> (Machine, PathBuf, PathBuf) {
+        let (mac, own) = setup();
         let stamp = stamp(40 * DAY);
-        let moved = mac
+        let folder = mac
             .env
             .data
             .with_file_name(format!("{}.backup-{stamp}", legacy::IDENTIFIER));
-        std::fs::create_dir(&moved).unwrap();
-        let backup = moved.join(format!("{}.backup-v7-{stamp}", legacy::DATABASE_FILE));
-        std::fs::rename(old_backup(&mac.env.data), &backup).unwrap();
-        write(&mac);
-        assert!(backup.exists());
+        std::fs::create_dir(&folder).unwrap();
+        let kept = folder.join(format!("{}.backup-v7-{stamp}", legacy::DATABASE_FILE));
+        std::fs::rename(old_backup(&mac.env.data), &kept).unwrap();
+        // Making that backup counted as the day's look.
+        looked_yesterday(&mac);
+        (mac, own, kept)
     }
 }
 
