@@ -577,3 +577,29 @@ pub fn times_in_files(dir: &Path, text: &str) -> usize {
         })
         .sum()
 }
+
+/// `now` is what was read `before`, showing the first lines that differ when
+/// it isn't.
+#[track_caller]
+pub fn assert_reads_as(now: &str, before: &str) {
+    let lines = now.lines().zip(before.lines());
+    let differs: Vec<_> = lines
+        .filter(|(now, before)| now != before)
+        .take(5)
+        .collect();
+    assert_eq!(differs, [], "(now, before)");
+    assert_eq!(now.len(), before.len());
+}
+
+/// How often what is removed stands in the service's own files.
+pub fn times_in_the_services_files(service: &SyncService) -> usize {
+    times_in_files(service.database().parent().unwrap(), DELETED)
+}
+
+/// A machine that joins now ends with the work `mac` has.
+#[track_caller]
+pub fn assert_a_new_machine_holds_the_work_of(service: &SyncService, mac: &Machine) {
+    let new = Machine::reading(service, "new");
+    new.sync();
+    assert_same(&new.work_of(mac), &mac.work());
+}

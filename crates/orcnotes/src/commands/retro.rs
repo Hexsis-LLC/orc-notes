@@ -3,6 +3,7 @@
 use crate::cli::{RetroArgs, RetroCommand};
 use crate::context::Context;
 use crate::output::{CommandResult, Output, to_value};
+use crate::render::checkpoints_removed;
 use orcnotes_core::retro::{self, NewLinks, Report, Retro, TimeSummary};
 use orcnotes_core::{clock, entry, session};
 use serde_json::json;
@@ -207,30 +208,29 @@ pub fn report_text(report: &Report, given_since: bool) -> String {
             .collect(),
     );
     let checkpoints = &report.checkpoints;
-    section(
-        "Checkpoints",
-        if checkpoints.opened == 0 {
-            Vec::new()
-        } else {
-            let mut body = vec![format!(
-                "{} opened, {} settled",
-                checkpoints.opened, checkpoints.settled
-            )];
-            body.extend(checkpoints.outcomes.iter().map(|(kind, outcomes)| {
-                let outcomes = outcomes
-                    .iter()
-                    .map(|(outcome, count)| format!("{outcome} {count}"))
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                format!("{kind}: {outcomes}")
-            }));
-            body.push(format!(
-                "still-current {}, still-open {}",
-                checkpoints.still_current, checkpoints.still_open
-            ));
-            body
-        },
-    );
+    let mut checked = if checkpoints.opened == 0 {
+        Vec::new()
+    } else {
+        let mut body = vec![format!(
+            "{} opened, {} settled",
+            checkpoints.opened, checkpoints.settled
+        )];
+        body.extend(checkpoints.outcomes.iter().map(|(kind, outcomes)| {
+            let outcomes = outcomes
+                .iter()
+                .map(|(outcome, count)| format!("{outcome} {count}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("{kind}: {outcomes}")
+        }));
+        body.push(format!(
+            "still-current {}, still-open {}",
+            checkpoints.still_current, checkpoints.still_open
+        ));
+        body
+    };
+    checked.extend(report.removed_before.as_deref().map(checkpoints_removed));
+    section("Checkpoints", checked);
     section(
         "Instructions added",
         report

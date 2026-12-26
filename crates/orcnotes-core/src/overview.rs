@@ -309,6 +309,10 @@ pub struct LogLineView {
 pub struct SessionLogPage {
     pub lines: Vec<LogLineView>,
     pub next_before: Option<i64>,
+    /// On the last page, the time up to which older lines may have been
+    /// removed, or `None` when none can be (prune-old-work FR-019).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub removed_before: Option<String>,
 }
 
 /// A session's log lines, newest first, [`PAGE`] at a time: those older
@@ -353,5 +357,13 @@ pub fn session_log(
         lines.truncate(PAGE);
         lines[PAGE - 1].row
     });
-    Ok(SessionLogPage { lines, next_before })
+    let removed_before = match next_before {
+        None => crate::removal::log_removed_before(conn, workspace.id, Some(session.id))?,
+        Some(_) => None,
+    };
+    Ok(SessionLogPage {
+        lines,
+        next_before,
+        removed_before,
+    })
 }

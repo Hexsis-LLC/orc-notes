@@ -10,7 +10,7 @@ use crate::friction;
 use crate::instruction::{self, Instruction, PendingInstruction};
 use crate::log::{self, LogLine};
 use crate::next_step::NextStep;
-use crate::removal::entry_removed;
+use crate::removal::{self, entry_removed};
 use crate::session::{self, EventKind, HarnessChange, Session, SessionEvent, SessionState};
 use crate::version::{Snapshot, entry_id};
 use crate::workspace::Workspace;
@@ -614,6 +614,10 @@ pub struct SessionSummary {
     pub waiting_on_human: Vec<EntrySummary>,
     pub fog: Vec<FogItem>,
     pub log_lines: Vec<LogLine>,
+    /// The time up to which older log lines may have been removed, when
+    /// `log_lines` reach back that far (prune-old-work FR-019).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub removed_before: Option<String>,
     pub recent: Vec<RecentVersion>,
     /// The session's open checkpoint, with its items, or `None`.
     pub checkpoint: Option<checkpoint::Checkpoint>,
@@ -680,13 +684,24 @@ pub fn summary(
         .cloned()
         .collect();
     let deadlines = crate::deadline::upcoming(&unfinished);
+    let mut log_lines = log::recent(conn, session, RECENT_LOG_LINES + 1)?;
+    let all = log_lines.len() <= RECENT_LOG_LINES;
+    if !all {
+        log_lines.remove(0);
+    }
+    let removed_before = removal::reached(
+        removal::log_removed_before(conn, workspace.id, Some(session.id))?,
+        all.then_some(""),
+        log_lines.iter().map(|line| line.written_at.as_str()).min(),
+    );
     Ok(SessionSummary {
         session: session.clone(),
         deadlines,
         unfinished,
         waiting_on_human,
         fog: fog::list(conn, workspace, Some(&session.name), None)?,
-        log_lines: log::recent(conn, session, RECENT_LOG_LINES)?,
+        log_lines,
+        removed_before,
         recent,
         checkpoint: checkpoint::open_checkpoint(conn, session)?,
         pending_friction: friction::pending(conn, workspace, session)?,

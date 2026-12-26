@@ -74,7 +74,8 @@ pub enum Command {
     /// List what waits on the human: each entry in a status that needs the
     /// human, with how long it has waited and what its human note asks.
     Waiting,
-    /// List the session log, or write a line in it.
+    /// List the session log, or write a line in it. In a session still in
+    /// use, a line goes after 30 days, once a retro has followed it.
     Log(LogArgs),
     /// Record friction, settle it under the user's policy, and read it.
     #[command(subcommand)]

@@ -403,7 +403,7 @@ CREATE TABLE instructions (
 );
 "#;
 
-/// The session log: append-only lines in a session, each naming any related
+/// The session log: lines in a session, never edited, each naming any related
 /// entries.
 const MIGRATION_2: &str = r#"
 CREATE TABLE log_lines (

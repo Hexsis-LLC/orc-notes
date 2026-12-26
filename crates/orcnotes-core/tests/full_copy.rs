@@ -7,7 +7,7 @@ mod support;
 use orcnotes_core::detect::Locator;
 use orcnotes_core::sync::full_copy::{
     self, Ask, Behind, Gate, HeldBack, JOINS_A_ROUND, READERS_JUDGED_AT_SCHEMA, READERS_SINCE,
-    REMOVAL_STARTS_A_ROUND_EVERY, ROUND_EVERY, STARTS_A_ROUND,
+    ROUND_EVERY, STARTS_A_ROUND,
 };
 use orcnotes_core::sync::outbox;
 use orcnotes_core::sync::settings::{Connection, Machine, Service};
@@ -218,14 +218,14 @@ mod given_deleted_work_due_since_a_round {
     }
 
     #[test]
-    fn when_the_round_is_a_minute_too_new_for_a_removal_then_it_stays() {
-        let mut test = act(REMOVAL_STARTS_A_ROUND_EVERY - 60, 0);
+    fn when_the_round_is_just_under_a_week_old_then_it_stays() {
+        let mut test = act(7 * DAY - 60, 0);
         assert!(holds_deleted(&mut test));
     }
 
     #[test]
-    fn when_the_round_is_just_old_enough_for_a_removal_then_it_is_removed() {
-        let mut test = act(REMOVAL_STARTS_A_ROUND_EVERY, 0);
+    fn when_the_round_is_a_week_old_then_it_is_removed() {
+        let mut test = act(7 * DAY, 0);
         assert!(!holds_deleted(&mut test));
     }
 
@@ -245,7 +245,7 @@ mod given_deleted_work_due_since_a_round {
 mod given_deleted_work_that_is_due_and_a_round_the_service_refused {
     use super::*;
 
-    /// A look a day after the service refused the round, saying `details`.
+    /// A look a week after the service refused the round, saying `details`.
     fn act(code: &str, details: Option<Value>) -> TestWorkspace {
         let mut test = recorded(TestWorkspace::new());
         send(&mut test);
@@ -261,7 +261,7 @@ mod given_deleted_work_that_is_due_and_a_round_the_service_refused {
         )
         .unwrap();
         delete_entry(&mut test, 14 * DAY);
-        age(&mut test, "$.recorded_at", REMOVAL_STARTS_A_ROUND_EVERY);
+        age(&mut test, "$.recorded_at", 7 * DAY);
         round(&mut test);
         test
     }

@@ -170,11 +170,14 @@ fn show(named: Option<&str>, ctx: &mut Context) -> CommandResult {
 /// The session's checkpoints, oldest first.
 fn list(ctx: &mut Context) -> CommandResult {
     let name = ctx.acting_name()?;
-    let checkpoints = ctx.read(|tx, workspace| {
+    let (checkpoints, removed) = ctx.read(|tx, workspace| {
         let found = session::find(tx, workspace, &name)?;
-        checkpoint::list(tx, &found)
+        Ok((
+            checkpoint::list(tx, &found)?,
+            checkpoint::removed_count(tx, &found)?,
+        ))
     })?;
-    let text = if checkpoints.is_empty() {
+    let mut text = if checkpoints.is_empty() {
         format!("The session {name} has no checkpoint yet.")
     } else {
         checkpoints
@@ -183,16 +186,28 @@ fn list(ctx: &mut Context) -> CommandResult {
             .collect::<Vec<_>>()
             .join("\n")
     };
-    Ok(Output::new(
-        json!({"checkpoints": to_value(&checkpoints)}),
-        text,
-    ))
+    let mut data = json!({"checkpoints": to_value(&checkpoints)});
+    if removed > 0 {
+        let were = if removed == 1 {
+            "checkpoint was"
+        } else {
+            "checkpoints were"
+        };
+        text = format!("({removed} earlier {were} removed)\n{text}");
+        data["removed"] = json!(removed);
+    }
+    Ok(Output::new(data, text))
 }
 
 /// A checkpoint as `checkpoint list` lists it: `<id>  opened <age> (<why>)
-/// in <session>  <state>`.
+/// in <session>  <state>`, and whether some of its items were removed.
 pub fn summary_line(summary: &CheckpointSummary) -> String {
-    format!("{}  opened {}", summary.id, opening_text(summary))
+    let removed = if summary.items_removed {
+        ", some items removed"
+    } else {
+        ""
+    };
+    format!("{}  opened {}{removed}", summary.id, opening_text(summary))
 }
 
 /// A checkpoint's opening as `changes` lists it: `opened <id> <age>
@@ -233,6 +248,9 @@ pub fn checkpoint_text(checkpoint: &Checkpoint) -> String {
     )];
     for item in &checkpoint.items {
         lines.extend(item_lines(item, &checkpoint.session));
+    }
+    if checkpoint.items_removed {
+        lines.push("Its other items were removed.".to_owned());
     }
     lines.join("\n")
 }

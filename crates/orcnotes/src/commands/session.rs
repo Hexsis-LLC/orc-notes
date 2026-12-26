@@ -6,7 +6,7 @@ use crate::context::Context;
 use crate::joined;
 use crate::output::{CommandResult, Failure, Output, to_value};
 use crate::render::{
-    EntryState, describe_changes, entry_with_next_step, fog_line, log_line, section,
+    EntryState, describe_changes, entry_with_next_step, fog_line, lines_removed, log_line, section,
     session_event_line, session_line,
 };
 use orcnotes_core::clock;
@@ -384,7 +384,15 @@ pub(crate) fn view_sections(view: &SessionView) -> Vec<String> {
             }),
         ),
         section("Fog", summary.fog.iter().map(fog_line)),
-        section("Recent log", summary.log_lines.iter().map(log_line)),
+        section(
+            "Recent log",
+            summary
+                .removed_before
+                .as_deref()
+                .map(lines_removed)
+                .into_iter()
+                .chain(summary.log_lines.iter().map(log_line)),
+        ),
         section("Recent versions", recent),
         section("Session events", view.events.iter().map(session_event_line)),
         section(

@@ -735,6 +735,32 @@ pub fn settle_checkpoints_by_sql(
     });
 }
 
+/// Every cell of every table that holds `word`, as `table.column: text`.
+pub fn cells_holding(test: &mut TestWorkspace, word: &str) -> Vec<String> {
+    test.read(|tx| {
+        let tables: Vec<String> = tx
+            .prepare("SELECT name FROM sqlite_schema WHERE type = 'table'")?
+            .query_map([], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut found = Vec::new();
+        for table in tables {
+            let mut stmt = tx.prepare(&format!("SELECT * FROM {table}"))?;
+            let columns: Vec<String> = stmt.column_names().map(str::to_owned).collect();
+            let mut rows = stmt.query([])?;
+            while let Some(row) = rows.next()? {
+                for (at, column) in columns.iter().enumerate() {
+                    if let rusqlite::types::Value::Text(text) = row.get(at)?
+                        && text.contains(word)
+                    {
+                        found.push(format!("{table}.{column}: {text}"));
+                    }
+                }
+            }
+        }
+        Ok(found)
+    })
+}
+
 /// How many times the database files in `dir` hold `text`, wherever SQLite
 /// left it.
 pub fn times_in_files(dir: &std::path::Path, text: &str) -> usize {

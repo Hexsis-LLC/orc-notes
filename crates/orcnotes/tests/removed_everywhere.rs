@@ -7,7 +7,8 @@ mod support;
 use serde_json::Value;
 use support::linked::{connect_with, linked};
 use support::machines::{
-    DELETED, Machine, a_text, assert_same, last_seq_of, reports, times_in_files,
+    DELETED, Machine, a_text, assert_a_new_machine_holds_the_work_of, assert_reads_as, assert_same,
+    last_seq_of, reports, times_in_files, times_in_the_services_files,
 };
 use support::sync_service::SyncService;
 
@@ -705,18 +706,6 @@ fn the_rest(machine: &Machine, on: &[&str]) -> String {
         .join("\n")
 }
 
-/// `now` is what was read `before`, showing the first lines that differ when
-/// it isn't.
-fn assert_reads_as(now: &str, before: &str) {
-    let lines = now.lines().zip(before.lines());
-    let differs: Vec<_> = lines
-        .filter(|(now, before)| now != before)
-        .take(5)
-        .collect();
-    assert_eq!(differs, [], "(now, before)");
-    assert_eq!(now.len(), before.len());
-}
-
 /// How many of the mac's removed entries `other` counts over the last hour.
 fn counted(other: &Machine) -> Value {
     let macs = ["--machine", "mac", "--workspace", "repo"];
@@ -738,14 +727,4 @@ fn restore(machine: &Machine, entry: &str) -> Value {
     let restore = ["--session", "s1", "entry", "restore", entry];
     let why = ["--reason", "It's needed after all."];
     machine.env.json(&[&restore[..], &why].concat())
-}
-
-fn times_in_the_services_files(service: &SyncService) -> usize {
-    times_in_files(service.database().parent().unwrap(), DELETED)
-}
-
-fn assert_a_new_machine_holds_the_work_of(service: &SyncService, mac: &Machine) {
-    let new = Machine::reading(service, "new");
-    new.sync();
-    assert_same(&new.work_of(mac), &mac.work());
 }

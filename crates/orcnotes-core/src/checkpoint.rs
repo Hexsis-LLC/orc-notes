@@ -345,6 +345,10 @@ pub struct Checkpoint {
     /// When its last item was settled; `None` while any is pending.
     pub settled_at: Option<String>,
     pub items: Vec<Item>,
+    /// Whether some of its items were removed, 30 days or more after it was
+    /// settled, and only `items` stay (prune-old-work FR-014, FR-019).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub items_removed: bool,
     /// The session's write count when it opened, for [`opened_label`].
     #[serde(skip)]
     pub opened_write_count: i64,
@@ -378,6 +382,10 @@ pub struct CheckpointSummary {
     pub settled_at: Option<String>,
     pub items: i64,
     pub pending: i64,
+    /// Whether some of its items were removed, as [`Checkpoint`] says it, so
+    /// `items` counts only those that stay.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub items_removed: bool,
     /// The session's write count when it opened, for [`opened_label`].
     #[serde(skip)]
     pub opened_write_count: i64,
@@ -1041,7 +1049,7 @@ pub fn open_checkpoint(conn: &Connection, session: &Session) -> Result<Option<Ch
 }
 
 /// The session's checkpoint `c<number>`, refused with `INVALID_INPUT` when it
-/// has none by that number.
+/// has none by that number, or it was removed.
 pub fn get(conn: &Connection, session: &Session, number: i64) -> Result<Checkpoint> {
     let row: Option<i64> = conn
         .query_row(
@@ -1051,15 +1059,44 @@ pub fn get(conn: &Connection, session: &Session, number: i64) -> Result<Checkpoi
         )
         .optional()?;
     let Some(row) = row else {
+        let has_none = if number <= latest_number(conn, session)? {
+            format!(
+                "c{number} was removed from the session '{}': a settled checkpoint goes after {} days, once a retro has followed it",
+                session.name,
+                crate::removal::LOG_AFTER_DAYS
+            )
+        } else {
+            format!("the session '{}' has no checkpoint c{number}", session.name)
+        };
         return Err(Error::new(
             ErrorCode::InvalidInput,
             format!(
-                "the session '{}' has no checkpoint c{number}; list its checkpoints with `orcnotes checkpoint list --session {}`",
-                session.name, session.name
+                "{has_none}; list its checkpoints with `orcnotes checkpoint list --session {}`",
+                session.name
             ),
         ));
     };
     load(conn, row)
+}
+
+/// The number of the session's latest checkpoint, which is never removed, or
+/// 0 when it has none.
+fn latest_number(conn: &Connection, session: &Session) -> Result<i64> {
+    Ok(conn.query_row(
+        "SELECT IFNULL(MAX(number), 0) FROM checkpoints WHERE session_id = ?1",
+        [session.id],
+        |row| row.get(0),
+    )?)
+}
+
+/// How many of the session's checkpoints were removed (prune-old-work
+/// FR-014): the numbers up to its latest that none has.
+pub fn removed_count(conn: &Connection, session: &Session) -> Result<i64> {
+    Ok(conn.query_row(
+        "SELECT IFNULL(MAX(number), 0) - COUNT(*) FROM checkpoints WHERE session_id = ?1",
+        [session.id],
+        |row| row.get(0),
+    )?)
 }
 
 /// The session's checkpoints, oldest first.
@@ -1071,7 +1108,9 @@ const SUMMARY_SELECT: &str = "SELECT c.number, s.name, c.opened_at, c.opened_by,
         (SELECT COUNT(*) FROM checkpoint_items i WHERE i.checkpoint_id = c.id),
         (SELECT COUNT(*) FROM checkpoint_items i
           WHERE i.checkpoint_id = c.id AND i.outcome IS NULL),
-        c.opened_write_count
+        c.opened_write_count,
+        NOT EXISTS (SELECT 1 FROM checkpoint_items i
+                     WHERE i.checkpoint_id = c.id AND i.kind = 'friction')
    FROM checkpoints c JOIN sessions s ON s.id = c.session_id";
 
 /// The checkpoints `filter` selects, in the order they opened.
@@ -1091,6 +1130,7 @@ fn summaries(
             items: row.get(5)?,
             pending: row.get(6)?,
             opened_write_count: row.get(7)?,
+            items_removed: row.get(8)?,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -1115,6 +1155,13 @@ pub struct CheckpointChanges {
 impl CheckpointChanges {
     pub fn is_empty(&self) -> bool {
         self.opened.is_empty() && self.settled.is_empty()
+    }
+
+    /// When the first of its checkpoints and items to be settled was.
+    pub fn oldest_settled(&self) -> Option<&str> {
+        let opened = self.opened.iter().map(|opened| &opened.settled_at);
+        let settled = self.settled.iter().map(|settled| &settled.item.settled_at);
+        opened.chain(settled).flatten().map(String::as_str).min()
     }
 }
 
@@ -1324,8 +1371,9 @@ fn load(conn: &Connection, row: i64) -> Result<Checkpoint> {
             alternatives,
         })
     })?;
-    let items = items.collect::<rusqlite::Result<_>>()?;
+    let items = items.collect::<rusqlite::Result<Vec<Item>>>()?;
     Ok(Checkpoint {
+        items_removed: !items.iter().any(|item| item.kind == ItemKind::Friction),
         row,
         id: format!("c{number}"),
         session,
@@ -1993,6 +2041,8 @@ pub struct Settled {
 /// One item `checkpoint settle` named, as stored.
 struct Named {
     id: ItemId,
+    /// Whether it has no row because it was removed (prune-old-work FR-014).
+    removed: bool,
     row: Option<i64>,
     kind: Option<ItemKind>,
     outcome: Option<Outcome>,
@@ -2257,6 +2307,7 @@ fn named(conn: &Connection, acting: &Session, id: ItemId) -> Result<Named> {
             |row| {
                 Ok(Named {
                     id,
+                    removed: false,
                     row: Some(row.get(0)?),
                     kind: ItemKind::parse(&row.get::<_, String>(1)?),
                     outcome: row
@@ -2270,8 +2321,21 @@ fn named(conn: &Connection, acting: &Session, id: ItemId) -> Result<Named> {
             },
         )
         .optional()?;
-    Ok(found.unwrap_or(Named {
+    if let Some(found) = found {
+        return Ok(found);
+    }
+    // One that was removed was an item of a checkpoint the session had, and
+    // which has lost some of them.
+    let had = id.checkpoint <= latest_number(conn, acting)?;
+    let whole: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM checkpoints c JOIN checkpoint_items i ON i.checkpoint_id = c.id
+                         WHERE c.session_id = ?1 AND c.number = ?2 AND i.kind = 'friction')",
+        params![acting.id, id.checkpoint],
+        |row| row.get(0),
+    )?;
+    Ok(Named {
         id,
+        removed: had && !whole,
         row: None,
         kind: None,
         outcome: None,
@@ -2279,7 +2343,7 @@ fn named(conn: &Connection, acting: &Session, id: ItemId) -> Result<Named> {
         checkpoint: 0,
         opened_at: String::new(),
         details: None,
-    }))
+    })
 }
 
 /// The friction occurrences `acting` recorded since the checkpoint of
@@ -2340,6 +2404,7 @@ fn outcome_names(kind: Option<ItemKind>) -> Vec<&'static str> {
 /// One offending item, as a refusal's details list it.
 fn offender(item: &Named) -> Value {
     let state = match (item.row, item.outcome) {
+        (None, _) if item.removed => "removed",
         (None, _) => "unknown",
         (Some(_), Some(_)) => "settled",
         (Some(_), None) => "pending",
@@ -2356,6 +2421,9 @@ fn offender(item: &Named) -> Value {
 /// How a refusal describes one offending item.
 fn offender_text(item: &Named, outcome: Outcome) -> String {
     match (item.row, item.outcome, item.kind) {
+        (None, _, _) if item.removed => {
+            format!("{} was removed, long after it was settled", item.id)
+        }
         (None, _, _) => format!("{} isn't an item of this session", item.id),
         (Some(_), Some(settled), _) => format!("{} is already settled ({settled})", item.id),
         (Some(_), None, Some(kind)) if kind.outcomes().is_empty() => format!(
