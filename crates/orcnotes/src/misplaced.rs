@@ -5,6 +5,7 @@
 //! definition, so a new command or flag needs nothing here.
 
 use crate::cli::{self, Cli};
+use clap::builder::ValueRange;
 use clap::error::{ContextKind, ContextValue, ErrorKind};
 use clap::{Arg, Command, CommandFactory, Error};
 use orcnotes_core::names::CLI;
@@ -28,8 +29,8 @@ pub fn explain(mut error: Error, words: &[String]) -> Error {
     };
     let mut tree = Cli::command();
     tree.build();
-    let path = cli::command_path_of(words);
-    if let Some(message) = answer(&tree, &path, &long) {
+    let (path, early) = given_to(words, &format!("--{long}"));
+    if let Some(message) = answer(&tree, &path, early, &long) {
         let command = path
             .split_whitespace()
             .try_fold(&mut tree, |command, name| command.find_subcommand_mut(name));
@@ -48,9 +49,32 @@ pub fn explain(mut error: Error, words: &[String]) -> Error {
     error
 }
 
+/// The path of the command `flag` was given to, and whether the flag came
+/// before that command's name. A command's name right after the flag may be
+/// its value, so the flag was then given to the group before it.
+fn given_to(words: &[String], flag: &str) -> (String, bool) {
+    let path = cli::command_path_of(words);
+    let Some(at) = words
+        .iter()
+        .position(|word| word.split('=').next() == Some(flag))
+    else {
+        return (path, false);
+    };
+    let before = cli::command_path_of(&words[..at]);
+    let value = words.get(at + 1).filter(|_| words[at] == flag);
+    let read = [&words[..at], value.map_or(&[], std::slice::from_ref)].concat();
+    if cli::command_path_of(&read) != before {
+        return (before, false);
+    }
+    let early = path != before && !words[..at].contains(&"--".to_owned());
+    (path, early)
+}
+
 /// The message naming the commands that take `--<long>` in the closest group
-/// around the command at `path` that has any, or none when none has.
-fn answer(tree: &Command, path: &str, long: &str) -> Option<String> {
+/// around the command at `path` that has any. None when none has, or when
+/// that command takes the flag and it didn't come `early`, before the
+/// command's name, as after `--`.
+fn answer(tree: &Command, path: &str, early: bool, long: &str) -> Option<String> {
     let found = format!("unexpected argument '--{long}' found");
     let names: Vec<&str> = path.split_whitespace().collect();
     let around = |depth: usize| -> Option<Vec<(String, String)>> {
@@ -63,11 +87,10 @@ fn answer(tree: &Command, path: &str, long: &str) -> Option<String> {
         .rev()
         .filter_map(around)
         .find(|commands| !commands.is_empty())?;
-    // The command takes it, so it came before the command's own name.
     if let Some((_, shape)) = commands.iter().find(|(name, _)| name == path) {
-        return Some(format!(
-            "{found}; it goes after the name of the command that takes it, as in `{shape}`"
-        ));
+        return early.then(|| {
+            format!("{found}; it goes after the name of the command that takes it: `{shape}`")
+        });
     }
     let list = if commands.len() > MOST_SHAPES {
         let named: Vec<String> = commands
@@ -86,7 +109,9 @@ fn answer(tree: &Command, path: &str, long: &str) -> Option<String> {
 
 /// Each of `command`, at `path`, and the commands under it that takes
 /// `--<long>`, as defined: its name, such as `entry edit`, and its shape,
-/// such as `orcnotes entry edit <ENTRY> --title <TITLE>`.
+/// such as `orcnotes entry edit <ENTRY> --title <TITLE>`. A shape with no
+/// placeholder would be a finished command, such as `orcnotes session check
+/// --have-all`, so the name stands for it.
 fn takers(command: &Command, path: &str, long: &str) -> Vec<(String, String)> {
     let own = command
         .get_arguments()
@@ -97,10 +122,13 @@ fn takers(command: &Command, path: &str, long: &str) -> Vec<(String, String)> {
             .get_positionals()
             .filter(|arg| arg.is_required_set());
         let arguments: Vec<String> = required.chain([flag]).map(Arg::to_string).collect();
-        found.push((
-            path.to_owned(),
-            format!("{CLI} {path} {}", arguments.join(" ")),
-        ));
+        let needs_value = |range: ValueRange| range.min_values() > 0;
+        let shape = if arguments.len() > 1 || flag.get_num_args().is_some_and(needs_value) {
+            format!("{CLI} {path} {}", arguments.join(" "))
+        } else {
+            path.to_owned()
+        };
+        found.push((path.to_owned(), shape));
     }
     for sub in command.get_subcommands() {
         let path = format!("{path} {}", sub.get_name());

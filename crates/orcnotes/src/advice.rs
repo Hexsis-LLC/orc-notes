@@ -1,7 +1,8 @@
-//! Commands a refusal advises, printed so a shell runs them as printed.
+//! The command an agent ran, as a refusal gives it back with a change, such
+//! as a workspace's new name.
 
 use orcnotes_core::names;
-use orcnotes_core::renamed::shell_quote;
+use orcnotes_core::renamed::shell_word;
 
 /// `orcnotes` with `words` as its arguments, each one shell word.
 pub fn command(words: impl IntoIterator<Item = String>) -> String {
@@ -11,26 +12,12 @@ pub fn command(words: impl IntoIterator<Item = String>) -> String {
         .join(" ")
 }
 
-/// `word` as one shell word: as it is when no shell reads anything in it, as
-/// in most names, flags, and references, or quoted.
-fn shell_word(word: &str) -> String {
-    let plain = !word.is_empty()
-        && word
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "-_./:=@,+%".contains(c));
-    if plain {
-        word.to_owned()
-    } else {
-        shell_quote(word)
-    }
-}
-
 #[cfg(all(test, unix))]
 mod tests {
-    /// A real shell reads each word back, so a printed command gets the
-    /// arguments it was given (#403).
+    /// A real shell, where `orcnotes` is a function that prints its arguments
+    /// (#403).
     #[test]
-    fn given_words_a_shell_reads_when_they_are_printed_then_a_shell_gives_them_back() {
+    fn given_words_a_shell_reads_when_a_shell_runs_the_command_then_it_gets_them_back() {
         let words = [
             "Ana's Mac",
             "R&D; (done) *?",
@@ -41,10 +28,13 @@ mod tests {
             "#1",
             "--reason=a b",
         ];
-        let printed: Vec<String> = words.iter().map(|word| super::shell_word(word)).collect();
+        let command = super::command(words.map(str::to_owned));
 
         let read = std::process::Command::new("sh")
-            .args(["-c", &format!("printf '%s\\n' {}", printed.join(" "))])
+            .args([
+                "-c",
+                &format!("orcnotes() {{ printf '%s\\n' \"$@\"; }}; {command}"),
+            ])
             .output()
             .unwrap();
 

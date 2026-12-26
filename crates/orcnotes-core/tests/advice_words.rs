@@ -22,6 +22,29 @@ mod given_a_name {
     fn when_it_holds_a_quote_then_the_quote_is_escaped() {
         assert_eq!(shell_word("user's"), r"'user'\''s'");
     }
+
+    #[test]
+    fn when_it_starts_with_an_equals_sign_then_it_is_quoted() {
+        assert_eq!(shell_word("=ls"), "'=ls'");
+    }
+}
+
+mod given_a_reference {
+    use super::*;
+
+    #[test]
+    fn when_it_names_a_machine_then_it_is_given_as_it_is() {
+        let reference = "orcnotes://mac@repo/entry/e1";
+        assert_eq!(shell_word(reference), reference);
+    }
+
+    #[test]
+    fn when_it_holds_a_query_then_it_is_quoted() {
+        assert_eq!(
+            shell_word("orcnotes://repo/entries?session=s1&status=doing"),
+            "'orcnotes://repo/entries?session=s1&status=doing'"
+        );
+    }
 }
 
 mod given_a_flag {

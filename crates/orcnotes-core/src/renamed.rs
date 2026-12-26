@@ -121,13 +121,15 @@ pub fn shell_quote(text: &str) -> String {
 }
 
 /// `word` as one shell word: as it is when it holds only letters, digits,
-/// and `.`, `_`, `/`, or `-`, as most names do, or quoted with
-/// [`shell_quote`].
+/// and `.`, `_`, `/`, `-`, `:`, `=`, or `@`, as most names, references, and
+/// flags with a value do, or quoted with [`shell_quote`]. A word that starts
+/// with `=` or `@` is quoted, since zsh and PowerShell read those there.
 pub fn shell_word(word: &str) -> String {
     let plain = !word.is_empty()
+        && !word.starts_with(['=', '@'])
         && word
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '/' | '-'));
+            .all(|c| c.is_ascii_alphanumeric() || "._/-:=@".contains(c));
     if plain {
         word.to_owned()
     } else {
