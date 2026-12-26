@@ -144,9 +144,7 @@ pub fn settle_backlog(tx: &Connection, backlog: &Backlog) -> Result<()> {
         Backlog::Keep => Ok(()),
         Backlog::Fresh => {
             tx.execute("DELETE FROM sync_outbox WHERE sent_at IS NULL", [])?;
-            tx.execute("DELETE FROM sync_state WHERE key LIKE 'shared:%'", [])?;
-            tx.execute("DELETE FROM sync_state WHERE key LIKE 'located:%'", [])?;
-            tx.execute("DELETE FROM sync_state WHERE key LIKE 'grouped:%'", [])?;
+            forget_shares(tx)?;
             tx.execute(
                 "DELETE FROM sync_state WHERE key LIKE 'machine_seq:%'
                    AND NOT EXISTS (SELECT 1 FROM sync_outbox
@@ -163,6 +161,21 @@ pub fn settle_backlog(tx: &Connection, backlog: &Backlog) -> Result<()> {
             crate::sync::full_copy::count_afresh(tx)
         }
     }
+}
+
+/// Forgets what this machine shared with every service, so its next connect
+/// shares everything again.
+pub(crate) fn forget_shares(tx: &Connection) -> Result<()> {
+    for shared in ["shared:%", "located:%", "grouped:%"] {
+        tx.execute("DELETE FROM sync_state WHERE key LIKE ?1", [shared])?;
+    }
+    Ok(())
+}
+
+/// When the newest operation still to be sent was recorded.
+pub(crate) fn newest_unsent_at(tx: &Connection) -> Result<Option<String>> {
+    let newest = "SELECT MAX(recorded_at) FROM sync_outbox WHERE sent_at IS NULL";
+    Ok(tx.query_row(newest, [], |row| row.get(0))?)
 }
 
 /// Every operation in the outbox, oldest first.

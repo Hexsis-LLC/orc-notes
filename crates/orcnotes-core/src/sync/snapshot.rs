@@ -819,6 +819,10 @@ pub fn apply(conn: &Connection, snapshot: &WorkspaceSnapshot) -> Result<()> {
 /// rows that name its sessions stay, without the session (issue #309).
 fn remove_rows(conn: &Connection, workspace: i64) -> Result<()> {
     conn.pragma_update(None, "defer_foreign_keys", true)?;
+    crate::removal::removing(conn, || remove_rows_indexed(conn, workspace))
+}
+
+fn remove_rows_indexed(conn: &Connection, workspace: i64) -> Result<()> {
     crate::deletion::let_go_of(conn, workspace)?;
     conn.execute(
         "DELETE FROM session_check_prints WHERE session_id IN (
@@ -849,7 +853,11 @@ fn remove_rows(conn: &Connection, workspace: i64) -> Result<()> {
 const ARRIVALS: &[(&str, &str, &str)] = &[
     (
         "entry_versions",
-        "(SELECT gid FROM entries WHERE id = t.entry_id) || ' ' || t.version",
+        // The one version left of a removed entry arrived with the removal,
+        // not when the version whose number it has did. A later removal of its
+        // session can give it another number.
+        "(SELECT gid FROM entries WHERE id = t.entry_id) || ' '
+            || CASE WHEN t.changed = '[\"removed\"]' THEN 'removed' ELSE t.version END",
         "applied_at",
     ),
     ("workflow_changes", "t.changed_at", "applied_at"),

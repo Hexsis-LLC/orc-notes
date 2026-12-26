@@ -159,6 +159,10 @@ pub enum ErrorCode {
     /// `entry delete` named several entries and at least one can't go, so
     /// none did (prune-old-work FR-008).
     EntriesNotDeletable,
+    /// The entry was deleted more than 14 days ago and has been removed for
+    /// good, so nothing about it can be read or restored (prune-old-work
+    /// FR-017).
+    EntryRemoved,
     /// The session holds too many entries that finished long ago, until some
     /// are deleted or the agent keeps them (prune-old-work FR-009).
     FinishedEntriesPending,
@@ -281,6 +285,7 @@ impl ErrorCode {
         ErrorCode::HarnessExists,
         ErrorCode::WakeOnFinished,
         ErrorCode::EntriesNotDeletable,
+        ErrorCode::EntryRemoved,
         ErrorCode::FinishedEntriesPending,
         ErrorCode::StaleSessions,
         ErrorCode::InvalidInput,
@@ -401,6 +406,7 @@ impl ErrorCode {
             ErrorCode::HarnessExists => "HARNESS_EXISTS",
             ErrorCode::WakeOnFinished => "WAKE_ON_FINISHED",
             ErrorCode::EntriesNotDeletable => "ENTRIES_NOT_DELETABLE",
+            ErrorCode::EntryRemoved => "ENTRY_REMOVED",
             ErrorCode::FinishedEntriesPending => "FINISHED_ENTRIES_PENDING",
             ErrorCode::StaleSessions => "STALE_SESSIONS",
             ErrorCode::InvalidInput => "INVALID_INPUT",

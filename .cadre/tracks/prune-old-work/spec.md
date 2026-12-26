@@ -3,7 +3,7 @@
 - Track: `prune-old-work`
 - Type: `feature`
 - Decides experiment: none
-- Revision: 1
+- Revision: 2
 - Status: proposed
 
 ## Goal and scope
@@ -12,7 +12,7 @@ Agents clear out finished work, deleted work really goes, and a new machine fetc
 
 It builds the four owner decisions of 2026-12-25 in `docs/product-decisions.md`: deleted work goes after 14 days, the service forgets what a newer full copy replaces, old log lines and settled checkpoints go after 30 days, and a session is stale after 14 idle days. Rule for choices: the smallest design that is correct in ordinary use and never loses work nobody deleted. [Rare cases](#left-out) become issues.
 
-A **full copy** is the workspace snapshot, with the machine's own share, that a machine already sends when it connects. A **stub** is what stays of a removed entry.
+A **full copy** is the workspace snapshot, with the machine's own share, that a machine already sends when it connects. A **stub** is what stays of a removed entry. A **round** is the full copies a machine records at one time, with its machine share.
 
 **Sizes on 2026-12-25** (owner's Mac, read only): 15,492 changes sent, 20 MB, about 700 more a day. A full copy is about 17 MB in about 100 operations. Of 945 entries, 778 are finished, 454 of them more than 7 days ago; the fullest sessions hold 166 and 145 of those. Three closed sessions have been idle 26 days. No log line is 30 days old yet.
 
@@ -21,14 +21,20 @@ A **full copy** is the workspace snapshot, with the machine's own share, that a 
 ### The service forgets what a full copy replaces
 
 - FR-001: **A new request.** A machine asks the service to drop its changes that its newer full copies replace, giving the `machine_seq` range of each copy. The service checks that every operation in the range is there, is that machine's, and is labelled with that workspace. It then deletes that machine's earlier operations of that workspace, and answers how many. Operations that name no workspace go only when the ask names a newer machine share. Any mismatch is refused and drops nothing. Asking again is safe.
-- FR-002: **What the service always keeps:** every `workspace.delete`, every other machine's operations, and, at each listed machine's reported position, an empty placeholder with the same operation ID, so no machine starts again from the beginning.
+- FR-002: **What the service always keeps:** every other machine's operations, and of the asking machine's own: every `workspace.delete`, every `machine.add`, and any other kind a machine share doesn't carry. An `operation.erased` placeholder with the same operation ID stays at each listed machine's reported position, so no machine starts again from the beginning, and at a workspace's first operation when dropping it would make another machine look like the first to send it. After a drop the service runs `VACUUM`, outside the drop's transaction and before it truncates its write-ahead log.
 - FR-003: **Harmless on deploy.** The service says in its hello that it can drop. Everything 0.6.0, 0.7.0, and 0.8.0 send and read stays as it is.
 - FR-004: **Reading.** In another machine's copy, an operation that names an instruction not held yet applies without it, and no longer stops the copy. A full copy that replaces a held workspace keeps each change's arrival time, so `changes --since` doesn't show old work as new, and clears leftover parts of older copies.
 
 ### Machines send full copies
 
-- FR-005: **When.** `orcnotes sync now` and the app send a new full copy of a workspace after a removal (FR-013), or after 2,000 changes in it since its last copy, at most once a day for each workspace. An ordinary write never does.
-- FR-006: **Only when every machine can read it.** A machine sends one, and asks for the drop, only when the service offers it and every other listed machine reports a version that reads this build's copies. Until then nothing changes for anyone. `sync status` and Settings › Sync say "Old changes stay on the service until <machine> updates Orc Notes" and name the way out: update it, or remove it from the service if it's gone.
+- FR-005: **When.** `orcnotes sync now` and the app record a round after a removal (FR-013, FR-014), or once a workspace has 2,000 of the machine's own changes since its last copy. A round copies the machine share and:
+  - each workspace something was removed from;
+  - each with 200 or more changes since its last copy;
+  - each whose sessions changed something global since its last copy, since an ask that names the machine share drops those changes too;
+  - one made with `init --from` a workspace the round copies.
+
+  At most one round is recorded a day, and an ordinary write never records one (FR-015 names the one exception, on a machine with no service). The ask names the share and the latest copy of every workspace still here, and waits while a workspace delete is unsent. An ask with no answer is sent again. A refused ask gives a new round a day later. A refusal no new round can cure, one that names a workspace gone from this machine, waits until a workspace has 2,000 more changes.
+- FR-006: **Only when every machine can read it.** A machine records a round, and asks for the drop, only when the service says it can drop and every other listed machine has reported 0.10.0 or later. 0.10.0 is the first release that reads schema 16 copies; 0.9.0 and older stop at a copy newer than their schema. It reads a copy that holds stubs as well, so phase 5 doesn't raise the gate. Until then nothing changes for anyone. `sync status` and Settings › Sync say "Old changes stay on the service until <machine> updates Orc Notes" and name the way out: update it, or remove it from the service if it's gone.
 - FR-007: **Its own sent changes.** Once the service confirms, the machine empties the replaced changes in its outbox at once, and deletes the emptied rows after 30 days. Its latest full copy stays whole. If the service is later restored from a backup, the machine sends what is missing, the copy included, and asks again.
 
 ### Agents clear out finished work
@@ -44,11 +50,13 @@ A **full copy** is the workspace snapshot, with the machine's own share, that a 
 
 ### Deleted work goes for good
 
-- FR-013: **After 14 days** a deleted entry becomes a stub: its short ID, its deletion date, and the internal keys other rows need. Its title, body, notes, versions, reasons, checklist, links, ended fog, and checkpoint items go. A deleted session loses its log, checkpoints, and events, its entries become stubs, and its name can be used again. Entries deleted alone and entries of deleted sessions follow the same rule.
-- FR-014: **Old log lines and settled checkpoints** go after 30 days, but only those no newer than the session's last retro. The latest checkpoint stays, as do items about unfinished entries. Drift and instruction cadence count as before.
-- FR-015: **Who removes, and when.** Each machine removes only its own work, judged only from its own database. A connected machine does it in `sync now` or the app, once FR-006 allows a full copy, and records that copy in the same transaction. A machine on no sync service does it on its first write of a day. One whose sync is paused waits until it resumes.
-- FR-016: **Everywhere.** The full copy takes the work out of the service and the other machines' copies, offline ones when they return. In a linked project each machine removes only its own part, and never an entry it knows another machine's unfinished entry points at.
-- FR-017: **What is seen.** `show`, `history`, `restore`, and links to a stub refuse with `ENTRY_REMOVED`: "e12 was deleted on 3 January 2026 and has been removed for good". The app says the same at a reference to it. `changes` says in one line how many entries were removed. Lists, search, and counts leave stubs out.
+- FR-013: **After 14 days** a deleted entry becomes a stub: its short ID, its deletion date, its workflow and status, and the internal keys other rows need. Its title, body, notes, next step, park, deadline, versions, reasons, checklist, ended fog, and settled checkpoint items go, and so do its links to other removed entries. A link to an entry that stays is kept, so that entry reads as before.
+
+  A deleted session loses its log, checkpoints, retros, fog, events, and acknowledgements. Its entries become stubs, and its name can be used again. Entries deleted alone and entries of deleted sessions follow the same rule. What was deleted can be restored for at least 14 days, and until the removal runs.
+- FR-014: **Old log lines and settled checkpoints** go after 30 days, but only those no newer than the session's last retro. A session with no retro keeps them all. These stay: the session's latest checkpoint, items about unfinished entries, a log line that a kept item names, and one that still counts toward an unfinished entry's drift. Drift and instruction cadence count as before.
+- FR-015: **Who removes, and when.** Each machine removes only its own work, judged only from its own database. A connected machine does it at most once a day, in `sync now` or the app, once FR-006 allows a round, and records that round in the same transaction. A machine on no sync service does it once a day after a session write has committed, and only when something is due. One whose sync is paused waits until it resumes, and one the service refuses for good (FR-005) waits with its round.
+- FR-016: **Everywhere.** The full copy takes the work out of the service and the other machines' copies, offline ones when they return. In a linked project each machine removes only its own part. Entries can't link across parts, and a merge mark already stops counting an entry when it's deleted, so a removal needs no check of the other parts.
+- FR-017: **What is seen.** `show`, `history`, `restore`, and links to a stub refuse with `ENTRY_REMOVED`: "e12 was deleted on 3 January 2026 and has been removed for good". The app says the same at a reference to it. An entry that stays and links to a stub names it as deleted, as today. `changes` says in one line how many entries were removed. Lists, `--deleted` included, search, and counts leave stubs out. A removed session reads as one that never existed.
 
 ### Local backups
 
@@ -57,9 +65,9 @@ A **full copy** is the workspace snapshot, with the machine's own share, that a 
 ## Non-Functional Requirements
 
 - NFR-001: **Nothing nobody deleted is lost.** Only an agent's delete, older than 14 days, starts a removal of an entry or a session. Every step is one transaction or can run again.
-- NFR-002: Removed text is overwritten in the database and its write-ahead log, on every machine and the service, as a workspace delete does today.
+- NFR-002: Removed text is overwritten in the database, its write-ahead log, and its unused space, on every machine and the service. The machine's own file is clear by the end of the round that removed the text, and another machine's copy by the end of the sync that reads it. When the space can't be cleared then, because the file is busy or the disk is full, the next `sync now` or app round does it.
 - NFR-003: No schema change, no new operation kind, and no new operation field.
-- NFR-004: On a made-up database of the owner's size, removing and recording a full copy holds the database for at most 5 seconds, and an ordinary write gets no slower than measurement noise.
+- NFR-004: On made-up databases of 50 and 150 MB, no step of a removal holds the database for more than 5 seconds: removing and recording the round, sending, emptying, and clearing the space. An ordinary write gets no slower than measurement noise, except the one write a day after which a machine on no sync service removes what is due.
 - NFR-005: Only a person deletes a workspace. An agent deletes a session only with the user's words.
 
 ## Acceptance Criteria
@@ -68,12 +76,13 @@ A **full copy** is the workspace snapshot, with the machine's own share, that a 
 - AC-002: Requests as 0.6.0, 0.7.0, and 0.8.0 make them get the same answers before and after the service change, with real 0.8.0 builds in temporary folders for the last. With one 0.8.0 machine listed, no full copy goes and nothing is dropped.
 - AC-003: **Offline for weeks.** A machine that stopped halfway through the old changes returns after the drop and a removal, and ends equal to the writer without starting again. Its own unsent changes arrive.
 - AC-004: **Service restored** from a backup made before the copy, and from one made between the copy and the drop: both end complete, and removed text is not sent again.
-- AC-005: **Killed midway**, at each step of removing, copying, sending, asking, and emptying: the next run finishes, and no work is missing.
+- AC-005: **Killed midway**, at each step of removing, copying, sending, asking, emptying, and clearing the space: the next run finishes, and no work is missing.
 - AC-006: **Restored on day 13** while another machine is away: the entry stays on every machine after day 14 and after the other returns.
-- AC-007: After a removal, a search of the raw bytes of the database, the service's database, and another machine's copy finds none of the removed text. Every other entry, version, open fog item, link, and mark reads as before, in a linked project too.
+- AC-007: After a removal and its round, a search of the raw bytes of the database, the service's database, and another machine's copy, write-ahead logs included, finds none of the removed text. Every other entry, version, open fog item, link, and mark reads as before, in a linked project too.
 - AC-008: The commands each new refusal gives, run in order, clear it. Repeating the refused command then works.
 - AC-009: The 200-entry hold, the 14-day default, the 14 and 30-day removals, and the retro limit are each tested on both sides of the limit.
 - AC-010: The backups kept are the right two, none is over 30 days old, and a file Orc Notes didn't name stays.
+- AC-011: A 0.10.0 built before phase 5 reads a copy that holds stubs and a removed session, and later changes replay on it without a stop: a renamed status, and a new session with the removed one's name.
 
 ## Dependencies
 
@@ -95,6 +104,7 @@ See `design.md`.
 ### Open questions
 
 1. **How long may a local backup keep removed work?** (a) Keep the newest two, and none over 30 days old: *recommended, and planned*. Removed text is then gone everywhere at most 30 days later. (b) Keep the newest two whatever their age, as the design says. Then the text can stay for months, but there is always a backup.
+2. **How often may old log lines and settled checkpoints start a round?** In a session in daily use, some line turns 30 days old almost every day, so FR-014 alone would send a full copy of each busy workspace daily: 19 MB for a made-up 86 MB database, 42 MB for a 165 MB one, to the service and to each other machine. (a) Daily: *planned, as the owner's "After 30 days" reads*. (b) They go with any round that is due anyway, and start one themselves only once a line has waited 7 days: *recommended*. A line then goes between 30 and 37 days old, or a little later. Deleted work goes daily either way. It must be answered before phase 7.
 
 ### Left out
 
@@ -103,6 +113,14 @@ Each becomes an issue once this is approved, unless one exists:
 - Changes of machines already removed from the service, which stay there ([#161](https://github.com/Hexsis-LLC/orc-notes/issues/161) is the nearest).
 - A service restored from a backup over 30 days old. The existing refusal gives the way back: remove the machine, add it, and connect.
 - A machine whose clock is far ahead, which would remove deleted work early.
+- A machine whose newest full copy the service refuses for good, or whose sync stays paused, which keeps its deleted work until that ends.
+- A session that never has a retro, which keeps every log line.
+- The outbox of a machine that left its sync service, which keeps the text of changes it had sent.
+- The reason given for a merge mark or an adoption, which can quote a removed entry, and a removed session's name in the history of an entry that moved out of it.
+- A reference to removed fog, which reads as not found instead of removed.
+- A machine on 0.10.0 without phase 5: its copy hides removed work, but can hold traces of it in unused space until it updates and reads the next full copy.
+- The same traces after a workspace delete, which clears the file's pages and log but not all its unused space.
+- A database so large, or a disk so slow, that clearing the space takes over 5 seconds: above about 500 MB of data on the Mac measured. Another write then fails as busy, once a day at most.
 - A setting for the 200, the 14 days, or the 30 days.
 
 ## Dependent-track impact

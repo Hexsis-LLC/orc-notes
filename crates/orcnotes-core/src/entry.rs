@@ -9,6 +9,7 @@ use crate::link::{self, LinkKind};
 use crate::next_step::{self, NextBy, NextStep};
 use crate::note_shape;
 use crate::park::ParkGiven;
+use crate::removal::entry_removed;
 use crate::renamed::{Arg, code_span, command, flag};
 use crate::session::Session;
 use crate::types::{HumanNote, Reason, StalenessRule, StatusGroup};
@@ -173,14 +174,43 @@ pub struct EntrySummary {
 }
 
 /// Finds an entry row by ID in a workspace, including deleted entries but not
-/// those of a deleted session.
+/// those of a deleted session. One removed for good is refused with
+/// `ENTRY_REMOVED`, whatever became of its session (prune-old-work FR-017).
 pub fn find_row(conn: &Connection, workspace: &Workspace, id: &str) -> Result<i64> {
+    match find_any(conn, workspace, id)? {
+        (row, None) => Ok(row),
+        (_, Some(deleted_at)) => Err(Error::new(
+            ErrorCode::EntryRemoved,
+            format!(
+                "{id} was deleted on {} and has been removed for good",
+                clock::date(&deleted_at)
+            ),
+        )
+        .with_details(json!({"entry": id, "deleted_at": deleted_at}))),
+    }
+}
+
+/// [`find_row`] that also finds an entry removed for good, with when it was
+/// deleted.
+pub(crate) fn find_any(
+    conn: &Connection,
+    workspace: &Workspace,
+    id: &str,
+) -> Result<(i64, Option<String>)> {
     let number = parse_id(id)?;
     conn.query_row(
-        "SELECT e.id FROM entries e JOIN sessions s ON s.id = e.session_id
-          WHERE e.workspace_id = ?1 AND e.number = ?2 AND s.deleted_at IS NULL",
+        concat!(
+            "SELECT id, CASE WHEN removed THEN deleted_at END FROM (
+                 SELECT e.id, e.deleted_at, s.deleted_at IS NOT NULL AS hidden,
+                        e.deleted_at IS NOT NULL AND ",
+            entry_removed!(),
+            " AS removed
+                   FROM entries e JOIN sessions s ON s.id = e.session_id
+                  WHERE e.workspace_id = ?1 AND e.number = ?2)
+              WHERE removed OR NOT hidden"
+        ),
         params![workspace.id, number],
-        |row| row.get(0),
+        |row| Ok((row.get(0)?, row.get(1)?)),
     )
     .optional()?
     .ok_or_else(|| {
@@ -190,6 +220,36 @@ pub fn find_row(conn: &Connection, workspace: &Workspace, id: &str) -> Result<i6
         )
         .with_details(json!({"entry": id}))
     })
+}
+
+/// The entries `entry` links to that are deleted, those removed for good
+/// among them, each once.
+pub fn deleted_links(
+    conn: &Connection,
+    workspace: &Workspace,
+    entry: &Entry,
+) -> Result<Vec<String>> {
+    let mut deleted: Vec<String> = Vec::new();
+    for linked in entry
+        .parent
+        .iter()
+        .chain(&entry.blocked_by)
+        .chain(&entry.related_to)
+    {
+        let gone = match find_any(conn, workspace, linked) {
+            Ok((_, Some(_))) => true,
+            Ok((row, None)) => conn.query_row(
+                "SELECT deleted_at IS NOT NULL FROM entries WHERE id = ?1",
+                [row],
+                |r| r.get(0),
+            )?,
+            Err(_) => false,
+        };
+        if gone && !deleted.contains(linked) {
+            deleted.push(linked.clone());
+        }
+    }
+    Ok(deleted)
 }
 
 /// Loads an entry by its row ID.
@@ -3265,7 +3325,10 @@ fn list_conditions(
     let mut sql = "WHERE e.workspace_id = ? AND s.deleted_at IS NULL".to_owned();
     let mut args: Vec<SqlValue> = vec![workspace.id.into()];
     if filter.deleted {
-        sql.push_str(" AND e.deleted_at IS NOT NULL");
+        sql.push_str(concat!(
+            " AND e.deleted_at IS NOT NULL AND NOT ",
+            entry_removed!()
+        ));
     } else {
         sql.push_str(" AND e.deleted_at IS NULL");
     }
@@ -3548,6 +3611,27 @@ pub struct Change {
     pub confirmed: Option<VersionReason>,
 }
 
+/// How many entries were removed for good after the stored time `after`, in
+/// the workspace or the session `session_row` (prune-old-work FR-017).
+/// Another machine's count from when the copy without them arrived here, as
+/// every other change of its does. [`changes_since`] leaves them out.
+pub fn removed_since(
+    conn: &Connection,
+    workspace: &Workspace,
+    after: &str,
+    session_row: Option<i64>,
+) -> Result<i64> {
+    Ok(conn.query_row(
+        "SELECT COUNT(*) FROM entries e
+          WHERE e.workspace_id = ?1 AND e.deleted_at IS NOT NULL
+            AND (?3 IS NULL OR e.session_id = ?3)
+            AND (SELECT v.applied_at FROM entry_versions v
+                  WHERE v.entry_id = e.id AND v.changed = '[\"removed\"]') > ?2",
+        params![workspace.id, after, session_row],
+        |row| row.get(0),
+    )?)
+}
+
 /// Lists the entries changed since a point, in the workspace or one session,
 /// most recent first, with every field that changed since. A session that
 /// isn't found is refused.
@@ -3578,7 +3662,7 @@ pub fn changes_since(
             (None, Some(id))
         }
     };
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare(concat!(
         "SELECT e.id, v.id, v.changed, v.version, v.reason FROM entry_versions v
            JOIN entries e ON e.id = v.entry_id
            JOIN sessions s ON s.id = e.session_id
@@ -3586,8 +3670,11 @@ pub fn changes_since(
             AND (?2 IS NULL OR COALESCE(v.applied_at, v.written_at) > ?2)
             AND (?3 IS NULL OR v.id > ?3)
             AND (?4 IS NULL OR s.id = ?4)
+            AND (e.deleted_at IS NULL OR NOT ",
+        entry_removed!(),
+        ")
           ORDER BY v.id",
-    )?;
+    ))?;
     let rows = stmt.query_map(
         params![workspace.id, time_after, id_after, session_row],
         |r| {

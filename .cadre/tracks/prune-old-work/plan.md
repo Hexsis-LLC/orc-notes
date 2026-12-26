@@ -1,8 +1,8 @@
 # Plan: Remove old work for good
 
 - Track: `prune-old-work`
-- Spec revision: 1
-- Plan revision: 1
+- Spec revision: 2
+- Plan revision: 2
 - Status: proposed
 
 Each phase is one pull request into `main`, useful alone, from its own branch off the latest `main`. Approval mode: `track`.
@@ -13,8 +13,9 @@ Each phase is one pull request into `main`, useful alone, from its own branch of
 | 2 | Delete many entries, and the 200-entry hold | Medium | B, first | Agents clear finished work, and the 14 days start |
 | 3 | Stale sessions | Medium | B, after 2 | Idle sessions get raised, and deleted with the user's words |
 | 4 | Send full copies and drop the rest | Large | A, after 1 | **The 15,000 changes become about 100** |
-| 5 | Remove for good | Large | after 3 and 4 | Deleted work goes everywhere |
-| 6 | Two local backups | Small | any time | Old backups go |
+| 5 | Remove deleted work for good | Large | A, after 3 and 4 | Deleted work goes everywhere, and the files are cleared of it |
+| 6 | Two local backups | Small | any time, after open question 1 | Old backups go |
+| 7 | Old log lines and settled checkpoints | Medium | A, after 5 and open question 2 | The log of a session still in use stays short |
 
 **Two agents at a time.** Lane A works in the service, `sync/`, `copies.rs`, `sync_now.rs`, and the app. Lane B works in entries, sessions, staleness, checkpoints, `cli.rs`, `operations/map.rs`, and `skills/orcnotes/SKILL.md`. Phases 2 and 3 share those last three files, so one agent does them in turn. Phase 6 works in `store.rs`, beside either lane. Both lanes edit `docs/product-decisions.md`, each only under its own decision.
 
@@ -38,18 +39,18 @@ Rules for every task:
 
 The deployed service answers the new request and says so in its hello, and no machine uses it. The next release reads copies that come after a drop.
 
-- [ ] T1.1 The service: `POST /v1/replaced`, its refusals, the placeholders, the secure delete, the hello's field, and tests that older machines' requests get the same answers (FR-001 to FR-003, NFR-002, AC-002).
+- [x] T1.1 The service: `POST /v1/replaced`, its refusals, the placeholders, the secure delete, the hello's field, and tests that older machines' requests get the same answers (FR-001 to FR-003, NFR-002, AC-002). <!-- commit: 9b199a12e431d55f67e4bdcb23e13211aaf56f3b -->
   - Task dependencies: none
   - Commit group: service-drop
-- [ ] T1.2 Reading: an instruction not held yet, arrival times kept across a replaced workspace, and leftover parts (FR-004).
+- [x] T1.2 Reading: an instruction not held yet, arrival times kept across a replaced workspace, and leftover parts (FR-004). <!-- commit: ff7393f36825e8e98386c5eed83bab7a58359398 -->
   - Task dependencies: none
   - Commit group: copy-reading
-- [ ] T1.3 Prove the drop end to end with a copy recorded by the test: 15,000 changes, a new machine, and one that was halfway (AC-001, and AC-003 without a removal). Update ADRs 0016 and 0017 with dated notes, and file the issues under "Left out".
+- [x] T1.3 Prove the drop end to end with a copy recorded by the test: 15,000 changes, a new machine, and one that was halfway (AC-001, and AC-003 without a removal). Update ADRs 0016 and 0017 with dated notes, and file the issues under "Left out". <!-- commit: a6281645d69c9b7347dcd57ca8994781aca94733 -->
   - Task dependencies: T1.1, T1.2
   - Commit group: drop-proof
-- [ ] T1.4 User Manual Verification
+- [x] T1.4 User Manual Verification <!-- commit: d15bbfb00ab7325ca2673f9e7ae4bdae855431ad -->
 
-- Phase completion commit: pending
+- Phase completion commit: `d15bbfb00ab7325ca2673f9e7ae4bdae855431ad`
 
 ## Phase 2: Delete many entries, and the 200-entry hold
 
@@ -59,15 +60,15 @@ The deployed service answers the new request and says so in its hello, and no ma
 
 An agent clears a session's finished work in one command, and is asked to when 200 have piled up.
 
-- [ ] T2.1 `entry delete` with many entries, and `entry list --finished-for`. A test replays the operations as 0.8.0 reads them (FR-008).
+- [x] T2.1 `entry delete` with many entries, and `entry list --finished-for`. A test replays the operations as 0.8.0 reads them (FR-008). <!-- commit: 1aac72ffabf3910008cb4ec76db3ff774c08e9bb -->
   - Task dependencies: none
   - Commit group: delete-many
-- [ ] T2.2 The hold, `entry keep-finished`, and the tests that run the refusal's advice (FR-009, AC-008, AC-009).
+- [x] T2.2 The hold, `entry keep-finished`, and the tests that run the refusal's advice (FR-009, AC-008, AC-009). <!-- commit: b179b28828e0aa0e0f36ffaa0e3e379e2e16b514 -->
   - Task dependencies: T2.1
   - Commit group: finished-hold
-- [ ] T2.3 User Manual Verification
+- [x] T2.3 User Manual Verification <!-- commit: fc3e5dbf7e36650f11edd082cb9e1b84318982e3 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `fc3e5dbf7e36650f11edd082cb9e1b84318982e3`
 
 ## Phase 3: Stale sessions
 
@@ -77,15 +78,15 @@ An agent clears a session's finished work in one command, and is asked to when 2
 
 A session idle for 14 days is raised, closed ones too, and goes only with the user's words.
 
-- [ ] T3.1 The default, closed sessions, and keeping a closed one, with every read that shows staleness (FR-010, FR-011, AC-009).
+- [x] T3.1 The default, closed sessions, and keeping a closed one, with every read that shows staleness (FR-010, FR-011, AC-009). <!-- commit: a96022f22d8e3215112b6a668d58e7bd9ee7b059 -->
   - Task dependencies: none
   - Commit group: stale-default
-- [ ] T3.2 `session delete --user-said`, and every refusal and skill line that advises the old form. A test replays it as 0.8.0 reads it (FR-012, NFR-005, AC-008).
+- [x] T3.2 `session delete --user-said`, and every refusal and skill line that advises the old form. A test replays it as 0.8.0 reads it (FR-012, NFR-005, AC-008). <!-- commit: 6d68960e658ed02b65cd592ef51137ba3784765d -->
   - Task dependencies: T3.1
   - Commit group: delete-user-said
-- [ ] T3.3 User Manual Verification
+- [x] T3.3 User Manual Verification <!-- commit: 5221d0e32fff10dcf9980c8bcd258cdf326978ee -->
 
-- Phase completion commit: pending
+- Phase completion commit: `5221d0e32fff10dcf9980c8bcd258cdf326978ee`
 
 ## Phase 4: Send full copies and drop the rest
 
@@ -95,37 +96,37 @@ A session idle for 14 days is raised, closed ones too, and goes only with the us
 
 Once every machine is updated, the owner's 15,000 changes become about 100 by themselves, and stay few.
 
-- [ ] T4.1 The core: when a copy is due, the gate and its constant, emptying the outbox, and deleting emptied rows after 30 days (FR-005 to FR-007).
+- [x] T4.1 The core: when a copy is due, the gate and its constant, emptying the outbox, and deleting emptied rows after 30 days (FR-005 to FR-007). <!-- commit: 5043c46c968404ca11958b0a610ec966dfcd59a4 -->
   - Task dependencies: none
   - Commit group: copy-core
-- [ ] T4.2 `sync now` and the app's worker send and ask. `sync status` and Settings › Sync name what holds it back. Use the `svelte` MCP server, and run `svelte-autofixer` until it reports nothing (FR-005, FR-006).
+- [x] T4.2 `sync now` and the app's worker send and ask. `sync status` and Settings › Sync name what holds it back. Use the `svelte` MCP server, and run `svelte-autofixer` until it reports nothing (FR-005, FR-006). <!-- commit: 8e01dd1d0e90c43c157de69781d9076ccf433fa4 -->
   - Task dependencies: T4.1
   - Commit group: copy-send
-- [ ] T4.3 Prove it: a listed 0.8.0 machine, the restored service, a kill at each step, and the timing (AC-002, AC-004, AC-005, NFR-004).
+- [x] T4.3 Prove it: a listed 0.8.0 machine, the restored service, a kill at each step, and the timing (AC-002, AC-004, AC-005, NFR-004). <!-- commit: 5c4bf4ad -->
   - Task dependencies: T4.2
   - Commit group: copy-proof
-- [ ] T4.4 User Manual Verification
+- [x] T4.4 User Manual Verification <!-- commit: 89a108e8 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `89a108e832df572f03de2829f34db33320cc87ff`
 
-## Phase 5: Remove for good
+## Phase 5: Remove deleted work for good
 
 - Phase dependencies: P3, P4
 
 ### Outcome
 
-Deleted work leaves every machine and the service after 14 days, and old log lines and settled checkpoints after 30.
+Deleted entries and sessions leave every machine and the service after 14 days, and the files hold no trace of them.
 
-- [ ] T5.1 The core: stubs, removed sessions, and what stays, with every read and refusal that meets a stub (FR-013, FR-017, NFR-001, NFR-002).
+- [ ] T5.1 The core: stubs, removed sessions, and what stays, with every read and refusal that meets a stub (FR-013, FR-017, NFR-001, AC-008, AC-009).
   - Task dependencies: none
   - Commit group: remove-core
-- [ ] T5.2 Old log lines and settled checkpoints, up to the last retro (FR-014, AC-009).
+- [ ] T5.2 When it runs, on a machine with a service and on one with none, with its round in one transaction and the temporary indexes, and the app's words for a removed entry. Use the `svelte` MCP server, and run `svelte-autofixer` until it reports nothing (FR-005, FR-015 to FR-017).
   - Task dependencies: T5.1
-  - Commit group: remove-log
-- [ ] T5.3 When it runs, with its full copy in one transaction, linked projects, and the app's words for a removed entry (FR-015 to FR-017).
-  - Task dependencies: T5.1, T5.2
   - Commit group: remove-everywhere
-- [ ] T5.4 Prove it: offline for weeks, killed midway, restored on day 13, the raw search, a linked project, and the timing again (AC-003 to AC-007, NFR-004).
+- [ ] T5.3 Clear the unused space of the machine's own file and of other machines' copies, which are replaced with secure delete on (NFR-002).
+  - Task dependencies: T5.2
+  - Commit group: remove-space
+- [ ] T5.4 Prove it: offline for weeks, killed midway, restored on day 13, the raw search, a linked project, a reader on 0.10.0 without phase 5, and the timing at 50 and 150 MB (AC-003 to AC-007, AC-011, NFR-004).
   - Task dependencies: T5.3
   - Commit group: remove-proof
 - [ ] T5.5 User Manual Verification
@@ -147,13 +148,28 @@ Old backups go by themselves, and with them the removed work they still hold. Th
 
 - Phase completion commit: pending
 
-## Phase 7: Track-level User Manual Verification
+## Phase 7: Old log lines and settled checkpoints
+
+- Phase dependencies: P5
+
+### Outcome
+
+A session still in use drops log lines and settled checkpoints after 30 days, and never one its next retro hasn't read.
+
+- [ ] T7.1 Old log lines and settled checkpoints, up to the last retro, removed in phase 5's transaction, with what stays and the log marks. Tests on both sides of the 30 days and of the retro, the raw search, and the timing again (FR-014, AC-007, AC-009, NFR-004).
+  - Task dependencies: none
+  - Commit group: remove-log
+- [ ] T7.2 User Manual Verification
+
+- Phase completion commit: pending
+
+## Phase 8: Track-level User Manual Verification
 
 ### Outcome
 
 Agents verify the whole track headless on `main`: two machines and a service in temporary folders go from old work to a delete, the 14 days, and a third machine that joins, with every acceptance criterion's evidence recorded. What no agent could check is recorded as not checked.
 
-- [ ] T7.1 User Manual Verification
+- [ ] T8.1 User Manual Verification
 
 - Phase completion commit: pending
 

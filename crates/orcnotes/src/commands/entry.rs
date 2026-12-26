@@ -76,17 +76,7 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 let (found, deleted_links, fog_items) = ctx.read(|tx, workspace| {
                     let found = entry::get(tx, workspace, id)?;
                     let fog_items = fog::list(tx, workspace, None, Some(&found.id))?;
-                    let mut deleted = Vec::new();
-                    for linked in found
-                        .parent
-                        .iter()
-                        .chain(&found.blocked_by)
-                        .chain(&found.related_to)
-                    {
-                        if entry::get(tx, workspace, linked).is_ok_and(|other| other.deleted) {
-                            deleted.push(linked.clone());
-                        }
-                    }
+                    let deleted = entry::deleted_links(tx, workspace, &found)?;
                     Ok((found, deleted, fog_items))
                 })?;
                 let linked = ctx.group()?.and_then(|group| {

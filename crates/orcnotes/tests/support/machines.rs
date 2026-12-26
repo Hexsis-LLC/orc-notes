@@ -35,6 +35,13 @@ impl Machine {
     /// One with a workspace `repo`, its session `s1` and the entry `e1`,
     /// that no checkpoint, context check, or drift interrupts.
     pub fn working(service: &SyncService, name: &str) -> Machine {
+        let mut machine = Machine::alone();
+        machine.connect(service, name);
+        machine
+    }
+
+    /// [`Machine::working`] on no sync service.
+    pub fn alone() -> Machine {
         let env = Env::with_session();
         env.write(&RARELY);
         let add = [
@@ -47,20 +54,29 @@ impl Machine {
             "todo",
         ];
         env.write(&add);
-        Machine::connected(service, name, env)
+        Machine {
+            env,
+            uid: String::new(),
+        }
     }
 
     /// One that only reads the others' work.
     pub fn reading(service: &SyncService, name: &str) -> Machine {
-        Machine::connected(service, name, Env::new())
+        let mut machine = Machine {
+            env: Env::new(),
+            uid: String::new(),
+        };
+        machine.connect(service, name);
+        machine
     }
 
-    fn connected(service: &SyncService, name: &str, mut env: Env) -> Machine {
+    /// Connects one on no sync service, as the machine `name`.
+    pub fn connect(&mut self, service: &SyncService, name: &str) {
         let (uid, token) = service.add_machine(name);
-        connect_with(&env, service, &token);
+        connect_with(&self.env, service, &token);
         // Settling a new session's first checkpoint for it records nothing.
-        env.settle_first_checkpoints = false;
-        Machine { env, uid }
+        self.env.settle_first_checkpoints = false;
+        self.uid = uid;
     }
 
     /// Sends and receives everything, and stops no copy.
@@ -316,6 +332,23 @@ pub fn number(service: &SyncService, sql: &str) -> i64 {
     store.query_row(sql, [], |row| row.get(0)).unwrap()
 }
 
+/// The service's last operation of `machine`'s.
+pub fn last_seq_of(service: &SyncService, machine: &Machine) -> i64 {
+    let uid = &machine.uid;
+    let sql = format!(
+        "SELECT MAX(o.seq) FROM operations o JOIN machines m ON m.id = o.machine_id
+          WHERE m.uid = '{uid}'"
+    );
+    number(service, &sql)
+}
+
+/// The one text `sql` finds in the database in `dir`.
+pub fn a_text(dir: &Path, sql: &str) -> String {
+    let store = orcnotes_core::Store::open(dir).unwrap();
+    let conn = store.connection();
+    conn.query_row(sql, [], |row| row.get(0)).unwrap()
+}
+
 /// Every row a machine's work is made of, by its workspace, or `machine`
 /// for what belongs to none, and its table.
 pub type Work = BTreeMap<(String, String), Vec<String>>;
@@ -445,4 +478,102 @@ pub fn assert_same(held: &Work, written: &Work) {
             .find(|(written, held)| written != held);
         assert_eq!(differs, None, "{table:?}: (written, held)");
     }
+}
+
+/// The word in every text of the work [`Machine::delete_work`] deletes, and in
+/// no other.
+pub const DELETED: &str = "zebra";
+
+impl Machine {
+    /// Adds an entry and the session `zebra-lane`, whose every text holds
+    /// [`DELETED`], in rows of many sizes, and deletes both. Returns the
+    /// entry's ID.
+    pub fn delete_work(&self) -> String {
+        let as_s1 = |args: &[&str]| {
+            self.env
+                .in_process(&[&["--session", "s1"][..], args].concat());
+        };
+        as_s1(&[
+            "entry",
+            "add",
+            "zebra plan",
+            "--workflow",
+            "work",
+            "--status",
+            "doing",
+            "--next-step",
+            "zebra step",
+            "--next-by",
+            "agent",
+        ]);
+        let entries = self.env.json(&["entry", "list"]);
+        let entries = entries["data"]["entries"].as_array().unwrap();
+        let added = entries.iter().find(|entry| entry["title"] == "zebra plan");
+        let added = added.unwrap()["id"].as_str().unwrap().to_owned();
+        for size in 1..=40 {
+            as_s1(&[
+                "entry",
+                "edit",
+                &added,
+                "--body",
+                &"zebra crossing. ".repeat(size * 7),
+            ]);
+        }
+        as_s1(&["entry", "link", &added, "--related-to", "e1"]);
+        as_s1(&["entry", "status", &added, "done"]);
+        as_s1(&["entry", "delete", &added, "--reason", "zebra shipped"]);
+        self.env
+            .ok(&["session", "start", "zebra-lane", "--harness", "claude-code"]);
+        self.env.settle_first_checkpoint("zebra-lane");
+        self.env.ack_pending("zebra-lane");
+        for size in 1..=40 {
+            let text = "a zebra line. ".repeat(size * 3);
+            self.env
+                .in_process(&["--session", "zebra-lane", "log", "add", &text]);
+        }
+        self.env.ack_close("zebra-lane");
+        self.env.ok(&["session", "close", "zebra-lane"]);
+        let words = [
+            "--user-said",
+            "Delete the zebra lane.",
+            "--reason",
+            "zebra done",
+        ];
+        self.env
+            .ok(&[&["session", "delete", "zebra-lane"][..], &words].concat());
+        added
+    }
+
+    /// What it deleted was deleted `ago` seconds ago.
+    pub fn deleted_since(&self, ago: i64) {
+        let at = orcnotes_core::clock::seconds_ago(ago);
+        self.env.sql(&format!(
+            "UPDATE entries SET deleted_at = '{at}' WHERE deleted_at IS NOT NULL;
+             UPDATE sessions SET deleted_at = '{at}' WHERE deleted_at IS NOT NULL;"
+        ));
+    }
+}
+
+/// How many times the files in `dir`, write-ahead logs included, hold `text`,
+/// wherever SQLite left it. Windows keeps a file locked by another handle from
+/// being read, so two are left out by name: SQLite's `-shm`, which holds page
+/// numbers only, and the `sync-live.lock` that [`Env`] holds as a live app
+/// does, which has to be empty. Any other file that can't be read fails the
+/// test.
+pub fn times_in_files(dir: &Path, text: &str) -> usize {
+    std::fs::read_dir(dir)
+        .unwrap()
+        .map(|file| file.unwrap().path())
+        .filter(|path| path.is_file() && !path.to_string_lossy().ends_with("-shm"))
+        .filter(|path| {
+            let live = path.file_name().unwrap() == copies::LIVE_LOCK;
+            assert!(!live || path.metadata().unwrap().len() == 0, "{path:?}");
+            !live
+        })
+        .map(|path| {
+            let bytes = std::fs::read(&path).unwrap_or_else(|error| panic!("{path:?}: {error}"));
+            let found = bytes.windows(text.len());
+            found.filter(|bytes| *bytes == text.as_bytes()).count()
+        })
+        .sum()
 }

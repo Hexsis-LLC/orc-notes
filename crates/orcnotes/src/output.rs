@@ -443,6 +443,7 @@ pub fn instruction_line(instruction: &Instruction) -> String {
 /// twice: `CHECKPOINT_PENDING` gives a line per pending item and
 /// `FRICTION_PENDING` each pending key with its settle command, and
 /// `ENTRIES_NOT_DELETABLE` why each entry can't go, and
+/// `ENTRY_REMOVED` the entry and its date, and
 /// `FINISHED_ENTRIES_PENDING` the commands that clear it, and
 /// `STALE_SESSIONS` a line per session. `--json`
 /// keeps the details whole.
@@ -454,6 +455,7 @@ fn message_lists_details(code: ErrorCode) -> bool {
             | ErrorCode::ContextCheck
             | ErrorCode::EntryNotFound
             | ErrorCode::EntriesNotDeletable
+            | ErrorCode::EntryRemoved
             | ErrorCode::FinishedEntriesPending
             | ErrorCode::StaleSessions
     )

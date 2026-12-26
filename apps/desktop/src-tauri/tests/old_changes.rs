@@ -83,6 +83,36 @@ mod given_a_connected_app_with_2000_changes_to_a_workspace {
     }
 }
 
+mod given_a_connected_app_with_a_session_deleted_14_days_ago {
+    use super::*;
+
+    #[test]
+    fn when_the_worker_has_caught_up_then_the_session_is_gone_and_its_space_cleared() {
+        let connected = setup("0.10.0");
+        let mut store = orcnotes_core::Store::open(connected.state.dir()).unwrap();
+        store
+            .write(|tx| {
+                let work = orcnotes_core::workspace::list(tx)?.remove(0);
+                orcnotes_core::session::start(tx, &work, "old lane", "claude-code")?;
+                Ok(tx.execute(
+                    "UPDATE sessions SET deleted_at = ?1",
+                    [orcnotes_core::clock::seconds_ago(14 * 24 * 60 * 60)],
+                )?)
+            })
+            .unwrap();
+
+        start_worker(&connected.state);
+
+        let left = "SELECT (SELECT COUNT(*) FROM sessions WHERE name = 'old lane')
+                         + (SELECT COUNT(*) FROM sync_state WHERE key = 'space_owed')";
+        let left = || {
+            let read = |tx: &rusqlite::Connection| Ok(tx.query_row(left, [], |row| row.get(0))?);
+            connected.state.read(read).unwrap_or(1_i64)
+        };
+        assert!(eventually(|| left() == 0), "{} left", left());
+    }
+}
+
 /// The app's machine, beside the machine `box`, which last reported
 /// `version`.
 fn setup(version: &str) -> Connected {

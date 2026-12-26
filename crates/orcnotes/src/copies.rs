@@ -826,6 +826,46 @@ pub fn know_this_machine(data: &Path, machine: &str, name: &str) -> Result<()> {
     Ok(())
 }
 
+/// Clears the space that removed work left in this machine's own database and
+/// in each copy ([`orcnotes_core::space`]), at the end of `sync now` and of the
+/// app's round (prune-old-work NFR-002). Its own waits until its outbox no
+/// longer holds the work, once the service dropped it too. Returns why it
+/// couldn't clear one, which stays owed for the next time. A copy being applied
+/// or rebuilt now is left for that too.
+pub fn clear_space(files: &orcnotes_core::sync::settings::Files) -> Option<String> {
+    let data = files.dir();
+    let mut failed = None;
+    let mut clear = |cleared: Result<bool>| match cleared {
+        Ok(true) => {}
+        Ok(false) => failed = Some("another process is reading the database".to_owned()),
+        Err(error) => failed = Some(error.message),
+    };
+    let has_database = |dir: &Path| dir.join(orcnotes_core::store::DATABASE_FILE).exists();
+    if let Ok(Some(connection)) = files.connection()
+        && has_database(data)
+    {
+        clear(Store::open(data).and_then(|mut own| {
+            let settled =
+                own.read(|conn| orcnotes_core::sync::full_copy::is_settled(conn, &connection))?;
+            if settled {
+                orcnotes_core::space::clear(&own)
+            } else {
+                Ok(true)
+            }
+        }));
+    }
+    let copies = std::fs::read_dir(copies_dir(data));
+    for dir in copies.into_iter().flatten().flatten() {
+        let dir = dir.path();
+        if has_database(&dir)
+            && let Ok(Some(_lock)) = try_lock_copy(&dir)
+        {
+            clear(Store::open(&dir).and_then(|copy| orcnotes_core::space::clear(&copy)));
+        }
+    }
+    failed
+}
+
 /// The machines whose copy carries the rebuilding marker: being rebuilt
 /// now, or left mid-rebuild by a process that ended (review round 3 of
 /// #132, M1).

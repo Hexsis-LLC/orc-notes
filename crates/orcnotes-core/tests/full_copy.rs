@@ -7,7 +7,7 @@ mod support;
 use orcnotes_core::detect::Locator;
 use orcnotes_core::sync::full_copy::{
     self, Ask, Behind, Gate, HeldBack, JOINS_A_ROUND, READERS_JUDGED_AT_SCHEMA, READERS_SINCE,
-    STARTS_A_ROUND,
+    REMOVAL_STARTS_A_ROUND_EVERY, ROUND_EVERY, STARTS_A_ROUND,
 };
 use orcnotes_core::sync::outbox;
 use orcnotes_core::sync::settings::{Connection, Machine, Service};
@@ -91,6 +91,191 @@ mod given_a_round_recorded_a_while_ago_and_enough_changes_since {
     #[test]
     fn when_it_was_a_day_then_a_round_is_recorded() {
         assert_eq!(act(DAY), Some(1));
+    }
+}
+
+mod given_deleted_work_that_is_due {
+    use super::*;
+
+    fn setup() -> TestWorkspace {
+        let mut test = TestWorkspace::new();
+        delete_entry(&mut test, 14 * DAY);
+        test
+    }
+
+    #[test]
+    fn when_a_round_is_looked_for_then_it_is_removed() {
+        let mut test = setup();
+        round(&mut test);
+        assert!(!holds_deleted(&mut test));
+    }
+
+    #[test]
+    fn when_a_round_is_looked_for_then_the_workspace_it_went_from_is_copied() {
+        let mut test = setup();
+        round(&mut test);
+        assert_eq!(copied(&mut test), ["test"]);
+    }
+
+    #[test]
+    fn when_a_round_is_looked_for_then_the_copy_holds_none_of_it() {
+        let mut test = setup();
+        round(&mut test);
+        assert_eq!(count(&mut test, "envelope LIKE '%zebra%'"), 0);
+    }
+
+    #[test]
+    fn when_a_round_is_looked_for_then_another_workspace_with_enough_changes_is_copied_too() {
+        let mut test = setup();
+        add_workspace(&mut test, "small", &InitSource::Empty);
+        change(&mut test, "small", JOINS_A_ROUND);
+
+        round(&mut test);
+
+        assert_eq!(copied(&mut test), ["small", "test"]);
+    }
+
+    #[test]
+    fn when_a_round_is_looked_for_then_a_workspace_made_from_its_own_is_copied_too() {
+        let mut test = setup();
+        let (from, made) = (gid(&mut test, "test"), {
+            add_workspace(&mut test, "made", &InitSource::Empty);
+            gid(&mut test, "made")
+        });
+        let source = json!({"copy_from": {"gid": from}});
+        record(
+            &mut test,
+            Some(&made),
+            "workspace.create",
+            json!({ "source": source }),
+        );
+
+        round(&mut test);
+
+        assert_eq!(copied(&mut test), ["made", "test"]);
+    }
+
+    #[test]
+    fn when_a_machine_is_on_an_older_release_then_it_stays() {
+        let mut test = setup();
+        full_copy::record_due(&mut test.test.store, &connection(Some("0.8.0"))).unwrap();
+        assert!(holds_deleted(&mut test));
+    }
+
+    #[test]
+    fn when_a_machine_is_on_an_older_release_then_that_machine_holds_it_back() {
+        let held = setup().read(|tx| full_copy::held_back(tx, &connection(Some("0.8.0"))));
+        assert!(matches!(held, Some(HeldBack::Machines { .. })), "{held:?}");
+    }
+
+    #[test]
+    fn when_a_workspace_starts_a_round_too_then_it_goes_in_that_round() {
+        let mut test = setup();
+        change(&mut test, "test", STARTS_A_ROUND);
+
+        round(&mut test);
+
+        assert!(!holds_deleted(&mut test));
+    }
+}
+
+mod given_deleted_work_a_minute_too_new_to_go {
+    use super::*;
+
+    fn setup() -> TestWorkspace {
+        let mut test = TestWorkspace::new();
+        delete_entry(&mut test, 14 * DAY - 60);
+        test
+    }
+
+    #[test]
+    fn when_a_round_is_looked_for_then_none_is_recorded() {
+        assert_eq!(round(&mut setup()), None);
+    }
+
+    #[test]
+    fn when_another_change_starts_a_round_then_it_stays() {
+        let mut test = setup();
+        change(&mut test, "test", STARTS_A_ROUND);
+
+        round(&mut test).expect("a round");
+
+        assert!(holds_deleted(&mut test));
+    }
+}
+
+mod given_deleted_work_due_since_a_round {
+    use super::*;
+
+    /// A look `ago` seconds after the last round, with `changes` since.
+    fn act(ago: i64, changes: u64) -> TestWorkspace {
+        let mut test = recorded(TestWorkspace::new());
+        delete_entry(&mut test, 14 * DAY);
+        change(&mut test, "test", changes);
+        age(&mut test, "$.recorded_at", ago);
+        round(&mut test);
+        test
+    }
+
+    #[test]
+    fn when_the_round_is_a_minute_too_new_for_a_removal_then_it_stays() {
+        let mut test = act(REMOVAL_STARTS_A_ROUND_EVERY - 60, 0);
+        assert!(holds_deleted(&mut test));
+    }
+
+    #[test]
+    fn when_the_round_is_just_old_enough_for_a_removal_then_it_is_removed() {
+        let mut test = act(REMOVAL_STARTS_A_ROUND_EVERY, 0);
+        assert!(!holds_deleted(&mut test));
+    }
+
+    #[test]
+    fn when_many_changes_start_a_round_a_day_later_then_it_is_removed() {
+        let mut test = act(ROUND_EVERY, STARTS_A_ROUND);
+        assert!(!holds_deleted(&mut test));
+    }
+
+    #[test]
+    fn when_many_changes_wait_for_the_day_to_pass_then_it_stays() {
+        let mut test = act(ROUND_EVERY - 60, STARTS_A_ROUND);
+        assert!(holds_deleted(&mut test));
+    }
+}
+
+mod given_deleted_work_that_is_due_and_a_round_the_service_refused {
+    use super::*;
+
+    /// A look a day after the service refused the round, saying `details`.
+    fn act(code: &str, details: Option<Value>) -> TestWorkspace {
+        let mut test = recorded(TestWorkspace::new());
+        send(&mut test);
+        let asked = ask(&mut test).expect("an ask");
+        let to = connection(None);
+        full_copy::refuse(
+            &mut test.test.store,
+            &to,
+            &asked,
+            code,
+            "",
+            details.as_ref(),
+        )
+        .unwrap();
+        delete_entry(&mut test, 14 * DAY);
+        age(&mut test, "$.recorded_at", REMOVAL_STARTS_A_ROUND_EVERY);
+        round(&mut test);
+        test
+    }
+
+    #[test]
+    fn when_a_new_round_may_do_then_it_is_removed_in_it() {
+        assert!(!holds_deleted(&mut act("REPLACED_COPY_MISSING", None)));
+    }
+
+    #[test]
+    fn when_no_new_round_would_do_then_it_stays() {
+        let gone = json!({"workspace": "a-workspace-that-is-gone"});
+        let mut test = act("REPLACED_NEEDS_COPY", Some(gone));
+        assert!(holds_deleted(&mut test));
     }
 }
 
@@ -523,7 +708,7 @@ mod given_a_round_sent {
         #[test]
         fn then_the_database_files_hold_almost_none_of_their_text() {
             let test = act();
-            let left = times_in_files(&test, TEXT);
+            let left = support::times_in_files(test.test.dir.path(), TEXT);
             assert!(left < 20, "{left} of {STARTS_A_ROUND}");
         }
 
@@ -903,7 +1088,11 @@ fn sender() -> TestWorkspace {
 
 /// [`sender`], with just enough changes for a round, which is recorded.
 fn after_a_round() -> TestWorkspace {
-    let mut test = sender();
+    recorded(sender())
+}
+
+/// `test` with a round recorded, which changes of its workspace started.
+fn recorded(mut test: TestWorkspace) -> TestWorkspace {
     change(&mut test, "test", STARTS_A_ROUND);
     round(&mut test).expect("a round");
     test
@@ -1024,26 +1213,30 @@ fn insert(
     Ok(())
 }
 
+/// Adds an entry and deletes it, `ago` seconds ago, straight in the database,
+/// so no operation holds its text.
+fn delete_entry(test: &mut TestWorkspace, ago: i64) {
+    let session = support::start_session(test, "deleter");
+    support::ack_all(test, "deleter");
+    support::add_done_entry(test, &session, "zebra", "work");
+    test.write(|tx| {
+        Ok(tx.execute(
+            "UPDATE entries SET deleted_at = ?1 WHERE title = 'zebra'",
+            [orcnotes_core::clock::seconds_ago(ago)],
+        )?)
+    });
+}
+
+/// Whether the entry of [`delete_entry`] is still here, to be restored.
+fn holds_deleted(test: &mut TestWorkspace) -> bool {
+    let sql = "SELECT EXISTS (SELECT 1 FROM entries WHERE title = 'zebra')";
+    test.read(|tx| Ok(tx.query_row(sql, [], |row| row.get(0))?))
+}
+
 fn recorded_at(test: &mut TestWorkspace) -> String {
     let sql = "SELECT value ->> '$.recorded_at' FROM sync_state WHERE key = ?1";
     let key = full_copy::state_key(THIS);
     test.read(|tx| Ok(tx.query_row(sql, [key], |row| row.get(0))?))
-}
-
-/// How many times the database's files hold `text`.
-fn times_in_files(test: &TestWorkspace, text: &str) -> usize {
-    let files = std::fs::read_dir(test.test.dir.path()).unwrap();
-    let files = files.map(|file| file.unwrap().path());
-    files
-        // SQLite's lock on the shared-memory file keeps Windows from reading
-        // it; it holds page numbers only.
-        .filter(|path| path.is_file() && !path.to_string_lossy().ends_with("-shm"))
-        .map(|path| {
-            let bytes = std::fs::read(path).unwrap();
-            let found = bytes.windows(text.len());
-            found.filter(|bytes| *bytes == text.as_bytes()).count()
-        })
-        .sum()
 }
 
 /// The names of the workspaces the last round copied, in order.

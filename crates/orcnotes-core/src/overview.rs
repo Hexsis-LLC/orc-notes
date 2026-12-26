@@ -7,6 +7,7 @@
 use crate::entry::{self, EntrySummary, SUMMARY_SELECT, summary_from_row};
 use crate::error::Result;
 use crate::reference::{Reference, Target};
+use crate::removal::entry_removed;
 use crate::session;
 use crate::version::entry_id;
 use crate::workspace::{self, Workspace};
@@ -180,7 +181,8 @@ pub struct ActivityPage {
 
 /// The versions written in a workspace, newest first, [`PAGE`] at a time:
 /// those older than the version ID `before`, and only `session`'s when it's
-/// given. Deleted sessions' versions are left out (FR-011).
+/// given. Deleted sessions' versions are left out (FR-011), and those of
+/// entries removed for good.
 pub fn activity(
     conn: &Connection,
     workspace: &Workspace,
@@ -190,15 +192,18 @@ pub fn activity(
     let session_row = session
         .map(|name| session::find(conn, workspace, name).map(|found| found.id))
         .transpose()?;
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare(concat!(
         "SELECT v.id, e.number, e.title, v.version, s.name, v.written_at, v.changed
            FROM entry_versions v
            JOIN entries e ON e.id = v.entry_id
            JOIN sessions s ON s.id = v.session_id
           WHERE e.workspace_id = ?1 AND s.deleted_at IS NULL
             AND (?2 IS NULL OR v.session_id = ?2) AND (?3 IS NULL OR v.id < ?3)
+            AND (e.deleted_at IS NULL OR NOT ",
+        entry_removed!(),
+        ")
           ORDER BY v.id DESC LIMIT ?4",
-    )?;
+    ))?;
     let mut items = stmt
         .query_map(
             params![workspace.id, session_row, before, PAGE as i64 + 1],

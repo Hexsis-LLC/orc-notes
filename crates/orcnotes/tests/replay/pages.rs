@@ -426,6 +426,10 @@ const WHEN_APPLIED: &[&str] = &["applied_at", "settled_applied_at", "received_at
 /// The `sync_state` keys holding when this machine last did something.
 const WHEN_DONE: &str = "'last_catch_up_at', 'last_sent_at', 'synced_at'";
 
+/// The `sync_state` key that says a database owes the clearing of its space.
+/// Its value is a new ID each time, so no two runs share it.
+const SPACE_OWED: &str = "space_owed";
+
 fn held(data: &Path) -> Held {
     let mut rows = BTreeMap::new();
     let mut folders = vec![("own".to_owned(), data.to_owned())];
@@ -467,7 +471,12 @@ fn rows_of(conn: &rusqlite::Connection, table: &str) -> Vec<String> {
     )
     .into_iter()
     .filter(|column| !WHEN_APPLIED.contains(&column.as_str()))
-    .map(|column| format!("quote(\"{column}\")"))
+    .map(|column| match (table, column.as_str()) {
+        ("sync_state", "value") => {
+            format!("CASE key WHEN '{SPACE_OWED}' THEN 'owed' ELSE quote(value) END")
+        }
+        _ => format!("quote(\"{column}\")"),
+    })
     .collect();
     let filter = if table == "sync_state" {
         format!("WHERE key NOT IN ({WHEN_DONE})")

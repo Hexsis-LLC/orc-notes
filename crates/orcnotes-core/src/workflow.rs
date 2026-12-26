@@ -959,6 +959,30 @@ fn entry_count(conn: &Connection, sql: &str, id: i64) -> Result<i64> {
     Ok(conn.query_row(sql, [id], |row| row.get(0))?)
 }
 
+/// How many entries a refusal says are in the way, with how many of them were
+/// removed for good, since no list shows those, and the word for them.
+fn in_the_way(conn: &Connection, column: &str, value: i64) -> Result<(String, &'static str)> {
+    let (entries, removed): (i64, i64) = conn.query_row(
+        &format!(
+            "SELECT COUNT(*), COUNT(*) FILTER (WHERE {}) FROM entries e WHERE e.{column} = ?1",
+            crate::removal::entry_removed!()
+        ),
+        [value],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    let (noun, them) = match entries {
+        1 => ("entry", "it"),
+        _ => ("entries", "them"),
+    };
+    let removed = match removed {
+        0 => String::new(),
+        1 if entries == 1 => ", removed for good".to_owned(),
+        _ if removed == entries => ", all removed for good".to_owned(),
+        _ => format!(", {removed} of them removed for good"),
+    };
+    Ok((format!("{entries} {noun}{removed}"), them))
+}
+
 /// A live entry a workflow-level change moved or regrouped.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct AffectedEntry {
@@ -1496,10 +1520,11 @@ pub fn delete_with(
     let mut affected = Vec::new();
     if entries > 0 {
         let Some((target, status)) = destination else {
+            let (entries, them) = in_the_way(conn, "workflow_id", workflow.id)?;
             return Err(Error::new(
                 ErrorCode::InvalidInput,
                 format!(
-                    "the workflow '{}' has {entries} entries; give --move-to <workflow>:<status> for them",
+                    "the workflow '{}' has {entries}; give --move-to <workflow>:<status> for {them}",
                     workflow.name
                 ),
             ));
@@ -2236,12 +2261,12 @@ pub fn remove_status_with(
     let finished = finished_rows(conn, &moved)?;
     let placed = crate::human_step::placed_rows(conn, &moved)?;
     if !moved.is_empty() {
-        let entries = moved.len();
         let Some(target) = target else {
+            let (entries, them) = in_the_way(conn, "status_id", status.id)?;
             return Err(Error::new(
                 ErrorCode::InvalidInput,
                 format!(
-                    "the status '{}' has {entries} entries; give --move-to <status> for them",
+                    "the status '{}' has {entries}; give --move-to <status> for {them}",
                     status.name
                 ),
             ));

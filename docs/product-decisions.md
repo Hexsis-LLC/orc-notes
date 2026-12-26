@@ -127,7 +127,7 @@ Changed on 2026-12-02: the hold now comes after 25 session writes or 60 minutes 
 
 Changed on 2026-12-23: a session no longer moves to another machine. An agent there continues its work in a new session, linked to the old one, with the unfinished entries as new entries under new IDs, so no queued write becomes a sync conflict ([decision](#rebuild-shared-workspaces-from-parts-each-written-by-one-machine)).
 
-Changed on 2026-12-25: a session is stale after 14 idle days unless the agent sets another rule, and the agent asks the owner before it deletes one ([decision](#treat-a-session-as-stale-after-14-idle-days-by-default)). A deleted session goes for good after 14 days, which is decided, not built yet ([decision](#remove-deleted-work-for-good-after-14-days)).
+Changed on 2026-12-25: a session is stale after 14 idle days unless the agent sets another rule, and the agent asks the owner before it deletes one ([decision](#treat-a-session-as-stale-after-14-idle-days-by-default)). A deleted session goes for good after 14 days, built on 2026-12-26 ([decision](#remove-deleted-work-for-good-after-14-days)).
 
 ## Version every change to an entry
 
@@ -137,7 +137,7 @@ Changed on 2026-11-29: every version can carry the reason for its change ([decis
 
 Changed on 2026-11-30: on a connected machine, each machine rebuilds every version by replaying the operations in the sync service's order, so version numbers follow that order, and a version written before the machine has applied every earlier operation is marked not yet final. `changes --since` and `log --since` select by when this machine received a change ([plan](#build-sync-to-the-approved-plan)).
 
-Changed on 2026-12-25: a deleted entry stays hidden and restorable for 14 days, then goes for good with its versions, on every machine and the sync service. Decided, not built yet ([decision](#remove-deleted-work-for-good-after-14-days)).
+Changed on 2026-12-25: a deleted entry stays hidden and restorable for 14 days, then goes for good with its versions, on every machine and the sync service. Built on 2026-12-26 ([decision](#remove-deleted-work-for-good-after-14-days)).
 
 ## Borrow wayfinder's map and fog without its workflow
 
@@ -279,7 +279,7 @@ Changed on 2026-11-29: `ornotes session show <name>` prints the same summary as 
 
 Changed on 2026-11-29: resuming a session also shows each unfinished and waiting entry's next step, each log line's follow-ups, the open checkpoint's pending items, and the pending friction keys, and a log line can create follow-up entries in the same command ([follow-ups](#turn-promises-in-the-log-into-follow-up-entries), [checkpoints](#run-checkpoints-for-the-agent-and-settle-each-item)). The "checkpoint file" this decision rules out is a file kept beside OR Notes, not a **Checkpoint**, which OR Notes runs itself.
 
-Changed on 2026-12-25: the log is no longer append-only for good. Lines are still never edited, but a session still in use drops its old ones after 30 days ([decision](#drop-old-log-lines-and-settled-checkpoints-after-30-days)), and a deleted session's log goes with it after 14 days ([decision](#remove-deleted-work-for-good-after-14-days)). Decided, not built yet.
+Changed on 2026-12-25: the log is no longer append-only for good. Lines are still never edited, but a session still in use drops its old ones after 30 days ([decision](#drop-old-log-lines-and-settled-checkpoints-after-30-days)), and a deleted session's log goes with it after 14 days ([decision](#remove-deleted-work-for-good-after-14-days)). The second was built on 2026-12-26; the first is decided, not built yet.
 
 ## Manage all project tooling with asdf
 
@@ -343,7 +343,7 @@ Changed on 2026-12-03: deleting a workspace takes no `--reason`, because the per
 
 Changed on 2026-12-04: renaming a workspace also requires a reason, kept with the rename in the workspace's history ([decision](#let-agents-rename-a-workspace)).
 
-Changed on 2026-12-25: a reason is kept as long as what it belongs to, so the reasons of a deleted entry or session go with it, 14 days after the delete. Decided, not built yet ([decision](#remove-deleted-work-for-good-after-14-days)).
+Changed on 2026-12-25: a reason is kept as long as what it belongs to, so the reasons of a deleted entry or session go with it, 14 days after the delete. Built on 2026-12-26 ([decision](#remove-deleted-work-for-good-after-14-days)).
 
 ## Make every write explicit
 
@@ -1249,7 +1249,7 @@ This narrows "A deleted entry is hidden, kept in history, and restorable" in [Ve
 
 Built so far, in the release after 0.8.0: `entry delete` takes many entries at once, and a session that holds 200 or more entries finished more than 7 days ago can't write until the agent deletes some or keeps them with a reason ([ADR 0006](adr/0006-acknowledgement-model.md)).
 
-The removal is decided, not built yet: today a deleted entry or session is only hidden.
+Built on 2026-12-26: each machine removes its own work that was deleted at least 14 days ago, in `orcnotes sync now` or the app, once every machine can read the full copy that takes it from the service and the other machines ([ADR 0017](adr/0017-sync-service-stores-and-relays.md)). A machine on no sync service, never connected or disconnected after it was removed from its service, does it after a write, once a day. One whose sync is paused waits until it connects again. A removed entry keeps its ID, status, and dates, so what links to it still reads, and a command that names it says when it was deleted ([ADR 0002](adr/0002-storage-location-and-schema-shape.md)).
 
 ## Let the service forget changes a newer full copy replaces
 
@@ -1267,7 +1267,7 @@ Accepted on 2026-12-25. Asked whether old log lines and settled checkpoints shou
 
 This changes the "append-only" log in [Keep the orchestrator's log in OR Notes](#keep-the-orchestrators-log-in-or-notes), and narrows [Run checkpoints for the agent and settle each item](#run-checkpoints-for-the-agent-and-settle-each-item).
 
-Decided, not built yet: today every log line and checkpoint is kept.
+Decided, not built yet: today a session still in use keeps every log line and checkpoint.
 
 ## Treat a session as stale after 14 idle days by default
 

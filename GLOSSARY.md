@@ -44,6 +44,10 @@ _Avoid_: Thread, conversation, run
 One thing an **Orchestrator** has committed to or is keeping track of, such as work, a question for the user, something to check, test, research, or prototype. It has a title, a Markdown body, a **Workflow** and **Status**, and **Links**, and can carry a **Human note**, a **Checklist**, a **Revisit time**, a **Wake trigger**, and a **Deadline**.
 _Avoid_: Task, ticket, card, item
 
+**Removed entry**:
+What is left of an **Entry** once it has been deleted for 14 days: its ID, **Status**, and dates, and nothing it said. Until then a deleted entry is hidden and can be restored; after that it can't be read or restored, and a command that names it says when it was deleted. A **Session** deleted for 14 days goes with all it holds, and reads as one that never existed.
+_Avoid_: Stub, tombstone, purged entry
+
 **Human note**:
 A versioned note on an **Entry**, beside the agent's body, written for a person who may know little about the project, in ASD-STE100 Simplified Technical English: Markdown sections that say what the entry is, what the agent needs from the person, why it needs them, the options, the agent's recommendation, and how to answer. Agents see it only when they ask for it.
 _Avoid_: Summary, comment, description

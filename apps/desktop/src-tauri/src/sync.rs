@@ -33,7 +33,7 @@ use serde::Serialize;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The longest wait before reconnecting.
 pub const MAX_BACKOFF: Duration = Duration::from_secs(30);
@@ -45,7 +45,7 @@ pub const MAX_BACKOFF: Duration = Duration::from_secs(30);
 /// keep-alive reports what one left out.
 struct ReportPace {
     left: u32,
-    filled: std::time::Instant,
+    filled: Instant,
 }
 
 impl ReportPace {
@@ -55,12 +55,12 @@ impl ReportPace {
     fn new() -> ReportPace {
         ReportPace {
             left: ReportPace::BURST,
-            filled: std::time::Instant::now(),
+            filled: Instant::now(),
         }
     }
 
     /// Whether a report may go now, `now` being the time; it counts as made.
-    fn allows(&mut self, now: std::time::Instant) -> bool {
+    fn allows(&mut self, now: Instant) -> bool {
         let earned = now.duration_since(self.filled).as_secs() / ReportPace::APART.as_secs();
         if earned > 0 {
             self.filled = now;
@@ -134,6 +134,9 @@ pub enum Stream {
 /// How often a worker waiting for the database looks for it again, besides
 /// the watcher's wake when it appears.
 const DATABASE_LOOK: Duration = Duration::from_secs(2);
+
+/// How long after a database's space couldn't be cleared it's tried again.
+const CLEAR_AGAIN_AFTER: Duration = Duration::from_secs(60 * 60);
 
 /// Whether the database is one only the CLI may open read-write yet: missing,
 /// or at a schema older than the app's own, whether or not the app still
@@ -679,6 +682,9 @@ impl SyncWorker {
         // old changes it replaces dropped, as `sync now` does (prune-old-work
         // FR-005). A failure is logged once for each reason.
         let round_failed: std::cell::RefCell<Option<String>> = std::cell::RefCell::new(None);
+        // Rewriting a database that then can't be cleared, as on a full disk,
+        // isn't repeated at every keep-alive.
+        let clear_after = std::cell::Cell::new(Instant::now());
         let run_round = |hello_seq: Option<i64>| {
             if !hello_seq.is_some_and(|seq| copies::cursor(dir).is_ok_and(|cursor| cursor >= seq)) {
                 return;
@@ -713,6 +719,15 @@ impl SyncWorker {
                 log_kept_changes(why);
             }
             round_failed.replace(failed);
+            if clear_after.get() > Instant::now() {
+                return;
+            }
+            if let Some(why) = copies::clear_space(&files) {
+                crate::applog::line(format!(
+                    "sync: couldn't clear the space that removed work left; trying again in an hour: {why}"
+                ));
+                clear_after.set(Instant::now() + CLEAR_AGAIN_AFTER);
+            }
         };
         // Held while it catches up and while live; another app's lock is
         // left alone.
@@ -792,7 +807,7 @@ impl SyncWorker {
             Ok(events) => events,
             Err(failure) => return Ended::from_failure(failure, Opened::No),
         };
-        let opened = std::time::Instant::now();
+        let opened = Instant::now();
         let mut proven = false;
         let mut pace = ReportPace::new();
         crate::applog::line(format!("sync: live with {}", url.as_str()));
@@ -877,7 +892,7 @@ impl SyncWorker {
                                 if applied.applied > 0 {
                                     on_change();
                                 }
-                                if pace.allows(std::time::Instant::now()) {
+                                if pace.allows(Instant::now()) {
                                     report();
                                 }
                             }
@@ -1122,7 +1137,7 @@ mod report_pace_tests {
     use super::*;
 
     /// A pace whose first reports are spent, and when they were.
-    fn spent() -> (ReportPace, std::time::Instant) {
+    fn spent() -> (ReportPace, Instant) {
         let mut pace = ReportPace::new();
         let now = pace.filled;
         for _ in 0..ReportPace::BURST {

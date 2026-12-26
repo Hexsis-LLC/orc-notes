@@ -33,6 +33,7 @@ import {
 	entries,
 	fog,
 	instructions,
+	removedEntries,
 	removedMachineInstructions,
 	logLines,
 	minutesAgo,
@@ -396,6 +397,13 @@ function list(workspace: string): FixtureEntry[] {
 
 function find(workspace: string, id: string): FixtureEntry {
 	const found = list(workspace).find((e) => e.id === id);
+	const removed = reading ? undefined : removedEntries[workspace]?.[id];
+	if (removed)
+		throw new Refusal(
+			'ENTRY_REMOVED',
+			`${id} was deleted on ${removed.on} and has been removed for good`,
+			{ entry: id, deleted_at: removed.at }
+		);
 	if (!found)
 		throw new Refusal('ENTRY_NOT_FOUND', `No entry ${id} in ${workspace}.`, { entry: id });
 	return found;

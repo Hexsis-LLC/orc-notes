@@ -94,7 +94,8 @@ impl Context {
     /// machine as the one whose work is read. A part that has no such
     /// session, entry, workflow, or status as the read names is left out,
     /// unless none has it; one that can't be read now is left out with a
-    /// notice.
+    /// notice. This machine's own entry that was removed for good refuses the
+    /// read (prune-old-work FR-017).
     pub fn each_part<T>(
         &mut self,
         mut f: impl FnMut(&Connection, &Workspace) -> Result<T>,
@@ -121,6 +122,9 @@ impl Context {
                 part: group.own().cloned(),
                 value,
             }),
+            // This machine's entry, removed for good, is still what the ID
+            // names here, whatever another machine calls by it.
+            Err(error) if error.code == ErrorCode::EntryRemoved => return Err(error),
             Err(error) if names_nothing(error.code) => missing = Some(error),
             Err(error) => return Err(error),
         }
@@ -158,6 +162,7 @@ fn names_nothing(code: ErrorCode) -> bool {
         code,
         ErrorCode::SessionNotFound
             | ErrorCode::EntryNotFound
+            | ErrorCode::EntryRemoved
             | ErrorCode::WorkflowNotFound
             | ErrorCode::StatusNotFound
     )
@@ -218,11 +223,16 @@ fn named(command: &mut Command) -> Option<Named<'_>> {
     })
 }
 
-/// Whether `part` has the entry or session `target` names.
+/// Whether `part` has the entry or session `target` names. This machine's
+/// own has an entry that was removed for good too, so the read is refused
+/// instead of answered with another machine's.
 fn has(part: &Part, target: &Target) -> bool {
     part.read(|tx, workspace| {
         Ok(match target {
-            Target::Entry(id) => entry::get(tx, workspace, id).is_ok(),
+            Target::Entry(id) => match entry::get(tx, workspace, id) {
+                Ok(_) => true,
+                Err(error) => part.is_here() && error.code == ErrorCode::EntryRemoved,
+            },
             Target::Session(name) => session::find(tx, workspace, name).is_ok(),
             _ => false,
         })

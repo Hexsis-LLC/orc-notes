@@ -198,6 +198,8 @@ pub fn sync_now(files: &Files, timeouts: Timeouts) -> Result<Synced> {
         caught.rebuilt |= again.rebuilt;
         caught.ignored.extend(again.ignored);
     }
+    // What it can't clear is tried again by the next.
+    copies::clear_space(files);
     let waiting = waiting(files)?;
     Ok(Synced {
         sent: waiting_before.saturating_sub(queued) + round.sent,

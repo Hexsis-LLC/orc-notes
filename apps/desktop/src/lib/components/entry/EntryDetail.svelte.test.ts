@@ -3,10 +3,10 @@ import userEvent from '@testing-library/user-event';
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FogItem } from '$lib/api';
-import { clearMocks, mockBackend, type Backend } from '$lib/api/testing';
+import { clearMocks, emitDataChanged, mockBackend, type Backend } from '$lib/api/testing';
 import { currentView } from '$lib/nav/current.svelte';
 import { dismissedFog } from '$lib/prefs/preferences.svelte';
-import { localDateTime } from '$lib/format/time';
+import { localDate, localDateTime } from '$lib/format/time';
 import { settle, summary, testSessions, testWorkflows } from '$lib/testing/entries';
 import { workspaceContext } from '../workspace/context';
 import EntryDetail from './EntryDetail.svelte';
@@ -315,6 +315,45 @@ describe("Given e1's detail on screen", () => {
 				screen.getByText(/No entry e4 in ws\./) !== null
 			]).toEqual([null, true]);
 		});
+	});
+});
+
+describe('Given an entry removed for good', () => {
+	const deleted_at = '2026-01-03T20:00:00.000Z';
+	const removed = {
+		...backendHandlers(null),
+		entry: () => {
+			throw {
+				code: 'ENTRY_REMOVED',
+				message: 'e1 was deleted on 3 January 2026 and has been removed for good',
+				details: { entry: 'e1', deleted_at }
+			};
+		}
+	};
+	const text = `e1 was deleted on ${localDate(deleted_at)} and has been removed for good.`;
+
+	afterEach(() => clearMocks());
+
+	it('When its page is opened, then it says when it was deleted and that it is gone', async () => {
+		mockBackend(removed);
+
+		render(EntryDetail, { props: { workspace: 'ws', entry: 'e1' } });
+		await settle();
+		flushSync();
+
+		expect(screen.queryByText(text)).not.toBeNull();
+	});
+
+	it('When it goes while its page is open, then the page says only that', async () => {
+		const answers = backend(null);
+		await show();
+		answers.set(removed);
+
+		await emitDataChanged();
+		await settle();
+		flushSync();
+
+		expect(document.body.textContent?.trim()).toBe(text);
 	});
 });
 
