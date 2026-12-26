@@ -81,8 +81,9 @@ describe('Given the workspace ws renamed to renamed (workspace-rename FR-018)', 
 });
 
 // This machine is Mac, and the backend refuses either machine's former name
-// the same way, naming the machine only when it's another one (issues #327
-// and #333).
+// the same way. Each reference here names its machine, so no refusal says
+// whose rename it is (issue #327); one does only for another machine's rename
+// reached by a reference that names none (issue #333).
 describe('Given Omarchy renamed its ws to theirs, and this machine its own ws to mine', () => {
 	const omarchy = 'id-omarchy';
 
@@ -104,12 +105,7 @@ describe('Given Omarchy renamed its ws to theirs, and this machine its own ws to
 				throw {
 					code: 'WORKSPACE_RENAMED',
 					message: `the workspace 'ws' is now named '${now}'`,
-					details: {
-						workspace: 'ws',
-						now,
-						renamed_at: 't',
-						...(now === 'theirs' ? { machine: 'Omarchy' } : {})
-					}
+					details: { workspace: 'ws', now, renamed_at: 't' }
 				};
 			}
 		});

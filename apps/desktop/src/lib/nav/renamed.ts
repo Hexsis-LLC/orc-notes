@@ -37,9 +37,10 @@ export function forgetFollowedRenames(): void {
 }
 
 /**
- * A workspace's former name, its name now, and when it was renamed, with the
- * name of the other machine whose workspace it is, which only a reference's
- * refusal says, or null.
+ * A workspace's former name, its name now, and when it was renamed.
+ * `machine` is the name of the other machine whose workspace it is, given
+ * only when a reference that names no machine is refused; for any other
+ * refusal it's null, even for another machine's workspace.
  */
 export type Rename = { from: string; to: string; at: string; machine: string | null };
 
