@@ -134,8 +134,12 @@ fn part(
     let retros = retro::recorded_since(tx, workspace, &after, session_row)?;
     let renames = workspace::renames_since(tx, workspace, &after, session_row)?;
     let removed = entry::removed_since(tx, workspace, &after, session_row)?;
-    let removed_before = removal::log_removed_before(tx, workspace.id, session_row)?
-        .filter(|before| after < *before);
+    // One that arrived after `after` can have been settled long before it.
+    let removed_before = removal::reached(
+        removal::log_removed_before(tx, workspace.id, session_row)?,
+        Some(&after),
+        checkpoints.oldest_settled(),
+    );
     let empty = changes.is_empty()
         && events.is_empty()
         && fog_events.is_empty()

@@ -11,7 +11,7 @@ use orcnotes_core::log::{self, FollowUp, FollowUps, Line, LogFilter};
 use orcnotes_core::next_step::NextStep;
 use orcnotes_core::renamed::{Arg, command, flag};
 use orcnotes_core::session_work::WriteOptions;
-use orcnotes_core::{Error, ErrorCode};
+use orcnotes_core::{Error, ErrorCode, removal};
 use serde_json::{Value, json};
 
 pub fn run(args: &LogArgs, ctx: &mut Context) -> CommandResult {
@@ -90,10 +90,10 @@ pub fn run(args: &LogArgs, ctx: &mut Context) -> CommandResult {
             // One log, oldest first, whichever machine wrote each line.
             let mut rows: Vec<(String, String, Value)> = Vec::new();
             let mut omitted = 0;
-            let mut removed_before = None;
+            let mut removed_up_to = None;
             for read in &joined.reads {
                 omitted += read.value.omitted;
-                removed_before = removed_before.max(read.value.removed_before.clone());
+                removed_up_to = removed_up_to.max(read.value.removed_up_to.clone());
                 let values = joined::marked(
                     read.part.as_ref(),
                     to_value(&read.value.log_lines),
@@ -119,13 +119,24 @@ pub fn run(args: &LogArgs, ctx: &mut Context) -> CommandResult {
                 rows.drain(..over);
                 omitted += over;
             }
+            // The same point in every part.
+            let from = joined
+                .reads
+                .first()
+                .and_then(|read| read.value.since.as_deref());
+            let removed_before = removal::reached(
+                removed_up_to,
+                (omitted == 0).then(|| from.unwrap_or_default()),
+                rows.iter()
+                    .map(|(written_at, ..)| written_at.as_str())
+                    .min(),
+            );
             let mut lines: Vec<String> = Vec::new();
             if omitted > 0 {
                 let noun = if omitted == 1 { "line" } else { "lines" };
                 lines.push(format!(
                     "({omitted} earlier {noun} left out; pass --limit to see more)"
                 ));
-                removed_before = None;
             }
             lines.extend(removed_before.as_deref().map(lines_removed));
             let (rendered, log_lines): (Vec<String>, Vec<Value>) = rows

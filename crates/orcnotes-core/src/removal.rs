@@ -180,6 +180,18 @@ pub fn log_removed_before(
     )?)
 }
 
+/// `before`, the time up to which some may be gone ([`log_removed_before`]),
+/// for a list that reaches back to it, or `None` for one that doesn't
+/// (FR-019). A list does when it leaves nothing out since `from`, a stored
+/// time or `""` for the start, that is before then, or when the oldest it
+/// shows, from `oldest`, isn't newer: what went could stand in between.
+pub fn reached(before: Option<String>, from: Option<&str>, oldest: Option<&str>) -> Option<String> {
+    before.filter(|before| {
+        from.is_some_and(|from| from < before.as_str())
+            || oldest.is_some_and(|oldest| oldest <= before.as_str())
+    })
+}
+
 /// Whether anything is due.
 pub fn is_due(conn: &Connection) -> Result<bool> {
     let deleted = format!("SELECT EXISTS ({DUE_SESSIONS}) OR EXISTS ({DUE_ENTRIES})");

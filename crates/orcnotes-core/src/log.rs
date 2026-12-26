@@ -104,10 +104,14 @@ pub struct Logged {
 pub struct LogPage {
     pub log_lines: Vec<LogLine>,
     pub omitted: usize,
-    /// The time up to which older lines may have been removed, when the page
-    /// reaches back that far (prune-old-work FR-019).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub removed_before: Option<String>,
+    /// The stored time the page's lines arrived after, or `None` for all.
+    #[serde(skip)]
+    pub since: Option<String>,
+    /// The time up to which lines may have been removed, or `None`, whether
+    /// or not the page reaches back that far: [`removal::reached`] says, once
+    /// the pages of a linked project's parts are one.
+    #[serde(skip)]
+    pub removed_up_to: Option<String>,
 }
 
 /// What to list from the log.
@@ -576,15 +580,11 @@ pub fn list(conn: &Connection, workspace: &Workspace, filter: &LogFilter) -> Res
         .collect::<Result<Vec<_>>>()?;
     log_lines.reverse();
     let omitted = (total as usize).saturating_sub(log_lines.len());
-    let removed_before = match omitted {
-        0 => removal::log_removed_before(conn, workspace.id, session_row)?
-            .filter(|before| after.as_ref().is_none_or(|after| after < before)),
-        _ => None,
-    };
     Ok(LogPage {
         log_lines,
         omitted,
-        removed_before,
+        since: after,
+        removed_up_to: removal::log_removed_before(conn, workspace.id, session_row)?,
     })
 }
 

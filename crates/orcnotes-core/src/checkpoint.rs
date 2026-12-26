@@ -1149,6 +1149,13 @@ impl CheckpointChanges {
     pub fn is_empty(&self) -> bool {
         self.opened.is_empty() && self.settled.is_empty()
     }
+
+    /// When the first of its checkpoints and items to be settled was.
+    pub fn oldest_settled(&self) -> Option<&str> {
+        let opened = self.opened.iter().map(|opened| &opened.settled_at);
+        let settled = self.settled.iter().map(|settled| &settled.item.settled_at);
+        opened.chain(settled).flatten().map(String::as_str).min()
+    }
 }
 
 /// The checkpoints the workspace's live sessions, or the session
