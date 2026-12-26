@@ -3,7 +3,7 @@
 - Track: `prune-old-work`
 - Type: `feature`
 - Decides experiment: none
-- Revision: 2
+- Revision: 3
 - Status: proposed
 
 ## Goal and scope
@@ -60,7 +60,15 @@ A **full copy** is the workspace snapshot, with the machine's own share, that a 
 
 ### Local backups
 
-- FR-018: Orc Notes keeps the two newest backups it made of a database, and deletes any older than 30 days, once a day and after a new backup is complete ([question 1](#open-questions)). This covers names from before the rename and the backups beside copies. It never touches a file it didn't name.
+- FR-018: **Two at most, none over 30 days.** Orc Notes keeps two of the backups it made of a database, and deletes one that is over 30 days old even when it's one of the two. The 30 days are planned, and the owner hasn't decided them ([question 1](#open-questions)), so they are one constant and one condition that can be taken out alone. Each machine's copy has its own two.
+  - **Which two**, by the time in the name: first the newest made before a schema migration (`v<N>`), the one that lets an older release open the data again. Second the newest with another label or another version, or else the next newest.
+  - **When:** in a daily look alone, never right after a new backup. The first look on a machine deletes nothing and only marks the day, and a run that migrated the database doesn't look, so nothing goes in the first run after such an update. The look follows a command's committed write, with or without a sync service, and ends `sync now` and the app's round. It waits while a migration or a data move is unfinished, and skips a copy that is being applied or rebuilt.
+  - **What is recognised as a backup of ours**, all of it, or the file stays: a regular file, directly in the data folder or in a copy's folder; a whole name Orc Notes gives (`orcnotes.db.backup-<label>-<time>`, or `ornotes.db.backup-v<N>-<time>` from before the rename), with one of its five labels, a real date, and at most a counter after it; and SQLite content, whose version is the N in a `v<N>` name. Only an unfinished backup may lack that content.
+  - **Age:** over 30 days only when both the time in the name and the file's own time are. A backup whose name is ahead of the clock stays, and isn't one of the two.
+  - **An unfinished backup** is one whose process ended partway: the file is empty, its header is all zeros, or it's shorter than its header says. It's never one of the two. It goes after 30 days, with the journal SQLite left beside it.
+  - **Before the last whole backup goes**, the live database must open and pass SQLite's `quick_check`. If it doesn't, the backup stays.
+  - **A backup that can't be deleted**, because it's in use or there's no permission, is logged and tried the next day. No command fails for it.
+  - **The old data folder** that the rename left, `com.exaby73.ornotes.backup-<time>`, stays as it is, as the app promises. The docs say that text from before the rename stays there until the person deletes the folder.
 
 ## Non-Functional Requirements
 
@@ -81,7 +89,7 @@ A **full copy** is the workspace snapshot, with the machine's own share, that a 
 - AC-007: After a removal and its round, a search of the raw bytes of the database, the service's database, and another machine's copy, write-ahead logs included, finds none of the removed text. Every other entry, version, open fog item, link, and mark reads as before, in a linked project too.
 - AC-008: The commands each new refusal gives, run in order, clear it. Repeating the refused command then works.
 - AC-009: The 200-entry hold, the 14-day default, the 14 and 30-day removals, and the retro limit are each tested on both sides of the limit.
-- AC-010: The backups kept are the right two, none is over 30 days old, and a file Orc Notes didn't name stays.
+- AC-010: After a daily look the backups kept are the right two, in the data folder and beside each copy, and none is over 30 days old, tested on both sides of the 30 days. Nothing goes right after a new backup, in a machine's first look, in a run that migrated the database, or while a data move is unfinished. These stay: a file, a link, or a folder that isn't recognised as ours, a backup named ahead of the clock, the last whole backup of a damaged database, and the old data folder. A backup that can't be deleted makes no command fail.
 - AC-011: A 0.10.0 built before phase 5 reads a copy that holds stubs and a removed session, and later changes replay on it without a stop: a renamed status, and a new session with the removed one's name.
 
 ## Dependencies
@@ -103,7 +111,7 @@ See `design.md`.
 
 ### Open questions
 
-1. **How long may a local backup keep removed work?** (a) Keep the newest two, and none over 30 days old: *recommended, and planned*. Removed text is then gone everywhere at most 30 days later. (b) Keep the newest two whatever their age, as the design says. Then the text can stay for months, but there is always a backup.
+1. **How long may a local backup keep removed work?** (a) Keep the newest two, and none over 30 days old: *recommended, and planned*. Removed text is then gone from them about 30 days later, on a machine in use. **What it costs:** backups are made only by an update that changes the schema and by connecting to a sync service, so 30 days after the last of those a machine has no backup at all. That machine alone then has no way back from a damaged database, nor to an older release with its data. (b) Keep the newest two whatever their age. Then the text can stay for months, but there is always a backup. Phase 6 builds (a) so that (b) is a small change.
 2. **How often may old log lines and settled checkpoints start a round?** In a session in daily use, some line turns 30 days old almost every day, so FR-014 alone would send a full copy of each busy workspace daily: 19 MB for a made-up 86 MB database, 42 MB for a 165 MB one, to the service and to each other machine. (a) Daily: *planned, as the owner's "After 30 days" reads*. (b) They go with any round that is due anyway, and start one themselves only once a line has waited 7 days: *recommended*. A line then goes between 30 and 37 days old, or a little later. Deleted work goes daily either way. It must be answered before phase 7.
 
 ### Left out
@@ -112,7 +120,10 @@ Each becomes an issue once this is approved, unless one exists:
 
 - Changes of machines already removed from the service, which stay there ([#161](https://github.com/Hexsis-LLC/orc-notes/issues/161) is the nearest).
 - A service restored from a backup over 30 days old. The existing refusal gives the way back: remove the machine, add it, and connect.
-- A machine whose clock is far ahead, which would remove deleted work early.
+- A machine whose clock is far ahead, which would remove deleted work early. A clock far ahead can delete old backups early too.
+- A machine whose clock was weeks behind when an entry was deleted and is then set right. The 14 days already look over, so the next removal takes the entry with no time left to restore it.
+- Work removed while the machine was on another service. When it comes back to the first one, the other machines' copies are cleaned, but that service keeps the removed text in the machine's old changes until that workspace's next full copy there.
+- A reminder that can come twice: for an entry that moved out of a session removed since, because the record that it was raised went with that session.
 - A machine whose newest full copy the service refuses for good, or whose sync stays paused, which keeps its deleted work until that ends.
 - A session that never has a retro, which keeps every log line.
 - The outbox of a machine that left its sync service, which keeps the text of changes it had sent.

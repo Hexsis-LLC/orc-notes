@@ -4,17 +4,20 @@
   "title": "Remove old work for good",
   "type": "feature",
   "status": "in_progress",
-  "checkpoint": "executing",
-  "revision": 2,
+  "checkpoint": "ready",
+  "revision": 3,
   "dependencies": [],
   "commits": {
-    "spec": "op:revise-473f343e117fb6d7f241be482e197605",
-    "plan": "op:revise-473f343e117fb6d7f241be482e197605",
+    "spec": "op:revise-6ccb5b69a2b7a7de6f8dd5aca1d8eb82",
+    "plan": "op:revise-6ccb5b69a2b7a7de6f8dd5aca1d8eb82",
     "design": "op:revise-473f343e117fb6d7f241be482e197605",
-    "dependencyContext": "op:revise-473f343e117fb6d7f241be482e197605"
+    "dependencyContext": "op:revise-6ccb5b69a2b7a7de6f8dd5aca1d8eb82"
   },
   "artifactProgress": [],
-  "operation": {
+  "operation": null,
+  "lastExecution": {
+    "executionId": "2026-12-25T23-57-46-221Z",
+    "journal": "executions/execution-2026-12-25T23-57-46-221Z.json",
     "decisionAuthority": {
       "policyVersion": 1,
       "policy": "ask",
@@ -23,39 +26,10 @@
       "authorization": "Default ask policy",
       "baseline": "bef00f24d05e5d2b2db9162f878600ba689a4cdf13f3798a179e1856449c7a10"
     },
-    "action": "implement",
-    "checkpoint": "approved",
-    "baseCommit": "d4c0a305fc0ec2aca25be12490ae06c16d2c0fde",
-    "expectedCommit": "cadre(implement): start prune-old-work",
-    "approvedArtifacts": [
-      "executions/execution-2026-12-25T23-57-46-221Z.json",
-      "state.json"
-    ],
-    "artifactProgress": [],
-    "approvedAt": "2026-12-25T23:57:46.221Z",
-    "executionId": "2026-12-25T23-57-46-221Z",
-    "journal": "executions/execution-2026-12-25T23-57-46-221Z.json",
-    "mode": "parallel",
     "approvalMode": "track",
     "approvalPolicyVersion": 2,
-    "graphDigest": "52837c116f0e5b62a384c6cf0f57d54ab81b1ced31deac28781742984f91e4c1",
-    "planRevision": 2
-  },
-  "lastExecution": {
-    "executionId": "2026-12-25T09-54-20-213Z",
-    "journal": "executions/execution-2026-12-25T09-54-20-213Z.json",
-    "decisionAuthority": {
-      "policyVersion": 1,
-      "policy": "ask",
-      "originExecutionId": "2026-12-25T09-54-20-213Z",
-      "authorizedAt": "2026-12-25T09:54:20.213Z",
-      "authorization": "Default ask policy",
-      "baseline": "0da648cc7b572e834e55d8d79c6e819d1d5cf12604f81ef3b231cf9970752ef4"
-    },
-    "approvalMode": "track",
-    "approvalPolicyVersion": 2,
-    "planRevision": 1,
-    "graphDigest": "882dddacba1162ebf8a2dd7bf27f2412d30cf88ce7d1e7e18a6335c8a9f0f863"
+    "planRevision": 2,
+    "graphDigest": "52837c116f0e5b62a384c6cf0f57d54ab81b1ced31deac28781742984f91e4c1"
   },
   "reviewCycles": [],
   "history": [
@@ -92,6 +66,53 @@
         "approvalPolicyVersion": 2,
         "graphDigest": "882dddacba1162ebf8a2dd7bf27f2412d30cf88ce7d1e7e18a6335c8a9f0f863",
         "planRevision": 1
+      }
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-6ccb5b69a2b7a7de6f8dd5aca1d8eb82",
+      "previousExecution": {
+        "decisionAuthority": {
+          "policyVersion": 1,
+          "policy": "ask",
+          "originExecutionId": "2026-12-25T23-57-46-221Z",
+          "authorizedAt": "2026-12-25T23:57:46.221Z",
+          "authorization": "Default ask policy",
+          "baseline": "bef00f24d05e5d2b2db9162f878600ba689a4cdf13f3798a179e1856449c7a10"
+        },
+        "action": "implement",
+        "checkpoint": "approved",
+        "baseCommit": "d4c0a305fc0ec2aca25be12490ae06c16d2c0fde",
+        "expectedCommit": "cadre(implement): start prune-old-work",
+        "approvedArtifacts": [
+          "executions/execution-2026-12-25T23-57-46-221Z.json",
+          "state.json"
+        ],
+        "artifactProgress": [],
+        "approvedAt": "2026-12-25T23:57:46.221Z",
+        "executionId": "2026-12-25T23-57-46-221Z",
+        "journal": "executions/execution-2026-12-25T23-57-46-221Z.json",
+        "mode": "parallel",
+        "approvalMode": "track",
+        "approvalPolicyVersion": 2,
+        "graphDigest": "52837c116f0e5b62a384c6cf0f57d54ab81b1ced31deac28781742984f91e4c1",
+        "planRevision": 2
+      },
+      "previousLastExecution": {
+        "executionId": "2026-12-25T09-54-20-213Z",
+        "journal": "executions/execution-2026-12-25T09-54-20-213Z.json",
+        "decisionAuthority": {
+          "policyVersion": 1,
+          "policy": "ask",
+          "originExecutionId": "2026-12-25T09-54-20-213Z",
+          "authorizedAt": "2026-12-25T09:54:20.213Z",
+          "authorization": "Default ask policy",
+          "baseline": "0da648cc7b572e834e55d8d79c6e819d1d5cf12604f81ef3b231cf9970752ef4"
+        },
+        "approvalMode": "track",
+        "approvalPolicyVersion": 2,
+        "planRevision": 1,
+        "graphDigest": "882dddacba1162ebf8a2dd7bf27f2412d30cf88ce7d1e7e18a6335c8a9f0f863"
       }
     }
   ],

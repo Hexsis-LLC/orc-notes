@@ -1,8 +1,8 @@
 # Plan: Remove old work for good
 
 - Track: `prune-old-work`
-- Spec revision: 2
-- Plan revision: 2
+- Spec revision: 3
+- Plan revision: 3
 - Status: proposed
 
 Each phase is one pull request into `main`, useful alone, from its own branch off the latest `main`. Approval mode: `track`.
@@ -14,10 +14,10 @@ Each phase is one pull request into `main`, useful alone, from its own branch of
 | 3 | Stale sessions | Medium | B, after 2 | Idle sessions get raised, and deleted with the user's words |
 | 4 | Send full copies and drop the rest | Large | A, after 1 | **The 15,000 changes become about 100** |
 | 5 | Remove deleted work for good | Large | A, after 3 and 4 | Deleted work goes everywhere, and the files are cleared of it |
-| 6 | Two local backups | Small | any time, after open question 1 | Old backups go |
+| 6 | Two local backups | Small | A, after 5 | Old backups go |
 | 7 | Old log lines and settled checkpoints | Medium | A, after 5 and open question 2 | The log of a session still in use stays short |
 
-**Two agents at a time.** Lane A works in the service, `sync/`, `copies.rs`, `sync_now.rs`, and the app. Lane B works in entries, sessions, staleness, checkpoints, `cli.rs`, `operations/map.rs`, and `skills/orcnotes/SKILL.md`. Phases 2 and 3 share those last three files, so one agent does them in turn. Phase 6 works in `store.rs`, beside either lane. Both lanes edit `docs/product-decisions.md`, each only under its own decision.
+**Two agents at a time.** Lane A works in the service, `sync/`, `copies.rs`, `sync_now.rs`, and the app. Lane B works in entries, sessions, staleness, checkpoints, `cli.rs`, `operations/map.rs`, and `skills/orcnotes/SKILL.md`. Phases 2 and 3 share those last three files, so one agent does them in turn. Phase 6 comes after phase 5, whose daily removal it runs beside, in `main.rs`, `sync_now.rs`, and the app's worker. Both lanes edit `docs/product-decisions.md`, each only under its own decision.
 
 This follows the suggested order except that phase 1 starts beside phase 2, not after it. It shares no files with it, it's the first step to what the owner asked for, and its reading fix must be on every machine before phase 4 can act, so it should be in the next release.
 
@@ -117,21 +117,21 @@ Once every machine is updated, the owner's 15,000 changes become about 100 by th
 
 Deleted entries and sessions leave every machine and the service after 14 days, and the files hold no trace of them.
 
-- [ ] T5.1 The core: stubs, removed sessions, and what stays, with every read and refusal that meets a stub (FR-013, FR-017, NFR-001, AC-008, AC-009).
+- [x] T5.1 The core: stubs, removed sessions, and what stays, with every read and refusal that meets a stub (FR-013, FR-017, NFR-001, AC-008, AC-009). <!-- commit: d075cd1f8da8f96e7ade05c5d7a0186776d056e2 -->
   - Task dependencies: none
   - Commit group: remove-core
-- [ ] T5.2 When it runs, on a machine with a service and on one with none, with its round in one transaction and the temporary indexes, and the app's words for a removed entry. Use the `svelte` MCP server, and run `svelte-autofixer` until it reports nothing (FR-005, FR-015 to FR-017).
+- [x] T5.2 When it runs, on a machine with a service and on one with none, with its round in one transaction and the temporary indexes, and the app's words for a removed entry. Use the `svelte` MCP server, and run `svelte-autofixer` until it reports nothing (FR-005, FR-015 to FR-017). <!-- commit: c532c2c027509e7d402fd93def2a7f6831e816b5 -->
   - Task dependencies: T5.1
   - Commit group: remove-everywhere
-- [ ] T5.3 Clear the unused space of the machine's own file and of other machines' copies, which are replaced with secure delete on (NFR-002).
+- [x] T5.3 Clear the unused space of the machine's own file and of other machines' copies, which are replaced with secure delete on (NFR-002). <!-- commit: 2c8be6266cdfa2d4a1680ffdf7a6ccdea67095f5 -->
   - Task dependencies: T5.2
   - Commit group: remove-space
-- [ ] T5.4 Prove it: offline for weeks, killed midway, restored on day 13, the raw search, a linked project, a reader on 0.10.0 without phase 5, and the timing at 50 and 150 MB (AC-003 to AC-007, AC-011, NFR-004).
+- [x] T5.4 Prove it: offline for weeks, killed midway, restored on day 13, the raw search, a linked project, a reader on 0.10.0 without phase 5, and the timing at 50 and 150 MB (AC-003 to AC-007, AC-011, NFR-004). <!-- commit: 215dd2692cb0d383eca3fe7f1b503e5130d9b664 -->
   - Task dependencies: T5.3
   - Commit group: remove-proof
-- [ ] T5.5 User Manual Verification
+- [x] T5.5 User Manual Verification <!-- commit: 9decae50eed67b1bb36fdf9f75738a04a32ac892 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `9decae50eed67b1bb36fdf9f75738a04a32ac892`
 
 ## Phase 6: Two local backups
 
@@ -139,9 +139,11 @@ Deleted entries and sessions leave every machine and the service after 14 days, 
 
 ### Outcome
 
-Old backups go by themselves, and with them the removed work they still hold. The pull request finishes issue 28.
+Old backups go by themselves, and with them the removed work they still hold. The pull request leaves issue 28 open, for phase 7. Open question 1 stays with the owner: this builds its option (a), with the 30 days as one constant and one condition, and no doc says that the owner chose it.
 
-- [ ] T6.1 Keep the two newest and none over 30 days old, with tests on names, ages, copies' folders, and foreign files (FR-018, AC-010).
+**For 0.10.0's release notes:** Orc Notes now keeps two of the backups it made of a database, and none over 30 days old. After the update, older ones go within a day or so of use. To keep them, copy the files named `orcnotes.db.backup-…` and `ornotes.db.backup-…` out of the data folder before you update. The notes give the folder's path on macOS, Linux, and Windows.
+
+- [ ] T6.1 Keep the right two and none over 30 days old, in a daily look alone. Tests on the choice of the two, names, both sides of the 30 days, unfinished backups, the copies' folders, files that aren't ours, a damaged database, and a delete that fails. The docs that say a backup stays until someone deletes it change, with what the old data folder keeps, and `docs/development/cli.md` gets a short section on going back with a `v<N>` backup, whose steps are first tried by hand on made-up data with the released 0.8.0 in a temporary folder (FR-018, AC-010).
   - Task dependencies: none
   - Commit group: backups
 - [ ] T6.2 User Manual Verification
@@ -154,7 +156,7 @@ Old backups go by themselves, and with them the removed work they still hold. Th
 
 ### Outcome
 
-A session still in use drops log lines and settled checkpoints after 30 days, and never one its next retro hasn't read.
+A session still in use drops log lines and settled checkpoints after 30 days, and never one its next retro hasn't read. The pull request finishes issue 28.
 
 - [ ] T7.1 Old log lines and settled checkpoints, up to the last retro, removed in phase 5's transaction, with what stays and the log marks. Tests on both sides of the 30 days and of the retro, the raw search, and the timing again (FR-014, AC-007, AC-009, NFR-004).
   - Task dependencies: none
