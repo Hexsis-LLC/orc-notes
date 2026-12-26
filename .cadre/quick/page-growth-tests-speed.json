@@ -1,0 +1,321 @@
+{
+  "schemaVersion": 1,
+  "quickId": "page-growth-tests-speed",
+  "title": "Keep the tests of a command's growing pages off the machine's speed (issue #231)",
+  "intent": "Keep the two tests that the time to connect and the wait for an answer don't keep a command's pages small off the machine's speed (issue #231)",
+  "outcome": "What given_a_line_slow_to_connect and given_a_line_slow_to_answer in crates/orcnotes/tests/catch_up_before.rs guarded, that the time to connect and the wait for an answer don't keep a command's pages small, is now tested in the sync client in two parts. In lib.rs, two tests show that an answer's arrival leaves out each wait, from a local service that waits 300 ms. In pages.rs, six tests give the sizing rule durations and sizes, with no clock. For that, Pages::next's condition moved, unchanged, into the private function size_after; no behaviour changes. Both old tests are gone, with the listener connects_after. answers_after is now notes_requests, without a delay, which only the removed test used. No test through a real command asks for a page of 64 on a slow line any more; given_a_few_small_pages_at_the_service still shows one going through pages of 4, 16, 64, and 16.",
+  "acceptance": [
+    "The new tests pass whatever the machine's speed.",
+    "A test fails when connecting or the wait for an answer counts as the answer's arrival, or when the next page is sized from the whole request.",
+    "Pages::next asks for the same sizes as before."
+  ],
+  "affectedPaths": [
+    "crates/orcnotes-sync-client/src/lib.rs",
+    "crates/orcnotes-sync-client/src/pages.rs",
+    "crates/orcnotes/tests/catch_up_before.rs"
+  ],
+  "verification": [
+    {
+      "check": "cargo test -p orcnotes-sync-client; cargo test -p orcnotes --test catch_up_before --test large_pages --test sync_now",
+      "result": "passed",
+      "evidence": "All 50 and all 55 tests passed."
+    },
+    {
+      "check": "Mutation: the arrival measured from the request's start in lib.rs, then restored",
+      "result": "passed",
+      "evidence": "Both arrival tests failed as they should, at under 7 microseconds instead of 300 ms."
+    },
+    {
+      "check": "Mutations of size_after, one at a time, then restored: the whole request counted four times over; the arrival not counted; the time's <= made <; the answer's size ignored; the size's <= made <",
+      "result": "passed",
+      "evidence": "Each made one or two of the six sizing tests fail; the first failed given_a_page_that_mostly_waited."
+    },
+    {
+      "check": "The sync client's unit tests, 20 runs in a row",
+      "result": "passed",
+      "evidence": "20 of 20 runs passed, the eight new tests included."
+    },
+    {
+      "check": "The two arrival tests with waits of 1.5 seconds instead of 300 ms, then restored",
+      "result": "passed",
+      "evidence": "Both passed."
+    },
+    {
+      "check": "cargo clippy -p orcnotes-sync-client -p orcnotes --all-targets -- -D warnings; cargo fmt --all --check; scripts/check-names.sh after git add",
+      "result": "passed",
+      "evidence": "All clean."
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "e39c72a55d872c6b44af15d7d525cf84736b8d6dc1eb288889ea01811aab4daa"
+    },
+    {
+      "path": ".cadre/patterns/actionable-refusals.md",
+      "sha256": "4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"
+    },
+    {
+      "path": ".cadre/patterns/core-invariant-guards.md",
+      "sha256": "1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "a4b270f582052015fc33fba26a7e6afd211183400cec5e923882b9d580a9c4dc"
+    },
+    {
+      "path": ".cadre/patterns/scope-guards-to-the-change.md",
+      "sha256": "cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "bc2fde63512c8c86c1e124bcd31e338663abad90cbbd41ca52f30eda72a360b8"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "69c02486a9333698465765d213f7d261f2e4d44ba6e332cb2db38587299ce102"
+    },
+    {
+      "path": ".cadre/quick/paged-catch-up-finishes-test.json",
+      "sha256": "a1a527fe1d317ef71e644ca5ed83414629ce29f2ad4c087c2efcf64ff79ecbfa"
+    },
+    {
+      "path": ".cadre/quick/paged-catch-up-test-speed.json",
+      "sha256": "b0d5185ac6aec4262a2f4babc827ef0130213256c1c539996a71a9fec2b3606a"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "4d7a1c48748c7e97182318d7d03c9cf5d2f780aa39866632844387cf9a6f5cc0"
+    },
+    {
+      "path": ".cadre/tracks/agent-friction/state.json",
+      "sha256": "b2fa23ad00a743916bbd5f8299d27189f3167f8ad13fd00fdc7ff6bf9125b9e4"
+    },
+    {
+      "path": ".cadre/tracks/close-to-menu-bar/executions/execution-2026-12-11T19-34-24-567Z.json",
+      "sha256": "e0f7847aa51993b16913882c342e8cd4ed5b6b719b905720bce46cdcc2e19813"
+    },
+    {
+      "path": ".cadre/tracks/close-to-menu-bar/plan.md",
+      "sha256": "c987549c39986e9f455eda763812afd538bc7f40576466e7d164880697fc24cc"
+    },
+    {
+      "path": ".cadre/tracks/close-to-menu-bar/spec.md",
+      "sha256": "46ef219f4230ed60241ead81f2ef21cf326cca30161fad09a81cc8a344f13073"
+    },
+    {
+      "path": ".cadre/tracks/close-to-menu-bar/state.json",
+      "sha256": "fab3f3d91773cbb132a50962de9f4f08435f8256256b92e7829ac6c8fefdf878"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/state.json",
+      "sha256": "9441d7ee3f25706d09872bc0710c7e037cbe70eac9dbfe8f87bd376cdb5a90f6"
+    },
+    {
+      "path": ".cadre/tracks/harness-agent-skills/plan.md",
+      "sha256": "9298d36f76b3f1c948ede21f6f94662db367e2bed3f964a7982d7898feb9d72f"
+    },
+    {
+      "path": ".cadre/tracks/harness-agent-skills/spec.md",
+      "sha256": "bd77cc7afd61b62a31062fad6aa9faa1999cb053e08c5eafc0f5511dbc3663f9"
+    },
+    {
+      "path": ".cadre/tracks/harness-agent-skills/state.json",
+      "sha256": "58c32964ad0610b458583f3e327c66e1c7a50f2ca78c3354c18fc6261136b4fa"
+    },
+    {
+      "path": ".cadre/tracks/prune-old-work/executions/execution-2026-12-26T03-32-00-382Z.json",
+      "sha256": "6d4c53409da87e6192cc498321f76716e3ba514c5a1619a34b378d74aaaa781c"
+    },
+    {
+      "path": ".cadre/tracks/prune-old-work/plan.md",
+      "sha256": "d5271af79d1b987451596cdbeb1619c51c23b34c3a03de040b17e9870930b591"
+    },
+    {
+      "path": ".cadre/tracks/prune-old-work/spec.md",
+      "sha256": "da9c4929f15860e06f62b059dc749082d01684c54eae7dbce91f842b24ed17f5"
+    },
+    {
+      "path": ".cadre/tracks/prune-old-work/state.json",
+      "sha256": "3d288e86bc1d780b36b684f184797ceb6c96adc255abe1419e8c5ff4d66c5b6a"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/state.json",
+      "sha256": "89e3d9bfcc06c3d6545ab18562066b338241b7f2037f00caa758d07c67189b6f"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/state.json",
+      "sha256": "7d63f566d6927d07dec94d506a3b7de75280c22fc6d1afaca2a53a220aa74590"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/executions/execution-2026-12-02T12-33-35-318Z.json",
+      "sha256": "a38de0cc4c6c0ca43c9f0e5b18354569518eead4b00e20eac4e0da760b7d09d5"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/plan.md",
+      "sha256": "0b7412f0a7feb1f2ff3e414841a7c97bb39083e70c77e0aec8ee369593a3e81f"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/spec.md",
+      "sha256": "6892b17ad3923683922564554ab855da1b964cf154dc809d37de4766f085a20e"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/state.json",
+      "sha256": "eb2cb3c19d2a5472f589612279de76bdb17706d075615fc52734ae77dd59a2e7"
+    },
+    {
+      "path": ".cadre/tracks/session-overview-harness/state.json",
+      "sha256": "70eb5d102a673ea0fed685d0e70ba2012ecfd44e1f2997cfaa0e0ff262526649"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/executions/execution-2026-12-25T02-39-36-998Z.json",
+      "sha256": "61520cb8a5606bb9b6e5f6183af2dde94ffe9cb9be1a43a55056d0e8d19a56e4"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/plan.md",
+      "sha256": "ebdfca005d6d3303e51956770e2d36ababeeda8039dbabf5a3b2e9b460d2463f"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/spec.md",
+      "sha256": "3398946d056ab4687df1529cefc6d276a13edca0cf9a5fc308e4b5c028734ff6"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/state.json",
+      "sha256": "5a396f035e95ed699f3e0a2d7a00df5819f78d0fa09adfa876e29abe749820fd"
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/state.json",
+      "sha256": "d44e099c6a1313787b52249b60e1563c98d7371e6a9a277eceffe31c0e9dc0b7"
+    },
+    {
+      "path": ".cadre/tracks/wake-triggers-deadlines/state.json",
+      "sha256": "c92df944a21437ec0d6e2509e5100f2c36ed6212472ee2fda1ed9256ab318179"
+    },
+    {
+      "path": ".cadre/tracks/windows-release/executions/execution-2026-12-25T02-39-20-948Z.json",
+      "sha256": "85fc18279921441baaae3845e9db166b04b091cc4d80a19fea24d5d4a8f745fa"
+    },
+    {
+      "path": ".cadre/tracks/windows-release/plan.md",
+      "sha256": "badfa065b9559a0df4caac84f6ec8fff0f3c523b664fd59a32f44439ba326b95"
+    },
+    {
+      "path": ".cadre/tracks/windows-release/spec.md",
+      "sha256": "363c51f6822d58540bb976003a70ade0714f144d615afd979f5cf8591d7fd575"
+    },
+    {
+      "path": ".cadre/tracks/windows-release/state.json",
+      "sha256": "8a2951d4e291df80a1b0f29126e805e5474b61beec7baffcdca3de8de5a9c7ec"
+    },
+    {
+      "path": ".cadre/tracks/windows-updater/executions/execution-2026-12-25T06-34-29-977Z.json",
+      "sha256": "593622568693ef968f21738a2da354e24ccc16db68bac99c26726a0c8b31c961"
+    },
+    {
+      "path": ".cadre/tracks/windows-updater/plan.md",
+      "sha256": "54ee03a07ee03965aaa4010881c92b5a680e621cbc6e781e1dd8c4b233fd9998"
+    },
+    {
+      "path": ".cadre/tracks/windows-updater/spec.md",
+      "sha256": "2b46a9cdf263403926a134ac03026aeb7d05ffe0f8442d58234b3989697a48ab"
+    },
+    {
+      "path": ".cadre/tracks/windows-updater/state.json",
+      "sha256": "a371fbc0b65b4f23e53fcab015c32660426920f478aec3a445644841de09d447"
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/state.json",
+      "sha256": "2b655a9ba1ae186035db35aebc05ed82fd298e91346fcbc2de6da1dab7df31a8"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/executions/execution-2026-12-04T13-49-51-750Z.json",
+      "sha256": "b97908f9cec7b860c573668a0e38d0c751d162065042be7cce72f6ae0f50012f"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/plan.md",
+      "sha256": "3423d413a8dbef03bf26009dec0a676bd42a6c4c41642e783f6f28ce6dee346f"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/spec.md",
+      "sha256": "47f2e57a80c09fa1215cfee5c6ba03810f629ce6cf1362c084ad43fcaa0adf8c"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/state.json",
+      "sha256": "14ea422e5a400dbbe631686e51feb7457a78ab05974b6e35a5aec531e24baf1e"
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/state.json",
+      "sha256": "e5383f10605f7c3926990b2f4a2ca1e3734b089cbfcbe5fb4fd9d1207be12f88"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [],
+  "relatedQuickIds": [
+    "paged-catch-up-finishes-test",
+    "paged-catch-up-test-speed"
+  ],
+  "operation": "op:quick-dc30fa3620e5d13bc1013fe5a34dc4cb",
+  "product": {
+    "baseCommit": "8f43fc3318fb10b00e0c549db64c77715571bd86",
+    "verificationDigest": "2d61ac86abf6818e239c917eaa8cc25f1b93b9425c953b2fb9f5d3df9c2f5ff8",
+    "changes": [
+      {
+        "path": "crates/orcnotes-sync-client/src/lib.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "2f0e1415084c23ff48f9fa71435d4703f5e817d3fbe2634c1e0425b6b730b507"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "b621587615108e3f809f707dd56e9cc58a7c29015477ce3e327a78cb250c1528"
+        }
+      },
+      {
+        "path": "crates/orcnotes-sync-client/src/pages.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "041eb38bd76ecbc2d33051fb600674b4f19f0f17054285cb621ceaeed7f690ff"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "e7ae005cc4f21a074e648eff02719cfd43dea8211ccf8d783e10907d1f56191c"
+        }
+      },
+      {
+        "path": "crates/orcnotes/tests/catch_up_before.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "bac3d4fa5dc9bf9fd1341110629a06a7e20d979b11234b86fbc5e90c07467b57"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "2cfb6355196fa1f096a1315895f840c2c9dac1e90505c7dda62ed674dc246190"
+        }
+      }
+    ]
+  }
+}

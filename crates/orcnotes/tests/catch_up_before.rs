@@ -124,30 +124,10 @@ fn carries_at_most(service: &SyncService, bytes: u64) -> String {
     url
 }
 
-/// A listener in front of `service` on a line that is slow to respond: each
-/// new connection takes `delay` before it carries anything. Returns its URL.
-fn connects_after(service: &SyncService, delay: Duration) -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    let upstream = service.url().trim_start_matches("http://").to_owned();
-    std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            let upstream = upstream.clone();
-            std::thread::spawn(move || {
-                std::thread::sleep(delay);
-                let server = TcpStream::connect(upstream).unwrap();
-                pipe(stream.try_clone().unwrap(), server.try_clone().unwrap());
-                pipe(server, stream);
-            });
-        }
-    });
-    url
-}
-
-/// A listener in front of `service` that passes each request on `delay` after
-/// it came, over however many connections. Returns its URL, and what it was
-/// asked: each request's first line.
-fn answers_after(service: &SyncService, delay: Duration) -> (String, Arc<Mutex<Vec<String>>>) {
+/// A listener in front of `service` that passes everything on, over however
+/// many connections. Returns its URL, and what it was asked: each request's
+/// first line.
+fn notes_requests(service: &SyncService) -> (String, Arc<Mutex<Vec<String>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let asked = Arc::new(Mutex::new(Vec::new()));
@@ -165,7 +145,6 @@ fn answers_after(service: &SyncService, delay: Duration) -> (String, Arc<Mutex<V
                     let text = String::from_utf8_lossy(&buffer[..n]);
                     if let Some((line, _)) = text.split_once(" HTTP/1.1\r\n") {
                         asked.lock().unwrap().push(line.to_owned());
-                        std::thread::sleep(delay);
                     }
                     if n == 0 || server.write_all(&buffer[..n]).is_err() {
                         break;
@@ -312,7 +291,7 @@ mod given_a_service_that_stops_answering_after_the_first_page {
         let (service, bx, _before) = setup_pages();
         bx.ok(&["--machine", "mac", "--workspace", "repo", "log"]);
         let kept = cursor(&bx);
-        let (url, asked) = answers_after(&service, Duration::ZERO);
+        let (url, asked) = notes_requests(&service);
         point_at(&bx, &url);
 
         bx.ok(&["--machine", "mac", "--workspace", "repo", "log"]);
@@ -344,51 +323,6 @@ mod given_a_line_too_slow_for_a_whole_page {
         bx.ok(&["--machine", "mac", "--workspace", "repo", "log"]);
 
         assert!(cursor(&bx) > before);
-    }
-}
-
-/// 300 of the box's own operations at the service, on a line whose
-/// connections each take as long as one over TLS at a 90 ms round trip.
-mod given_a_line_slow_to_connect {
-    use super::*;
-
-    #[test]
-    fn when_the_box_reads_then_it_fetches_more_than_a_few_small_pages() {
-        let (service, _mac, bx) = setup();
-        let before = cursor(&bx);
-        add_own_operations(&service, &bx, 300);
-        point_at(&bx, &connects_after(&service, Duration::from_millis(270)));
-
-        bx.ok(&["--machine", "mac", "--workspace", "repo", "log"]);
-
-        let fetched = cursor(&bx) - before;
-        assert!(fetched > 80, "{fetched}");
-    }
-}
-
-/// 300 of the box's own operations at the service, on a line where every
-/// answer takes long to begin, and then arrives at once.
-mod given_a_line_slow_to_answer {
-    use super::*;
-
-    /// The box starts at cursor 0, so its first request is its first page, of
-    /// 4, and its third comes well within its 1.5 seconds. If the wait for an
-    /// answer kept the pages from growing, they'd stay at 16.
-    #[test]
-    fn when_the_box_reads_then_its_pages_grow_past_16() {
-        let (service, _mac, bx) = setup();
-        add_own_operations(&service, &bx, 300);
-        bx.sql("DELETE FROM sync_state WHERE key IN ('cursor', 'cursor_op')");
-        let (url, asked) = answers_after(&service, Duration::from_millis(270));
-        point_at(&bx, &url);
-
-        bx.ok(&["--machine", "mac", "--workspace", "repo", "log"]);
-
-        let asked = asked.lock().unwrap();
-        assert!(
-            asked.iter().any(|line| line.ends_with("limit=64")),
-            "{asked:?}"
-        );
     }
 }
 
