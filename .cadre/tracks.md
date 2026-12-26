@@ -18,7 +18,7 @@ Generated from track-local `state.json` files by the Cadre MCP server.
 | `retro-findings` Retro findings of 2026-12-01 | feature | archived | 6 |
 | `session-overview-harness` Session overview and registered harnesses | feature | archived | 2 |
 | `strict-cli` Strict CLI for agents | feature | archived | 4 |
-| `sync-service` Sync the owner's machines through a self-hosted service | feature | in_progress | 30 |
+| `sync-service` Sync the owner's machines through a self-hosted service | feature | in_progress | 31 |
 | `tracking-health` Tracking health | feature | archived | 3 |
 | `wake-triggers-deadlines` Wake triggers, deadlines, and the waiting view | feature | archived | 2 |
 | `windows-release` Release Orc Notes for Windows | feature | archived | 2 |
