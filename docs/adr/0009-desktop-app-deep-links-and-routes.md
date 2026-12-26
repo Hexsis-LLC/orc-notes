@@ -4,7 +4,7 @@ status: accepted
 
 # Open `ornotes://` references in the desktop app through one router
 
-> Amended on 2026-12-26: a link in rendered Markdown still goes through the one router, but one that names no machine, inside text another machine wrote, opens on that machine, so it can land on another view than the same reference pasted into the Open reference field ([ADR 0025](0025-read-other-machines-work-and-qualify-references.md), [decision](../product-decisions.md#show-every-machines-work-in-the-main-views-read-only)).
+> Amended on 2026-12-26: a link in rendered Markdown still goes through the one router, but one that names no machine, inside text another machine wrote, opens on that machine when it has the workspace, so it can land on another view than the same reference pasted into the Open reference field ([ADR 0025](0025-read-other-machines-work-and-qualify-references.md), [decision](../product-decisions.md#show-every-machines-work-in-the-main-views-read-only)).
 
 > Amended on 2026-12-04: the one router resolves through the `orcnotes` library's resolver, shared with the CLI, which reads machine-qualified references and other machines' read-only copies; another machine's workspace opens under `/m/<machine-id>/w/<workspace>/…`, mirroring each `/w/<workspace>/…` route ([ADR 0025](0025-read-other-machines-work-and-qualify-references.md)).
 
