@@ -52,7 +52,7 @@ Do this only for a copy installed from the Hexsis tap.
 
 ### Updates
 
-- The app checks for a newer release at most once a day, and its sidebar and Settings › Updates show when one is out. Settings has the switch that turns update checks off.
+- The app checks for a newer release by itself at most once a day and, from 0.10.0, at once when `orcnotes update` hands over to it. Its sidebar and Settings › Updates show when one is out. Settings has the switch that turns update checks off.
 - In Settings, **Update app** downloads the release, checks its signature, and installs it, with the CLI inside the app, so both stay on one version. **Restart Orc Notes** then starts it.
 - `orcnotes update` hands the update to the app.
 - `brew upgrade` leaves Orc Notes alone, because the cask is marked as updating itself. If the app ever can't update itself, `brew upgrade --cask --greedy orc-notes` reinstalls the newest release from the tap and keeps your data.
@@ -236,7 +236,7 @@ Closing the window quits Orc Notes, because there's no tray icon to bring it bac
 
 Every later version updates itself:
 
-- The app checks for a newer release at most once a day. Settings has the switch that turns update checks off.
+- The app checks for a newer release by itself at most once a day and, from 0.10.0, at once when `orcnotes update` hands over to it. Settings has the switch that turns update checks off.
 - In Settings, **Update app** downloads the release and checks its signature. **Restart Orc Notes** then installs it, with the CLI, and opens the app again.
 - `orcnotes update` hands the update to the app.
 - An update leaves your `PATH` alone: if you took the folder out, it stays out.

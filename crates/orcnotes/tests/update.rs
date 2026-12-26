@@ -1,9 +1,10 @@
 //! `orcnotes update` hands the update to the app the CLI is inside, by
 //! opening `orcnotes://app/update` with it, and refuses with advice that works:
 //! `NOT_BUNDLED_CLI` outside an Orc Notes app, `UPDATES_OFF` while update
-//! checks are off, and `NO_CHANGE` when the app's last check found nothing
-//! newer (release-homebrew FR-011, AC-006). The CLI never reaches the
-//! network: it reads what the app's last check wrote to `settings.json`.
+//! checks are off, and `NO_CHANGE` when the app looked in the last few minutes
+//! and found nothing newer (release-homebrew FR-011, AC-006, issue #370). The
+//! CLI never reaches the network: it reads what the app's last check wrote to
+//! `settings.json`.
 //!
 //! Each test copies the built CLI into a temporary `Orc Notes.app`, and puts
 //! a stand-in `open` first on `PATH` that records what it was asked to open,
@@ -84,6 +85,12 @@ impl Bundle {
         run_json(&self.env, &self.cli(), args)
     }
 
+    /// What the CLI inside the app prints in text.
+    fn text(&self, args: &[&str]) -> String {
+        let output = command(&self.env, &self.cli()).args(args).output().unwrap();
+        String::from_utf8(output.stdout).unwrap()
+    }
+
     /// The arguments the stand-in `open` was given, if it ran.
     fn opened(&self) -> Option<Vec<String>> {
         std::fs::read_to_string(self.env.root.path().join("opened"))
@@ -92,18 +99,22 @@ impl Bundle {
     }
 }
 
-fn run_json(env: &Env, cli: &Path, args: &[&str]) -> Value {
-    let output = Command::new(cli)
+/// The CLI at `cli`, on temporary data, with the stand-in `open` first on
+/// `PATH`.
+fn command(env: &Env, cli: &Path) -> Command {
+    let mut command = Command::new(cli);
+    command
         .current_dir(&env.repo)
-        .arg("--json")
-        .args(args)
         .env("HOME", env.home())
         .env("ORCNOTES_DATA_DIR", &env.data)
         .env("CLAUDE_CONFIG_DIR", &env.claude)
         .env("PATH", format!("{}:/usr/bin:/bin", env.bin.display()))
-        .env_remove("ORCNOTES_SESSION")
-        .output()
-        .unwrap();
+        .env_remove("ORCNOTES_SESSION");
+    command
+}
+
+fn run_json(env: &Env, cli: &Path, args: &[&str]) -> Value {
+    let output = command(env, cli).arg("--json").args(args).output().unwrap();
     serde_json::from_slice(&output.stdout).unwrap_or_else(|error| {
         panic!(
             "not one JSON object ({error}): {}{}",
@@ -234,71 +245,169 @@ fn given_checks_off_when_update_checks_on_runs_then_the_shared_setting_is_on() {
     );
 }
 
-mod given_the_app_found_this_version_is_the_newest {
+#[test]
+fn given_checks_off_when_update_checks_on_runs_then_it_says_update_has_the_app_look_at_once() {
+    let bundle = Bundle::new();
+    bundle.checks_off();
+    let text = bundle.text(&["update", "checks", "on"]);
+    assert!(
+        text.contains("by itself at most once a day")
+            && text.contains("at once when `orcnotes update` hands over to it"),
+        "{text}"
+    );
+}
+
+mod given_the_app_found_nothing_newer_a_minute_ago {
     use super::*;
 
-    fn act() -> (Bundle, Value) {
+    mod when_update_runs {
+        use super::*;
+
+        fn act() -> (Bundle, Value) {
+            let bundle = Bundle::new();
+            bundle.app_found_seconds_ago(orcnotes_core::VERSION, 60);
+            let result = bundle.run(&["update"]);
+            (bundle, result)
+        }
+
+        fn message() -> String {
+            act().1["error"]["message"].as_str().unwrap().to_owned()
+        }
+
+        #[test]
+        fn then_it_is_refused_with_no_change() {
+            assert_eq!(act().1["error"]["code"], "NO_CHANGE");
+        }
+
+        #[test]
+        fn then_the_refusal_names_the_version_found() {
+            assert!(message().contains(orcnotes_core::VERSION), "{}", message());
+        }
+
+        #[test]
+        fn then_nothing_opens() {
+            assert_eq!(act().0.opened(), None);
+        }
+
+        // The app looks again as soon as its last check is a few minutes old,
+        // so the advice never sends an agent away for a day.
+        #[test]
+        fn then_the_advice_names_a_retry_at_most_five_minutes_away() {
+            let message = message();
+            let (_, after) = message
+                .split_once("`orcnotes update` again after ")
+                .unwrap_or_else(|| panic!("no retry time in: {message}"));
+            let retry = after.split_inclusive('Z').next().unwrap();
+            assert!(
+                retry.starts_with("20")
+                    && retry <= orcnotes_core::clock::seconds_ago(-300).as_str(),
+                "{message}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_the_retry_time_comes_then_update_hands_off() {
         let bundle = Bundle::new();
-        bundle.app_found(orcnotes_core::VERSION);
-        let result = bundle.run(&["update"]);
-        (bundle, result)
-    }
-
-    #[test]
-    fn when_update_runs_then_it_is_refused_with_no_change() {
-        assert_eq!(act().1["error"]["code"], "NO_CHANGE");
-    }
-
-    #[test]
-    fn when_update_runs_then_the_refusal_names_the_version_found() {
-        let (_, result) = act();
-        let message = result["error"]["message"].as_str().unwrap();
-        assert!(message.contains(orcnotes_core::VERSION), "{message}");
-    }
-
-    #[test]
-    fn when_update_runs_then_nothing_opens() {
-        assert_eq!(act().0.opened(), None);
-    }
-
-    // The advice is something an agent can do: carry on, and try again once
-    // the app has checked again, a day after its last check.
-    #[test]
-    fn when_update_runs_then_the_advice_names_the_retry_and_when() {
-        let (_, result) = act();
-        let message = result["error"]["message"].as_str().unwrap();
-        assert!(
-            message.contains("`orcnotes update` again after 20"),
-            "{message}"
+        bundle.app_found_seconds_ago(orcnotes_core::VERSION, 60);
+        bundle.run(&["update"]);
+        // The check has aged past the advised time.
+        bundle.app_found_seconds_ago(orcnotes_core::VERSION, 301);
+        assert_eq!(
+            bundle.run(&["update"])["data"]["handed_off"],
+            Value::Bool(true)
         );
     }
 }
 
-// The app checks only while it's open, so its last check can be days old;
-// a retry time in the past would be no advice at all (review round 2).
-mod given_the_apps_last_check_three_days_old {
+// The app's daily check is hours old for most of the day, and a release may
+// have come out since (issue #370).
+mod given_the_app_found_nothing_newer_an_hour_ago {
     use super::*;
 
-    fn act() -> String {
+    fn setup() -> Bundle {
         let bundle = Bundle::new();
-        bundle.app_found_seconds_ago(orcnotes_core::VERSION, 3 * 86_400);
-        let result = bundle.run(&["update"]);
-        result["error"]["message"].as_str().unwrap().to_owned()
+        bundle.app_found(orcnotes_core::VERSION);
+        bundle
     }
 
-    #[test]
-    fn when_update_runs_then_the_advice_is_to_check_now_and_retry() {
-        let message = act();
-        assert!(
-            message.contains("Check now") && message.contains("`orcnotes update` again"),
-            "{message}"
-        );
+    mod when_update_runs {
+        use super::*;
+
+        fn act() -> (Bundle, Value) {
+            let bundle = setup();
+            let result = bundle.run(&["update"]);
+            (bundle, result)
+        }
+
+        #[test]
+        fn then_the_app_gets_the_update_link() {
+            assert_eq!(
+                act().0.opened().and_then(|args| args.last().cloned()),
+                Some("orcnotes://app/update".to_owned())
+            );
+        }
+
+        #[test]
+        fn then_it_returns_that_it_handed_off_with_no_version_to_go_to() {
+            assert_eq!(
+                act().1["data"],
+                serde_json::json!({
+                    "handed_off": true,
+                    "from": orcnotes_core::VERSION,
+                    "to": null
+                })
+            );
+        }
     }
 
-    #[test]
-    fn when_update_runs_then_the_advice_names_no_time_to_wait_for() {
-        assert!(!act().contains(" after 20"), "{}", act());
+    mod when_update_runs_in_text {
+        use super::*;
+
+        fn act() -> String {
+            setup().text(&["update"])
+        }
+
+        #[test]
+        fn then_it_says_the_app_looks_for_the_newest_release_now() {
+            assert!(
+                act().contains("looks for the newest release now"),
+                "{}",
+                act()
+            );
+        }
+
+        #[test]
+        fn then_it_says_how_to_see_afterwards_whether_it_updated() {
+            let text = act();
+            assert!(
+                text.contains("`orcnotes --version`") && text.contains("`orcnotes update` again"),
+                "{text}"
+            );
+        }
+
+        #[test]
+        fn then_it_says_the_user_restarts_the_app() {
+            assert!(act().contains("asks the user to restart"), "{}", act());
+        }
     }
+}
+
+// The app can't reach GitHub, so it records no check and `settings.json` stays
+// as it was. Without an end to the advice, an agent would hand over forever.
+#[test]
+fn given_an_app_that_couldnt_finish_looking_when_update_runs_again_then_it_says_to_stop_and_ask_the_user()
+ {
+    let bundle = Bundle::new();
+    bundle.app_found(orcnotes_core::VERSION);
+    bundle.text(&["update"]);
+    let second = bundle.text(&["update"]);
+    assert!(
+        second.contains("hands over with no version again, the app couldn't finish looking")
+            && second.contains("don't run it again")
+            && second.contains("ask the user to look at Settings › Updates"),
+        "{second}"
+    );
 }
 
 mod given_a_cli_outside_any_app {
