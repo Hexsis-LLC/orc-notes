@@ -360,7 +360,17 @@ The orchestrator runs these from the terminal with the owner's go, on any machin
 
 8. Check the published release, headless and with test data. The orchestrator, or a delegate on the machine, runs these, opens nothing on the desktop, installs nothing on the machine, and records what each check showed in the session log. The owner runs none of them, and the release doesn't wait on them ([decision](../product-decisions.md#let-agents-run-every-check-headless-never-the-owner)).
    - In a temporary folder, download the release's files with `gh release download v0.8.0 --repo Hexsis-LLC/orc-notes`, and check each against `SHA256SUMS`, `SHA256SUMS-linux-x86_64`, and `SHA256SUMS-windows-x86_64` with `shasum -a 256 -c`.
-   - Unpack the Mac's app archive and the Linux tarball there, and run each build's `orcnotes --version` with `ORCNOTES_DATA_DIR`, `CLAUDE_CONFIG_DIR`, and, on Linux, the XDG folders set to temporary folders, as [setup.md](../development/setup.md#develop-on-linux) says.
+   - Unpack the Mac's app archive and the Linux tarball there, and run each build's `orcnotes --version` with `ORCNOTES_DATA_DIR`, `CLAUDE_CONFIG_DIR`, and, on Linux, the XDG folders set to temporary folders, as [setup.md](../development/setup.md#develop-on-linux) says. On the owner's Mac, run only its own half, Apple silicon: running the Intel half, with `arch -x86_64`, makes macOS 27 show an "App Update Required" notice on their screen. Check the Intel half without running it:
+
+     ```sh
+     for binary in orcnotes orcnotes-desktop; do
+       lipo -archs "Orc Notes.app/Contents/MacOS/$binary"
+       vtool -arch x86_64 -show-build "Orc Notes.app/Contents/MacOS/$binary"
+     done
+     ```
+
+     `lipo` must name both `x86_64` and `arm64`, and `vtool` must give a `minos`, or a `version` where it prints no `minos`, no newer than the oldest macOS [install.md](install.md) supports. If the Intel half needs a run, run it on a GitHub runner.
+
    - On the Mac, download the archive the tap's cask names with a separate, temporary Homebrew, which taps afresh, and compare its digest with the release's. The machine's own Homebrew reads its own copy of the tap, which can be from before the release, so its `brew fetch` can pass on the old version. In the temporary folder that holds `SHA256SUMS`, run:
 
      ```sh
