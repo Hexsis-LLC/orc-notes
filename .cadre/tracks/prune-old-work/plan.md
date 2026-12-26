@@ -1,8 +1,8 @@
 # Plan: Remove old work for good
 
 - Track: `prune-old-work`
-- Spec revision: 3
-- Plan revision: 3
+- Spec revision: 4
+- Plan revision: 4
 - Status: proposed
 
 Each phase is one pull request into `main`, useful alone, from its own branch off the latest `main`. Approval mode: `track`.
@@ -15,7 +15,7 @@ Each phase is one pull request into `main`, useful alone, from its own branch of
 | 4 | Send full copies and drop the rest | Large | A, after 1 | **The 15,000 changes become about 100** |
 | 5 | Remove deleted work for good | Large | A, after 3 and 4 | Deleted work goes everywhere, and the files are cleared of it |
 | 6 | Two local backups | Small | A, after 5 | Old backups go |
-| 7 | Old log lines and settled checkpoints | Medium | A, after 5 and open question 2 | The log of a session still in use stays short |
+| 7 | Old log lines and settled checkpoints | Medium | A, after 5 and 6 | The log of an open session stays short, and a removal alone sends a full copy once a week at most |
 
 **Two agents at a time.** Lane A works in the service, `sync/`, `copies.rs`, `sync_now.rs`, and the app. Lane B works in entries, sessions, staleness, checkpoints, `cli.rs`, `operations/map.rs`, and `skills/orcnotes/SKILL.md`. Phases 2 and 3 share those last three files, so one agent does them in turn. Phase 6 comes after phase 5, whose daily removal it runs beside, in `main.rs`, `sync_now.rs`, and the app's worker. Both lanes edit `docs/product-decisions.md`, each only under its own decision.
 
@@ -139,16 +139,16 @@ Deleted entries and sessions leave every machine and the service after 14 days, 
 
 ### Outcome
 
-Old backups go by themselves, and with them the removed work they still hold. The pull request leaves issue 28 open, for phase 7. Open question 1 stays with the owner: this builds its option (a), with the 30 days as one constant and one condition, and no doc says that the owner chose it.
+Old backups go by themselves, and with them the removed work they still hold. The pull request leaves issue 28 open. It built "two, and none over 30 days" while the question was open, and the owner chose that on 2026-12-26. Phase 7 records it in the docs.
 
 **For 0.10.0's release notes:** Orc Notes now keeps two of the backups it made of a database, and none over 30 days old. After the update, older ones go within a day or so of use. To keep them, copy the files named `orcnotes.db.backup-…` and `ornotes.db.backup-…` out of the data folder before you update. The notes give the folder's path on macOS, Linux, and Windows.
 
-- [ ] T6.1 Keep the right two and none over 30 days old, in a daily look alone. Tests on the choice of the two, names, both sides of the 30 days, unfinished backups, the copies' folders, files that aren't ours, a damaged database, and a delete that fails. The docs that say a backup stays until someone deletes it change, with what the old data folder keeps, and `docs/development/cli.md` gets a short section on going back with a `v<N>` backup, whose steps are first tried by hand on made-up data with the released 0.8.0 in a temporary folder (FR-018, AC-010).
+- [x] T6.1 Keep the right two and none over 30 days old, in a daily look alone. Tests on the choice of the two, names, both sides of the 30 days, unfinished backups, the copies' folders, files that aren't ours, a damaged database, and a delete that fails. The docs that say a backup stays until someone deletes it change, with what the old data folder keeps, and `docs/development/cli.md` gets a short section on going back with a `v<N>` backup, whose steps are first tried by hand on made-up data with the released 0.8.0 in a temporary folder (FR-018, AC-010). <!-- commit: fdab2d8417f77f857c27909c304f4a8078cfa739 -->
   - Task dependencies: none
   - Commit group: backups
-- [ ] T6.2 User Manual Verification
+- [x] T6.2 User Manual Verification <!-- commit: fdab2d8417f77f857c27909c304f4a8078cfa739 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `fdab2d8417f77f857c27909c304f4a8078cfa739`
 
 ## Phase 7: Old log lines and settled checkpoints
 
@@ -156,12 +156,30 @@ Old backups go by themselves, and with them the removed work they still hold. Th
 
 ### Outcome
 
-A session still in use drops log lines and settled checkpoints after 30 days, and never one its next retro hasn't read. The pull request finishes issue 28.
+An open session drops log lines and settled checkpoints after 30 days, and never one its next retro hasn't read. A removal alone sends a full copy at most once a week. The docs record the owner's two answers of 2026-12-26. The pull request leaves issue 28 open: entries that stay still store every version whole, which is the issue's second cause of growth.
 
-- [ ] T7.1 Old log lines and settled checkpoints, up to the last retro, removed in phase 5's transaction, with what stays and the log marks. Tests on both sides of the 30 days and of the retro, the raw search, and the timing again (FR-014, AC-007, AC-009, NFR-004).
+**What this phase adds to the orderings of AC-003 to AC-011**, each with a test in T7.1 or T7.3:
+
+| Criterion | What log lines and checkpoints add |
+| --- | --- |
+| AC-003 | A machine halfway through the old changes returns after the lines went and the writer opened its next checkpoint. |
+| AC-004 | The service comes back from a backup made before the lines went: none is sent again. |
+| AC-005 | The process ends between the removal's commit and each later step. |
+| AC-006 | An unfinished entry, and a session, deleted before the removal and restored after it. |
+| AC-007 | A raw search for the text of a line, of a settled item's note, and of its details, in a linked project too. |
+| AC-009 | Both sides of the 30 days and of the last retro, for a line and for a checkpoint, and of the week. |
+| AC-011 | A copy with a gap in the checkpoints and one that is partly kept takes the next checkpoint and its settlement. |
+
+- [ ] T7.1 The core removes old log lines, checkpoint items, and checkpoints in phase 5's transaction, with everything FR-014 keeps and the log marks, and `REMOVAL_STARTS_A_ROUND_EVERY` becomes a week. Tests on both sides of the 30 days, the last retro, and the week, one for each thing that stays, and that drift, the next checkpoint, and a retro's report read as before (FR-005, FR-014, FR-015, AC-009).
   - Task dependencies: none
   - Commit group: remove-log
-- [ ] T7.2 User Manual Verification
+- [ ] T7.2 Every read that reaches back past the limit says so, in text, JSON, and the app's Log tab, on a copy and in a linked project too, and `link` still sees the work. The skill says to keep what must last in an entry or a doc. Use the `svelte` MCP server, and run `svelte-autofixer` until it reports nothing. Once the app's line is built, the agent makes a page of it for the owner with made-up data in a headless browser, and gives the files to the orchestrator, who publishes them; the pull request doesn't wait for it (FR-019, AC-012).
+  - Task dependencies: T7.1
+  - Commit group: removed-log-reads
+- [ ] T7.3 Prove it: the orderings above, the raw search, and the timing at 50 and 150 MB again. The docs: the two answers in `docs/product-decisions.md`, dated and in the owner's words, in place of its open question; the "Built" note, which says that a closed session keeps its log until it's deleted; and every doc and comment that still says "planned", "decided, not built yet", or that the owner hasn't decided (AC-003 to AC-007, AC-011, NFR-004).
+  - Task dependencies: T7.2
+  - Commit group: remove-log-proof
+- [ ] T7.4 User Manual Verification
 
 - Phase completion commit: pending
 
