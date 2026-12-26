@@ -348,7 +348,7 @@ fn due(conn: &Database, machine: &str, state: &mut State) -> Result<Option<Count
     Ok(Some(counted))
 }
 
-/// Whether deleted work is due and starts a round itself. A machine the
+/// Whether anything is due to be removed and starts a round itself. A machine the
 /// service refuses for good waits with it for its next round, so the service
 /// and the copies never keep what is gone here.
 fn removal_starts(conn: &Database, state: &State) -> Result<bool> {
@@ -358,7 +358,7 @@ fn removal_starts(conn: &Database, state: &State) -> Result<bool> {
 }
 
 /// The workspaces a round copies, by global ID, `removed` among them, which
-/// deleted work has just gone from.
+/// something has just been removed from.
 fn to_copy(
     conn: &Database,
     machine: &str,

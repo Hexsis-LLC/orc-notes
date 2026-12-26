@@ -140,6 +140,37 @@ fn due_by(days: i64) -> String {
     clock::seconds_ago(days * 86_400)
 }
 
+/// The latest time up to which log lines and settled checkpoints may be gone
+/// from the session `session`, or, when `None`, from any session of the
+/// workspace `workspace`, or `None` when none can be (FR-019). Nothing
+/// records that one went, so this is the rule [`OLD_WORK`] removes by, read
+/// from what stays: it holds for another machine's copy too, and for a closed
+/// session, which lost what was due while it was open.
+pub fn log_removed_before(
+    conn: &Connection,
+    workspace: i64,
+    session: Option<i64>,
+) -> Result<Option<String>> {
+    Ok(conn.query_row(
+        "SELECT MAX(upto) FROM (
+             SELECT s.created_at,
+                    MIN(r.recorded_at,
+                        IFNULL(strftime('%Y-%m-%dT%H:%M:%fZ', s.closed_at, ?3), ?4)) AS upto
+               FROM sessions s
+               JOIN retros r ON r.session_id = s.id
+                AND r.number = (SELECT MAX(number) FROM retros WHERE session_id = s.id)
+              WHERE s.workspace_id = ?1 AND (?2 IS NULL OR s.id = ?2) AND s.deleted_at IS NULL)
+          WHERE created_at <= upto",
+        params![
+            workspace,
+            session,
+            format!("-{LOG_AFTER_DAYS} days"),
+            due_by(LOG_AFTER_DAYS)
+        ],
+        |row| row.get(0),
+    )?)
+}
+
 /// Whether anything is due.
 pub fn is_due(conn: &Connection) -> Result<bool> {
     let deleted = format!("SELECT EXISTS ({DUE_SESSIONS}) OR EXISTS ({DUE_ENTRIES})");

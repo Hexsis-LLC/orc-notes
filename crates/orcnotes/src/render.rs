@@ -5,6 +5,7 @@ use orcnotes_core::entry::EntrySummary;
 use orcnotes_core::fog::{FogEvent, FogItem, Resolution};
 use orcnotes_core::log::LogLine;
 use orcnotes_core::next_step::NextBy;
+use orcnotes_core::removal::LOG_AFTER_DAYS;
 use orcnotes_core::session::{EventKind, Session, SessionEvent};
 use orcnotes_core::types::StatusGroup;
 use orcnotes_core::version::Snapshot;
@@ -305,6 +306,24 @@ fn machine_of(machine: Option<&orcnotes_core::machine::MachineRef>) -> Option<St
     machine
         .map(|machine| machine.name.clone())
         .or_else(|| crate::holders::reader().map(|machine| machine.name))
+}
+
+/// What a list that reaches back past `before` says of the log lines that
+/// may be gone from it (prune-old-work FR-019).
+pub fn lines_removed(before: &str) -> String {
+    format!(
+        "(Older lines, up to {}, may have been removed. A line goes after {LOG_AFTER_DAYS} days, once a retro has followed it.)",
+        clock::date(before)
+    )
+}
+
+/// What a read from before `before` says of the settled checkpoints that may
+/// be gone from it (prune-old-work FR-019).
+pub fn checkpoints_removed(before: &str) -> String {
+    format!(
+        "Checkpoints settled up to {} may have been removed, so there can have been more than these. One goes after {LOG_AFTER_DAYS} days, once a retro has followed it.",
+        clock::date(before)
+    )
 }
 
 /// A titled block of lines, or nothing when there are none.

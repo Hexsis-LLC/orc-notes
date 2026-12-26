@@ -392,6 +392,14 @@ export type SessionOverview = {
 
 export type LogLine = { row: number; text: string; written_at: string; entries: string[] };
 
+/** A page of a session's log, newest first, and the cursor for the next. */
+export type SessionLogPage = {
+	lines: LogLine[];
+	next_before: number | null;
+	/** On the last page: lines from this time and before may have been removed. */
+	removed_before?: string;
+};
+
 /** How a copy of the skill compares with the app's. */
 export type SkillCopy = 'missing' | 'current' | 'newer' | 'outdated' | 'unreadable';
 

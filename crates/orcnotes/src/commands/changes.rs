@@ -11,12 +11,13 @@ use crate::joined::{entry_in, marked, session_in};
 use crate::output::checkpoint_item_line;
 use crate::output::{CommandResult, Output, to_value};
 use crate::render::{
-    EntryState, describe_changes, fog_event_line, recorded_reasons, section, session_event_line,
+    EntryState, checkpoints_removed, describe_changes, fog_event_line, recorded_reasons, section,
+    session_event_line,
 };
 use orcnotes_core::clock;
 use orcnotes_core::entry::{self, Change, Since};
 use orcnotes_core::workspace::{self, Workspace};
-use orcnotes_core::{Result, checkpoint, fog, friction, retro, session};
+use orcnotes_core::{Result, checkpoint, fog, friction, removal, retro, session};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 
@@ -38,8 +39,10 @@ pub fn run(args: &ChangesArgs, ctx: &mut Context) -> CommandResult {
     // This machine's own changes, then each other machine's under its name.
     let mut data = json!({"since": args.since});
     let mut texts = Vec::new();
+    let mut removed_before = None;
     for read in &joined.reads {
         let mut value = read.value.data.clone();
+        removed_before = removed_before.max(value["removed_before"].as_str().map(str::to_owned));
         if let Some(part) = &read.part {
             for (key, target) in [("changes", "id"), ("session_events", "session")] {
                 value[key] = marked(Some(part), value[key].take(), |item| match key {
@@ -64,6 +67,9 @@ pub fn run(args: &ChangesArgs, ctx: &mut Context) -> CommandResult {
         }
     }
     let mut text = texts.join("\n\n");
+    if let Some(before) = removed_before {
+        data["removed_before"] = json!(before);
+    }
     joined.describe(&mut data, &mut text);
     Ok(Output::new(data, text))
 }
@@ -128,6 +134,8 @@ fn part(
     let retros = retro::recorded_since(tx, workspace, &after, session_row)?;
     let renames = workspace::renames_since(tx, workspace, &after, session_row)?;
     let removed = entry::removed_since(tx, workspace, &after, session_row)?;
+    let removed_before = removal::log_removed_before(tx, workspace.id, session_row)?
+        .filter(|before| after < *before);
     let empty = changes.is_empty()
         && events.is_empty()
         && fog_events.is_empty()
@@ -136,7 +144,7 @@ fn part(
         && retros.is_empty()
         && renames.is_empty()
         && removed == 0;
-    let text =
+    let mut text =
         if empty {
             format!("Nothing changed since {}.", args.since)
         } else {
@@ -227,21 +235,24 @@ fn part(
             }
             text
         };
-    Ok(Changed {
-        data: json!({
-            "since": args.since,
-            "changes": to_value(&changes),
-            "session_events": to_value(&events),
-            "fog_events": to_value(&fog_events),
-            "friction": to_value(&friction),
-            "checkpoints": to_value(&checkpoints),
-            "retros": to_value(&retros),
-            "workspace_renames": to_value(&renames),
-            "removed_entries": removed,
-        }),
-        text,
-        empty,
-    })
+    let mut data = json!({
+        "since": args.since,
+        "changes": to_value(&changes),
+        "session_events": to_value(&events),
+        "fog_events": to_value(&fog_events),
+        "friction": to_value(&friction),
+        "checkpoints": to_value(&checkpoints),
+        "retros": to_value(&retros),
+        "workspace_renames": to_value(&renames),
+        "removed_entries": removed,
+    });
+    // A retro since then is among the changes, so this never follows
+    // "Nothing changed".
+    if let Some(before) = &removed_before {
+        text.push_str(&format!("\n\n{}", checkpoints_removed(before)));
+        data["removed_before"] = json!(before);
+    }
+    Ok(Changed { data, text, empty })
 }
 
 fn line(change: &Change) -> String {

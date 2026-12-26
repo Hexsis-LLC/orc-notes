@@ -1,6 +1,11 @@
 import { ApiError, live } from '$lib/api';
 
-type Page<T, C> = { items: T[]; next: C | null };
+type Page<T, C> = {
+	items: T[];
+	next: C | null;
+	/** Whether items older than these may have been removed. */
+	olderRemoved?: boolean;
+};
 
 /**
  * A feed read in pages of 100 (FR-011, FR-031). The first page is a live
@@ -19,17 +24,18 @@ export function pagedFeed<T, C = number>(options: {
 	id: (item: T) => string | number;
 }) {
 	const first = live(() => options.load(), { key: options.subject });
-	let older = $state.raw<{ key: string; items: T[]; next: C | null | undefined }>({
-		key: '',
-		items: [],
-		next: undefined
-	});
+	let older = $state.raw<{
+		key: string;
+		items: T[];
+		next: C | null | undefined;
+		olderRemoved?: boolean;
+	}>({ key: '', items: [], next: undefined });
 	/** The key an older page is loading for, or null. */
 	let loadingFor = $state<string | null>(null);
 	/** The last older page's failure, with the key it was for. */
 	let olderFailure = $state.raw<{ key: string; error: ApiError } | null>(null);
 
-	const current = () =>
+	const current = (): typeof older =>
 		older.key === options.key() ? older : { key: options.key(), items: [], next: undefined };
 
 	return {
@@ -55,6 +61,11 @@ export function pagedFeed<T, C = number>(options: {
 			const page = current();
 			return (page.next === undefined ? first.value?.next : page.next) != null;
 		},
+		/** Whether items older than the last page read may have been removed. */
+		get olderRemoved(): boolean {
+			const page = current();
+			return (page.next === undefined ? first.value : page)?.olderRemoved ?? false;
+		},
 		get loadingMore() {
 			return loadingFor === options.key();
 		},
@@ -71,7 +82,12 @@ export function pagedFeed<T, C = number>(options: {
 			try {
 				const next = await options.load(cursor);
 				if (options.key() !== key) return;
-				older = { key, items: [...page.items, ...next.items], next: next.next };
+				older = {
+					key,
+					items: [...page.items, ...next.items],
+					next: next.next,
+					olderRemoved: next.olderRemoved
+				};
 				olderFailure = null;
 			} catch (reason) {
 				if (options.key() !== key) return;

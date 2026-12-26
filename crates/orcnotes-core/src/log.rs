@@ -1,6 +1,7 @@
-//! The session log: a chronological, append-only journal belonging to one
+//! The session log: a chronological journal belonging to one
 //! session, for decisions, approvals, merges, and other events that aren't one
-//! entry's state. Lines are never edited or removed.
+//! entry's state. A line is never edited, and goes 30 days on, once a retro of
+//! its session has followed it ([`crate::removal`]).
 //!
 //! A line that defers, promises, or hands off something creates its
 //! follow-ups: entries made in the same command, each related to the
@@ -12,6 +13,7 @@ use crate::entry::{self, Entry, NewEntry, Since};
 use crate::error::{Error, ErrorCode, Result};
 use crate::next_step::{self, NextStep};
 use crate::note_shape;
+use crate::removal;
 use crate::session::{self, Session};
 use crate::types::StatusGroup;
 use crate::version::entry_id;
@@ -102,6 +104,10 @@ pub struct Logged {
 pub struct LogPage {
     pub log_lines: Vec<LogLine>,
     pub omitted: usize,
+    /// The time up to which older lines may have been removed, when the page
+    /// reaches back that far (prune-old-work FR-019).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub removed_before: Option<String>,
 }
 
 /// What to list from the log.
@@ -570,7 +576,16 @@ pub fn list(conn: &Connection, workspace: &Workspace, filter: &LogFilter) -> Res
         .collect::<Result<Vec<_>>>()?;
     log_lines.reverse();
     let omitted = (total as usize).saturating_sub(log_lines.len());
-    Ok(LogPage { log_lines, omitted })
+    let removed_before = match omitted {
+        0 => removal::log_removed_before(conn, workspace.id, session_row)?
+            .filter(|before| after.as_ref().is_none_or(|after| after < before)),
+        _ => None,
+    };
+    Ok(LogPage {
+        log_lines,
+        omitted,
+        removed_before,
+    })
 }
 
 /// The most recent `count` lines of one session's log, oldest first.

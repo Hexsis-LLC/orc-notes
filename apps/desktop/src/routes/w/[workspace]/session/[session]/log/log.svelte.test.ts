@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { LogLine } from '$lib/api';
+import type { LogLine, SessionLogPage } from '$lib/api';
 import { type Backend, clearMocks, emitDataChanged, mockBackend } from '$lib/api/testing';
 import { settle } from '$lib/testing/entries';
 import { testPage } from '$lib/testing/page.svelte';
@@ -236,5 +236,68 @@ describe("Given s1's Log tab showing its first page, with older lines to load", 
 				true
 			]);
 		});
+	});
+});
+
+/** Older lines of s1 may have been removed (prune-old-work FR-019). */
+describe("Given s1's log, whose lines from 30 days ago and before may have been removed", () => {
+	const removed_before = minutesAgo(30 * 24 * 60);
+	const said = /Older lines may have been removed\. A line goes after 30 days, once a retro/;
+
+	beforeEach(() => at('s1'));
+	afterEach(() => clearMocks());
+
+	/** Shows the Log tab, reading `page` first and `older` before it. */
+	async function show(page: SessionLogPage, older?: SessionLogPage) {
+		mockBackend({ session_log: (args) => (args.before == null ? page : older!) });
+		render(Page);
+		await settle();
+		flushSync();
+	}
+
+	it('When the tab shows its lines, then the end says so, and not that the record starts there', async () => {
+		await show({ lines: three, next_before: null, removed_before });
+		expect([
+			screen.queryByText(said) !== null,
+			screen.queryByText('The start of the record.')
+		]).toEqual([true, null]);
+	});
+
+	it("When no line is left, then it says so, and not that the session hasn't logged anything", async () => {
+		await show({ lines: [], next_before: null, removed_before });
+		expect([
+			screen.queryByText(said) !== null,
+			screen.queryByText("This session hasn't logged anything yet.")
+		]).toEqual([true, null]);
+	});
+
+	describe('When the last page loads after the first', () => {
+		beforeEach(async () => {
+			await show(
+				{ lines: three, next_before: 1 },
+				{ lines: [line(0, 'An older line.')], next_before: null, removed_before }
+			);
+		});
+
+		it('Then the end says so only once it shows', async () => {
+			const before = screen.queryByText(said);
+			await fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+			await settle();
+			flushSync();
+			expect([before, screen.queryByText(said) !== null]).toEqual([null, true]);
+		});
+	});
+});
+
+describe("Given s1's log, none of which can have been removed", () => {
+	beforeEach(() => at('s1'));
+	afterEach(() => clearMocks());
+
+	it('When the tab shows its lines, then the end is the start of the record', async () => {
+		mockBackend({ session_log: () => ({ lines: three, next_before: null }) });
+		render(Page);
+		await settle();
+		flushSync();
+		expect(screen.queryByText('The start of the record.')).not.toBeNull();
 	});
 });

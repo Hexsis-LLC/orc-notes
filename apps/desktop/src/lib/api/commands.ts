@@ -14,8 +14,8 @@ import type {
 	Filter,
 	FogItem,
 	Instruction,
-	LogLine,
 	Harness,
+	SessionLogPage,
 	SessionOverview,
 	WaitingEntry,
 	OtherMachine,
@@ -248,7 +248,7 @@ export const api = {
 			...options
 		}),
 	sessionLog: (workspace: string, session: string, before?: number) =>
-		call<{ lines: LogLine[]; next_before: number | null }>('session_log', {
+		call<SessionLogPage>('session_log', {
 			...on(workspace),
 			session,
 			before
