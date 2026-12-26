@@ -54,6 +54,7 @@ Orc Notes backs a database up beside itself before a migration (`orcnotes.db.bac
 - **When:** once a day, after a write has committed and at the end of `sync now` and of the app's round, never right after making a backup. A machine's first look only marks the day, in the `sync_state` key `backups_looked_at`, and a migration counts as that day's look. A copy being applied or rebuilt waits for the next day.
 - **What it never touches:** a file whose whole name isn't one Orc Notes gives, a link, a folder and what's in it, a file that isn't an SQLite database, and a `v<N>` file at another schema. A new label needs a place in `backups::LABELS`, or its backups stay for good.
 - **An unfinished backup**, whose process ended partway, is never one of the two, and goes after 30 days with its journal.
+- **Backups of a database that was replaced** stay until the person deletes them, and aren't among the two. A new database holds when it was made, in the `sync_state` key `database_made_at`, which `schema::migrate` writes. A whole backup in the data folder from before that is of an earlier database, which was deleted or moved aside, and may be all that's left of it. A database without the key, made by an older release, counts as the one its backups are of. Copies' folders have no such rule, since a copy is made again from the service.
 - **A damaged database** keeps its last backups: when all that's left is over 30 days old, they go only if the database passes `PRAGMA quick_check`.
 - **A backup that can't be deleted** fails no command. `--verbose` and the app's log say why, and the next day tries again.
 
@@ -63,9 +64,15 @@ A debug build deletes backups only in a temporary folder, so no test or developm
 
 A database only migrates forward, and an older release refuses a newer one. To go back, the older release needs the backup the update made, `orcnotes.db.backup-v<N>-<time>`: 0.8.0 reads `v15`. Everything written since that update is left behind, in the folder step 3 makes.
 
+Look for that backup in the data folder first. Orc Notes may delete it once it's 30 days old ([above](#delete-old-backups)), and without it these steps can't work. The data folder is:
+
+- macOS: `~/Library/Application Support/com.hexsis.orcnotes`
+- Linux: `~/.local/share/com.hexsis.orcnotes`
+- Windows: `%APPDATA%\com.hexsis.orcnotes`
+
 1. Quit the app and stop every `orcnotes` command, agents' included.
 2. Install the older release first. A newer one would migrate the backup again at its next command.
-3. In the data folder, on macOS `~/Library/Application Support/com.hexsis.orcnotes`, move the database and everything beside it aside, then copy the backup into its place:
+3. In the data folder, move the database and everything beside it aside, then copy the backup into its place:
 
    ```sh
    mkdir before-going-back
@@ -75,7 +82,7 @@ A database only migrates forward, and an older release refuses a newer one. To g
 
    Move all of `orcnotes.db*`: a write-ahead log left behind belongs to the other database. Orc Notes deletes nothing in `before-going-back`.
 
-4. On a machine connected to a sync service, do step 3 in each folder in `sync/machines` too. These hold the other machines' work, each with its own backup, and the older release can't read them as they are. One with no such backup was made since the update: leave it, and that machine's work can't be read here until you update again.
+4. On a machine connected to a sync service, do step 3 in each folder in `sync/machines` too. These hold the other machines' work, each with its own backup, and the older release can't read them as they are. One with no such backup was made since the update, or its backup was deleted since: leave it, and that machine's work can't be read here until you update again.
 5. Run `orcnotes session list`, which shows the sessions as they were before the update.
 6. A connected machine that wrote since the update has to be added to its service again, as [When a machine's own database is restored](../operations/sync-service.md#when-a-machines-own-database-is-restored) says.
 
@@ -104,7 +111,7 @@ Only a person deletes a workspace ([decision](../product-decisions.md#let-only-a
 
 What can still hold a deleted workspace's data:
 
-- the migration backups beside the database, `orcnotes.db.backup-v<N>-*`, and the connect backups, `orcnotes.db.backup-<label>-*`, which go by themselves after a while ([below](#delete-old-backups)) or by hand;
+- the migration backups beside the database, `orcnotes.db.backup-v<N>-*`, and the connect backups, `orcnotes.db.backup-<label>-*`, which go by themselves after a while ([below](#delete-old-backups)) or by hand, and only by hand when they're of a database that was replaced;
 - on a machine moved from before the rename to Orc Notes, the old data folder the move kept beside the data folder, `<old identifier>.backup-<stamp>` (`data_move::backup_path`, [ADR 0012](../adr/0012-rename-to-orc-notes.md)). Orc Notes never touches it, so text from before the rename stays there until the person deletes the folder;
 - the record of deletions, `deleted-workspaces.json` in the data folder, which keeps each deleted workspace's name and repository path so a checkout can be told what happened;
 - the sync service's nightly backups, which age out ([sync-service.md](../operations/sync-service.md)).

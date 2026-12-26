@@ -124,8 +124,9 @@ mod given_a_connected_app_that_last_looked_at_its_backups_two_days_ago {
         store
             .write(|tx| {
                 Ok(tx.execute(
-                    "INSERT INTO sync_state (key, value) VALUES ('backups_looked_at', ?1)",
-                    [ago(2)],
+                    "INSERT OR REPLACE INTO sync_state (key, value)
+                     VALUES ('backups_looked_at', ?1), ('database_made_at', ?2)",
+                    [ago(2), ago(40)],
                 )?)
             })
             .unwrap();

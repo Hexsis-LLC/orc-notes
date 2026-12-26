@@ -254,7 +254,7 @@ impl Late {
         reader
     }
 
-    /// Every row of every table, by table.
+    /// Every row of every table, by table, but for when the database was made.
     fn rows(&self) -> Vec<String> {
         let copy = self.copy();
         let conn = copy.connection();
@@ -278,6 +278,7 @@ impl Late {
                 .unwrap()
                 .collect::<rusqlite::Result<_>>()
                 .unwrap();
+            of_table.retain(|row| !row.contains("database_made_at"));
             of_table.sort();
             rows.extend(of_table);
         }

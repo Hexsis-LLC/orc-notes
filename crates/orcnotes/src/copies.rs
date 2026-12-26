@@ -879,7 +879,10 @@ pub fn prune_backups(store: &mut Store) -> Vec<String> {
         Err(error) => return vec![error.message],
     }
     let data = store.data_dir();
-    let mut left = orcnotes_core::backups::prune(&data);
+    let mut left = match orcnotes_core::backups::database_made_at(store) {
+        Ok(made) => orcnotes_core::backups::prune(&data, made),
+        Err(error) => vec![error.message],
+    };
     let copies = std::fs::read_dir(copies_dir(&data));
     for copy in copies.into_iter().flatten().flatten() {
         let dir = copy.path();
@@ -888,10 +891,22 @@ pub fn prune_backups(store: &mut Store) -> Vec<String> {
             && !dir.join(REBUILDING).exists()
             && let Ok(Some(_lock)) = try_lock_copy(&dir)
         {
-            left.extend(orcnotes_core::backups::prune(&dir));
+            left.extend(orcnotes_core::backups::prune(&dir, None));
         }
     }
     left
+}
+
+/// [`prune_backups`] for the database in `data`, which it opens and never
+/// creates: a new one there would pass for the one the backups are of.
+pub fn look_at_backups(data: &Path) -> Vec<String> {
+    if !data.join(orcnotes_core::store::DATABASE_FILE).exists() {
+        return Vec::new();
+    }
+    match Store::open(data) {
+        Ok(mut store) => prune_backups(&mut store),
+        Err(error) => vec![error.message],
+    }
 }
 
 /// The machines whose copy carries the rebuilding marker: being rebuilt

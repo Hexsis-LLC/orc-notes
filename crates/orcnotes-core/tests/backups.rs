@@ -78,11 +78,11 @@ mod given_young_backups_of_more_than_two {
     }
 }
 
-mod given_two_backups {
+mod given_a_backup_near_30_days_old {
     use super::*;
 
     #[test]
-    fn when_one_is_an_hour_short_of_30_days_then_it_stays() {
+    fn when_it_is_an_hour_short_of_30_days_then_it_stays() {
         let folder = Folder::new();
         let backup = folder.backup("v15", 30 * DAY - HOUR);
         folder.look();
@@ -90,20 +90,11 @@ mod given_two_backups {
     }
 
     #[test]
-    fn when_one_is_an_hour_past_30_days_then_it_goes() {
+    fn when_it_is_an_hour_past_30_days_then_it_goes() {
         let folder = Folder::new();
         let backup = folder.backup("v15", 30 * DAY + HOUR);
         folder.look();
         assert!(!backup.exists());
-    }
-
-    #[test]
-    fn when_one_is_past_30_days_then_the_younger_one_stays() {
-        let folder = Folder::new();
-        folder.backup("v15", 31 * DAY);
-        folder.backup("renumber", 29 * DAY);
-        folder.look();
-        assert_eq!(folder.labels(), ["renumber"]);
     }
 
     #[test]
@@ -121,6 +112,19 @@ mod given_two_backups {
         folder.look();
         assert!(backup.exists());
     }
+}
+
+mod given_two_backups {
+    use super::*;
+
+    #[test]
+    fn when_one_is_past_30_days_then_the_younger_one_stays() {
+        let folder = Folder::new();
+        folder.backup("v15", 31 * DAY);
+        folder.backup("renumber", 29 * DAY);
+        folder.look();
+        assert_eq!(folder.labels(), ["renumber"]);
+    }
 
     /// Its name can't say how old it is, so it neither goes nor takes the
     /// place of one that can.
@@ -132,6 +136,62 @@ mod given_two_backups {
         folder.named(&name("v15", -40 * DAY), 15, 40 * DAY);
         folder.look();
         assert_eq!(folder.labels(), ["renumber", "v14", "v15"]);
+    }
+}
+
+mod given_a_database_made_5_days_ago {
+    use super::*;
+
+    /// The labels left after a look at a folder holding one backup of each
+    /// `(label, days old)`.
+    fn left(backups: &[(&str, i64)]) -> Vec<String> {
+        let folder = Folder::new();
+        for (label, days) in backups {
+            folder.backup(label, days * DAY);
+        }
+        folder.look_since(5 * DAY);
+        folder.labels()
+    }
+
+    #[test]
+    fn when_every_backup_is_older_then_all_stay() {
+        let left = left(&[("v13", 50), ("v14", 40), ("renumber", 7), ("v15", 6)]);
+        assert_eq!(left, ["renumber", "v13", "v14", "v15"]);
+    }
+
+    #[test]
+    fn when_three_backups_are_younger_then_two_of_them_stay_beside_the_older() {
+        let left = left(&[("v13", 6), ("v14", 3), ("v15", 2), ("renumber", 1)]);
+        assert_eq!(left, ["renumber", "v13", "v15"]);
+    }
+
+    #[test]
+    fn when_none_is_older_then_the_look_says_nothing() {
+        let folder = Folder::new();
+        folder.backup("v15", DAY);
+        assert_eq!(folder.look_since(5 * DAY), Vec::<String>::new());
+    }
+}
+
+mod given_a_folder_with_no_database {
+    use super::*;
+
+    /// When the database in `folder` says it was made.
+    fn made_at(folder: &Folder) -> Option<String> {
+        let made = backups::database_made_at(&mut folder.store()).unwrap();
+        made.map(clock::format)
+    }
+
+    #[test]
+    fn when_one_is_made_there_then_it_holds_the_time() {
+        let before = clock::system_now();
+        let made = made_at(&Folder::new()).unwrap();
+        assert!(before <= made && made <= clock::system_now(), "{made}");
+    }
+
+    #[test]
+    fn when_one_an_older_release_made_is_opened_then_it_holds_no_time() {
+        assert_eq!(made_at(&Folder::at_version(SCHEMA_VERSION - 1)), None);
     }
 }
 
@@ -508,12 +568,7 @@ mod given_a_machine {
 
     #[test]
     fn when_this_run_migrated_it_then_no_look_begins() {
-        let folder = Folder {
-            dir: tempfile::tempdir().unwrap(),
-        };
-        let conn = Connection::open(folder.dir.path().join(DATABASE_FILE)).unwrap();
-        orcnotes_core::sync::scope::register(&conn).unwrap();
-        create_at_version(&conn, SCHEMA_VERSION - 1).unwrap();
+        let folder = Folder::at_version(SCHEMA_VERSION - 1);
         looked(&folder, 2 * DAY);
         assert!(!folder.begins());
     }
@@ -528,6 +583,15 @@ impl Folder {
     fn new() -> Folder {
         let dir = tempfile::tempdir().unwrap();
         Store::open(dir.path()).unwrap();
+        Folder { dir }
+    }
+
+    /// One whose database an older release left at schema `version`.
+    fn at_version(version: i64) -> Folder {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = Connection::open(dir.path().join(DATABASE_FILE)).unwrap();
+        orcnotes_core::sync::scope::register(&conn).unwrap();
+        create_at_version(&conn, version).unwrap();
         Folder { dir }
     }
 
@@ -559,7 +623,13 @@ impl Folder {
     }
 
     fn look(&self) -> Vec<String> {
-        backups::prune(self.dir.path())
+        backups::prune(self.dir.path(), None)
+    }
+
+    /// A look when the database was made `age` seconds ago.
+    fn look_since(&self, age: i64) -> Vec<String> {
+        let made = time::OffsetDateTime::now_utc() - Duration::from_secs(age as u64);
+        backups::prune(self.dir.path(), Some(made))
     }
 
     /// A whole backup labelled `label`, made `age` seconds ago.

@@ -10,7 +10,7 @@
 //! lies outside the data folder, and is never looked at.
 
 use crate::clock;
-use crate::error::{ErrorCode, Result};
+use crate::error::{Error, ErrorCode, Result};
 use crate::names::{DATABASE_FILE, legacy};
 use crate::store::Store;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
@@ -28,6 +28,11 @@ const KEPT_DAYS: u64 = 30;
 /// The `sync_state` key that holds when a look last began.
 const LOOKED_AT: &str = "backups_looked_at";
 
+/// The `sync_state` key that holds when this database was made. One an older
+/// release made has none. It's about this file alone: nothing sends it, and
+/// a backup put back brings its own, or none.
+const MADE_AT: &str = "database_made_at";
+
 /// How often to look, in seconds.
 const LOOKS_EVERY: i64 = 86_400;
 
@@ -44,15 +49,7 @@ pub fn begin_look(store: &mut Store) -> Result<bool> {
     if store.data_dir().join(crate::data_move::JOURNAL).exists() {
         return Ok(false);
     }
-    let looked_at = |conn: &Connection| -> Result<Option<String>> {
-        Ok(conn
-            .query_row(
-                "SELECT value FROM sync_state WHERE key = ?1",
-                [LOOKED_AT],
-                |row| row.get(0),
-            )
-            .optional()?)
-    };
+    let looked_at = |conn: &Connection| read(conn, LOOKED_AT);
     let looked = |at: &Option<String>| clock::within(at.as_deref(), LOOKS_EVERY);
     if looked(&store.read(looked_at)?) {
         return Ok(false);
@@ -64,16 +61,51 @@ pub fn begin_look(store: &mut Store) -> Result<bool> {
         if version != crate::schema::SCHEMA_VERSION || looked(&at) {
             return Ok(false);
         }
-        tx.execute(
-            "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            params![LOOKED_AT, clock::now()],
-        )?;
+        record(tx, LOOKED_AT, &clock::now())?;
         Ok(at.is_some())
     });
     match began {
         Err(error) if error.code == ErrorCode::DatabaseBusy => Ok(false),
         began => began,
+    }
+}
+
+fn read(conn: &Connection, key: &str) -> Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT value FROM sync_state WHERE key = ?1",
+            [key],
+            |row| row.get(0),
+        )
+        .optional()?)
+}
+
+fn record(tx: &Connection, key: &str, value: &str) -> Result<()> {
+    tx.execute(
+        "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![key, value],
+    )?;
+    Ok(())
+}
+
+/// Records when a new database was made, in the transaction that makes it.
+pub(crate) fn database_made(tx: &Connection) -> Result<()> {
+    record(tx, MADE_AT, &clock::system_now())
+}
+
+/// When the database of `store` was made, or `None` when an older release
+/// made it, which kept no time: its backups then count as its own.
+pub fn database_made_at(store: &mut Store) -> Result<Option<OffsetDateTime>> {
+    let Some(at) = store.read(|conn| read(conn, MADE_AT))? else {
+        return Ok(None);
+    };
+    match OffsetDateTime::parse(&at, &Rfc3339) {
+        Ok(at) => Ok(Some(at)),
+        Err(_) => Err(Error::new(
+            ErrorCode::Storage,
+            format!("can't read when the database was made: {at}"),
+        )),
     }
 }
 
@@ -93,9 +125,15 @@ pub(crate) fn migrated(tx: &Connection) -> Result<()> {
 /// migration, which lets an older release open the data again, and the newest
 /// of another kind, or else the next newest. Neither stays past
 /// [`KEPT_DAYS`], unless both would go while the database itself is damaged.
-/// Returns why it left one it would have deleted, which the next look tries
-/// again.
-pub fn prune(dir: &Path) -> Vec<String> {
+///
+/// `since` is when the database there was made ([`database_made_at`]). A
+/// whole backup from before that is of another database, which was deleted or
+/// moved aside, and may be all that's left of it: it stays, and isn't one of
+/// the two. A copy's folder has no such rule, since a copy is made again from
+/// the service.
+///
+/// Returns why it left what it left, which the next look tries again.
+pub fn prune(dir: &Path, since: Option<OffsetDateTime>) -> Vec<String> {
     let now = OffsetDateTime::now_utc();
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
@@ -115,6 +153,15 @@ pub fn prune(dir: &Path) -> Vec<String> {
             going.push(backup);
         }
     }
+    let mut left = Vec::new();
+    let found = whole.len();
+    whole.retain(|backup| since.is_none_or(|since| backup.made >= since));
+    if whole.len() < found {
+        left.push(format!(
+            "kept the backups in {} made before the database there, since they're of an earlier one; delete them yourself once you don't need them",
+            dir.display()
+        ));
+    }
     whole.sort_by_key(|backup| std::cmp::Reverse((backup.made, backup.counter)));
 
     let mut kept = Vec::new();
@@ -130,7 +177,6 @@ pub fn prune(dir: &Path) -> Vec<String> {
     }
     going.append(&mut whole);
 
-    let mut left = Vec::new();
     let all_too_old = !kept.is_empty() && kept.iter().all(|backup| is_too_old(backup, now));
     if !all_too_old || is_sound(dir) {
         going.extend(kept.into_iter().filter(|backup| is_too_old(backup, now)));
@@ -145,7 +191,9 @@ pub fn prune(dir: &Path) -> Vec<String> {
 }
 
 /// Whether `backup` is past [`KEPT_DAYS`] by both its name and its file's own
-/// time, so neither a copied file nor a clock set back makes a new one old.
+/// time, so a file that was copied or renamed isn't taken for an old one. A
+/// clock that was wrong when the backup was made gave both the same wrong
+/// time, which this can't tell.
 fn is_too_old(backup: &Backup, now: OffsetDateTime) -> bool {
     let limit = Duration::from_secs(KEPT_DAYS * 86_400);
     now - backup.made > limit && now - backup.modified > limit

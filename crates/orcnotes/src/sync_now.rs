@@ -204,10 +204,7 @@ pub fn sync_now(files: &Files, timeouts: Timeouts) -> Result<Synced> {
     }
     // What it can't clear is tried again by the next.
     copies::clear_space(files);
-    let kept_backups = match orcnotes_core::Store::open(files.dir()) {
-        Ok(mut store) => copies::prune_backups(&mut store),
-        Err(error) => vec![error.message],
-    };
+    let kept_backups = copies::look_at_backups(files.dir());
     let waiting = waiting(files)?;
     Ok(Synced {
         sent: waiting_before.saturating_sub(queued) + round.sent,

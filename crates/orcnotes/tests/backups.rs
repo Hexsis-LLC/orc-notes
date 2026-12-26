@@ -59,6 +59,16 @@ mod given_a_machine_on_no_sync_service_with_a_backup_past_30_days {
         assert!(backup.exists());
     }
 
+    /// As one an older release made.
+    #[test]
+    fn when_its_database_holds_no_time_it_was_made_and_it_writes_then_the_backup_goes() {
+        let (mac, backup) = setup();
+        mac.env
+            .sql("DELETE FROM sync_state WHERE key = 'database_made_at'");
+        write(&mac);
+        assert!(!backup.exists());
+    }
+
     /// The app promises that the folder is kept, untouched.
     #[test]
     fn when_the_data_folder_from_before_the_rename_is_beside_it_then_its_backups_stay() {
@@ -73,6 +83,92 @@ mod given_a_machine_on_no_sync_service_with_a_backup_past_30_days {
         std::fs::rename(old_backup(&mac.env.data), &backup).unwrap();
         write(&mac);
         assert!(backup.exists());
+    }
+}
+
+/// The new database takes the place of the one the backup is of, which was
+/// deleted or moved aside.
+mod given_a_new_database_beside_a_lost_ones_backup_past_30_days {
+    use super::*;
+
+    fn setup() -> (Machine, PathBuf) {
+        let mac = Machine::alone();
+        let backup = old_backup(&mac.env.data);
+        delete_database(&mac);
+        mac.env.ok(&["skills", "ack"]);
+        mac.env.ok(&["init"]);
+        looked_yesterday(&mac);
+        (mac, backup)
+    }
+
+    /// A write that needs no session, which the new database has none of.
+    fn write(mac: &Machine) -> support::Run {
+        let start = ["session", "start", "s2", "--harness", "claude-code"];
+        mac.env.ok(&[&["--verbose"], &start[..]].concat())
+    }
+
+    #[test]
+    fn when_the_machine_writes_then_the_backup_stays() {
+        let (mac, backup) = setup();
+        write(&mac);
+        assert!(backup.exists());
+    }
+
+    #[test]
+    fn when_the_time_it_was_made_cannot_be_read_and_the_machine_writes_then_the_backup_stays() {
+        let (mac, backup) = setup();
+        mac.env
+            .sql("UPDATE sync_state SET value = 'soon' WHERE key = 'database_made_at'");
+        write(&mac);
+        assert!(backup.exists());
+    }
+
+    #[test]
+    fn when_the_machine_writes_then_verbose_says_why_the_backup_stays() {
+        let (mac, _) = setup();
+        let run = write(&mac);
+        assert!(
+            run.stderr.contains("made before the database there"),
+            "{run:?}"
+        );
+    }
+
+    #[test]
+    fn when_the_backup_is_put_back_and_the_machine_writes_then_the_backup_goes() {
+        let (mac, backup) = setup();
+        delete_database(&mac);
+        std::fs::copy(&backup, mac.env.data.join(DATABASE_FILE)).unwrap();
+        looked_yesterday(&mac);
+        write(&mac);
+        assert!(!backup.exists());
+    }
+}
+
+mod given_a_machine_whose_database_was_deleted {
+    use super::*;
+
+    /// The first sync makes a new database, to keep this machine's place in
+    /// what the service holds.
+    #[test]
+    fn when_it_is_connected_and_syncs_on_two_days_then_an_old_backup_stays() {
+        let service = SyncService::start();
+        let mac = Machine::working(&service, "mac");
+        mac.sync();
+        let backup = old_backup(&mac.env.data);
+        delete_database(&mac);
+        mac.env.ok(&["sync", "now"]);
+        looked_yesterday(&mac);
+        mac.env.ok(&["sync", "now"]);
+        assert!(backup.exists());
+    }
+
+    /// As at the end of `sync now` and of the app's round.
+    #[test]
+    fn when_its_backups_are_looked_at_then_no_database_is_made() {
+        let mac = Machine::alone();
+        delete_database(&mac);
+        copies::look_at_backups(&mac.env.data);
+        assert!(!mac.env.data.join(DATABASE_FILE).exists());
     }
 }
 
@@ -144,6 +240,16 @@ mod given_a_connected_machine_with_backups_past_30_days {
         assert!(!own.exists() && !of_the_copy.exists());
     }
 
+    /// A copy is made again from the service, so the time its database was
+    /// made says nothing of its backups.
+    #[test]
+    fn when_the_copys_database_is_newer_than_its_backup_then_that_goes_too() {
+        let (_service, mac, _, of_the_copy) = setup();
+        made(of_the_copy.parent().unwrap(), DAY);
+        mac.sync();
+        assert!(!of_the_copy.exists());
+    }
+
     #[test]
     fn when_the_copy_is_being_applied_then_its_backup_stays() {
         let (_service, mac, _, of_the_copy) = setup();
@@ -173,9 +279,11 @@ mod given_a_connected_machine_with_backups_past_30_days {
     }
 }
 
-/// A backup of the database in `dir`, made 31 days ago.
+/// A backup made 31 days ago of the database in `dir`, itself made 40 days
+/// ago.
 fn old_backup(dir: &Path) -> PathBuf {
     let age = 31 * DAY;
+    made(dir, 40 * DAY);
     let made = Store::open(dir).unwrap().back_up("renumber").unwrap();
     let path = dir.join(format!("{DATABASE_FILE}.backup-renumber-{}", stamp(age)));
     std::fs::rename(made, &path).unwrap();
@@ -183,6 +291,28 @@ fn old_backup(dir: &Path) -> PathBuf {
     file.set_modified(SystemTime::now() - Duration::from_secs(age as u64))
         .unwrap();
     path
+}
+
+/// Says that the database in `dir` was made `age` seconds ago.
+fn made(dir: &Path, age: i64) {
+    mark(dir, "database_made_at", age);
+}
+
+fn mark(dir: &Path, key: &str, ago: i64) {
+    let sql = "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+               ON CONFLICT(key) DO UPDATE SET value = excluded.value";
+    let store = Store::open(dir).unwrap();
+    let conn = store.connection();
+    conn.execute(sql, [key, &clock::seconds_ago(ago)]).unwrap();
+}
+
+fn delete_database(machine: &Machine) {
+    for end in ["", "-wal", "-shm"] {
+        let file = machine.env.data.join(format!("{DATABASE_FILE}{end}"));
+        if file.exists() {
+            std::fs::remove_file(file).unwrap();
+        }
+    }
 }
 
 /// The time `age` seconds ago, as a backup's name has it.
@@ -194,11 +324,7 @@ fn stamp(age: i64) -> String {
 }
 
 fn looked_yesterday(machine: &Machine) {
-    machine.env.sql(&format!(
-        "INSERT INTO sync_state (key, value) VALUES ('backups_looked_at', '{}')
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-        clock::seconds_ago(25 * 60 * 60)
-    ));
+    mark(&machine.env.data, "backups_looked_at", 25 * 60 * 60);
 }
 
 fn write(machine: &Machine) {
