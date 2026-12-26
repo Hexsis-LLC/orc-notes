@@ -127,7 +127,7 @@ Only a person deletes a workspace ([decision](../product-decisions.md#let-only-a
 
 What can still hold a deleted workspace's data:
 
-- the migration backups beside the database, `orcnotes.db.backup-v<N>-*`, and the connect backups, `orcnotes.db.backup-<label>-*`, which go by themselves after a while ([below](#delete-old-backups)) or by hand, and only by hand when they're of a database that was replaced;
+- the migration backups beside the database, `orcnotes.db.backup-v<N>-*`, and the connect backups, `orcnotes.db.backup-<label>-*`, which go by themselves after a while ([above](#delete-old-backups)) or by hand, and only by hand when they're of a database that was replaced;
 - on a machine moved from before the rename to Orc Notes, the old data folder the move kept beside the data folder, `<old identifier>.backup-<stamp>` (`data_move::backup_path`, [ADR 0012](../adr/0012-rename-to-orc-notes.md)). Orc Notes never touches it, so text from before the rename stays there until the person deletes the folder;
 - the record of deletions, `deleted-workspaces.json` in the data folder, which keeps each deleted workspace's name and repository path so a checkout can be told what happened;
 - the sync service's nightly backups, which age out ([sync-service.md](../operations/sync-service.md)).
