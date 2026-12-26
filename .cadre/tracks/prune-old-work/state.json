@@ -3,8 +3,8 @@
   "trackId": "prune-old-work",
   "title": "Remove old work for good",
   "type": "feature",
-  "status": "ready_for_review",
-  "checkpoint": "ready_for_review",
+  "status": "completed",
+  "checkpoint": "completed",
   "revision": 4,
   "dependencies": [],
   "commits": {
@@ -33,7 +33,25 @@
     "headCommit": "08d17bdf4e8bb4477323719e24c2f52ab431f179",
     "completedAt": "2026-12-26T10:09:10.942Z"
   },
-  "reviewCycles": [],
+  "reviewCycles": [
+    {
+      "cycle": 1,
+      "reviewedAt": "2026-12-26T13:46:57.754Z",
+      "outcome": "clean",
+      "executionId": "2026-12-26T06-26-29-909Z",
+      "planRevision": 4,
+      "graphDigest": "f9f0c65122dcc83e17ea7c8c084e73492b26d5132ef2e80e3fae88b252e36ecf",
+      "reviewedHead": "08d17bdf4e8bb4477323719e24c2f52ab431f179",
+      "commitRange": "e237329ea286bd93106a19f932c77249d5ab7a37..08d17bdf4e8bb4477323719e24c2f52ab431f179",
+      "reviewEvidence": "Closing review of the whole track by an agent that wrote none of it, on 2026-12-26: 0 High, 0 Medium, 1 Low. It was a review by reading: no test, build or trial was run. Read against the specification (revision 4), the plan, docs/qualification/remove-old-work-for-good-2026-12-26.md and docs/product-decisions.md, on main at 2d6c27bc, which holds the later commits of #397 (bc647336, 1898e699): the core's removal, backups, space, full_copy, finished, staleness and store modules, the service's drop, sync now, the daily removal and the documents. CI's Check run was green at 3b133778, f027e325 (0.10.0) and 286c2b14; the run at 2d6c27bc was still going. All 12 acceptance criteria have evidence. AC-004 and AC-005 rest on tests alone, and so do AC-009, the halfway machine of AC-003, the absent machine of AC-006, and open fog and merge marks in AC-007. AC-001 at 15,000 changes rests on its test and the measurement in ADR 0017. Not checked by anyone: the running desktop app, the walk on Linux and Windows, the service's nightly backups, and real data or a deployed service. Nothing found removes what an owner decision says to keep. Low, documentation only: docs/development/cli.md, under Delete a workspace, links to Delete old backups as 'below' though it stands above. The orchestrator decides on this completion under the owner's standing rules.",
+      "approvalConfirmation": {
+        "status": "approved",
+        "proposalDigest": "4b718c125d699d25830eb60a141a6d6eb09732b16a15289af70053d8682f3d79",
+        "confirmedAt": "2026-12-26T13:47:31.958Z",
+        "method": "explicit-apply"
+      }
+    }
+  ],
   "history": [
     {
       "action": "track",
@@ -167,6 +185,10 @@
     {
       "action": "implement",
       "commit": "op:implement-f16a9095cded1a58c3a8e4e099f2cb99"
+    },
+    {
+      "action": "review",
+      "commit": "op:review-539e5bc0463010bb76479e359a1864d7"
     }
   ],
   "design": {
