@@ -585,19 +585,26 @@ describe('Given Settings opened by orcnotes://app/update after a day, with nothi
 		address.state = { section: 'updates', update: true };
 		vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {});
 		toasts.clear();
-		// The install's own check finds this version and records it.
+		// The install's own check finds this version and records it once Settings
+		// has read the old one, so only a reload after it shows the new check.
+		let finish = () => {};
 		let checkedAt = new Date(Date.now() - 86_400_000).toISOString();
 		calls = backend(found, skill(true, '0.2.0'), {
 			update_status: () => {
 				const status = updateStatus(true, { state: 'up_to_date' });
 				return { ...status, settings: { ...status.settings, last_checked_at: checkedAt } };
 			},
-			install_update: () => {
-				checkedAt = new Date().toISOString();
-				return { installed: null, downloaded: null };
-			}
+			install_update: () =>
+				new Promise((resolve) => {
+					finish = () => {
+						checkedAt = new Date().toISOString();
+						resolve({ installed: null, downloaded: null });
+					};
+				})
 		});
 		await show();
+		await settle();
+		finish();
 		await settle();
 		flushSync();
 	});
@@ -615,6 +622,10 @@ describe('Given Settings opened by orcnotes://app/update after a day, with nothi
 
 	it('Then the status says Orc Notes is up to date', () => {
 		expect(screen.queryByText('Orc Notes is up to date.')).not.toBeNull();
+	});
+
+	it('Then Last checked shows the new check', () => {
+		expect(screen.queryByText('just now')).not.toBeNull();
 	});
 
 	it('Then it offers no restart', () => {

@@ -71,7 +71,7 @@ fn checks(on: bool) -> CommandResult {
     updates::set_check_for_updates(&settings_path()?, on)?;
     let text = if on {
         format!(
-            "Update checks are on. The app checks at most once a day; `{CLI} update` hands an update to it."
+            "Update checks are on. The app checks by itself at most once a day, and at once when `{CLI} update` hands over to it."
         )
     } else {
         "Update checks are off. Neither the app nor the CLI looks for updates until they're turned on.".to_owned()
@@ -134,7 +134,7 @@ fn handed_off(delivery: Delivery, current: &str, to: Option<&str>) -> String {
             format!("Handed the update from {current} to {version} to {PRODUCT}. The app {steps}.")
         }
         None => format!(
-            "Handed over to {PRODUCT}, which looks for the newest release now. If it's newer than {current}, the app {steps}. To see how it went, run `{CLI} --version`, which gives the new version once it's installed, or run `{CLI} update` again in a minute, which says so when {current} is the newest. Only the user restarts the app."
+            "Handed over to {PRODUCT}, which looks for the newest release now. If it's newer than {current}, the app {steps}. To see how it went, run `{CLI} --version`, which gives the new version once it's installed, or run `{CLI} update` again in a minute, which says so when {current} is the newest. If that run hands over with no version again, the app couldn't finish looking, for one because it's offline: don't run it again; carry on with your work, and ask the user to look at Settings › Updates. Only the user restarts the app."
         ),
     }
 }

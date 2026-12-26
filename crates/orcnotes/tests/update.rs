@@ -85,6 +85,12 @@ impl Bundle {
         run_json(&self.env, &self.cli(), args)
     }
 
+    /// What the CLI inside the app prints in text.
+    fn text(&self, args: &[&str]) -> String {
+        let output = command(&self.env, &self.cli()).args(args).output().unwrap();
+        String::from_utf8(output.stdout).unwrap()
+    }
+
     /// The arguments the stand-in `open` was given, if it ran.
     fn opened(&self) -> Option<Vec<String>> {
         std::fs::read_to_string(self.env.root.path().join("opened"))
@@ -239,6 +245,18 @@ fn given_checks_off_when_update_checks_on_runs_then_the_shared_setting_is_on() {
     );
 }
 
+#[test]
+fn given_checks_off_when_update_checks_on_runs_then_it_says_update_has_the_app_look_at_once() {
+    let bundle = Bundle::new();
+    bundle.checks_off();
+    let text = bundle.text(&["update", "checks", "on"]);
+    assert!(
+        text.contains("by itself at most once a day")
+            && text.contains("at once when `orcnotes update` hands over to it"),
+        "{text}"
+    );
+}
+
 mod given_the_app_found_nothing_newer_a_minute_ago {
     use super::*;
 
@@ -347,12 +365,7 @@ mod given_the_app_found_nothing_newer_an_hour_ago {
         use super::*;
 
         fn act() -> String {
-            let bundle = setup();
-            let output = command(&bundle.env, &bundle.cli())
-                .arg("update")
-                .output()
-                .unwrap();
-            String::from_utf8(output.stdout).unwrap()
+            setup().text(&["update"])
         }
 
         #[test]
@@ -378,6 +391,23 @@ mod given_the_app_found_nothing_newer_an_hour_ago {
             assert!(act().contains("asks the user to restart"), "{}", act());
         }
     }
+}
+
+// The app can't reach GitHub, so it records no check and `settings.json` stays
+// as it was. Without an end to the advice, an agent would hand over forever.
+#[test]
+fn given_an_app_that_couldnt_finish_looking_when_update_runs_again_then_it_says_to_stop_and_ask_the_user()
+ {
+    let bundle = Bundle::new();
+    bundle.app_found(orcnotes_core::VERSION);
+    bundle.text(&["update"]);
+    let second = bundle.text(&["update"]);
+    assert!(
+        second.contains("hands over with no version again, the app couldn't finish looking")
+            && second.contains("don't run it again")
+            && second.contains("ask the user to look at Settings › Updates"),
+        "{second}"
+    );
 }
 
 mod given_a_cli_outside_any_app {
