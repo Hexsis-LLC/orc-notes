@@ -6,7 +6,7 @@ Generated from track-local `state.json` files by the Cadre MCP server.
 | --- | --- | --- | ---: |
 | `agent-friction` Reduce agent friction at checkpoints and in everyday writes | feature | completed | 4 |
 | `cli-proof-of-concept` CLI proof of concept | feature | archived | 1 |
-| `close-to-menu-bar` Ask whether closing the window keeps Orc Notes running | feature | ready_for_review | 1 |
+| `close-to-menu-bar` Ask whether closing the window keeps Orc Notes running | feature | completed | 1 |
 | `desktop-app` Desktop app (read-only) | feature | archived | 17 |
 | `desktop-layout-linux` Responsive desktop app and Linux rough edges | bug | completed | 1 |
 | `harness-agent-skills` Orc Notes skills for Claude Code, Codex, Antigravity, and Grok Build | feature | planned | 7 |
