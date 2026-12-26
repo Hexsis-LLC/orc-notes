@@ -12,6 +12,7 @@ use orcnotes_core::entry::{self, ListFilter, Since};
 use orcnotes_core::link::{self, LinkKind};
 use orcnotes_core::removal::{self, Removed};
 use orcnotes_core::session::{self, Session};
+use orcnotes_core::space;
 use orcnotes_core::sync::settings::Files;
 use orcnotes_core::{
     Error, ErrorCode, Result, checkpoint, clock, fog, log, overview, retro, session_work,
@@ -21,7 +22,7 @@ use rusqlite::types::Value;
 use serde_json::json;
 use support::{
     TestWorkspace, ack_all, add_done_entry, add_entry, human_note, reason, set_status,
-    set_status_because, start_session, words,
+    set_status_because, start_session, times_in_files, words,
 };
 
 const DAY: i64 = 86_400;
@@ -65,6 +66,25 @@ mod given_a_machine_on_no_sync_service_and_an_entry_due {
         let mut work = setup();
         work.remove_daily();
         assert_eq!(work.entry(GOES).unwrap_err().code, ErrorCode::EntryRemoved);
+    }
+
+    #[test]
+    fn when_it_removes_the_entry_then_its_files_hold_none_of_its_words() {
+        let mut work = setup();
+        work.remove_daily();
+        assert_eq!(times_in_files(work.test.test.dir.path(), "zebra"), 0);
+    }
+
+    #[test]
+    fn when_it_was_once_connected_as_a_machine_removed_since_then_neither_does_its_outbox() {
+        let mut work = setup();
+        work.sql(
+            "INSERT INTO sync_outbox (op, machine, machine_seq, workspace, kind, envelope, recorded_at)
+             VALUES ('op-1', 'mac-id', 1, 'w', 'entry.add',
+                     '{\"op\":\"op-1\",\"machine\":\"mac-id\",\"machine_seq\":1,\"workspace\":\"w\",\"schema\":16,\"kind\":\"entry.add\",\"body\":{\"title\":\"zebra one\"}}', 't')",
+        );
+        work.remove_daily();
+        assert_eq!(times_in_files(work.test.test.dir.path(), "zebra"), 0);
     }
 
     #[test]
@@ -112,6 +132,57 @@ mod given_a_machine_on_no_sync_service_and_an_entry_due {
 
 mod given_a_removal {
     use super::*;
+
+    fn act() -> Work {
+        let mut work = Work::new();
+        work.delete_entries(14 * DAY);
+        work.delete_lane(14 * DAY);
+        work.remove();
+        work
+    }
+
+    #[test]
+    fn when_the_space_is_cleared_then_the_files_hold_none_of_its_words() {
+        let work = act();
+        space::clear(&work.test.test.store).unwrap();
+        let dir = work.test.test.dir.path();
+        assert_eq!(
+            (times_in_files(dir, "zebra"), times_in_files(dir, "giraffe")),
+            (0, 0)
+        );
+    }
+
+    #[test]
+    fn when_the_space_is_cleared_then_nothing_is_owed() {
+        let mut work = act();
+        space::clear(&work.test.test.store).unwrap();
+        assert_eq!(work.owed(), 0);
+    }
+
+    #[test]
+    fn when_another_process_still_reads_then_the_clearing_stays_owed() {
+        let mut work = act();
+        let reader = Connection::open(work.test.test.store.path()).unwrap();
+        reader
+            .execute_batch("BEGIN; SELECT COUNT(*) FROM entries;")
+            .unwrap();
+
+        let cleared = space::clear(&work.test.test.store).unwrap();
+
+        assert_eq!((cleared, work.owed()), (false, 1));
+    }
+
+    #[test]
+    fn when_another_process_writes_then_the_clearing_stays_owed() {
+        let mut work = act();
+        let writer = Connection::open(work.test.test.store.path()).unwrap();
+        writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+
+        space::clear(&work.test.test.store).unwrap_err();
+
+        writer.execute_batch("ROLLBACK").unwrap();
+        assert_eq!(work.owed(), 1);
+    }
 
     #[test]
     fn then_the_schema_is_as_it_was() {
@@ -914,6 +985,11 @@ impl Work {
             "INSERT INTO sync_state (key, value) VALUES ('removal_looked_at', '{}')",
             clock::seconds_ago(ago)
         ));
+    }
+
+    /// How many clearings of its space the database owes.
+    fn owed(&mut self) -> i64 {
+        self.count("SELECT COUNT(*) FROM sync_state WHERE key = 'space_owed'")
     }
 
     fn sync_settings(&mut self, settings: serde_json::Value) {

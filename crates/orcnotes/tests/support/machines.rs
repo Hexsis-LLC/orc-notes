@@ -446,3 +446,94 @@ pub fn assert_same(held: &Work, written: &Work) {
         assert_eq!(differs, None, "{table:?}: (written, held)");
     }
 }
+
+/// The word in every text of the work [`Machine::delete_work`] deletes, and in
+/// no other.
+pub const DELETED: &str = "zebra";
+
+impl Machine {
+    /// Adds an entry and the session `zebra-lane`, whose every text holds
+    /// [`DELETED`], in rows of many sizes, and deletes both. Returns the
+    /// entry's ID.
+    pub fn delete_work(&self) -> String {
+        let as_s1 = |args: &[&str]| {
+            self.env
+                .in_process(&[&["--session", "s1"][..], args].concat());
+        };
+        as_s1(&[
+            "entry",
+            "add",
+            "zebra plan",
+            "--workflow",
+            "work",
+            "--status",
+            "doing",
+            "--next-step",
+            "zebra step",
+            "--next-by",
+            "agent",
+        ]);
+        let entries = self.env.json(&["entry", "list"]);
+        let entries = entries["data"]["entries"].as_array().unwrap();
+        let added = entries.iter().find(|entry| entry["title"] == "zebra plan");
+        let added = added.unwrap()["id"].as_str().unwrap().to_owned();
+        for size in 1..=40 {
+            as_s1(&[
+                "entry",
+                "edit",
+                &added,
+                "--body",
+                &"zebra crossing. ".repeat(size * 7),
+            ]);
+        }
+        as_s1(&["entry", "link", &added, "--related-to", "e1"]);
+        as_s1(&["entry", "status", &added, "done"]);
+        as_s1(&["entry", "delete", &added, "--reason", "zebra shipped"]);
+        self.env
+            .ok(&["session", "start", "zebra-lane", "--harness", "claude-code"]);
+        self.env.settle_first_checkpoint("zebra-lane");
+        self.env.ack_pending("zebra-lane");
+        for size in 1..=40 {
+            let text = "a zebra line. ".repeat(size * 3);
+            self.env
+                .in_process(&["--session", "zebra-lane", "log", "add", &text]);
+        }
+        self.env.ack_close("zebra-lane");
+        self.env.ok(&["session", "close", "zebra-lane"]);
+        let words = [
+            "--user-said",
+            "Delete the zebra lane.",
+            "--reason",
+            "zebra done",
+        ];
+        self.env
+            .ok(&[&["session", "delete", "zebra-lane"][..], &words].concat());
+        added
+    }
+
+    /// What it deleted was deleted `ago` seconds ago.
+    pub fn deleted_since(&self, ago: i64) {
+        let at = orcnotes_core::clock::seconds_ago(ago);
+        self.env.sql(&format!(
+            "UPDATE entries SET deleted_at = '{at}' WHERE deleted_at IS NOT NULL;
+             UPDATE sessions SET deleted_at = '{at}' WHERE deleted_at IS NOT NULL;"
+        ));
+    }
+}
+
+/// How many times the files in `dir`, write-ahead logs included, hold `text`,
+/// wherever SQLite left it.
+pub fn times_in_files(dir: &Path, text: &str) -> usize {
+    std::fs::read_dir(dir)
+        .unwrap()
+        .map(|file| file.unwrap().path())
+        // SQLite's lock on the shared-memory file keeps Windows from reading
+        // it; it holds page numbers only.
+        .filter(|path| path.is_file() && !path.to_string_lossy().ends_with("-shm"))
+        .map(|path| {
+            let bytes = std::fs::read(path).unwrap();
+            let found = bytes.windows(text.len());
+            found.filter(|bytes| *bytes == text.as_bytes()).count()
+        })
+        .sum()
+}

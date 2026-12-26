@@ -708,7 +708,7 @@ mod given_a_round_sent {
         #[test]
         fn then_the_database_files_hold_almost_none_of_their_text() {
             let test = act();
-            let left = times_in_files(&test, TEXT);
+            let left = support::times_in_files(test.test.dir.path(), TEXT);
             assert!(left < 20, "{left} of {STARTS_A_ROUND}");
         }
 
@@ -1237,22 +1237,6 @@ fn recorded_at(test: &mut TestWorkspace) -> String {
     let sql = "SELECT value ->> '$.recorded_at' FROM sync_state WHERE key = ?1";
     let key = full_copy::state_key(THIS);
     test.read(|tx| Ok(tx.query_row(sql, [key], |row| row.get(0))?))
-}
-
-/// How many times the database's files hold `text`.
-fn times_in_files(test: &TestWorkspace, text: &str) -> usize {
-    let files = std::fs::read_dir(test.test.dir.path()).unwrap();
-    let files = files.map(|file| file.unwrap().path());
-    files
-        // SQLite's lock on the shared-memory file keeps Windows from reading
-        // it; it holds page numbers only.
-        .filter(|path| path.is_file() && !path.to_string_lossy().ends_with("-shm"))
-        .map(|path| {
-            let bytes = std::fs::read(path).unwrap();
-            let found = bytes.windows(text.len());
-            found.filter(|bytes| *bytes == text.as_bytes()).count()
-        })
-        .sum()
 }
 
 /// The names of the workspaces the last round copied, in order.

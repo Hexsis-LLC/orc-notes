@@ -15,7 +15,9 @@
 use crate::clock;
 use crate::error::Result;
 use crate::park::blocker_finished_at;
+use crate::space;
 use crate::store::Store;
+use crate::sync::full_copy;
 use crate::sync::settings::{self, Files};
 use crate::version::{self, entry_id};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -245,8 +247,8 @@ const LOOKS_EVERY: i64 = 86_400;
 /// On a machine on no sync service, looks once a day for what is due and
 /// removes it, after a write of its own has committed (FR-015). A connected
 /// machine removes in its round, and one whose sync is paused once it's
-/// connected again. It doesn't wait for another process that holds the
-/// database: the next write looks again.
+/// connected again. Then it clears the space they left. It doesn't wait for
+/// another process that holds the database: the next write looks again.
 pub fn remove_daily(store: &mut Store, files: &Files) -> Result<Removed> {
     let looked = |conn: &Connection| -> Result<bool> {
         let at: Option<String> = conn
@@ -261,7 +263,7 @@ pub fn remove_daily(store: &mut Store, files: &Files) -> Result<Removed> {
     if store.read(looked)? || settings::writer(files)?.is_some() {
         return Ok(Removed::default());
     }
-    store.write_within(std::time::Duration::ZERO, |tx| {
+    let removed = store.write_within(std::time::Duration::ZERO, |tx| {
         if looked(tx)? {
             return Ok(Removed::default());
         }
@@ -270,12 +272,15 @@ pub fn remove_daily(store: &mut Store, files: &Files) -> Result<Removed> {
              ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             params![LOOKED_AT, clock::now()],
         )?;
-        if is_due(tx)? {
-            remove_due(tx)
-        } else {
-            Ok(Removed::default())
+        if !is_due(tx)? {
+            return Ok(Removed::default());
         }
-    })
+        // What it had recorded for a service that removed it since.
+        full_copy::empty_left(tx, None)?;
+        remove_due(tx)
+    })?;
+    space::clear(store)?;
+    Ok(removed)
 }
 
 /// The columns that name a log line or a version and have no index: without
@@ -287,12 +292,20 @@ const UNINDEXED: &[(&str, &str)] = &[
     ("checkpoint_items", "settled_version_id"),
 ];
 
-/// Runs `f`, which deletes many rows, with an index on each of [`UNINDEXED`],
-/// made and dropped in the caller's transaction, so no schema changes.
-pub(crate) fn with_references_indexed<T>(
-    tx: &Connection,
-    f: impl FnOnce() -> Result<T>,
-) -> Result<T> {
+/// Runs `f`, which removes many rows for good, in the caller's transaction:
+/// with an index on each of [`UNINDEXED`], made and dropped there, so no
+/// schema changes, and with `PRAGMA secure_delete`. It owes the clearing of
+/// the space they leave ([`space`]).
+pub(crate) fn removing<T>(tx: &Connection, f: impl FnOnce() -> Result<T>) -> Result<T> {
+    tx.pragma_update(None, "secure_delete", true)?;
+    let value = with_references_indexed(tx, f);
+    tx.pragma_update(None, "secure_delete", false)?;
+    let value = value?;
+    space::owe(tx)?;
+    Ok(value)
+}
+
+fn with_references_indexed<T>(tx: &Connection, f: impl FnOnce() -> Result<T>) -> Result<T> {
     for (table, column) in UNINDEXED {
         tx.execute(
             &format!(
@@ -341,7 +354,7 @@ pub fn remove_due(tx: &Connection) -> Result<Removed> {
             .collect::<rusqlite::Result<_>>()?,
     };
     if !removed.workspaces.is_empty() {
-        with_references_indexed(tx, || {
+        removing(tx, || {
             for sql in REMOVE {
                 tx.execute(sql, [])?;
             }

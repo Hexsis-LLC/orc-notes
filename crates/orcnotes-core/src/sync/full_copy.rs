@@ -520,6 +520,9 @@ pub fn record_due(store: &mut Store, connection: &Connection) -> Result<Option<u
         };
         // Before the copies, which then carry none of it.
         let removed = removal::remove_due(tx)?.workspaces;
+        if !removed.is_empty() {
+            empty_left(tx, Some(machine))?;
+        }
         let copying = to_copy(tx, machine, &mut state, counted, &removed)?;
         if copying.is_empty() {
             write_state(tx, machine, &state)?;
@@ -775,6 +778,31 @@ fn to_empty(
     Ok(stmt
         .query_map(params![machine, before, workspace], |row| row.get(0))?
         .collect::<rusqlite::Result<_>>()?)
+}
+
+/// Empties the operations recorded under any identity but `machine`, which this
+/// machine no longer sends as: they may hold what was just removed. Connecting
+/// as one again sends its work as new full copies.
+pub(crate) fn empty_left(tx: &Database, machine: Option<&str>) -> Result<()> {
+    let left: Vec<i64> = tx
+        .prepare(&format!(
+            "SELECT id FROM sync_outbox
+              WHERE machine IS NOT ?1 AND kind NOT IN ('operation.erased', '{}')",
+            ALWAYS_KEPT.join("', '")
+        ))?
+        .query_map([machine], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for id in left {
+        empty(tx, id)?;
+    }
+    Ok(())
+}
+
+/// Whether what the last round replaced is gone from this machine's outbox:
+/// until then that still holds what the round removed.
+pub fn is_settled(conn: &Database, connection: &Connection) -> Result<bool> {
+    let state = read_state(conn, &connection.machine.id)?;
+    Ok(state.share.is_none() || state.confirmed_at.is_some())
 }
 
 /// Turns the outbox row `id` into an erased operation with the same IDs and

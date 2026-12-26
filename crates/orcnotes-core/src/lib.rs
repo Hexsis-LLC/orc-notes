@@ -44,6 +44,7 @@ pub mod session_work;
 pub mod setup_prompt;
 pub mod skill;
 pub mod skill_ack;
+pub mod space;
 pub mod staleness;
 pub mod store;
 pub mod sync;
