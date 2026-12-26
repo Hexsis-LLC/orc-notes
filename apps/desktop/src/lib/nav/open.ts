@@ -1,7 +1,7 @@
 import { goto } from '$app/navigation';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { toasts } from './toasts.svelte';
-import { api, ApiError } from '$lib/api';
+import { api, ApiError, openFailure } from '$lib/api';
 import { resolve } from '$app/paths';
 import { sayDeleted } from './deleted';
 import { moveView } from '$lib/prefs/preferences.svelte';
@@ -107,7 +107,7 @@ async function open(
 			return { ok: true };
 		}
 		// The field shows it inline too; a link from macOS or a note has only this.
-		toasts.error(`Couldn't open ${reference}: ${error.message}`);
+		toasts.error(openFailure(reference, error));
 		return { ok: false, error };
 	}
 }

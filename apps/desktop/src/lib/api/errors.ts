@@ -74,14 +74,14 @@ function inLocalTime(code: string, message: string, details: Record<string, unkn
 }
 
 /**
- * Why `what` couldn't be opened, as a sentence for the page it would be on. An
- * entry removed for good is no failure, so its refusal stands alone
- * (prune-old-work FR-017).
+ * Why `what` couldn't be opened, or `verb`, as a sentence for the page it would
+ * be on or a toast. An entry removed for good is no failure, so its refusal
+ * stands alone (prune-old-work FR-017).
  */
-export function openFailure(what: string, error: ApiError): string {
+export function openFailure(what: string, error: ApiError, verb = 'open'): string {
 	return error.code === 'ENTRY_REMOVED'
 		? `${error.message}.`
-		: `Couldn't open ${what}: ${error.message}`;
+		: `Couldn't ${verb} ${what}: ${error.message}`;
 }
 
 /** The codes that mean the database isn't ready, each with its own screen. */

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { goto } from '$app/navigation';
 import { forgetFollowedDeletes } from './deleted';
 import { forgetOldLinkExplained, openReference, referenceMachine } from './open';
+import { localDate } from '$lib/format/time';
 import { toasts } from './toasts.svelte';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
@@ -74,6 +75,27 @@ describe('Given a clipboard that refuses to be written', () => {
 		it("Then an error toast says the link couldn't be copied, and why", () => {
 			expect(toastTexts()).toContain("Couldn't copy the link: the clipboard is unavailable");
 		});
+	});
+});
+
+// It's no failure, so nothing says that it couldn't open (prune-old-work FR-017).
+describe('Given a reference to an entry removed for good', () => {
+	const at = '2026-01-03T20:00:00.000Z';
+
+	it('When it is opened, then the toast says only what happened to the entry', async () => {
+		mockIPC(() => {
+			throw {
+				code: 'ENTRY_REMOVED',
+				message: 'e12 was deleted on 3 January 2026 and has been removed for good',
+				details: { entry: 'e12', deleted_at: at }
+			};
+		});
+
+		await openReference('orcnotes://ws/entry/e12');
+
+		expect(toastTexts()).toEqual([
+			`e12 was deleted on ${localDate(at)} and has been removed for good.`
+		]);
 	});
 });
 

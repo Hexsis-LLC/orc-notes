@@ -2,7 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$lib/nav/route';
 	import { page } from '$app/state';
-	import { api, live } from '$lib/api';
+	import { api, live, openFailure } from '$lib/api';
 	import { fieldName, fieldValue } from '$lib/components/entry/diff';
 	import DiffView from '$lib/components/entry/DiffView.svelte';
 	import '$lib/components/entry/entry-page.css';
@@ -55,7 +55,7 @@
 </script>
 
 {#if data.error && !data.value}
-	<p class="entry-page">Couldn't compare {entry}: {data.error.message}</p>
+	<p class="entry-page">{openFailure(entry, data.error, 'compare')}</p>
 {:else if data.value}
 	{@const diff = data.value.diff}
 	<div class="entry-page">
