@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "operationId": "review-6b3b38fe5729382b9d58df4498e3e9ba",
+  "kind": "review",
+  "status": "completed",
+  "approvalDigest": "c7932e9d7742a376947a0e7dd4069a3fbd058ea73f9b184d61d783841c754d0e",
+  "baseCommit": "0f9d9ea53bdec57abc70c5d2e6891e034fbc7145",
+  "artifacts": [
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "ff0446e8f5374b30c5a225d8c572da6c79adfcf1a78b23af7221cae1d5ddddf8"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/state.json",
+      "sha256": "8edd23e8de801d6979e5229773829e722f800f63d67e8b065cdbbf4abd3cced6"
+    }
+  ]
+}

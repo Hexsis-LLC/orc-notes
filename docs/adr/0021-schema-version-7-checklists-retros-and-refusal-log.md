@@ -93,4 +93,4 @@ Until its revisit time an entry raises no `next_step_stale` item and isn't overd
 - **An unbounded refusal log, or one bounded by age.** Rejected for a row cap, which bounds the database whatever the rate: 10,000 rows is weeks of dogfooding and well under a megabyte.
 - **A new code for mixed loops.** Rejected: it is the loop `LINK_LOOP` already names.
 
-Accepted on 2026-12-02, by the implementation agent under the owner's approval of the `retro-findings` track, relayed by the orchestrator. Numbered 0021 for now: renumber it to the next free number when it merges.
+Accepted on 2026-12-02, by the implementation agent under the owner's approval of the `retro-findings` track, relayed by the orchestrator.
