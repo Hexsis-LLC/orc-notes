@@ -165,7 +165,22 @@ new_terminal_finds_it first
 path_is "the first install" String "$long_path;$folder"
 
 echo "== a workspace and an entry =="
-orcnotes skills install
+# Claude Code, Codex, Antigravity, and Grok Build look for their skills in the
+# person's profile on Windows, whatever HOME says, as Git Bash and others set
+# it (issue #351).
+elsewhere="$outside/elsewhere"
+mkdir "$elsewhere"
+(
+  unset CLAUDE_CONFIG_DIR CODEX_HOME GROK_HOME
+  HOME="$elsewhere" orcnotes skills install --all
+)
+for folder_of in .claude .agents; do
+  copy="$(cygpath -u "$USERPROFILE")/$folder_of/skills/orcnotes/SKILL.md"
+  [ -f "$copy" ] || fail "skills install --all left no copy at $copy"
+  echo "the skill: $copy"
+done
+strays=$(find "$elsewhere" -mindepth 1)
+[ -z "$strays" ] || fail "skills install --all wrote into HOME, where no harness looks: $strays"
 orcnotes skills ack
 orcnotes init --workspace "$workspace"
 orcnotes session start check --harness claude-code --workspace "$workspace" >/dev/null

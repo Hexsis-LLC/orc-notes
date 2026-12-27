@@ -1433,6 +1433,11 @@ fn skill_path(state: &AppState, harness: &str) -> CommandResult<PathBuf> {
     Ok(state.host().skill_path()?)
 }
 
+/// Claude Code's copy at `path`, the only one the app manages.
+fn claude_copy(path: &Path) -> skill::Place {
+    skill::Place::new(skill::folders::SkillFolder::Claude, path.to_owned())
+}
+
 /// Installs the skill for `harness` (FR-022).
 pub fn skill_install(state: &AppState, harness: &str) -> CommandResult {
     skill_install_at(harness, &skill_path(state, harness)?)
@@ -1440,7 +1445,7 @@ pub fn skill_install(state: &AppState, harness: &str) -> CommandResult {
 
 /// Installs the skill at `path`, refusing to downgrade a newer copy.
 pub fn skill_install_at(harness: &str, path: &Path) -> CommandResult {
-    skill::install(path)?;
+    skill::install(&claude_copy(path))?;
     value(versions::skill_status_at(harness, path)?)
 }
 
@@ -1460,7 +1465,7 @@ pub fn skill_update_at(harness: &str, path: &Path) -> CommandResult {
             ),
         ));
     }
-    skill::install(path)?;
+    skill::install(&claude_copy(path))?;
     value(versions::skill_status_at(harness, path)?)
 }
 
@@ -1471,7 +1476,7 @@ pub fn skill_remove(state: &AppState, harness: &str) -> CommandResult {
 
 /// Removes the copy at `path`, refusing a symbolic link or a missing copy.
 pub fn skill_remove_at(harness: &str, path: &Path) -> CommandResult {
-    skill::remove(path)?;
+    skill::remove(&claude_copy(path))?;
     value(versions::skill_status_at(harness, path)?)
 }
 

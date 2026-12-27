@@ -42,3 +42,22 @@ Reassessed in revision 8: `actionable-refusals` still applies, at the same hash,
 ### Open questions for later phases
 
 - On macOS, `HOME` spelled through `/System/Volumes/Data/Users/` isn't recognised as the account's home, since the system doesn't resolve that spelling.
+
+## Phase 2: Commands, gate, and skill text for all four
+
+### Task observations
+
+- T2.1: `skill::Place` is one of Orc Notes' own copies, with the harness its advice names. The core's `install` takes a `Place` and rewrites a current copy; the CLI's `install_all` refuses with `NO_CHANGE` instead. The app passes Claude Code's `Place`.
+- T2.2: `skill::Copies` holds every copy a write finds, and `Copies::steps` gives what is still to do for a session's harness. Each refusal over a copy ends with those steps, so one refusal is enough after an upgrade.
+- T2.2: only a write in a session has a harness: the one `--harness` names on `session start` and `session resume`, else the one the session's record names.
+- T2.3: `skill_text.rs` checks what must stay within the skill's first 16,000 bytes, and that the size it gives is within a tenth of the real one.
+- **Prettier formats the setup prompt's fixture.** After `ORCNOTES_WRITE_FIXTURES=1`, run it over `setup-prompts.json`, or `check:app` fails.
+
+### Constraints for later phases
+
+- The app still installs, updates, and removes Claude Code's copy only (`claude_copy` in `commands.rs`), and Settings' project copies are still `.claude/skills` only, while the gate reads six folders. Phase 3 changes both.
+- At the release that has this, `README.md` and `docs/operations/install.md` drop the bare commands of 0.10.0 and name the four harnesses.
+
+### Open questions for later phases
+
+- A session started in T3 Code passes with either copy, so an agent T3 Code runs as Codex isn't told when only Claude Code's copy is there. The spec accepts that, since the session's record doesn't say which harness T3 Code runs.

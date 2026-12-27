@@ -1,110 +1,366 @@
-//! The Orc Notes skill for Claude Code: embedded in the binary and installed
-//! into Claude Code's global skill folder with a marker naming the CLI version
-//! that wrote it and a hash of the skill's content.
+//! The Orc Notes skill: embedded in the binary and installed into the folders
+//! the managed harnesses load skills from, with a marker naming the CLI
+//! version that wrote it and a hash of the skill's content. Here are the
+//! checks a write makes of its copies.
 
+use orcnotes_core::harness::{T3_CODE, names_of};
 use orcnotes_core::names::legacy;
 use orcnotes_core::renamed;
-use orcnotes_core::skill::isolation;
+use orcnotes_core::skill::folders::{SkillFolder, Variables};
 pub use orcnotes_core::skill::{
-    CLI_VERSION, CONFIG_DIR_ENV, CONTENT_HASH, Copy, Refresh, foreign, install, path, refresh,
-    remove, status,
+    CLI_VERSION, CONTENT_HASH, Copy, Refresh, foreign, notices, outer_link, refresh,
 };
+use orcnotes_core::skill::{OtherCopy, Place, isolation, newer as newer_than_cli, other_copies};
 use orcnotes_core::updates::{self, Delivery};
 use orcnotes_core::{Error, ErrorCode, Result, detect};
 use std::path::{Path, PathBuf};
 
-/// Refuses a write while the skill isn't in order (FR-006), after
-/// [`refresh`] ran: `SKILL_FOREIGN_COPY` when the file in the skill's place
-/// isn't Orc Notes', `SKILL_MISSING` when there's no global copy and no current
-/// per-project copy, `SKILL_REFRESH_FAILED` when the refresh failed,
-/// `SKILL_NEWER_THAN_CLI` when a copy is newer than the CLI, and
-/// `SKILL_PROJECT_COPY_OUTDATED` when a per-project copy isn't current.
-/// Returns the current copy an agent reads: the global one, or else a
-/// per-project one. It reads only files, never the network.
-pub fn check(refresh: &Refresh, cwd: &Path) -> Result<PathBuf> {
-    let global_path = path()?;
-    let global = Copy::read(&global_path);
-    // First, since installing over someone else's file is refused too.
-    if global == Copy::Foreign {
-        return Err(foreign(&global_path));
+/// Whether the agent has acknowledged this CLI's skill, which says what a
+/// refusal's advice still has to include.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ack {
+    Given,
+    Due,
+    /// The refused command is `skills ack` itself, so retrying it is the
+    /// acknowledgement.
+    Running,
+}
+
+/// Every copy of the skill a managed harness may load, as a write finds them.
+pub struct Copies {
+    /// Orc Notes' own places, one per skill folder.
+    own: Vec<(Place, Copy)>,
+    /// The copies in folders Orc Notes only reads.
+    others: Vec<OtherCopy>,
+}
+
+impl Copies {
+    /// Reads them for a command run in `cwd`.
+    pub fn read(cwd: &Path) -> Result<Copies> {
+        let (found, missing): (Vec<_>, Vec<_>) = SkillFolder::ALL
+            .into_iter()
+            .map(Place::here)
+            .partition(Result::is_ok);
+        let own: Vec<(Place, Copy)> = found
+            .into_iter()
+            .flatten()
+            .map(|place| {
+                let copy = Copy::read(&place.path);
+                (place, copy)
+            })
+            .collect();
+        if own.is_empty()
+            && let Some(Err(error)) = missing.into_iter().next()
+        {
+            return Err(error);
+        }
+        let others = other_copies(&Variables::current(), &project_roots(cwd));
+        Ok(Copies { own, others })
     }
-    let projects: Vec<(PathBuf, Copy)> = project_paths(cwd)
-        .into_iter()
-        .map(|path| {
-            let copy = Copy::read(&path);
-            (path, copy)
-        })
-        .filter(|(_, copy)| *copy != Copy::Missing)
-        .collect();
-    let current_project = projects
+
+    /// Orc Notes' current copy in a folder that `serves`.
+    fn own_current(&self, serves: impl Fn(SkillFolder) -> bool) -> Option<&Path> {
+        self.own
+            .iter()
+            .find(|(place, copy)| *copy == Copy::Current && serves(place.folder))
+            .map(|(place, _)| place.path.as_path())
+    }
+
+    /// The current per-project copy that a harness `reads`.
+    fn project_current(&self, reads: impl Fn(&OtherCopy) -> bool) -> Option<&Path> {
+        self.others
+            .iter()
+            .find(|other| other.project && other.copy == Copy::Current && reads(other))
+            .map(|other| other.path.as_path())
+    }
+
+    /// The current copy a session in `harness` loads (harness-agent-skills
+    /// FR-022): a managed harness's own or a per-project one it reads, for T3
+    /// Code either of Orc Notes' own, since it runs agents as Claude Code or
+    /// Codex, and for a registered harness, or none, any.
+    fn loaded_by(&self, harness: Option<&str>) -> Option<&Path> {
+        match harness {
+            Some(id) if SkillFolder::serving(id).is_some() => self
+                .own_current(|folder| folder.serves().contains(&id))
+                .or_else(|| self.project_current(|other| other.readers.contains(&id))),
+            Some(T3_CODE) => self.own_current(|_| true),
+            _ => self
+                .own_current(|_| true)
+                .or_else(|| self.project_current(|_| true)),
+        }
+    }
+
+    /// What an agent in `harness` still does once the folders are in order:
+    /// install the skill where its harness has no current copy, read it, and
+    /// acknowledge it, each only when it's due, so one refusal is enough.
+    fn steps(&self, harness: Option<&str>, ack: Ack) -> Vec<String> {
+        let mut steps = Vec::new();
+        let read = match self.loaded_by(harness) {
+            Some(path) => path.to_owned(),
+            None => {
+                let (command, path) = self.install_for(harness);
+                steps.push(format!("run `{command}`"));
+                path
+            }
+        };
+        if ack != Ack::Given {
+            steps.push(format!("read the skill at {}", read.display()));
+        }
+        if ack == Ack::Due {
+            steps.push("run `orcnotes skills ack`".to_owned());
+        }
+        steps
+    }
+
+    /// The command that installs the skill for a session in `harness`, or for
+    /// every managed harness when that isn't one, and where it puts a copy.
+    fn install_for(&self, harness: Option<&str>) -> (String, PathBuf) {
+        let place = harness
+            .and_then(|id| Some((id, SkillFolder::serving(id)?)))
+            .and_then(|(id, folder)| Some(Place::here(folder).ok()?.for_harness(id)));
+        match place {
+            Some(place) => (place.install_command(), place.path),
+            None => (
+                format!("{} skills install --all", orcnotes_core::names::CLI),
+                self.own[0].0.path.clone(),
+            ),
+        }
+    }
+}
+
+/// Refuses a write, or `skills ack`, while a copy isn't in order (FR-006,
+/// harness-agent-skills FR-023, FR-024), after [`refresh`] ran:
+/// `SKILL_FOREIGN_COPY` when the file in one of Orc Notes' places isn't its
+/// own, `SKILL_MISSING` when no skill folder and no per-project folder holds
+/// a copy, `SKILL_REFRESH_FAILED` when a refresh failed,
+/// `SKILL_NEWER_THAN_CLI` when a copy is newer than the CLI, and
+/// `SKILL_OTHER_COPY_OUTDATED` or `SKILL_PROJECT_COPY_OUTDATED` when a copy
+/// in a folder Orc Notes only reads isn't current. `harness` is the
+/// session's, when the write has one. It reads only files, never the network.
+pub fn check(
+    refreshes: &[Refresh],
+    copies: &Copies,
+    harness: Option<&str>,
+    ack: Ack,
+) -> Result<()> {
+    // First, since installing over someone else's file is refused too.
+    let not_ours: Vec<&Place> = copies
+        .own
         .iter()
-        .find(|(_, copy)| *copy == Copy::Current)
-        .map(|(path, _)| path.clone());
-    if global == Copy::Missing && current_project.is_none() {
+        .filter(|(_, copy)| *copy == Copy::Foreign)
+        .map(|(place, _)| place)
+        .collect();
+    if !not_ours.is_empty() {
+        let steps: String = copies
+            .steps(harness, ack)
+            .iter()
+            .map(|step| format!(", {step}"))
+            .collect();
+        return Err(foreign(&not_ours, &format!("{steps}, then retry")));
+    }
+    if copies.own.iter().all(|(_, copy)| *copy == Copy::Missing)
+        && !copies.others.iter().any(|other| other.project)
+    {
+        let paths: Vec<String> = copies
+            .own
+            .iter()
+            .map(|(place, _)| place.path.display().to_string())
+            .collect();
         return Err(Error::new(
             ErrorCode::SkillMissing,
             format!(
-                "the Orc Notes skill isn't installed at {} and no current per-project copy exists: run `orcnotes skills install`, read the skill, then run `orcnotes skills ack`",
-                global_path.display()
+                "the Orc Notes skill isn't installed at {}, and this repository has no copy: {}",
+                paths.join(" or "),
+                then_retry(copies.steps(harness, ack))
             ),
         ));
     }
-    if let Refresh::Failed { path, cause } = refresh {
-        return Err(Error::new(
-            ErrorCode::SkillRefreshFailed,
-            format!(
-                "couldn't refresh the Orc Notes skill at {} to {CLI_VERSION}: {cause}; fix that, then retry",
-                path.display()
-            ),
-        ));
+    for refresh in refreshes {
+        if let Refresh::Failed { path, cause } = refresh {
+            return Err(Error::new(
+                ErrorCode::SkillRefreshFailed,
+                format!(
+                    "couldn't refresh the Orc Notes skill at {} to {CLI_VERSION}: {cause}; fix that, then retry",
+                    path.display()
+                ),
+            ));
+        }
     }
-    let newer = std::iter::once((&global_path, &global))
-        .chain(projects.iter().map(|(path, copy)| (path, copy)))
-        .find_map(|(path, copy)| match copy {
-            Copy::Newer(version) => Some((path, version)),
-            _ => None,
-        });
+    let own = copies.own.iter().map(|(place, copy)| (&place.path, copy));
+    let others = copies.others.iter().map(|other| (&other.path, &other.copy));
+    let newer = own.chain(others).find_map(|(path, copy)| match copy {
+        Copy::Newer(version) => Some((path, version)),
+        _ => None,
+    });
     if let Some((path, version)) = newer {
-        return Err(Error::new(
-            ErrorCode::SkillNewerThanCli,
+        return Err(newer_than_cli(path, version));
+    }
+    for project in [false, true] {
+        let outdated: Vec<&OtherCopy> = copies
+            .others
+            .iter()
+            .filter(|other| other.project == project && other.copy != Copy::Current)
+            .collect();
+        if !outdated.is_empty() {
+            return Err(other_outdated(copies, &outdated, project, harness, ack));
+        }
+    }
+    Ok(())
+}
+
+/// The refusal over copies in folders Orc Notes only reads that aren't
+/// current: `project` ones in the repository, or the others.
+fn other_outdated(
+    copies: &Copies,
+    outdated: &[&OtherCopy],
+    project: bool,
+    harness: Option<&str>,
+    ack: Ack,
+) -> Error {
+    let named: Vec<String> = outdated
+        .iter()
+        .map(|other| {
             format!(
-                "the Orc Notes skill at {} is version {version}, newer than this CLI's {CLI_VERSION}, and Orc Notes never downgrades it: to get the newer CLI, {}; or remove that copy",
-                path.display(),
-                orcnotes_core::updates::newest_release_advice(orcnotes_core::updates::DELIVERY)
-            ),
+                "{}, which {} {}",
+                other.path.display(),
+                names_of(other.readers),
+                if other.readers.len() == 1 {
+                    "reads"
+                } else {
+                    "read"
+                }
+            )
+        })
+        .collect();
+    let (code, what) = if project {
+        (
+            ErrorCode::SkillProjectCopyOutdated,
+            "the per-project copy of the Orc Notes skill",
+        )
+    } else {
+        (
+            ErrorCode::SkillOtherCopyOutdated,
+            "the copy of the Orc Notes skill",
+        )
+    };
+    let paths: Vec<&Path> = outdated.iter().map(|other| other.path.as_path()).collect();
+    let (links, files) = links_and_files(&paths);
+    // Named again when they aren't every copy the refusal names.
+    let them = if files.len() < paths.len() {
+        let named: Vec<String> = files
+            .iter()
+            .map(|path| path.display().to_string())
+            .collect();
+        named.join(" and ")
+    } else if files.len() == 1 {
+        "it".to_owned()
+    } else {
+        "each".to_owned()
+    };
+    let clear = match copies.own_current(|_| true) {
+        Some(current) if project => format!(
+            "replace {them} with a copy of {}, or remove {them}",
+            current.display()
+        ),
+        _ if project => format!("remove {them}"),
+        _ => format!("with the user's say, delete {them}"),
+    };
+    let mut steps: Vec<String> = (!files.is_empty()).then_some(clear).into_iter().collect();
+    if !links.is_empty() {
+        let named: Vec<String> = links
+            .iter()
+            .map(|link| link.display().to_string())
+            .collect();
+        // The step before already asks for the user's say, but for the
+        // repository's own files.
+        let say = if project || files.is_empty() {
+            "with the user's say, "
+        } else {
+            ""
+        };
+        let (the, they) = if links.len() == 1 {
+            ("the link", "it leads")
+        } else {
+            ("the links", "they lead")
+        };
+        steps.push(format!(
+            "{say}remove {the} {}, and not what {they} to",
+            named.join(" and ")
         ));
     }
-    let outdated: Vec<String> = projects
-        .iter()
-        .filter(|(_, copy)| *copy != Copy::Current)
-        .map(|(path, _)| path.display().to_string())
-        .collect();
-    if !outdated.is_empty() {
-        return Err(Error::new(
-            ErrorCode::SkillProjectCopyOutdated,
-            format!(
-                "the per-project copy of the Orc Notes skill at {} isn't this CLI's {CLI_VERSION} (content {CONTENT_HASH}): replace it with a copy of {}, or remove it, then retry",
-                outdated.join(" and "),
-                global_path.display()
-            ),
-        )
-        .with_details(serde_json::json!({ "paths": outdated })));
+    steps.extend(copies.steps(harness, ack));
+    let mut details = serde_json::json!({ "paths": paths });
+    if !links.is_empty() {
+        details["links"] = serde_json::json!(links);
     }
-    Ok(if global == Copy::Current {
-        global_path
+    Error::new(
+        code,
+        format!(
+            "{what} at {}, isn't this CLI's {CLI_VERSION} (content {CONTENT_HASH}), and Orc Notes never changes a file there: {}",
+            named.join(", and at "),
+            then_retry(steps)
+        ),
+    )
+    .with_details(details)
+}
+
+/// The links to remove so that the copies at `paths` are gone, and the files
+/// to change instead: a copy reached through a link is what the link leads to,
+/// which may be in a repository. A link to another of the files needs nothing
+/// of its own, since changing that file is enough.
+fn links_and_files<'a>(paths: &[&'a Path]) -> (Vec<&'a Path>, Vec<&'a Path>) {
+    let (linked, files): (Vec<&Path>, Vec<&Path>) =
+        paths.iter().partition(|path| outer_link(path).is_some());
+    let real = |path: &Path| std::fs::canonicalize(path).ok();
+    let changed: Vec<Option<PathBuf>> = files.iter().map(|path| real(path)).collect();
+    let links = linked
+        .into_iter()
+        .filter(|path| !changed.contains(&real(path)))
+        .filter_map(outer_link)
+        .collect();
+    (links, files)
+}
+
+/// Refuses a write in a session whose harness loads no current copy with
+/// `SKILL_MISSING_FOR_HARNESS` (harness-agent-skills FR-022), once [`check`]
+/// passed, and otherwise returns the copy the agent reads. `recorded` is
+/// whether the harness is the one the session was last started or resumed in,
+/// which the agent may have left since.
+pub fn ensure_for_harness(
+    copies: &Copies,
+    harness: Option<&str>,
+    recorded: bool,
+    ack: Ack,
+) -> Result<PathBuf> {
+    if let Some(path) = copies.loaded_by(harness) {
+        return Ok(path.to_owned());
+    }
+    let harness = harness.unwrap_or_default();
+    let name = names_of(&[harness]);
+    let moved = if recorded {
+        "; or, if the session no longer runs there, resume it with --harness naming the harness you run in"
     } else {
-        current_project.unwrap_or(global_path)
-    })
+        ""
+    };
+    let (command, path) = copies.install_for(Some(harness));
+    Err(Error::new(
+        ErrorCode::SkillMissingForHarness,
+        format!(
+            "the session runs in {name}, which loads no current copy of the Orc Notes skill: {}{moved}",
+            then_retry(copies.steps(Some(harness), ack))
+        ),
+    )
+    .with_details(serde_json::json!({ "harness": harness, "path": path, "command": command })))
 }
 
-/// Where per-project copies may be: `<root>/.claude/skills/orcnotes/SKILL.md`
-/// in the root of the worktree around `cwd` and in the main worktree's root.
-fn project_paths(cwd: &Path) -> Vec<PathBuf> {
-    project_paths_named(cwd, orcnotes_core::names::SKILL)
+/// `steps` as one sentence that ends with retrying the command.
+fn then_retry(steps: Vec<String>) -> String {
+    format!("{}, then retry", steps.join(", "))
 }
 
-/// [`project_paths`] for the skill named `skill`.
-fn project_paths_named(cwd: &Path, skill: &str) -> Vec<PathBuf> {
+/// The roots of the repository around `cwd`: its worktree's and the main
+/// worktree's.
+pub fn project_roots(cwd: &Path) -> Vec<PathBuf> {
     let worktree = cwd.canonicalize().ok().and_then(|start| {
         start
             .ancestors()
@@ -119,6 +375,12 @@ fn project_paths_named(cwd: &Path, skill: &str) -> Vec<PathBuf> {
         }
     }
     roots
+}
+
+/// Where Claude Code's per-project copies of the skill named `skill` may be,
+/// in the repository around `cwd`.
+fn project_paths_named(cwd: &Path, skill: &str) -> Vec<PathBuf> {
+    project_roots(cwd)
         .into_iter()
         .map(|root| {
             root.join(".claude")
@@ -462,7 +724,7 @@ fn leftovers(cwd: &Path) -> Result<Vec<Leftover>> {
             remove,
         });
     }
-    let global = path()?
+    let global = orcnotes_core::skill::path()?
         .parent()
         .and_then(Path::parent)
         .map(|skills| skills.join(legacy::SKILL));

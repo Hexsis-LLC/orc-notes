@@ -140,7 +140,7 @@ Your agent uses Orc Notes, not you. On a fresh install, set up your first reposi
    orcnotes skills install
    ```
 
-   The skill lands at `~/.claude/skills/orcnotes/SKILL.md`. Claude Code loads it by itself; an agent in another harness, such as Codex, reads that file. The agent reads the skill, then acknowledges it, and Orc Notes refuses writes until it does:
+   After 0.10.0, the command is `orcnotes skills install --all`. The skill lands at `~/.claude/skills/orcnotes/SKILL.md`. Claude Code loads it by itself; an agent in another harness, such as Codex, reads that file. The agent reads the skill, then acknowledges it, and Orc Notes refuses writes until it does:
 
    ```sh
    orcnotes skills ack
@@ -278,7 +278,7 @@ On Linux, removing the package removes the app and the CLI and keeps your data f
 
 On Windows, remove **Orc Notes** in **Settings > Apps > Installed apps**, and leave **Delete the application data** unticked: ticking it deletes every note, for good. This also takes `%LOCALAPPDATA%\Orc Notes` out of your `PATH`.
 
-To remove the skill from Claude Code too, run `orcnotes skills remove` before you uninstall.
+To remove the skill from Claude Code too, run `orcnotes skills remove` before you uninstall, or `orcnotes skills remove --all` after 0.10.0.
 
 ## Contributing
 

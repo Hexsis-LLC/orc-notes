@@ -241,7 +241,7 @@ fn kept_at(schema: i64, more: &str) -> Env {
     }
     conn.execute_batch(more).unwrap();
     drop(conn);
-    env.ok(&["skills", "install"]);
+    env.ok(&["skills", "install", "--all"]);
     env.ok(&["skills", "ack"]);
     env
 }

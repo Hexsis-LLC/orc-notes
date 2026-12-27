@@ -139,6 +139,8 @@ Changed on 2026-11-30: on a connected machine, each machine rebuilds every versi
 
 Changed on 2026-12-25: a deleted entry stays hidden and restorable for 14 days, then goes for good with its versions, on every machine and the sync service. Built on 2026-12-26 ([decision](#remove-deleted-work-for-good-after-14-days)).
 
+Changed on 2026-12-27: the end of the first sentence of the note of 2026-11-30 no longer holds. No version is marked not yet final: every version is final at once, since each machine writes only its own work ([ADR 0031](adr/0031-shared-workspaces-from-parts.md)).
+
 ## Borrow wayfinder's map and fog without its workflow
 
 Accepted on 2026-11-28. Entries link as "part of", "blocked by", and "related to". Any entry with children is a **Map**, a session's top-level entries and fog form that session's map, and the **workspace map** combines every session's map. A map can hold **Fog items**, known unknowns not yet turned into entries. Like every entry, every fog item belongs to one session, and it attaches either to an entry with children or to its session's top level. This borrows the idea of wayfinder's map and fog of war and nothing else: no ticket types, steps, or process, so an agent can work the wayfinder way or any other.
@@ -887,6 +889,8 @@ Changed on 2026-12-11: the owner doesn't check deleting everywhere before the me
 
 Changed on 2026-12-12: a person on any machine that links a shared workspace can delete it, not only on the machine it belongs to, and the delete still erases it everywhere, from every linking machine's database too ([decision](#let-any-linked-machine-rename-and-delete-a-shared-workspace)). A machine that doesn't link it is still refused with `WORKSPACE_ON_OTHER_MACHINE`.
 
+Changed on 2026-12-27: what the note of 2026-12-12 says of any linked machine isn't built yet. While a workspace is linked, deleting it is refused with `WORKSPACE_LINKED` until it's unlinked ([decision](#let-any-linked-machine-rename-and-delete-a-shared-workspace)).
+
 ## Show where each workspace lives, on every machine
 
 Accepted on 2026-12-04. Looking at the app's Workspaces page in 0.5.0, the owner said: "The no repository does not make sense. If it has a repository, then it's a path, so I would expect that you would have a path for the QuantiFire Security Pack thing as well. … I would also want to know where the workspace lives, on which machines, if it's on one machine or multiple machines. Maybe it's collapsible so that you're not listing down a hundred machines, theoretically. Finally, make sure that the actual notes, human-needed notes, the entries are tied to a specific machine, since that's how it should work. I believe that's already in, but just verify it." ([issue #113](https://github.com/Hexsis-LLC/orc-notes/issues/113)).
@@ -928,6 +932,8 @@ The Cadre track `workspace-rename` carries it out ([spec](../.cadre/archive/work
 Changed on 2026-12-12: an agent on any machine that links a shared workspace can rename it, not only on its owning machine, and the sync service takes the name from any of them ([decision](#let-any-linked-machine-rename-and-delete-a-shared-workspace)). "Whose workspace it is" above now refuses only a machine that doesn't link it.
 
 Changed on 2026-12-23: a machine that shares the workspace renames it by writing its own part, which the sync service already takes, so the service no longer takes one machine's rename of another's workspace; only a delete needs that of it ([decision](#rebuild-shared-workspaces-from-parts-each-written-by-one-machine)). The owner's decision stands: any machine that shares the workspace can rename it or, a person only, delete it.
+
+Changed on 2026-12-27: what the notes of 2026-12-12 and 2026-12-23 say of any linked machine isn't built yet. While a workspace is linked, renaming it is refused with `WORKSPACE_LINKED` until it's unlinked ([decision](#let-any-linked-machine-rename-and-delete-a-shared-workspace)).
 
 ## Show every machine's work in the main views, read-only
 
@@ -1010,6 +1016,8 @@ Superseded on 2026-12-23 by [Rebuild shared workspaces from parts, each written 
 Accepted on 2026-12-12. The owner decided, relayed by the orchestrator: "**Rename and delete:** any linked machine can rename a shared workspace (agents) and delete it (a person only, as today). A delete erases it everywhere."
 
 So an agent on any machine that links a workspace renames it with `orcnotes workspace rename`, as on its owning machine, and a person on any of them deletes it, at a terminal or from Settings › Workspaces, and the delete erases it from every machine's database and copy and from the sync service. A machine that doesn't link it is still refused with `WORKSPACE_ON_OTHER_MACHINE`. The sync service learns which machines link a workspace from the operations it stores. This widens [Let agents rename a workspace](#let-agents-rename-a-workspace) and [Let only a person delete a workspace](#let-only-a-person-delete-a-workspace) to every linked machine. The Cadre track `sync-service` builds it in phase 7 ([spec](../.cadre/tracks/sync-service/spec.md), [ADR 0027](adr/0027-shared-workspaces.md)).
+
+Changed on 2026-12-27: this isn't built yet. While a workspace is linked, renaming or deleting it is refused with `WORKSPACE_LINKED`, on every machine, until it's unlinked. Phases 10 and 12 of the Cadre track `sync-service` would lift that ([plan](../.cadre/tracks/sync-service/plan.md)), and the owner paused them on 2026-12-27. The decision stands.
 
 ## Let agents settle sync conflicts, except over the owner's words
 

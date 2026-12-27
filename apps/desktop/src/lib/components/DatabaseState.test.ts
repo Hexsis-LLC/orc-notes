@@ -20,7 +20,7 @@ describe('Given no database', () => {
 		const steps = screen
 			.getAllByRole('listitem')
 			.map((step) => step.querySelector('code')?.textContent);
-		const install = steps.indexOf('orcnotes skills install');
+		const install = steps.indexOf('orcnotes skills install --all');
 		const ack = steps.indexOf('orcnotes skills ack');
 		const init = steps.indexOf('orcnotes init');
 

@@ -114,18 +114,6 @@ pub struct Versions {
     pub mismatch: bool,
 }
 
-/// A copy's state as the contract names it.
-fn copy_name(copy: &Copy) -> &'static str {
-    match copy {
-        Copy::Missing => "missing",
-        Copy::Current => "current",
-        Copy::Newer(_) => "newer",
-        Copy::Outdated => "outdated",
-        Copy::Foreign => "foreign",
-        Copy::Unreadable(_) => "unreadable",
-    }
-}
-
 /// The skill's status for `harness`, at `path`.
 pub fn skill_status_at(harness: &str, path: &Path) -> orcnotes_core::Result<SkillStatus> {
     let status = skill::status_at(path)?;
@@ -135,7 +123,7 @@ pub fn skill_status_at(harness: &str, path: &Path) -> orcnotes_core::Result<Skil
         installed: status.installed,
         version: status.installed_version,
         content: status.installed_content,
-        copy: copy_name(&status.copy),
+        copy: status.copy.state(),
     })
 }
 
@@ -252,7 +240,7 @@ pub fn project_copies(state: &AppState) -> Vec<ProjectCopy> {
             (!matches!(copy, Copy::Missing | Copy::Current)).then(|| ProjectCopy {
                 workspace: found.name,
                 path: path.display().to_string(),
-                copy: copy_name(&copy),
+                copy: copy.state(),
             })
         })
         .collect()
@@ -284,7 +272,7 @@ pub fn versions_with(state: &AppState, cli: CliVersion, skills: Vec<SkillStatus>
         || skills
             .iter()
             // A file Orc Notes didn't write has no version to compare.
-            .filter(|skill| skill.copy != copy_name(&Copy::Foreign))
+            .filter(|skill| skill.copy != Copy::Foreign.state())
             .any(|skill| skill.installed && skill.version.as_deref() != Some(app));
     Versions {
         app: AppVersion { version: app },

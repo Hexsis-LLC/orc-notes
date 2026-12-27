@@ -1480,7 +1480,7 @@ export function installFixtures(onCall?: (command: string, args: Args) => void):
 			if (fixtureDatabase === 'missing' && readsDatabase.has(command))
 				throw {
 					code: 'DATABASE_MISSING',
-					message: `No Orc Notes database is at ${databasePath} yet; the CLI creates it: run \`orcnotes skills install\`, then \`orcnotes skills ack\` once the agent has read the skill, then \`orcnotes init\` in a repository.`,
+					message: `No Orc Notes database is at ${databasePath} yet; the CLI creates it: run \`orcnotes skills install --all\`, then \`orcnotes skills ack\` once the agent has read the skill, then \`orcnotes init\` in a repository.`,
 					details: null
 				};
 			// A fresh install holds no other machine's copy either.

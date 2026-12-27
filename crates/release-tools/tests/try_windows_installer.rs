@@ -104,6 +104,19 @@ mod given_a_github_actions_runner {
         assert_failed(&result, "after the second install PATH should be String of");
     }
 
+    // Where every harness looks on Windows, whatever HOME says (issue #351).
+    #[test]
+    fn when_the_skill_is_written_into_home_too_then_it_fails() {
+        let result = check(&Sandbox::new(), &[("STAND_IN_FAULT", "skill-goes-to-home")]);
+        assert_failed(&result, "wrote into HOME, where no harness looks");
+    }
+
+    #[test]
+    fn when_the_skill_misses_the_shared_folder_then_it_fails_naming_the_copy() {
+        let result = check(&Sandbox::new(), &[("STAND_IN_FAULT", "no-shared-skill")]);
+        assert_failed(&result, "left no copy at");
+    }
+
     // The person may have taken it out on purpose.
     #[test]
     fn when_an_update_puts_its_folder_on_path_then_it_fails() {
@@ -255,6 +268,7 @@ fn check(sandbox: &Sandbox, env: &[(&str, &str)]) -> Run {
         )
         .env("LOCALAPPDATA", sandbox.path().join("local"))
         .env("APPDATA", sandbox.path().join("roaming"))
+        .env("USERPROFILE", sandbox.path().join("profile"))
         .env("GITHUB_ACTIONS", "true")
         .env("STAND_IN_VERSION", "9.8.7")
         .env("TRY_START_SECONDS", "1")

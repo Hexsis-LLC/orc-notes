@@ -22,7 +22,7 @@ mod given_no_copy {
 
         fn act() -> (TempDir, PathBuf) {
             let (dir, path) = skill_path();
-            skill::install(&path).unwrap();
+            skill::install(&claude(&path)).unwrap();
             (dir, path)
         }
 
@@ -48,7 +48,10 @@ mod given_no_copy {
         #[test]
         fn then_it_is_refused_as_no_change() {
             let (_dir, path) = skill_path();
-            assert_eq!(skill::remove(&path).unwrap_err().code, ErrorCode::NoChange);
+            assert_eq!(
+                skill::remove(&claude(&path)).unwrap_err().code,
+                ErrorCode::NoChange
+            );
         }
     }
 }
@@ -65,7 +68,7 @@ mod given_an_older_copy {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(&path, copy_at("0.0.1")).unwrap();
 
-            skill::install(&path).unwrap();
+            skill::install(&claude(&path)).unwrap();
 
             assert_eq!(Copy::read(&path), Copy::Current);
         }
@@ -82,7 +85,7 @@ mod given_a_newer_copy {
             let (dir, path) = skill_path();
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(&path, copy_at("999.0.0")).unwrap();
-            let error = skill::install(&path).unwrap_err();
+            let error = skill::install(&claude(&path)).unwrap_err();
             (dir, path, error)
         }
 
@@ -122,7 +125,7 @@ mod given_a_file_without_the_marker {
     #[test]
     fn when_the_skill_is_refreshed_then_the_file_is_left_as_it_was() {
         let (_dir, path) = setup();
-        let refresh = skill::refresh_at(path.clone());
+        let refresh = skill::refresh_at(&claude(&path));
         assert!(matches!(refresh, Refresh::Nothing), "{refresh:?}");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), FOREIGN);
     }
@@ -132,7 +135,7 @@ mod given_a_file_without_the_marker {
 
         fn act() -> (TempDir, PathBuf, orcnotes_core::Error) {
             let (dir, path) = setup();
-            let error = skill::install(&path).unwrap_err();
+            let error = skill::install(&claude(&path)).unwrap_err();
             (dir, path, error)
         }
 
@@ -160,7 +163,7 @@ mod given_a_file_without_the_marker {
 
         fn act() -> (TempDir, PathBuf, orcnotes_core::Error) {
             let (dir, path) = setup();
-            let error = skill::remove(&path).unwrap_err();
+            let error = skill::remove(&claude(&path)).unwrap_err();
             (dir, path, error)
         }
 
@@ -185,7 +188,7 @@ mod given_a_folder_where_the_file_should_be {
     fn when_the_skill_is_installed_then_it_is_refused_as_unreadable() {
         let (_dir, path) = skill_path();
         std::fs::create_dir_all(&path).unwrap();
-        let error = skill::install(&path).unwrap_err();
+        let error = skill::install(&claude(&path)).unwrap_err();
         assert!(error.message.contains("can't read"), "{}", error.message);
     }
 }
@@ -199,9 +202,9 @@ mod given_an_installed_copy {
         #[test]
         fn then_the_file_and_its_folder_are_gone() {
             let (_dir, path) = skill_path();
-            skill::install(&path).unwrap();
+            skill::install(&claude(&path)).unwrap();
 
-            skill::remove(&path).unwrap();
+            skill::remove(&claude(&path)).unwrap();
 
             assert!(!path.parent().unwrap().exists());
         }
@@ -221,7 +224,7 @@ mod given_a_skill_folder_that_is_a_symbolic_link {
             std::fs::write(target.join("SKILL.md"), "kept").unwrap();
             std::fs::create_dir_all(path.parent().unwrap().parent().unwrap()).unwrap();
             link_folder(&target, path.parent().unwrap());
-            let error = skill::remove(&path).unwrap_err();
+            let error = skill::remove(&claude(&path)).unwrap_err();
             (dir, target, error)
         }
 
@@ -252,7 +255,10 @@ mod given_a_skill_folder_that_is_a_symbolic_link {
             std::fs::create_dir_all(path.parent().unwrap().parent().unwrap()).unwrap();
             link_folder(&target, path.parent().unwrap());
 
-            assert_eq!(skill::install(&path).unwrap_err().code, ErrorCode::Io);
+            assert_eq!(
+                skill::install(&claude(&path)).unwrap_err().code,
+                ErrorCode::Io
+            );
         }
     }
 }
@@ -277,7 +283,7 @@ mod given_a_skills_folder_that_is_a_symbolic_link {
         #[test]
         fn then_it_is_refused_and_the_linked_copy_is_kept() {
             let (_dir, path, target) = linked();
-            let error = skill::remove(&path).unwrap_err();
+            let error = skill::remove(&claude(&path)).unwrap_err();
             assert_eq!(
                 (
                     error.code,
@@ -294,7 +300,7 @@ mod given_a_skills_folder_that_is_a_symbolic_link {
         #[test]
         fn then_it_is_refused_and_the_linked_copy_is_kept() {
             let (_dir, path, target) = linked();
-            let error = skill::install(&path).unwrap_err();
+            let error = skill::install(&claude(&path)).unwrap_err();
             assert_eq!(
                 (
                     error.code,
@@ -324,7 +330,7 @@ mod given_a_linked_skill_folder_inside_a_linked_skills_folder {
         std::fs::create_dir_all(skills.parent().unwrap()).unwrap();
         link_folder(&dotfiles, skills);
 
-        let error = skill::foreign(&path);
+        let error = skill::foreign(&[&claude(&path)], "");
 
         assert_eq!(
             error.details,
@@ -343,7 +349,11 @@ mod given_many_installs_at_once {
             let handles: Vec<_> = (0..8)
                 .map(|_| {
                     let path = &path;
-                    scope.spawn(move || (0..10).map(|_| skill::install(path)).collect::<Vec<_>>())
+                    scope.spawn(move || {
+                        (0..10)
+                            .map(|_| skill::install(&claude(path)))
+                            .collect::<Vec<_>>()
+                    })
                 })
                 .collect();
             handles
@@ -372,6 +382,11 @@ mod given_many_installs_at_once {
             .collect();
         assert_eq!(names, vec!["SKILL.md".to_owned()]);
     }
+}
+
+/// Claude Code's copy at `path`.
+fn claude(path: &Path) -> skill::Place {
+    skill::Place::new(skill::folders::SkillFolder::Claude, path.to_owned())
 }
 
 /// Makes `link` lead to the folder `target`: a symbolic link, or on Windows a

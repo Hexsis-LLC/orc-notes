@@ -6,8 +6,9 @@
 
 use crate::Result;
 use crate::error::{Error, ErrorCode};
-use crate::harness;
-use crate::names::{CLI, PRODUCT, SCHEME, VERSION};
+use crate::harness::{self, T3_CODE};
+use crate::names::{CLI, PRODUCT, SCHEME, SKILL, VERSION};
+use crate::skill::folders::MANAGED;
 use crate::types::validate_name;
 use crate::updates::{self, Delivery, LinuxFamily};
 use serde_json::json;
@@ -148,10 +149,11 @@ pub fn setup_prompt_on(
     ));
     steps.push(format!(
         "## Install and read the skill\n\n\
-         Run `{CLI} skills status`. Success: it says the skill is installed and up to date. If it says the skill isn't installed or is out of date, run `{CLI} skills install`.\n\n\
+         {}\n\n\
          {}\n\n\
          Read the whole skill, then run `{CLI} skills ack`. Success: it prints `Acknowledged the {PRODUCT} skill {VERSION}`.\n\n\
-         If the repository has its own copy at `.claude/skills/orcnotes/SKILL.md`, delete it unless the user keeps it on purpose: an outdated project copy makes every write fail with `SKILL_PROJECT_COPY_OUTDATED`.",
+         If `{CLI} skills status` lists a copy in another folder, or in the repository, that isn't up to date, delete it with the user's say: it makes every write fail with `SKILL_OTHER_COPY_OUTDATED` or `SKILL_PROJECT_COPY_OUTDATED`.",
+        install_skill(harness),
         skill_location(harness)
     ));
     if let Some(register) = register {
@@ -181,7 +183,7 @@ pub fn setup_prompt_on(
              Add this section to the repository's agent instructions: `AGENTS.md`, or `CLAUDE.md` if the repository uses that instead (when `CLAUDE.md` is a link to `AGENTS.md`, edit `AGENTS.md`). {PRODUCT} itself never writes into repositories; you add it because the user asked.\n\n\
              ```markdown\n\
              ## {PRODUCT}\n\n\
-             When you orchestrate work here, use the {PRODUCT} skill and keep {PRODUCT} in sync: record every commitment with `{CLI}` before you act on it, keep each entry's next step current, and log each decision.\n\
+             When you orchestrate work here, use the {PRODUCT} skill and keep {PRODUCT} in sync: record every commitment with `{CLI}` before you act on it, keep each entry's next step current, and log each decision. Load the skill at the start of each conversation and after each compaction: `${SKILL}` in Codex, `/{SKILL}` in Claude Code and Grok Build, or the file `{CLI} skills status` names.\n\
              ```\n\n\
              Success: the section is in the file. Commit it as the repository's conventions say."
         ));
@@ -256,25 +258,41 @@ fn field(name: &'static str) -> impl FnOnce(Error) -> Error {
     move |error| error.with_details(json!({ "field": name }))
 }
 
+/// How the agent checks that its harness has the skill, and installs it where
+/// that harness loads it (harness-agent-skills FR-042).
+fn install_skill(harness: &str) -> String {
+    let status = format!("Run `{CLI} skills status`. Success:");
+    if harness == T3_CODE {
+        return format!(
+            "{status} its line for the harness T3 Code runs you as, Claude Code or Codex, says `up to date`. If it doesn't, run `{CLI} skills install --harness claude-code` or `{CLI} skills install --harness codex`, for that one."
+        );
+    }
+    if MANAGED.contains(&harness) {
+        return format!(
+            "{status} its line for {} says `up to date`. If it doesn't, run `{CLI} skills install --harness {harness}`.",
+            harness::names_of(&[harness])
+        );
+    }
+    format!(
+        "{status} one of its lines says `up to date`. If none does, run `{CLI} skills install --all`."
+    )
+}
+
 /// Where the agent finds the skill once it's installed, for its harness.
 fn skill_location(harness: &str) -> String {
+    let when = "now, at the start of every conversation, and after every compaction";
+    let read = format!("the installed file at the path `{CLI} skills status` prints");
     match harness {
         "claude-code" => format!(
-            "Claude Code loads the installed skill by itself from its skills folder (`{CLI} skills status` prints the path)."
+            "Claude Code loads the installed skill by itself. After a compaction, load it again with `/{SKILL}`, or read {read}."
         ),
-        "codex" | "antigravity" => format!(
-            "{} doesn't load Claude Code's skills: read the installed file at the path `{CLI} skills status` prints, now and at the start of every conversation and after every compaction.",
-            if harness == "codex" {
-                "Codex"
-            } else {
-                "Antigravity"
-            }
+        "codex" => format!(
+            "Codex tells you only the skill's name and path until it's named, so load it with `${SKILL}`, or read {read}, {when}."
         ),
-        "t3-code" => format!(
-            "Read the installed file at the path `{CLI} skills status` prints, now and at the start of every conversation and after every compaction. If T3 Code runs you as Claude Code, Claude Code also loads it by itself."
+        "grok-build" => format!("Load it with `/{SKILL}`, or read {read}, {when}."),
+        T3_CODE => format!(
+            "Read {read}, {when}. If T3 Code runs you as Claude Code, Claude Code also loads it by itself; as Codex, `${SKILL}` loads it."
         ),
-        _ => format!(
-            "Read the installed file at the path `{CLI} skills status` prints, now and at the start of every conversation and after every compaction."
-        ),
+        _ => format!("Read {read}, {when}."),
     }
 }

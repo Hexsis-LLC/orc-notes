@@ -21,7 +21,7 @@ mod given_a_process_with_the_network_denied {
     fn act() -> Vec<(String, i32)> {
         let env = Env::without_skill();
         let steps: &[&[&str]] = &[
-            &["skills", "install"],
+            &["skills", "install", "--all"],
             &["skills", "ack"],
             &["skills", "status"],
             &["init"],

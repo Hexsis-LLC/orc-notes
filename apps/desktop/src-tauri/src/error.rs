@@ -41,7 +41,7 @@ impl CommandError {
             DatabaseState::Missing => (
                 "DATABASE_MISSING",
                 format!(
-                    "No Orc Notes database is at {path} yet; the CLI creates it: run `orcnotes skills install`, then `orcnotes skills ack` once the agent has read the skill, then `orcnotes init` in a repository."
+                    "No Orc Notes database is at {path} yet; the CLI creates it: run `orcnotes skills install --all`, then `orcnotes skills ack` once the agent has read the skill, then `orcnotes init` in a repository."
                 ),
             ),
             _ if older => (

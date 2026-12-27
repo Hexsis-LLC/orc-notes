@@ -402,6 +402,130 @@ mod given_the_repository_skill {
     }
 }
 
+// What an agent needs to have the skill in each harness, and to have it again
+// after its context was compacted (harness-agent-skills FR-040 to FR-043,
+// AC-013).
+mod given_the_managed_harnesses {
+    use super::*;
+    use orcnotes_core::harness::names_of;
+    use orcnotes_core::skill::folders::{MANAGED, SkillFolder, Variables};
+
+    #[test]
+    fn then_its_own_section_names_each_harness_beside_the_folder_that_serves_it() {
+        let section = skill_section("## The skill itself\n");
+        let home = Variables {
+            home: Some("~".into()),
+            ..Variables::default()
+        };
+        let missing: Vec<&str> = MANAGED
+            .into_iter()
+            .filter(|id| {
+                let folder = SkillFolder::serving(id).unwrap().path(&home).unwrap();
+                let folder = folder.display().to_string().replace('\\', "/");
+                !section.lines().any(|line| {
+                    line.starts_with("| ")
+                        && line.contains(&names_of(&[id]))
+                        && line.contains(&format!("--harness {id}"))
+                        && line.contains(&folder)
+                })
+            })
+            .collect();
+        assert_eq!(missing, Vec::<&str>::new());
+    }
+
+    #[test]
+    fn then_its_own_section_says_one_copy_serves_the_three_that_share_a_folder() {
+        let section = skill_section("## The skill itself\n");
+        assert!(section.contains("one copy serves Codex, Antigravity, and Grok Build"));
+    }
+
+    #[test]
+    fn then_its_own_section_says_codex_needs_the_skill_named() {
+        let section = skill_section("## The skill itself\n");
+        assert!(section.contains("`$orcnotes`") && section.contains("must name it"));
+    }
+
+    #[test]
+    fn then_it_names_every_code_of_the_skill_gate() {
+        let missing: Vec<&str> = orcnotes_core::ErrorCode::ALL
+            .iter()
+            .map(|code| code.as_str())
+            .filter(|code| code.starts_with("SKILL_"))
+            .filter(|code| !SKILL.contains(&format!("| `{code}` |")))
+            .collect();
+        assert_eq!(missing, Vec::<&str>::new());
+    }
+
+    #[test]
+    fn then_its_frontmatter_names_it_orcnotes() {
+        assert_eq!(frontmatter("name"), "orcnotes");
+    }
+
+    // The longest description every managed harness accepts.
+    #[test]
+    fn then_its_description_has_at_most_1024_characters() {
+        let length = frontmatter("description").chars().count();
+        assert!((1..=1024).contains(&length), "{length}");
+    }
+
+    /// A field of the frontmatter, on one line and unquoted, as every one of
+    /// them reads it.
+    fn frontmatter(field: &str) -> &'static str {
+        let (_, rest) = SKILL.split_once("---\n").unwrap();
+        let (fields, _) = rest.split_once("\n---\n").unwrap();
+        fields
+            .lines()
+            .find_map(|line| line.strip_prefix(field)?.strip_prefix(": "))
+            .unwrap_or_default()
+    }
+}
+
+// Claude Code keeps this much of a skill after it compacts a conversation.
+mod given_its_first_16000_bytes {
+    use super::*;
+
+    fn kept() -> String {
+        String::from_utf8_lossy(&SKILL.as_bytes()[..16_000]).into_owned()
+    }
+
+    #[test]
+    fn then_they_say_how_to_load_the_skill_again_in_each_harness() {
+        let kept = kept();
+        let missing: Vec<&str> = [
+            "`/orcnotes` in Claude Code and Grok Build",
+            "`$orcnotes` in Codex",
+            "the file `orcnotes skills status` names",
+        ]
+        .into_iter()
+        .filter(|way| !kept.contains(way))
+        .collect();
+        assert_eq!(missing, Vec::<&str>::new());
+    }
+
+    #[test]
+    fn then_they_say_to_load_the_skill_before_the_session_check() {
+        let kept = kept();
+        let load = kept.find("Load this skill again in full");
+        let check = kept.find("Run `orcnotes session check --session <name> --reload`");
+        assert!(load.is_some() && load < check, "{load:?} {check:?}");
+    }
+
+    #[test]
+    fn then_they_say_to_read_a_part_to_the_marker_before_skills_ack() {
+        let kept = kept();
+        let long = kept.contains("This skill is long, about 150 KB");
+        let parts =
+            kept.contains("read that file in parts, to its marker, before `orcnotes skills ack`");
+        assert!(long && parts, "{long} {parts}");
+    }
+
+    #[test]
+    fn then_the_size_they_give_is_within_a_tenth_of_the_real_one() {
+        let kilobytes = SKILL.len() / 1000;
+        assert!((135..=165).contains(&kilobytes), "{kilobytes}");
+    }
+}
+
 const SKILL: &str = include_str!("../../../skills/orcnotes/SKILL.md");
 
 /// The subcommands of existing and new top-level commands that 0.3.0 added

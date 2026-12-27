@@ -255,10 +255,10 @@ impl Command {
                 CheckpointCommand::Run | CheckpointCommand::Settle { .. } => Kind::Write,
             },
             Command::Skills(command) => match command {
-                SkillsCommand::Install
+                SkillsCommand::Install(_)
                 | SkillsCommand::Status
                 | SkillsCommand::Ack
-                | SkillsCommand::Remove => Kind::Skills,
+                | SkillsCommand::Remove(_) => Kind::Skills,
             },
             Command::Update(args) => match &args.command {
                 None | Some(UpdateCommand::Checks { .. }) => Kind::Skills,
@@ -401,10 +401,10 @@ impl Command {
             },
             Command::Show(_) => uses(false),
             Command::Skills(command) => match command {
-                SkillsCommand::Install
+                SkillsCommand::Install(_)
                 | SkillsCommand::Status
                 | SkillsCommand::Ack
-                | SkillsCommand::Remove => uses(false),
+                | SkillsCommand::Remove(_) => uses(false),
             },
             Command::Update(args) => match &args.command {
                 None | Some(UpdateCommand::Checks { .. }) => uses(false),
@@ -598,10 +598,10 @@ impl Command {
                 CheckpointCommand::Settle { .. } => Some(SETTLE_ISNT_COUNTED),
             },
             Command::Skills(command) => match command {
-                SkillsCommand::Install
+                SkillsCommand::Install(_)
                 | SkillsCommand::Status
                 | SkillsCommand::Ack
-                | SkillsCommand::Remove => takes(false),
+                | SkillsCommand::Remove(_) => takes(false),
             },
             Command::Update(args) => match &args.command {
                 None | Some(UpdateCommand::Checks { .. }) => takes(false),
@@ -2162,14 +2162,29 @@ pub struct ShowArgs {
 
 #[derive(Debug, Clone, Subcommand)]
 pub enum SkillsCommand {
-    /// Write the skill into Claude Code's global skill folder.
-    Install,
-    /// Compare the installed skill's version with the CLI's.
+    /// Write the skill where the harnesses you name load it. Codex,
+    /// Antigravity, and Grok Build share one copy.
+    Install(SkillHarnesses),
+    /// Show each harness's copy of the skill, compared with the CLI's, and the
+    /// copies in other folders a harness reads.
     Status,
     /// Record that you reread the skill this CLI installed or refreshed.
     Ack,
-    /// Remove the skill from Claude Code's global skill folder.
-    Remove,
+    /// Remove the skill for the harnesses you name. Codex, Antigravity, and
+    /// Grok Build share one copy, so name all three.
+    Remove(SkillHarnesses),
+}
+
+/// Whom `skills install` and `skills remove` act for: one of the two flags.
+#[derive(Debug, Clone, Args)]
+pub struct SkillHarnesses {
+    /// A harness: claude-code, codex, antigravity, or grok-build. Repeat it for
+    /// several.
+    #[arg(long, value_name = "HARNESS")]
+    pub harness: Vec<String>,
+    /// Every one of them.
+    #[arg(long)]
+    pub all: bool,
 }
 
 #[derive(Debug, Clone, Args)]

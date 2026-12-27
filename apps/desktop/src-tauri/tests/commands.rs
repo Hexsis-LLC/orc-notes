@@ -77,7 +77,7 @@ mod given_no_database {
                 .unwrap_or_else(|| panic!("{step} isn't in: {message}"))
         };
         assert!(
-            at("`orcnotes skills install`") < at("`orcnotes skills ack`")
+            at("`orcnotes skills install --all`") < at("`orcnotes skills ack`")
                 && at("`orcnotes skills ack`") < at("`orcnotes init`"),
             "{message}"
         );

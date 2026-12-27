@@ -199,7 +199,7 @@ mod given_a_freshly_installed_skill {
 
     fn setup() -> Env {
         let env = Env::without_skill();
-        env.ok(&["skills", "install"]);
+        env.ok(&["skills", "install", "--harness", "claude-code"]);
         env
     }
 
@@ -314,7 +314,7 @@ mod given_a_copy_that_is_not_current {
     fn when_the_skill_is_acknowledged_with_an_older_project_copy_then_it_is_refused_with_skill_project_copy_outdated()
      {
         let env = Env::without_skill();
-        env.ok(&["skills", "install"]);
+        env.ok(&["skills", "install", "--harness", "claude-code"]);
         place(&project_path(&env.repo), &copy_at("0.0.1"));
 
         let run = env.run(&["--json", "skills", "ack"]);
