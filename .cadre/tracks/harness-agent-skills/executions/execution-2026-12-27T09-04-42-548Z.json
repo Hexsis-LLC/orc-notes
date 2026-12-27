@@ -13,7 +13,7 @@
   "executionId": "2026-12-27T09-04-42-548Z",
   "trackId": "harness-agent-skills",
   "status": "in_progress",
-  "checkpoint": "P2:completed",
+  "checkpoint": "P3:completed",
   "requestedMode": "parallel",
   "effectiveMode": "parallel",
   "approvalMode": "track",
@@ -498,15 +498,15 @@
       "dependencies": [
         "P1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "a823bd35da714c2af786f53e098a0c9cf24a953a",
+      "mergeCommit": "a823bd35da714c2af786f53e098a0c9cf24a953a",
+      "verification": "Every desktop test, Vitest's 1475, Settings' 19 layout tests, clippy, fmt, svelte-check, ESLint, Prettier, the docs lint, and check-names pass on this Mac; T3.3's screenshots cover AC-012.",
+      "approval": "Persisted track approval mode, and the orchestrator's instruction in the thread to build phase 3.",
       "blocker": null
     },
     "T3.1": {
@@ -517,16 +517,41 @@
       "dependencies": [
         "P1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "1c306e9e92bba226bd7a90456ec7ed4232dbb4e8",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "scripts/test-desktop.sh: every desktop test passes; clippy (core, desktop) and cargo fmt clean. Mutations fail the new tests: no development-build hold (2 fail), always Claude Code's folder (5 fail), project copies only (1 fails).",
+      "approval": "Persisted track approval mode, and the orchestrator's instruction in the thread to build phase 3.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The commands take claude-code or shared; an unknown ID is INVALID_INPUT and a held development build DEVELOPMENT_BUILD.",
+          "app_versions.other_copies replaces project_copies and lists every copy that isn't current in the folders Orc Notes only reads."
+        ],
+        "failedApproaches": [
+          "The mutations stand in for a failing first run: the rewritten tests can't compile against the old command signatures."
+        ],
+        "openQuestions": [],
+        "nextAction": "Commit group app-ui (T3.2).",
+        "sources": [
+          {
+            "path": "apps/desktop/src-tauri/src/commands.rs",
+            "sha256": "81adea680548e3a8a16fb44a5035dd6329d2270632f8c09a0f593f60d0fb3997"
+          },
+          {
+            "path": "apps/desktop/src-tauri/src/versions.rs",
+            "sha256": "3b09ab811a784b5ba45e822ef1a1b6a7d4072c0dc7c604c23c64d05206382461"
+          },
+          {
+            "path": "docs/adr/0007-desktop-app-read-only-boundary.md",
+            "sha256": "beabd10d56627cccdaac84325087704bc9d52ba02960072174aa306eb298dd76"
+          }
+        ]
+      }
     },
     "T3.2": {
       "commitGroup": "app-ui",
@@ -537,16 +562,38 @@
         "P1",
         "T3.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "a823bd35da714c2af786f53e098a0c9cf24a953a",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Vitest: 1475 pass; 21 tests of the Settings screen and its messages fail against the old components. svelte-check, ESLint, Prettier and the docs lint are clean, and Settings' 19 layout tests pass. svelte-autofixer reports nothing on SkillManager and SettingsRow, and on the Settings page only three suggestions about the update hand-off's effect, which this change doesn't touch.",
+      "approval": "Persisted track approval mode, and the orchestrator's instruction in the thread to build phase 3.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Rows are named for the agents a copy serves; each button is described by its row's name.",
+          "A copy that can't be read gets no action, like a foreign one, since the core refuses it too.",
+          "The acknowledgement message shows only while no agent has acknowledged the skill, since one acknowledgement covers both copies."
+        ],
+        "failedApproaches": [
+          "'older than the app's X' wrapped beside the buttons, so the state reads 'out of date' and the button names the version."
+        ],
+        "openQuestions": [],
+        "nextAction": "Verify phase 3 (T3.3) with screenshots of each AC-012 state.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/routes/about/+page.svelte",
+            "sha256": "ff332678fd977b04049d31ab4165498f0983db1d48700497f6921ec8539d55ab"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/about/SkillManager.svelte",
+            "sha256": "b3f50b6e4af3fc02ac8ae9d8c92880f0c9d97584d639ed5037852cc3715b3a92"
+          }
+        ]
+      }
     },
     "T3.3": {
       "id": "T3.3",
@@ -557,15 +604,15 @@
         "T3.1",
         "T3.2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "a823bd35da714c2af786f53e098a0c9cf24a953a",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "28 screenshots from headless Chromium over the fixtures, at 1440 and 360 px, light and dark: both rows, the shared removal's question naming Codex, Antigravity, and Grok Build, Claude Code's own, a foreign row with no action, stale copies elsewhere, Windows paths, and the rows after an update and a removal. Ten were looked at: text starts at one edge and every path fits. The desktop crate's tests show each command changes only the folder it names, and that a development build outside a temporary home refuses all three.",
+      "approval": "Persisted track approval mode, and the orchestrator's instruction in the thread to build phase 3.",
       "blocker": null
     },
     "P4": {
