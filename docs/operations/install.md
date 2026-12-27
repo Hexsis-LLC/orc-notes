@@ -255,7 +255,7 @@ On any system, once Orc Notes is installed, install its skill for your coding ag
 orcnotes skills install --all
 ```
 
-0.10.0 and older take `orcnotes skills install`, and `orcnotes skills remove`, without a flag, and write Claude Code's copy only. Later versions write two:
+It writes two copies:
 
 - for Claude Code, `~/.claude/skills/orcnotes/SKILL.md`, or `skills/orcnotes/SKILL.md` in the folder `CLAUDE_CONFIG_DIR` names when that's set;
 - for Codex, Antigravity, and Grok Build, which share one, `~/.agents/skills/orcnotes/SKILL.md`.
