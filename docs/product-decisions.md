@@ -365,6 +365,8 @@ Changed on 2026-12-02: with the block and the hooks removed, a build that isn't 
 
 Changed on 2026-12-14: the gate is to cover every copy a managed harness can load. A session write is refused until a folder that the session's own harness reads holds a current copy (for `t3-code`, Claude Code's folder or the shared one). A stale `orcnotes` copy in another skill folder a managed harness reads, or in a per-project folder, refuses writes. A build that isn't the installed CLI will also need `HOME` set to a folder other than the account's home, because the shared folder has no variable of its own. The Cadre track `harness-agent-skills` builds it ([decision](#install-the-orc-notes-skill-for-each-managed-harness), Q5, Q9).
 
+Clarified on 2026-12-27: which folders a build that isn't the installed CLI needs, on Windows too, is in that decision's note of the same day ([decision](#install-the-orc-notes-skill-for-each-managed-harness)).
+
 ## End fog by promoting or dismissing it
 
 Accepted on 2026-11-29. A fog item ends in one of two ways: promoted into an entry, or dismissed with `ornotes fog dismiss <fog> --reason <text>`, which replaces removing it. A dismissed fog item is kept in history, no longer blocks finishing an entry or closing a session, and the CLI always shows it to agents. The desktop app hides dismissed fog by default behind a toggle, in the desktop-app track ([issue #17](https://github.com/exaby73/or-notes/issues/17)). This changes [Borrow wayfinder's map and fog without its workflow](#borrow-wayfinders-map-and-fog-without-its-workflow) ([issue #26](https://github.com/exaby73/or-notes/issues/26)).
@@ -1136,6 +1138,11 @@ Accepted on 2026-12-14. The planning of the Cadre track `harness-agent-skills`, 
 - **Q11, the overview:** it already says the CLI writes only Claude Code's copy, and this track makes Codex's real.
 
 This narrows [Install and update the skill from the CLI](#install-and-update-the-skill-from-the-cli), [Gate writes on a current, acknowledged skill](#gate-writes-on-a-current-acknowledged-skill), and [Show each session's overview in the app, and let agents register harnesses](#show-each-sessions-overview-in-the-app-and-let-agents-register-harnesses), and confirms [Scope workspaces to repositories and keep data out of them](#scope-workspaces-to-repositories-and-keep-data-out-of-them) and [Keep the desktop app read-only for work](#keep-the-desktop-app-read-only-for-work). The track builds it after `agent-friction`, `sync-service` phases 6 and 7, and `wake-triggers-deadlines`; until then, the CLI and the app behave as before.
+
+Clarified on 2026-12-27: Windows shipped after these answers, so this note says how two of them read there and changes neither ([issue #351](https://github.com/Hexsis-LLC/orc-notes/issues/351), [issue #230](https://github.com/Hexsis-LLC/orc-notes/issues/230), [ADR 0033](adr/0033-skill-folders-per-managed-harness.md), [research](research/agent-skills-per-harness-2026-12-27.md)).
+
+- **Q2, folders:** on Windows the home folder is the one `USERPROFILE` names, where the harnesses look, and `HOME` only when `USERPROFILE` is missing. So the folders are `%USERPROFILE%\.claude\skills\` and `%USERPROFILE%\.agents\skills\`.
+- **Q9, builds that aren't the installed CLI:** `HOME`, and on Windows `USERPROFILE` too, must name an existing folder that neither is the account's home nor holds it. `CLAUDE_CONFIG_DIR`, and `CODEX_HOME` and `GROK_HOME` when they are set, must name existing folders inside that home. Otherwise a variable left over from the person's own shell would lead back to their real folders.
 
 ## Rebuild shared workspaces from parts, each written by one machine
 

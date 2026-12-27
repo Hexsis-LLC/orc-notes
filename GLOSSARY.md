@@ -15,12 +15,20 @@ An agent the **Orchestrator** starts to do part of the work. It never writes to 
 _Avoid_: Worker, child agent
 
 **Harness**:
-The agent tool an **Orchestrator** runs in, named by an ID: a built-in one, `claude-code` (Claude Code), `codex` (Codex), or `t3-code` (T3 Code), or a **Registered harness**. Each **Session** records its harness, which `orcnotes session resume --harness` updates when the agent moves to another.
+The agent tool an **Orchestrator** runs in, named by an ID: a built-in one, `claude-code` (Claude Code), `codex` (Codex), `antigravity` (Antigravity), `grok-build` (Grok Build), or `t3-code` (T3 Code), or a **Registered harness**. Each **Session** records its harness, which `orcnotes session resume --harness` updates when the agent moves to another.
 _Avoid_: Client, host, agent app
 
 **Registered harness**:
 A **Harness** an agent added with `orcnotes harness add <id> --name <display name>`, so sessions and harness **Instructions** can name it. It syncs to the owner's other **Machines**, and the desktop app shows it by its display name. A harness that is neither built in nor registered is refused.
 _Avoid_: Custom harness, unknown harness
+
+**Managed harness**:
+A built-in **Harness** that Orc Notes keeps its skill for: Claude Code, Codex, Antigravity, or Grok Build. T3 Code isn't one, since it runs Claude Code or Codex, and neither is a **Registered harness**.
+_Avoid_: Supported harness
+
+**Skill folder**:
+One of the two folders of a person's own that Orc Notes keeps a copy of its skill in: Claude Code's, or the shared `~/.agents/skills/`, which serves Codex, Antigravity, and Grok Build. **Managed harnesses** read other folders too, which Orc Notes only reads.
+_Avoid_: Skills directory, install location
 
 ### Where work lives
 
