@@ -134,13 +134,13 @@ This puts **Orc Notes** in your Start menu and on your desktop. [docs/operations
 
 Your agent uses Orc Notes, not you. On a fresh install, set up your first repository from the terminal: run these steps in order, yourself or through your agent.
 
-1. Install the Orc Notes skill into Claude Code, so the agent knows how to use the CLI:
+1. Install the Orc Notes skill for Claude Code, Codex, Antigravity, and Grok Build, so the agent knows how to use the CLI:
 
    ```sh
-   orcnotes skills install
+   orcnotes skills install --all
    ```
 
-   After 0.10.0, the command is `orcnotes skills install --all`. The skill lands at `~/.claude/skills/orcnotes/SKILL.md`. Claude Code loads it by itself; an agent in another harness, such as Codex, reads that file. The agent reads the skill, then acknowledges it, and Orc Notes refuses writes until it does:
+   This writes two copies: one for Claude Code, at `~/.claude/skills/orcnotes/SKILL.md`, and one that Codex, Antigravity, and Grok Build share, at `~/.agents/skills/orcnotes/SKILL.md`. Claude Code loads it by itself. Codex shows the agent only the skill's name and path, so start your message with `$orcnotes` there. The agent reads the skill, then acknowledges it, and Orc Notes refuses writes until it does:
 
    ```sh
    orcnotes skills ack
@@ -152,7 +152,7 @@ Your agent uses Orc Notes, not you. On a fresh install, set up your first reposi
    orcnotes init
    ```
 
-3. Start a session, naming the harness the agent runs in: `claude-code`, `codex`, `t3-code`, or one the agent registered first with `orcnotes harness add <id> --name <display name>`:
+3. Start a session, naming the harness the agent runs in: `claude-code`, `codex`, `antigravity`, `grok-build`, `t3-code`, or one the agent registered first with `orcnotes harness add <id> --name <display name>`:
 
    ```sh
    orcnotes session start my-work --harness claude-code
@@ -278,7 +278,7 @@ On Linux, removing the package removes the app and the CLI and keeps your data f
 
 On Windows, remove **Orc Notes** in **Settings > Apps > Installed apps**, and leave **Delete the application data** unticked: ticking it deletes every note, for good. This also takes `%LOCALAPPDATA%\Orc Notes` out of your `PATH`.
 
-To remove the skill from Claude Code too, run `orcnotes skills remove` before you uninstall, or `orcnotes skills remove --all` after 0.10.0.
+To remove the skill from Claude Code, Codex, Antigravity, and Grok Build too, run `orcnotes skills remove --all` before you uninstall.
 
 ## Contributing
 
