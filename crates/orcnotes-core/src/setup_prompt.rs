@@ -84,8 +84,8 @@ pub const DEFAULT_SESSION: &str = "orchestrator";
 /// What tailors the prompt.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SetupOptions {
-    /// The harness the agent runs in: a built-in one, `claude-code`,
-    /// `codex`, or `t3-code`, or the ID of one to register first.
+    /// The harness the agent runs in: a built-in one ([`harness::BUILT_IN`]),
+    /// or the ID of one to register first.
     pub harness: String,
     /// The display name of a harness that isn't built in, which the prompt
     /// registers it under (ADR 0026); ignored for a built-in one.
@@ -238,9 +238,16 @@ fn register_step(options: &SetupOptions) -> Result<Option<String>> {
     }
     Ok(Some(format!(
         "## Register your harness\n\n\
-         {PRODUCT} builds in Claude Code, Codex, and T3 Code. You run in {name}, so register it once on this machine: run `{CLI} harness add {id} --name \"{name}\"`. Success: it prints `Registered the harness {id} as {name}`, or says it's already registered with that name, which is fine. It syncs to the user's other connected machines.\n\n\
-         Run `{CLI} harness list`. Success: it lists `{id}`."
+         {PRODUCT} builds in {}. You run in {name}, so register it once on this machine: run `{CLI} harness add {id} --name \"{name}\"`. Success: it prints `Registered the harness {id} as {name}`, or says it's already registered with that name, which is fine. It syncs to the user's other connected machines.\n\n\
+         Run `{CLI} harness list`. Success: it lists `{id}`.",
+        built_in_names()
     )))
+}
+
+/// The built-in harnesses' names as a sentence lists them.
+fn built_in_names() -> String {
+    let [rest @ .., last] = harness::BUILT_IN.map(|(_, name)| name);
+    format!("{}, and {last}", rest.join(", "))
 }
 
 /// Marks a refusal with the option it refuses, `details: {field}`, so the
@@ -255,8 +262,13 @@ fn skill_location(harness: &str) -> String {
         "claude-code" => format!(
             "Claude Code loads the installed skill by itself from its skills folder (`{CLI} skills status` prints the path)."
         ),
-        "codex" => format!(
-            "Codex doesn't load Claude Code's skills: read the installed file at the path `{CLI} skills status` prints, now and at the start of every conversation and after every compaction."
+        "codex" | "antigravity" => format!(
+            "{} doesn't load Claude Code's skills: read the installed file at the path `{CLI} skills status` prints, now and at the start of every conversation and after every compaction.",
+            if harness == "codex" {
+                "Codex"
+            } else {
+                "Antigravity"
+            }
         ),
         "t3-code" => format!(
             "Read the installed file at the path `{CLI} skills status` prints, now and at the start of every conversation and after every compaction. If T3 Code runs you as Claude Code, Claude Code also loads it by itself."

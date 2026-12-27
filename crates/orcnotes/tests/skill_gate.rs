@@ -95,6 +95,122 @@ mod given_no_global_copy_and_an_older_project_copy {
     }
 }
 
+// Someone else's file where the skill goes, such as one installed with
+// `npx skills add`, has no marker (harness-agent-skills FR-024).
+mod given_a_global_file_without_a_marker {
+    use super::*;
+
+    const FOREIGN: &str = "---\nname: orcnotes\n---\nSomeone else's.\n";
+
+    fn setup() -> Env {
+        let env = Env::with_session();
+        place(&global_path(&env), FOREIGN);
+        env
+    }
+
+    mod when_a_write_runs {
+        use super::*;
+
+        fn act() -> (Env, Run) {
+            let env = setup();
+            let run = write(&env, &env.repo);
+            (env, run)
+        }
+
+        #[test]
+        fn then_it_is_refused_with_skill_foreign_copy() {
+            assert_eq!(code(&act().1), "SKILL_FOREIGN_COPY");
+        }
+
+        #[test]
+        fn then_the_file_is_unchanged() {
+            let (env, _) = act();
+            assert_eq!(read(&global_path(&env)), FOREIGN);
+        }
+
+        #[test]
+        fn then_nothing_is_written() {
+            let (env, _) = act();
+            assert!(log_lines(&env).is_empty());
+        }
+    }
+
+    #[test]
+    fn when_a_read_runs_then_it_succeeds() {
+        let env = setup();
+
+        let run = env.run(&["entry", "list"]);
+
+        assert_eq!(run.code, 0, "{}", run.stderr);
+    }
+}
+
+// `npx skills add` links Claude Code's folder for a skill to the shared one,
+// whose copy other harnesses read.
+mod given_a_skill_folder_linked_to_a_file_without_a_marker {
+    use super::*;
+
+    const FOREIGN: &str = "---\nname: orcnotes\n---\nSomeone else's.\n";
+
+    fn setup() -> (Env, PathBuf) {
+        let env = Env::with_session();
+        let shared = env.home().join(".agents").join("skills").join("orcnotes");
+        place(&shared.join("SKILL.md"), FOREIGN);
+        let folder = global_path(&env).parent().unwrap().to_path_buf();
+        std::fs::remove_dir_all(&folder).unwrap();
+        support::link_folder(&shared, &folder);
+        (env, shared.join("SKILL.md"))
+    }
+
+    #[test]
+    fn when_a_write_runs_then_the_refusal_names_the_link() {
+        let (env, _) = setup();
+        let error = write(&env, &env.repo).json()["error"].clone();
+        let link = global_path(&env).parent().unwrap().display().to_string();
+        assert_eq!(
+            (
+                &error["code"],
+                &error["details"]["link"],
+                error["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains(&format!("remove that link, {link}, "))
+            ),
+            (&Value::from("SKILL_FOREIGN_COPY"), &Value::from(link), true),
+            "{error}"
+        );
+    }
+
+    mod when_the_refusals_advice_is_followed {
+        use super::*;
+
+        /// Removes the link the refusal names, then runs the command it gives.
+        fn act() -> (Env, PathBuf, Run) {
+            let (env, shared) = setup();
+            let error = write(&env, &env.repo).json()["error"].clone();
+            let link = error["details"]["link"].as_str().expect("it names a link");
+            support::remove_link(Path::new(link));
+            let command = error["message"].as_str().unwrap().split('`').nth(1);
+            let words = support::shell_words(command.unwrap());
+            let args: Vec<&str> = words[1..].iter().map(String::as_str).collect();
+            let run = env.run(&args);
+            (env, shared, run)
+        }
+
+        #[test]
+        fn then_the_skill_is_installed() {
+            let (_env, _, run) = act();
+            assert_eq!(run.code, 0, "{}", run.stderr);
+        }
+
+        #[test]
+        fn then_the_file_the_link_led_to_is_kept() {
+            let (_env, shared, _) = act();
+            assert_eq!(read(&shared), FOREIGN);
+        }
+    }
+}
+
 mod given_a_global_copy_newer_than_the_cli {
     use super::*;
 

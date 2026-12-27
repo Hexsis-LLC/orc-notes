@@ -401,7 +401,7 @@ export type SessionLogPage = {
 };
 
 /** How a copy of the skill compares with the app's. */
-export type SkillCopy = 'missing' | 'current' | 'newer' | 'outdated' | 'unreadable';
+export type SkillCopy = 'missing' | 'current' | 'newer' | 'outdated' | 'foreign' | 'unreadable';
 
 export type SkillStatus = {
 	harness: string;

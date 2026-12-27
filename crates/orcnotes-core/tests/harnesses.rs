@@ -48,7 +48,16 @@ mod given_a_store_without_registrations {
 
         let list = test.read(harness::list);
 
-        assert_eq!(ids(&list), ["claude-code", "codex", "t3-code"]);
+        assert_eq!(
+            ids(&list),
+            [
+                "claude-code",
+                "codex",
+                "antigravity",
+                "grok-build",
+                "t3-code"
+            ]
+        );
     }
 
     #[test]
@@ -58,6 +67,24 @@ mod given_a_store_without_registrations {
         let name = test.read(|tx| harness::display_name(tx, "t3-code"));
 
         assert_eq!(name, "T3 Code");
+    }
+
+    #[test]
+    fn when_antigravity_is_named_then_its_display_name_is_given() {
+        let mut test = TestWorkspace::new();
+
+        let name = test.read(|tx| harness::display_name(tx, "antigravity"));
+
+        assert_eq!(name, "Antigravity");
+    }
+
+    #[test]
+    fn when_grok_build_is_named_then_its_display_name_is_given() {
+        let mut test = TestWorkspace::new();
+
+        let name = test.read(|tx| harness::display_name(tx, "grok-build"));
+
+        assert_eq!(name, "Grok Build");
     }
 
     #[test]
@@ -94,7 +121,17 @@ mod given_a_store_without_registrations {
         fn then_it_is_listed_after_the_built_in_harnesses() {
             let (mut test, _) = act();
             let list = test.read(harness::list);
-            assert_eq!(ids(&list), ["claude-code", "codex", "t3-code", "pi"]);
+            assert_eq!(
+                ids(&list),
+                [
+                    "claude-code",
+                    "codex",
+                    "antigravity",
+                    "grok-build",
+                    "t3-code",
+                    "pi"
+                ]
+            );
         }
 
         #[test]
@@ -245,7 +282,14 @@ mod given_a_store_without_registrations {
             let (_, error) = act();
             assert_eq!(
                 error.details.unwrap()["harnesses"],
-                serde_json::json!(["claude-code", "codex", "t3-code", "pi"])
+                serde_json::json!([
+                    "claude-code",
+                    "codex",
+                    "antigravity",
+                    "grok-build",
+                    "t3-code",
+                    "pi"
+                ])
             );
         }
     }
@@ -383,7 +427,7 @@ mod given_a_harness_kept_from_another_machine {
 
         let list = test.read(harness::list);
 
-        let machine = list[3].machine.clone().unwrap();
+        let machine = list[5].machine.clone().unwrap();
         assert_eq!(
             (machine.id.as_str(), machine.name.as_str()),
             (OWNER, "Linux desktop")
@@ -483,9 +527,15 @@ mod given_an_open_session {
         fn then_its_message_names_the_harness_set() {
             let (_, _, error) = act();
             assert!(
-                ["claude-code", "codex", "t3-code"]
-                    .iter()
-                    .all(|harness| error.message.contains(harness)),
+                [
+                    "claude-code",
+                    "codex",
+                    "antigravity",
+                    "grok-build",
+                    "t3-code"
+                ]
+                .iter()
+                .all(|harness| error.message.contains(harness)),
                 "{}",
                 error.message
             );
@@ -499,7 +549,7 @@ mod given_an_open_session {
                 serde_json::json!({
                     "session": "s1",
                     "recorded": "codex",
-                    "harnesses": ["claude-code", "codex", "t3-code"],
+                    "harnesses": ["claude-code", "codex", "antigravity", "grok-build", "t3-code"],
                 })
             );
         }
@@ -513,6 +563,53 @@ mod given_an_open_session {
             });
             assert!(!events.iter().any(|event| event.kind == EventKind::Resumed));
         }
+    }
+}
+
+// 0.10.0 and older let a machine register Antigravity and Grok Build, which
+// later releases build in (harness-agent-skills FR-006, FR-008).
+mod given_antigravity_and_grok_build_registered_by_an_older_version {
+    use super::*;
+
+    /// Both registered on this machine, each under a name of its own.
+    fn setup() -> TestWorkspace {
+        let mut test = TestWorkspace::new();
+        test.write(|tx| {
+            tx.execute(
+                "INSERT INTO harnesses (slug, name, added_at)
+                 VALUES ('antigravity', 'Gravity', 't'), ('grok-build', 'Grok Build', 't')",
+                [],
+            )?;
+            Ok(())
+        });
+        test
+    }
+
+    #[test]
+    fn when_harnesses_are_listed_then_each_is_listed_once() {
+        let mut test = setup();
+
+        let list = test.read(harness::list);
+
+        assert_eq!(
+            ids(&list),
+            [
+                "claude-code",
+                "codex",
+                "antigravity",
+                "grok-build",
+                "t3-code"
+            ]
+        );
+    }
+
+    #[test]
+    fn when_antigravity_is_named_then_its_built_in_name_is_given() {
+        let mut test = setup();
+
+        let name = test.read(|tx| harness::display_name(tx, "antigravity"));
+
+        assert_eq!(name, "Antigravity");
     }
 }
 

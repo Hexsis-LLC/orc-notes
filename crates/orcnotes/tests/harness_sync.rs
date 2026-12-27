@@ -162,6 +162,112 @@ mod given_the_mac_registered_a_harness_and_synced {
     }
 }
 
+// 0.10.0 and older let a machine register Antigravity and Grok Build, which
+// this version builds in. Their registrations still arrive, under whatever
+// name the machine gave (harness-agent-skills FR-008, AC-011).
+mod given_an_older_version_on_the_mac_registered_a_harness_built_in_now {
+    use super::*;
+    use orcnotes::copies::{self, Relayed};
+
+    /// Each registration such a machine may have sent.
+    const REGISTERED: [(&str, &str); 4] = [
+        ("antigravity", "Antigravity"),
+        ("antigravity", "Google Antigravity"),
+        ("grok-build", "Grok Build"),
+        ("grok-build", "Cursor"),
+    ];
+
+    /// The Mac's ID, and what it recorded: `id` registered as `name`, then
+    /// the session `s2` started in it. This version refuses to register
+    /// either, so the Mac registers `pi`, and its operations then name `id`.
+    fn recorded(id: &str, name: &str) -> (SyncService, String, Vec<Relayed>) {
+        let service = SyncService::start();
+        let (uid, token) = service.add_machine("mac");
+        let mac = Env::with_session();
+        let url = service.url();
+        mac.ok(&[
+            "sync",
+            "connect",
+            &url,
+            "--token",
+            &token,
+            "--share-workspaces",
+        ]);
+        mac.ok(&["harness", "add", "pi", "--name", "Pi"]);
+        mac.ok(&["session", "start", "s2", "--harness", "pi"]);
+        let operations = support::recorded_operations(&mac)
+            .into_iter()
+            .map(|mut operation| {
+                let mut envelope = serde_json::to_value(&operation.envelope).unwrap();
+                rename(&mut envelope, id, name);
+                operation.envelope = serde_json::from_value(envelope).unwrap();
+                operation
+            })
+            .collect();
+        (service, uid, operations)
+    }
+
+    /// Replaces `pi` and Pi anywhere in `value`.
+    fn rename(value: &mut Value, id: &str, name: &str) {
+        match value {
+            Value::String(text) if text == "pi" => *text = id.to_owned(),
+            Value::String(text) if text == "Pi" => *text = name.to_owned(),
+            Value::Array(items) => items.iter_mut().for_each(|item| rename(item, id, name)),
+            Value::Object(fields) => fields
+                .values_mut()
+                .for_each(|field| rename(field, id, name)),
+            _ => {}
+        }
+    }
+
+    #[test]
+    fn when_the_pc_receives_it_then_its_copy_goes_on_to_the_session_after_it() {
+        for (id, name) in REGISTERED {
+            let (_service, mac, operations) = recorded(id, name);
+            let pc = support::machine_with_copy(&operations);
+
+            let copy = copies::copy_dir(&pc.data, &mac).join("orcnotes.db");
+            let harness: String = rusqlite::Connection::open(copy)
+                .unwrap()
+                .query_row(
+                    "SELECT harness FROM sessions WHERE name = 's2'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(harness, id, "registered as {name}");
+        }
+    }
+
+    #[test]
+    fn when_the_pc_lists_harnesses_then_it_is_listed_once_as_built_in() {
+        for (id, name) in REGISTERED {
+            let service = SyncService::start();
+            let pc = connected(&service, "pc");
+            let mac = Env::with_session();
+            mac.ok(&["harness", "add", "pi", "--name", "Pi"]);
+            mac.sql(&format!(
+                "UPDATE harnesses SET slug = '{id}', name = '{name}';"
+            ));
+            connect(&service, &mac, "mac");
+            pc.ok(&["sync", "now"]);
+
+            let list = pc.json(&["harness", "list"]);
+
+            let found: Vec<&Value> = list["data"]["harnesses"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|harness| harness["id"] == id)
+                .collect();
+            assert!(
+                found.len() == 1 && found[0]["built_in"] == true,
+                "registered as {name}: {list}"
+            );
+        }
+    }
+}
+
 mod given_the_mac_registered_a_harness_before_it_connected {
     use super::*;
 

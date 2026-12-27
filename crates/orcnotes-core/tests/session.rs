@@ -48,9 +48,15 @@ mod given_a_workspace {
         fn then_the_refusal_lists_the_harness_set() {
             let (_, _, error) = act();
             assert!(
-                ["claude-code", "codex", "t3-code"]
-                    .iter()
-                    .all(|harness| error.message.contains(harness)),
+                [
+                    "claude-code",
+                    "codex",
+                    "antigravity",
+                    "grok-build",
+                    "t3-code"
+                ]
+                .iter()
+                .all(|harness| error.message.contains(harness)),
                 "{}",
                 error.message
             );

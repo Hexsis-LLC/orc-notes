@@ -478,7 +478,9 @@
 				{#each v.skills as skill (skill.harness)}
 					<SettingsRow label={`${harnessName(skill.harness)} skill`}>
 						{#snippet value()}
-							{#if skill.installed}
+							{#if skill.copy === 'foreign'}
+								<span class="state warn">Not Orc Notes' copy</span>
+							{:else if skill.installed}
 								<span class="v">{skill.version ?? 'unknown version'}</span>
 								{#if skill.content}<span class="hash">{skill.content}</span>{/if}
 								{#if skill.copy === 'current' && v.skill}
@@ -508,6 +510,12 @@
 						{/snippet}
 						{#snippet note()}
 							<span class="path">{skill.path}</span>
+							{#if skill.copy === 'foreign'}
+								<span class="message">
+									Orc Notes didn't install this file and won't change it. Move or remove it
+									yourself, then install the skill here. Until then, the CLI refuses agents' writes.
+								</span>
+							{/if}
 							{#if skillMessage}
 								<span class="message" role={skillMessage.kind === 'error' ? 'alert' : undefined}>
 									{skillMessage.text}
@@ -525,7 +533,9 @@
 								{#each v.project_copies ?? [] as copy (copy.path)}
 									<li>
 										<span class="ws">{copy.workspace}</span>
-										<span class="state warn">{copy.copy}</span>
+										<span class="state warn">
+											{copy.copy === 'foreign' ? "not Orc Notes' copy" : copy.copy}
+										</span>
 										<span class="path">{copy.path}</span>
 									</li>
 								{/each}

@@ -861,7 +861,8 @@ pub enum SessionCommand {
     /// Start a session in the harness its orchestrator runs in.
     Start {
         name: String,
-        /// The harness: claude-code, codex, or t3-code.
+        /// The harness: claude-code, codex, antigravity, grok-build, t3-code,
+        /// or a registered one.
         #[arg(long)]
         harness: String,
     },

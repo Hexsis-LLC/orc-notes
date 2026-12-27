@@ -88,6 +88,42 @@ mod given_an_older_installed_skill {
     }
 }
 
+mod given_a_skill_file_orc_notes_didnt_write {
+    use super::*;
+
+    const FOREIGN: &str = "---\nname: orcnotes\n---\nSomeone else's.\n";
+
+    fn setup() -> (tempfile::TempDir, PathBuf) {
+        let (dir, path) = skill_path();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, FOREIGN).unwrap();
+        (dir, path)
+    }
+
+    #[test]
+    fn then_its_state_is_foreign() {
+        let (_dir, path) = setup();
+        let status = orcnotes_desktop::versions::skill_status_at("claude-code", &path).unwrap();
+        assert_eq!(status.copy, "foreign");
+    }
+
+    #[test]
+    fn when_each_action_runs_then_it_is_refused_and_the_file_is_left_as_it_was() {
+        for action in [
+            commands::skill_install_at,
+            commands::skill_update_at,
+            commands::skill_remove_at,
+        ] {
+            let (_dir, path) = setup();
+            let error = action("claude-code", &path).unwrap_err();
+            assert_eq!(
+                (error.code.as_str(), std::fs::read_to_string(&path).unwrap()),
+                ("SKILL_FOREIGN_COPY", FOREIGN.to_owned())
+            );
+        }
+    }
+}
+
 mod given_a_harness_without_a_skill {
     use super::*;
 

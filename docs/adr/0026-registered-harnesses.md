@@ -4,6 +4,8 @@ status: accepted
 
 # Register harnesses in schema version 10, and sync them like machine-level rows
 
+> Amended on 2026-12-27: `antigravity` (Antigravity) and `grok-build` (Grok Build) are built in too, so five harnesses need no registration. A machine that registered either keeps its row behind the built-in one, whose name is the one shown, and a registration of either that an older version sends still replays, under any display name, as Registering below says ([decision](../product-decisions.md#install-the-orc-notes-skill-for-each-managed-harness), [ADR 0033](0033-skill-folders-per-managed-harness.md)).
+
 On 2026-12-12 the owner said "we should not assume we know all the harnesses", and an agent should be able to add its own ([decision](../product-decisions.md#show-each-sessions-overview-in-the-app-and-let-agents-register-harnesses)). Until then a harness was one of three names compiled into the core (`types::HARNESSES`), and every command that took one refused any other with `HARNESS_UNKNOWN`. The same decision made `session resume` require `--harness`, so a session's harness follows the one it runs in.
 
 ## Schema version 10

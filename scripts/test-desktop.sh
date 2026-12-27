@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Runs the desktop app's Rust tests with every path to the person's own data
 # pointing at a folder that doesn't exist: HOME, the XDG base folders,
-# CLAUDE_CONFIG_DIR, ORCNOTES_DATA_DIR, SHELL, and the session bus, with
-# stand-ins for every program that opens files or links. On Linux the app-data
-# folder comes from XDG_DATA_HOME before HOME, so both move. A test that
-# still reaches the real machine, through code its text doesn't name, then
+# CLAUDE_CONFIG_DIR, CODEX_HOME, GROK_HOME, ORCNOTES_DATA_DIR, SHELL, and the
+# session bus, with stand-ins for every program that opens files or links. On
+# Linux the app-data folder comes from XDG_DATA_HOME before HOME, so both move.
+# A test that still reaches the real machine, through code its text doesn't name, then
 # fails instead of reading real data (writing-tests.md). Arguments go to
 # `cargo test`.
 set -euo pipefail
@@ -38,6 +38,8 @@ PATH="$openers:$PATH" \
 	XDG_CACHE_HOME="$missing/xdg-cache" \
 	XDG_STATE_HOME="$missing/xdg-state" \
 	CLAUDE_CONFIG_DIR="$missing/claude" \
+	CODEX_HOME="$missing/codex" \
+	GROK_HOME="$missing/grok" \
 	ORCNOTES_DATA_DIR="$missing/data" \
 	SHELL="$missing/shell" \
 	cargo test --locked -p orcnotes-desktop "$@"

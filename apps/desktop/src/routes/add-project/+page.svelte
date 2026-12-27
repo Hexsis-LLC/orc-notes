@@ -14,7 +14,7 @@
 	import { setCrumbs } from '$lib/nav/current.svelte';
 	import { toasts } from '$lib/nav/toasts.svelte';
 
-	const harnesses = ['claude-code', 'codex', 't3-code'];
+	const harnesses = ['claude-code', 'codex', 'antigravity', 'grok-build', 't3-code'];
 	/** The choice for a harness that isn't built in (session-overview-harness FR-028). */
 	const OTHER = 'other';
 

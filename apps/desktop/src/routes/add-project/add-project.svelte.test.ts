@@ -32,7 +32,8 @@ beforeEach(async () => {
 					details: { field: 'harness' }
 				};
 			}
-			if (!['claude-code', 'codex', 't3-code'].includes(o.harness) && !o.harness_name) {
+			const builtIn = ['claude-code', 'codex', 'antigravity', 'grok-build', 't3-code'];
+			if (!builtIn.includes(o.harness) && !o.harness_name) {
 				throw {
 					code: 'HARNESS_UNKNOWN',
 					message: `'${o.harness}' isn't a harness Orc Notes builds in`,
@@ -81,6 +82,28 @@ describe('Given the Add a project page', () => {
 
 		it("Then it shows Codex's prompt", () => {
 			expect(shown()).toBe('prompt for codex, repository here, session default, rule off');
+		});
+	});
+
+	describe('When Antigravity is chosen', () => {
+		beforeEach(async () => {
+			await userEvent.click(screen.getByText('Antigravity'));
+			await settle();
+		});
+
+		it("Then it shows Antigravity's prompt", () => {
+			expect(shown()).toBe('prompt for antigravity, repository here, session default, rule off');
+		});
+	});
+
+	describe('When Grok Build is chosen', () => {
+		beforeEach(async () => {
+			await userEvent.click(screen.getByText('Grok Build'));
+			await settle();
+		});
+
+		it("Then it shows Grok Build's prompt", () => {
+			expect(shown()).toBe('prompt for grok-build, repository here, session default, rule off');
 		});
 	});
 

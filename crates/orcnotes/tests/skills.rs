@@ -357,7 +357,7 @@ mod given_a_copy_without_a_marker {
 
     fn setup() -> Env {
         let env = Env::without_skill();
-        place(&env, "---\nname: orcnotes\n---\nA copy without a marker.\n");
+        place(&env, PLACED);
         env
     }
 
@@ -371,12 +371,120 @@ mod given_a_copy_without_a_marker {
     }
 
     #[test]
-    fn when_any_command_runs_then_the_copy_carries_the_cli_version_marker() {
+    fn when_its_status_is_read_then_it_is_reported_as_foreign_and_not_installed() {
         let env = setup();
 
-        env.ok(&["workspace", "list"]);
+        let data = &env.json(&["skills", "status"])["data"];
 
-        assert_eq!(marker_versions(&installed(&env)), vec![CLI_VERSION]);
+        assert_eq!(
+            (&data["installed"], &data["state"]),
+            (&Value::from(false), &Value::from("foreign")),
+            "{data}"
+        );
+    }
+
+    /// The text [`setup`] placed.
+    const PLACED: &str = "---\nname: orcnotes\n---\nA copy without a marker.\n";
+
+    #[test]
+    fn when_its_status_is_read_in_text_mode_then_it_says_orc_notes_didnt_write_it() {
+        let env = setup();
+
+        let run = env.ok(&["skills", "status"]);
+
+        assert!(
+            run.stdout.contains("Orc Notes didn't write the skill at"),
+            "{}",
+            run.stdout
+        );
+    }
+
+    mod when_any_command_runs {
+        use super::*;
+
+        fn act() -> (Env, Value) {
+            let env = setup();
+            let envelope = env.json(&["workspace", "list"]);
+            (env, envelope)
+        }
+
+        #[test]
+        fn then_the_file_is_left_as_it_was() {
+            assert_eq!(installed(&act().0), PLACED);
+        }
+
+        #[test]
+        fn then_no_notice_is_reported() {
+            let (_env, envelope) = act();
+            assert!(notices(&envelope).is_empty(), "{envelope}");
+        }
+    }
+
+    mod when_the_skill_is_installed {
+        use super::*;
+
+        fn act() -> (Env, support::Run) {
+            let env = setup();
+            let run = env.run(&["--json", "skills", "install"]);
+            (env, run)
+        }
+
+        #[test]
+        fn then_it_is_refused_with_skill_foreign_copy() {
+            assert_eq!(act().1.json()["error"]["code"], "SKILL_FOREIGN_COPY");
+        }
+
+        #[test]
+        fn then_the_details_name_the_file() {
+            let (env, run) = act();
+            assert_eq!(
+                run.json()["error"]["details"]["path"],
+                installed_path(&env).display().to_string()
+            );
+        }
+
+        #[test]
+        fn then_the_file_is_left_as_it_was() {
+            assert_eq!(installed(&act().0), PLACED);
+        }
+    }
+
+    mod when_the_skill_is_removed {
+        use super::*;
+
+        fn act() -> (Env, support::Run) {
+            let env = setup();
+            let run = env.run(&["--json", "skills", "remove"]);
+            (env, run)
+        }
+
+        #[test]
+        fn then_it_is_refused_with_skill_foreign_copy() {
+            assert_eq!(act().1.json()["error"]["code"], "SKILL_FOREIGN_COPY");
+        }
+
+        #[test]
+        fn then_the_file_is_left_as_it_was() {
+            assert_eq!(installed(&act().0), PLACED);
+        }
+    }
+
+    // The refusal's advice, carried out: the file goes, then the command runs.
+    #[test]
+    fn when_the_refusals_advice_is_followed_then_the_skill_is_installed() {
+        let env = setup();
+        let refused = env.run(&["--json", "skills", "install"]);
+        let message = error_message(&refused);
+        let command = message.split('`').nth(1).unwrap();
+        let words = support::shell_words(command);
+        assert_eq!(words[0], "orcnotes", "{message}");
+        let path = refused.json()["error"]["details"]["path"].clone();
+        std::fs::remove_file(path.as_str().unwrap()).unwrap();
+        let args: Vec<&str> = words[1..].iter().map(String::as_str).collect();
+
+        env.ok(&args);
+
+        assert!(installed(&env).starts_with(SKILL.trim_end()));
     }
 }
 
@@ -421,34 +529,56 @@ mod given_an_empty_claude_config_dir_variable {
     #[test]
     fn when_the_skill_is_installed_then_it_is_written_under_home() {
         let env = Env::without_skill();
-        let home = home(&env);
 
         env.run_with(
             &env.repo,
             &["skills", "install"],
-            &[("CLAUDE_CONFIG_DIR", ""), ("HOME", home.to_str().unwrap())],
+            &[("CLAUDE_CONFIG_DIR", "")],
         );
 
-        assert!(home_skill(&home).is_file());
+        assert!(home_skill(&env.home()).is_file());
     }
 }
 
-mod given_no_claude_config_dir_variable {
+// On Windows the harnesses find their folders in `USERPROFILE`, whatever
+// `HOME` says; everywhere else in `HOME` (harness-agent-skills FR-002, issue
+// #351).
+mod given_a_home_and_a_user_profile_that_differ {
     use super::*;
 
-    #[test]
-    fn when_the_skill_is_installed_then_it_is_written_under_home() {
-        let env = Env::without_skill();
-        let home = home(&env);
+    mod when_the_skill_is_installed_without_claude_config_dir {
+        use super::*;
 
-        env.command(&env.repo)
-            .env_remove("CLAUDE_CONFIG_DIR")
-            .env("HOME", &home)
-            .args(["skills", "install"])
-            .output()
-            .unwrap();
+        /// The environment, the folder the harnesses use here, and the other.
+        fn act() -> (Env, PathBuf, PathBuf) {
+            let env = Env::without_skill();
+            let [home, profile] = ["home", "profile"].map(|name| env.root.path().join(name));
+            std::fs::create_dir_all(&profile).unwrap();
+            env.command(&env.repo)
+                .env_remove("CLAUDE_CONFIG_DIR")
+                .env("HOME", &home)
+                .env("USERPROFILE", &profile)
+                .args(["skills", "install"])
+                .output()
+                .unwrap();
+            if cfg!(windows) {
+                (env, profile, home)
+            } else {
+                (env, home, profile)
+            }
+        }
 
-        assert!(home_skill(&home).is_file());
+        #[test]
+        fn then_the_copy_is_in_the_home_the_harnesses_use() {
+            let (_env, used, _) = act();
+            assert!(home_skill(&used).is_file());
+        }
+
+        #[test]
+        fn then_nothing_is_written_in_the_other() {
+            let (_env, _, other) = act();
+            assert!(!other.join(".claude").exists());
+        }
     }
 }
 
@@ -492,12 +622,9 @@ mod given_another_orcnotes_on_path {
         }
 
         #[test]
-        fn then_the_message_names_both_variables() {
+        fn then_the_message_names_the_missing_variable() {
             let message = error_message(&act().1);
-            assert!(
-                message.contains("ORCNOTES_DATA_DIR") && message.contains("CLAUDE_CONFIG_DIR"),
-                "{message}"
-            );
+            assert!(message.contains("ORCNOTES_DATA_DIR isn't set"), "{message}");
         }
 
         // `task install` is for a checkout on macOS or Linux; Windows'
@@ -559,7 +686,6 @@ mod given_another_orcnotes_on_path {
     #[test]
     fn when_the_skill_is_installed_without_claude_config_dir_then_no_copy_is_written() {
         let (env, path) = setup();
-        let home = home(&env);
 
         run_unisolated(
             &env,
@@ -568,11 +694,11 @@ mod given_another_orcnotes_on_path {
             &["skills", "install"],
         );
 
-        assert!(!home_skill(&home).exists());
+        assert!(!home_skill(&env.home()).exists());
     }
 
     #[test]
-    fn when_entry_list_runs_with_both_variables_set_then_it_succeeds() {
+    fn when_entry_list_runs_with_every_folder_temporary_then_it_succeeds() {
         let (env, path) = setup();
 
         let run = env.run_with(
@@ -596,6 +722,155 @@ mod given_another_orcnotes_on_path {
         );
 
         assert_eq!(run.code, 0, "{}", run.stderr);
+    }
+}
+
+// The refusal's cases are the core's (`skill_isolation.rs` there); here the
+// built CLI meets one of each kind, always with a temporary home. The made-up
+// account's home is a folder of the test's own.
+mod given_a_build_whose_home_may_be_the_accounts {
+    use super::*;
+
+    /// What a run of a build that isn't the installed CLI leaves behind.
+    struct Ran {
+        run: support::Run,
+        /// Every file under the test's folder before and after.
+        before: Vec<PathBuf>,
+        after: Vec<PathBuf>,
+        _env: Env,
+    }
+
+    /// Runs `skills install` with each variable of `vars` naming that folder
+    /// of the test's own, while `account` stands in for the account's home.
+    fn act(account: &str, vars: &[(&str, &str)]) -> Ran {
+        let env = Env::without_skill();
+        let root = env.root.path().to_path_buf();
+        std::fs::create_dir_all(root.join("users/ada/.claude")).unwrap();
+        support::link_folder(&root.join("users/ada"), &root.join("link"));
+        let bin = other_install(&env);
+        let paths: Vec<(&str, PathBuf)> = std::iter::once(("ORCNOTES_TEST_ACCOUNT_HOME", account))
+            .chain(vars.iter().copied())
+            .map(|(name, folder)| (name, root.join(folder)))
+            .collect();
+        let vars: Vec<(&str, Option<&str>)> = paths
+            .iter()
+            .map(|(name, path)| (*name, path.to_str()))
+            .collect();
+        let before = files(&root);
+        let run = run_unisolated(&env, &bin, &vars, &["--json", "skills", "install"]);
+        Ran {
+            run,
+            before,
+            after: files(&root),
+            _env: env,
+        }
+    }
+
+    /// The home the harnesses use here set to `folder`, and `HOME` with it.
+    fn home_at(folder: &str) -> [(&'static str, &str); 2] {
+        [("HOME", folder), ("USERPROFILE", folder)]
+    }
+
+    #[test]
+    fn when_it_is_another_folder_then_the_skill_is_installed() {
+        let ran = act("users/ada", &[]);
+        assert_eq!(ran.run.code, 0, "{}", ran.run.stdout);
+    }
+
+    #[test]
+    fn when_it_is_the_accounts_then_it_is_refused_with_not_installed_cli() {
+        let ran = act("users/ada", &home_at("users/ada"));
+        assert_eq!(ran.run.json()["error"]["code"], "NOT_INSTALLED_CLI");
+    }
+
+    #[test]
+    fn when_it_is_the_accounts_then_nothing_is_written() {
+        let ran = act("users/ada", &home_at("users/ada"));
+        assert_eq!(ran.after, ran.before);
+    }
+
+    #[test]
+    fn when_it_holds_the_accounts_then_it_is_refused_saying_so() {
+        let message = error_message(&act("users/ada", &home_at("users")).run);
+        assert!(message.contains("holds this account's home"), "{message}");
+    }
+
+    #[test]
+    fn when_it_is_a_link_to_the_accounts_then_it_is_refused_saying_so() {
+        let message = error_message(&act("users/ada", &home_at("link")).run);
+        assert!(message.contains("is this account's home"), "{message}");
+    }
+
+    #[test]
+    fn when_claude_codes_folder_is_in_the_accounts_then_it_is_refused_naming_it() {
+        let vars = [("CLAUDE_CONFIG_DIR", "users/ada/.claude")];
+        let message = error_message(&act("users/ada", &vars).run);
+        assert!(message.contains("CLAUDE_CONFIG_DIR is "), "{message}");
+    }
+
+    #[test]
+    fn when_codexs_folder_is_in_the_accounts_then_it_is_refused_naming_it() {
+        let vars = [("CODEX_HOME", "users/ada/.claude")];
+        let message = error_message(&act("users/ada", &vars).run);
+        assert!(message.contains("CODEX_HOME is "), "{message}");
+    }
+
+    #[test]
+    fn when_grok_builds_folder_is_in_the_accounts_then_it_is_refused_naming_it() {
+        let vars = [("GROK_HOME", "users/ada/.claude")];
+        let message = error_message(&act("users/ada", &vars).run);
+        assert!(message.contains("GROK_HOME is "), "{message}");
+    }
+
+    // The commands the refusal gives, run as written by the shell they are
+    // for: the setup, then the build by the path it names.
+    #[test]
+    fn when_the_refusals_advice_is_followed_then_the_skill_is_installed_in_the_folders_it_made() {
+        let env = Env::without_skill();
+        let bin = other_install(&env);
+        let refused = run_unisolated(
+            &env,
+            &bin,
+            &[("ORCNOTES_DATA_DIR", None)],
+            &["--json", "skills", "install"],
+        );
+        let message = error_message(&refused);
+        let setup = message
+            .split('`')
+            .find(|quoted| quoted.contains("CLAUDE_CONFIG_DIR"))
+            .unwrap_or_else(|| panic!("no command sets the folders: {message}"));
+        let build = message.split('`').rfind(|quoted| !quoted.is_empty());
+        let install = format!("{} --json skills install", build.unwrap());
+        let (shell, flags) = if cfg!(windows) {
+            ("powershell", ["-NoProfile", "-Command"])
+        } else {
+            ("/bin/sh", ["-c", ""])
+        };
+        let mut command = std::process::Command::new(shell);
+        command
+            .args(flags.iter().filter(|flag| !flag.is_empty()))
+            .arg(format!("{setup}; {install}"))
+            .current_dir(&env.repo)
+            .env("HOME", env.home())
+            .env("USERPROFILE", env.home())
+            .env("CODEX_HOME", env.home())
+            .env_remove("CLAUDE_CONFIG_DIR")
+            .env_remove("ORCNOTES_DATA_DIR");
+        // The folders it makes go where the test's own do.
+        for name in ["TMPDIR", "TMP", "TEMP"] {
+            command.env(name, env.root.path());
+        }
+        let output = command.output().unwrap();
+        let printed = String::from_utf8_lossy(&output.stdout).into_owned();
+        let envelope: Value = serde_json::from_str(printed.trim())
+            .unwrap_or_else(|error| panic!("{error}: {printed} {output:?}"));
+
+        let path = PathBuf::from(envelope["data"]["path"].as_str().unwrap_or_default());
+
+        assert!(
+            path.is_file() && !path.starts_with(env.home()),
+            "{envelope}"
+        );
     }
 }
 
@@ -752,7 +1027,7 @@ mod given_an_installed_skill_and_another_orcnotes_on_path {
 }
 
 const SKILL: &str = include_str!("../../../skills/orcnotes/SKILL.md");
-#[cfg(unix)]
+
 mod given_a_skill_folder_symlinked_into_a_repository {
     use super::*;
 
@@ -769,7 +1044,7 @@ mod given_a_skill_folder_symlinked_into_a_repository {
         std::fs::create_dir_all(&target).unwrap();
         std::fs::write(target.join("SKILL.md"), old_copy("0.0.1")).unwrap();
         std::fs::create_dir_all(env.claude.join("skills")).unwrap();
-        std::os::unix::fs::symlink(&target, env.claude.join("skills").join("orcnotes")).unwrap();
+        support::link_folder(&target, &env.claude.join("skills").join("orcnotes"));
         (env, target.join("SKILL.md"))
     }
 
@@ -899,12 +1174,6 @@ fn other_install(env: &Env) -> PathBuf {
     folder
 }
 
-fn home(env: &Env) -> PathBuf {
-    let home = env.root.path().join("home");
-    std::fs::create_dir_all(&home).unwrap();
-    home
-}
-
 fn home_skill(home: &Path) -> PathBuf {
     home.join(".claude")
         .join("skills")
@@ -924,8 +1193,9 @@ fn notices(envelope: &Value) -> Vec<String> {
 
 /// Runs the CLI in the repository with `path` as the whole PATH, removing
 /// each variable paired with `None` and setting each paired with a value.
-/// HOME points at a temporary folder, so a run that wrongly got past the
-/// installed-CLI check still can't reach real data.
+/// `HOME` and `USERPROFILE` name a temporary folder, so a run that wrongly got
+/// past the installed-CLI check still can't reach real skill copies; nothing
+/// passes `None` for either.
 fn run_unisolated(
     env: &Env,
     path: &Path,
@@ -935,7 +1205,6 @@ fn run_unisolated(
     let mut command = env.command(&env.repo);
     command
         .env("PATH", path)
-        .env("HOME", home(env))
         .env_remove("XDG_DATA_HOME")
         .args(args);
     for (name, value) in vars {
@@ -950,6 +1219,21 @@ fn run_unisolated(
         stdout: String::from_utf8(output.stdout).unwrap(),
         stderr: String::from_utf8(output.stderr).unwrap(),
     }
+}
+
+/// Every file under `folder`, in order, following no link.
+fn files(folder: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(folder).unwrap() {
+        let entry = entry.unwrap();
+        if entry.file_type().unwrap().is_dir() {
+            found.extend(files(&entry.path()));
+        } else {
+            found.push(entry.path());
+        }
+    }
+    found.sort();
+    found
 }
 
 /// The error message of a JSON run.
@@ -1015,7 +1299,6 @@ mod given_no_installed_skill {
     }
 }
 
-#[cfg(unix)]
 mod given_a_skill_folder_symlinked_elsewhere {
     use super::*;
 
@@ -1028,8 +1311,7 @@ mod given_a_skill_folder_symlinked_elsewhere {
             std::fs::create_dir_all(&target).unwrap();
             std::fs::write(target.join("SKILL.md"), "kept").unwrap();
             std::fs::create_dir_all(env.claude.join("skills")).unwrap();
-            std::os::unix::fs::symlink(&target, env.claude.join("skills").join("orcnotes"))
-                .unwrap();
+            support::link_folder(&target, &env.claude.join("skills").join("orcnotes"));
             let run = env.run(&["--json", "skills", "remove"]);
             (env, target, run)
         }

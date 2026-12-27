@@ -4,17 +4,18 @@
 
 use orcnotes_core::names::legacy;
 use orcnotes_core::renamed;
+use orcnotes_core::skill::isolation;
 pub use orcnotes_core::skill::{
-    CLI_VERSION, CONFIG_DIR_ENV, CONTENT_HASH, Copy, Refresh, install, path, refresh, remove,
-    status,
+    CLI_VERSION, CONFIG_DIR_ENV, CONTENT_HASH, Copy, Refresh, foreign, install, path, refresh,
+    remove, status,
 };
-use orcnotes_core::store::DATA_DIR_ENV;
 use orcnotes_core::updates::{self, Delivery};
 use orcnotes_core::{Error, ErrorCode, Result, detect};
 use std::path::{Path, PathBuf};
 
 /// Refuses a write while the skill isn't in order (FR-006), after
-/// [`refresh`] ran: `SKILL_MISSING` when there's no global copy and no current
+/// [`refresh`] ran: `SKILL_FOREIGN_COPY` when the file in the skill's place
+/// isn't Orc Notes', `SKILL_MISSING` when there's no global copy and no current
 /// per-project copy, `SKILL_REFRESH_FAILED` when the refresh failed,
 /// `SKILL_NEWER_THAN_CLI` when a copy is newer than the CLI, and
 /// `SKILL_PROJECT_COPY_OUTDATED` when a per-project copy isn't current.
@@ -23,6 +24,10 @@ use std::path::{Path, PathBuf};
 pub fn check(refresh: &Refresh, cwd: &Path) -> Result<PathBuf> {
     let global_path = path()?;
     let global = Copy::read(&global_path);
+    // First, since installing over someone else's file is refused too.
+    if global == Copy::Foreign {
+        return Err(foreign(&global_path));
+    }
     let projects: Vec<(PathBuf, Copy)> = project_paths(cwd)
         .into_iter()
         .map(|path| {
@@ -125,14 +130,18 @@ fn project_paths_named(cwd: &Path, skill: &str) -> Vec<PathBuf> {
 }
 
 /// Refuses to run a build that isn't the installed CLI with
-/// `NOT_INSTALLED_CLI`, unless both `ORCNOTES_DATA_DIR` and
-/// `CLAUDE_CONFIG_DIR` are set and non-empty, so such a build only ever
-/// touches the folders they name (FR-005).
+/// `NOT_INSTALLED_CLI`, unless its data folder, its home folder, and every
+/// harness's folder are kept away from the person's own ([`isolation`]), so
+/// such a build only ever touches temporary ones (harness-agent-skills
+/// FR-025).
 pub fn ensure_installed_cli() -> Result<()> {
     let on_path = orcnotes_on_path();
-    if is_running(on_path.as_deref()) || is_isolated() {
+    if is_running(on_path.as_deref()) {
         return Ok(());
     }
+    let Some(missing) = isolation::missing() else {
+        return Ok(());
+    };
     // The package's CLI is the installed one, so another `orcnotes` ahead of
     // it on PATH, such as a `task install` copy, is what to remove
     // (release-arch-linux FR-005).
@@ -167,11 +176,10 @@ pub fn ensure_installed_cli() -> Result<()> {
             &running,
             installed,
             on_path.as_deref(),
+            &missing,
         ));
     }
-    let running = std::env::current_exe()
-        .map(|exe| exe.display().to_string())
-        .unwrap_or_else(|_| "this orcnotes".to_owned());
+    let running = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("this orcnotes"));
     let found = match &on_path {
         Some(found) => format!("the `orcnotes` on PATH is {}", found.display()),
         None => "no `orcnotes` is on PATH".to_owned(),
@@ -179,11 +187,27 @@ pub fn ensure_installed_cli() -> Result<()> {
     Err(Error::new(
         ErrorCode::NotInstalledCli,
         format!(
-            "{running} isn't the installed CLI ({found}): run the installed `orcnotes`, or, where {} isn't installed, {}; to run this build, install it from its checkout with `task install`, or set both {DATA_DIR_ENV} and {CONFIG_DIR_ENV} to temporary folders to run it against them",
+            "{} isn't the installed CLI ({found}): run the installed `orcnotes`, or, where {} isn't installed, {}; to run this build, install it from its checkout with `task install`, or {}",
+            running.display(),
             orcnotes_core::names::PRODUCT,
-            orcnotes_core::updates::install_advice(orcnotes_core::updates::DELIVERY)
+            orcnotes_core::updates::install_advice(orcnotes_core::updates::DELIVERY),
+            isolation_advice(
+                &missing,
+                "a shell",
+                isolation::SETUP_SH,
+                &shell_quote(&running)
+            )
         ),
     ))
+}
+
+/// How to run a build against temporary folders, while `missing` keeps this
+/// run from being one: `setup` in `shell`, then the build as `binary` names it
+/// there, since `cargo run` may not work once `HOME` has moved.
+fn isolation_advice(missing: &str, shell: &str, setup: &str, binary: &str) -> String {
+    format!(
+        "run it against temporary folders, which this run doesn't ({missing}): in {shell} of its own, run `{setup}`, then run the build there by its path, `{binary}`"
+    )
 }
 
 /// The files the Windows installer puts beside the CLI: the app, and the
@@ -203,8 +227,14 @@ pub(crate) fn app_beside(exe: &Path) -> Option<PathBuf> {
 /// `on_path` (windows-release FR-006). The installer adds its folder to PATH
 /// (ADR 0032), so the usual case is the `installed` CLI run by an agent that
 /// was open before that. Where the folder is missing, only the user can add
-/// it, in Windows' own dialog.
-fn not_installed_on_windows(running: &Path, installed: bool, on_path: Option<&Path>) -> Error {
+/// it, in Windows' own dialog. `missing` is what keeps another build from
+/// being isolated.
+fn not_installed_on_windows(
+    running: &Path,
+    installed: bool,
+    on_path: Option<&Path>,
+    missing: &str,
+) -> Error {
     let product = orcnotes_core::names::PRODUCT;
     let folder = running.parent().unwrap_or(running).display().to_string();
     let (message, details) = match (installed, on_path) {
@@ -231,9 +261,16 @@ fn not_installed_on_windows(running: &Path, installed: bool, on_path: Option<&Pa
             };
             (
                 format!(
-                    "{} isn't the installed CLI ({found}): run the installed `orcnotes`, or, where {product} isn't installed, {}; to run this build, set both {DATA_DIR_ENV} and {CONFIG_DIR_ENV} to temporary folders to run it against them",
+                    "{} isn't the installed CLI ({found}): run the installed `orcnotes`, or, where {product} isn't installed, {}; to run this build, {}",
                     running.display(),
-                    updates::install_advice(Delivery::Installer)
+                    updates::install_advice(Delivery::Installer),
+                    isolation_advice(
+                        missing,
+                        "a PowerShell window",
+                        isolation::SETUP_POWERSHELL,
+                        // PowerShell runs a quoted path only after `&`.
+                        &format!("& '{}'", running.display().to_string().replace('\'', "''"))
+                    )
                 ),
                 None,
             )
@@ -293,14 +330,6 @@ fn removal_of_cli(binary: &Path) -> Vec<String> {
     } else {
         vec![format!("sudo rm {}", shell_quote(binary))]
     }
-}
-
-/// Whether both folders a build other than the installed CLI needs are set:
-/// `ORCNOTES_DATA_DIR` and `CLAUDE_CONFIG_DIR`, each non-empty.
-fn is_isolated() -> bool {
-    [DATA_DIR_ENV, CONFIG_DIR_ENV]
-        .into_iter()
-        .all(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
 }
 
 /// Whether the running binary is the installed CLI, `on_path`, compared by
@@ -566,6 +595,7 @@ mod not_installed_on_windows {
             &Path::new(FOLDER).join("orcnotes.exe"),
             installed,
             on_path.map(Path::new),
+            "HOME isn't set",
         )
     }
 
@@ -644,12 +674,18 @@ mod not_installed_on_windows {
         }
 
         #[test]
-        fn then_the_message_names_both_variables_that_isolate_a_build() {
-            assert!(
-                act().contains("ORCNOTES_DATA_DIR") && act().contains("CLAUDE_CONFIG_DIR"),
-                "{}",
-                act()
-            );
+        fn then_the_message_says_what_keeps_the_build_from_being_isolated() {
+            assert!(act().contains("HOME isn't set"), "{}", act());
+        }
+
+        #[test]
+        fn then_the_message_says_its_commands_are_for_powershell() {
+            assert!(act().contains("PowerShell"), "{}", act());
+        }
+
+        #[test]
+        fn then_the_message_gives_the_commands_that_isolate_a_build() {
+            assert!(act().contains(isolation::SETUP_POWERSHELL), "{}", act());
         }
     }
 }

@@ -217,7 +217,7 @@ mod given_registered_harnesses {
     use super::*;
 
     #[test]
-    fn when_none_is_registered_then_the_three_built_in_ones_are_listed() {
+    fn when_none_is_registered_then_the_built_in_ones_are_listed() {
         let seeded = seeded();
 
         let listed = commands::harnesses(&seeded.state).unwrap();
@@ -228,7 +228,16 @@ mod given_registered_harnesses {
             .iter()
             .map(|h| h["id"].as_str().unwrap())
             .collect();
-        assert_eq!(ids, ["claude-code", "codex", "t3-code"]);
+        assert_eq!(
+            ids,
+            [
+                "claude-code",
+                "codex",
+                "antigravity",
+                "grok-build",
+                "t3-code"
+            ]
+        );
     }
 
     #[test]
@@ -239,7 +248,7 @@ mod given_registered_harnesses {
         let listed = commands::harnesses(&seeded.state).unwrap();
 
         assert_eq!(
-            listed["harnesses"][3],
+            listed["harnesses"][5],
             json!({"id": "pi", "name": "Pi", "built_in": false, "machine": null})
         );
     }
@@ -256,7 +265,7 @@ mod given_registered_harnesses {
         let listed = commands::harnesses(&seeded.state).unwrap();
 
         assert_eq!(
-            listed["harnesses"][3],
+            listed["harnesses"][5],
             json!({"id": "pi", "name": "Pi", "built_in": false, "machine": {"id": MAC, "name": "mac"}})
         );
     }
@@ -283,7 +292,7 @@ mod given_registered_harnesses {
 
         let listed = commands::harnesses(&seeded.state).unwrap();
 
-        assert_eq!(listed["harnesses"][3]["name"], "Pi first");
+        assert_eq!(listed["harnesses"][5]["name"], "Pi first");
     }
 
     #[test]

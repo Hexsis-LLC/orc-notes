@@ -1,6 +1,6 @@
 //! Shared helpers for the CLI's integration tests: each test runs the built
-//! binary against its own temporary data folder, Claude Code folder, PATH,
-//! and repository.
+//! binary against its own temporary home, data folder, Claude Code folder,
+//! PATH, and repository.
 #![allow(dead_code)]
 
 pub mod full_copy;
@@ -37,8 +37,10 @@ impl Run {
 /// A temporary environment: data folder, Claude Code folder, a `bin` folder
 /// that is the whole PATH, and a repository (a folder with a `.git`
 /// directory). The `bin` folder's `orcnotes` links to the built binary, so
-/// every run is the installed CLI unless a test sets PATH itself. Both
-/// folders are always set, so every run also passes the installed-CLI check.
+/// every run is the installed CLI unless a test sets PATH itself. The home is
+/// a temporary folder too, which holds Claude Code's, and every other folder a
+/// harness uses, so every run also passes the check on a build that isn't the
+/// installed CLI.
 pub struct Env {
     pub root: TempDir,
     pub data: PathBuf,
@@ -132,7 +134,7 @@ impl Env {
     pub fn without_skill() -> Env {
         let root = tempfile::tempdir().unwrap();
         let data = root.path().join("data");
-        let claude = root.path().join("claude");
+        let claude = root.path().join("home").join("claude");
         let bin = root.path().join("bin");
         let repo = root.path().join("repo");
         std::fs::create_dir_all(repo.join(".git")).unwrap();
@@ -181,14 +183,15 @@ impl Env {
         command
     }
 
-    /// A command with `HOME` (and `XDG_DATA_HOME`) inside the temporary root
-    /// and no `ORCNOTES_DATA_DIR`, so the CLI resolves its data folder the
+    /// A command with `HOME`, `USERPROFILE`, which is the home folder on
+    /// Windows, and `XDG_DATA_HOME` inside the temporary root and no `ORCNOTES_DATA_DIR`, so the CLI resolves its data folder the
     /// way an installed one does, under [`Env::home`] (rename track NFR-001).
     pub fn command_with_home(&self, dir: &Path) -> Command {
         let mut command = Command::cargo_bin("orcnotes").unwrap();
         command
             .current_dir(dir)
             .env("HOME", self.home())
+            .env("USERPROFILE", self.home())
             .env("XDG_DATA_HOME", self.app_data())
             .env("CLAUDE_CONFIG_DIR", &self.claude)
             .env("PATH", &self.bin)
@@ -460,7 +463,9 @@ pub const NEXT_STEP: &str = "Carry on.";
 /// `ORCNOTES_SESSION`, and any variable from before the rename, which would
 /// refuse every run with ENV_VAR_RENAMED.
 pub fn inherited_variables() -> Vec<std::ffi::OsString> {
-    let mut names = vec![std::ffi::OsString::from("ORCNOTES_SESSION")];
+    let mut names: Vec<std::ffi::OsString> = ["ORCNOTES_SESSION", "CODEX_HOME", "GROK_HOME"]
+        .map(Into::into)
+        .into();
     names.extend(
         std::env::vars_os()
             .map(|(name, _)| name)
@@ -489,6 +494,33 @@ pub fn link_file(target: &Path, link: &Path) {
     std::os::windows::fs::symlink_file(target, link)
         .or_else(|_| std::fs::hard_link(target, link))
         .unwrap();
+}
+
+/// Makes `link` lead to the folder `target`: a symbolic link, or on Windows a
+/// junction, which any account may make.
+pub fn link_folder(target: &Path, link: &Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target, link).unwrap();
+    #[cfg(windows)]
+    {
+        // `mklink` reads `/` as the start of a switch.
+        let native = |path: &Path| path.display().to_string().replace('/', "\\");
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(native(link))
+            .arg(native(target))
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+    }
+}
+
+/// Removes the folder link [`link_folder`] made, and not what it leads to.
+pub fn remove_link(link: &Path) {
+    #[cfg(unix)]
+    std::fs::remove_file(link).unwrap();
+    #[cfg(windows)]
+    std::fs::remove_dir(link).unwrap();
 }
 
 /// The texts of an envelope's due instructions.

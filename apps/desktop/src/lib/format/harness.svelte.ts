@@ -5,6 +5,8 @@ import { api, live, onSyncChanged, type Harness, type LiveQuery } from '$lib/api
 const builtIn: Record<string, string> = {
 	'claude-code': 'Claude Code',
 	codex: 'Codex',
+	antigravity: 'Antigravity',
+	'grok-build': 'Grok Build',
 	't3-code': 'T3 Code'
 };
 

@@ -225,6 +225,28 @@ describe('Given no installed skill', () => {
 	});
 });
 
+describe("Given a skill file Orc Notes didn't write", () => {
+	beforeEach(async () => {
+		backend(found, { ...skill(true, null), content: null, copy: 'foreign' });
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it("Then the screen says Orc Notes didn't install it and won't change it", () => {
+		expect(screen.getByText(/Orc Notes didn't install this file and won't change it/)).toBeTruthy();
+	});
+
+	it('Then no action on the skill is offered', () => {
+		const offered = screen
+			.getAllByRole('button')
+			.map((button) => button.textContent?.trim() ?? '')
+			.filter((name) => /^(Install|Update to|Remove)/.test(name));
+
+		expect(offered).toEqual([]);
+	});
+});
+
 describe('Given no CLI', () => {
 	beforeEach(async () => {
 		backend({ found: false, version: null, path: null }, skill(true, '0.2.0'));

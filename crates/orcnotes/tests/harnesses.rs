@@ -31,7 +31,13 @@ mod given_a_workspace {
             let (_, envelope) = act();
             assert_eq!(
                 envelope["error"]["details"]["harnesses"],
-                serde_json::json!(["claude-code", "codex", "t3-code"])
+                serde_json::json!([
+                    "claude-code",
+                    "codex",
+                    "antigravity",
+                    "grok-build",
+                    "t3-code"
+                ])
             );
         }
 
@@ -78,6 +84,22 @@ mod given_a_workspace {
         ]);
 
         assert_eq!(envelope["error"]["code"], "HARNESS_UNKNOWN");
+    }
+}
+
+mod given_a_workspace_and_no_registered_harness {
+    use super::*;
+
+    #[test]
+    fn when_a_session_starts_in_antigravity_or_grok_build_then_it_records_that_harness() {
+        for harness in ["antigravity", "grok-build"] {
+            let env = Env::new();
+            env.ok(&["init"]);
+
+            let started = env.json(&["session", "start", "s1", "--harness", harness]);
+
+            assert_eq!(started["data"]["session"]["harness"], harness, "{started}");
+        }
     }
 }
 
@@ -175,7 +197,17 @@ mod given_a_workspace_without_a_session {
                 .iter()
                 .map(|harness| harness["id"].as_str().unwrap())
                 .collect();
-            assert_eq!(ids, ["claude-code", "codex", "t3-code", "pi"]);
+            assert_eq!(
+                ids,
+                [
+                    "claude-code",
+                    "codex",
+                    "antigravity",
+                    "grok-build",
+                    "t3-code",
+                    "pi"
+                ]
+            );
         }
 
         #[test]
@@ -346,7 +378,7 @@ mod given_a_session_in_codex {
                 serde_json::json!({
                     "session": "s1",
                     "recorded": "codex",
-                    "harnesses": ["claude-code", "codex", "t3-code"],
+                    "harnesses": ["claude-code", "codex", "antigravity", "grok-build", "t3-code"],
                 })
             );
         }

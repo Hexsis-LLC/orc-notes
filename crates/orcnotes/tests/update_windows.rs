@@ -220,6 +220,8 @@ fn run_json(env: &Env, cli: &Path, args: &[&str]) -> Value {
         .env("LOCALAPPDATA", env.home())
         .env("ORCNOTES_DATA_DIR", &env.data)
         .env("CLAUDE_CONFIG_DIR", &env.claude)
+        .env_remove("CODEX_HOME")
+        .env_remove("GROK_HOME")
         .env_remove("ORCNOTES_SESSION")
         .output()
         .unwrap();

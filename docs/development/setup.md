@@ -54,8 +54,8 @@ If the browser still can't start, Playwright's error names the library it's miss
 
 **Keep real data out of reach.** On Linux the app's data folder is `~/.local/share/com.hexsis.orcnotes`, which comes from `XDG_DATA_HOME`, and GTK and WebKit also read and write the other XDG folders. So a test, a build, or an app you start by hand to try something must not use your real ones:
 
-- `task check` runs the desktop app's tests through `scripts/test-desktop.sh`, which points `HOME`, every `XDG_*` folder, `CLAUDE_CONFIG_DIR`, `ORCNOTES_DATA_DIR`, and the session bus inside a file, and puts stand-ins that open nothing first on `PATH`.
-- When you run the app or the CLI by hand against other data, set `ORCNOTES_DATA_DIR` and `CLAUDE_CONFIG_DIR` as [desktop-app.md](desktop-app.md#run-it) says, and `XDG_DATA_HOME`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, and `XDG_STATE_HOME` to temporary folders too.
+- `task check` runs the desktop app's tests through `scripts/test-desktop.sh`, which points `HOME`, every `XDG_*` folder, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GROK_HOME`, `ORCNOTES_DATA_DIR`, and the session bus inside a file, and puts stand-ins that open nothing first on `PATH`.
+- When you run the app or the CLI by hand against other data, set `ORCNOTES_DATA_DIR` and `CLAUDE_CONFIG_DIR` as [desktop-app.md](desktop-app.md#run-it) says, or `HOME` too for a CLI built from a checkout, as [cli.md](cli.md#try-it-without-touching-real-data) says, and `XDG_DATA_HOME`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, and `XDG_STATE_HOME` to temporary folders too.
 - While you develop, never set `ORCNOTES_RELEASE_BUILD` yourself, and never install a build of your own, or a release build, to try a change: only a marked build running as `/usr/bin/orc-notes` may move real data ([ADR 0014](../adr/0014-linux-release.md#the-tarball)). Checking a published release is the last step of a release, run headless without installing it ([release.md](../operations/release.md#cut-a-release)), not part of development.
 
 ## Build on Windows
@@ -87,7 +87,7 @@ It refuses any other version of Rust, Node.js, or pnpm, and writes the installer
 scripts/test-windows.sh
 ```
 
-It points `HOME`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `ORCNOTES_DATA_DIR`, and `CLAUDE_CONFIG_DIR` at temporary folders, so no test it runs reaches your own data. Give it the arguments of `cargo test` to run part of them, such as `scripts/test-windows.sh -p orcnotes --test linking`, rather than run `cargo test` yourself.
+It points `HOME`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `ORCNOTES_DATA_DIR`, and `CLAUDE_CONFIG_DIR` at temporary folders, and clears `CODEX_HOME` and `GROK_HOME`, so no test it runs reaches your own data. Give it the arguments of `cargo test` to run part of them, such as `scripts/test-windows.sh -p orcnotes --test linking`, rather than run `cargo test` yourself.
 
 **Never run the tests in `not_installed_windows.rs` on your own PC.** They need `ORCNOTES_DATA_DIR` unset, so if the refusal they check ever broke, the CLI would open your real database. They're ignored, and refuse to run anywhere but on GitHub's runners, where a Windows job runs them by name.
 

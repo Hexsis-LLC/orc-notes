@@ -15,17 +15,27 @@ How to build, check, and try the `orcnotes` CLI and its skill. Read this before 
 
 ## Try it without touching real data
 
-A build that isn't the installed CLI, the first `orcnotes` on PATH, refuses every command with `NOT_INSTALLED_CLI` unless both `ORCNOTES_DATA_DIR` and `CLAUDE_CONFIG_DIR` are set and non-empty. Point both at temporary folders, then install and acknowledge that build's skill there before its first write:
+A build that isn't the installed CLI, the first `orcnotes` on PATH, refuses every command but `--version` and `--help` with `NOT_INSTALLED_CLI` unless it runs with a temporary home folder that holds every harness's folder, so it can't reach your real skill copies ([ADR 0033](../adr/0033-skill-folders-per-managed-harness.md#builds-that-arent-the-installed-cli)):
+
+- `ORCNOTES_DATA_DIR`, `CLAUDE_CONFIG_DIR`, and `HOME` are set, and on Windows `USERPROFILE` too. Where `ORCNOTES_DATA_DIR` points isn't checked: if your shell profile sets it to your real data, the build opens that data.
+- `HOME`, and `USERPROFILE` on Windows, names an existing folder that neither is your account's home nor holds it.
+- `CLAUDE_CONFIG_DIR`, and `CODEX_HOME` and `GROK_HOME` when they are set, names an existing folder inside that home.
+
+The refusal says which one isn't so, and gives the commands that make and set them all. In a shell of its own, since `HOME` moves with them, run them, then install and acknowledge that build's skill there before its first write:
 
 ```sh
-export ORCNOTES_DATA_DIR="$(mktemp -d)"   # the database
-export CLAUDE_CONFIG_DIR="$(mktemp -d)"  # where the skill copy lives
-cargo run -p orcnotes -- skills install
-cargo run -p orcnotes -- skills ack
-cargo run -p orcnotes -- init
+cargo build -p orcnotes   # before HOME moves, since Cargo keeps its files there
+export HOME="$(mktemp -d)"
+export CLAUDE_CONFIG_DIR="$HOME/claude"   # where the skill copy lives
+export ORCNOTES_DATA_DIR="$HOME/data"     # the database
+mkdir "$CLAUDE_CONFIG_DIR"
+unset CODEX_HOME GROK_HOME
+target/debug/orcnotes skills install
+target/debug/orcnotes skills ack
+target/debug/orcnotes init
 ```
 
-With both set, the build acts like the installed CLI against those folders: it refreshes the skill copy in `CLAUDE_CONFIG_DIR` when its version or skill text differs from the copy's marker. The skill gate refuses every write while the copy isn't in order (`SKILL_MISSING`, `SKILL_REFRESH_FAILED`, `SKILL_NEWER_THAN_CLI`, `SKILL_PROJECT_COPY_OUTDATED`), and after each install or refresh until `skills ack` runs (`SKILL_ACK_REQUIRED`); reads, `skills install`, and `skills status` always pass the skill gate, and `skills ack` needs a current copy. So after you change `skills/orcnotes/SKILL.md` and rebuild, run `skills ack` again. A per-project copy at `<repository>/.claude/skills/orcnotes/SKILL.md` must also be current, or writes in that repository are refused. The CLI's integration tests set both folders through `crates/orcnotes/tests/support/mod.rs`, and their `Env::new` installs and acknowledges the skill.
+With them set, the build acts like the installed CLI against those folders: it refreshes the skill copy in `CLAUDE_CONFIG_DIR` when its version or skill text differs from the copy's marker. The skill gate refuses every write while the copy isn't in order (`SKILL_FOREIGN_COPY`, `SKILL_MISSING`, `SKILL_REFRESH_FAILED`, `SKILL_NEWER_THAN_CLI`, `SKILL_PROJECT_COPY_OUTDATED`), and after each install or refresh until `skills ack` runs (`SKILL_ACK_REQUIRED`); reads, `skills install`, and `skills status` always pass the skill gate, and `skills ack` needs a current copy. So after you change `skills/orcnotes/SKILL.md` and rebuild, run `skills ack` again. A per-project copy at `<repository>/.claude/skills/orcnotes/SKILL.md` must also be current, or writes in that repository are refused. The CLI's integration tests set these folders through `crates/orcnotes/tests/support/mod.rs`, and their `Env::new` installs and acknowledges the skill.
 
 A notice, such as the one after a refresh, prints on standard output as a `notice: <text>` line before the command's output, never on standard error, and in the JSON `notices` array.
 

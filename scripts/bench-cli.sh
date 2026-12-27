@@ -26,12 +26,13 @@ BIN="$TARGET/release/orcnotes"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 export ORCNOTES_DATA_DIR="$WORK/data"
-export CLAUDE_CONFIG_DIR="$WORK/claude"
 # The machine's own PATH and home can hold the CLI from before the
 # rename, which refuses writes; the bench measures the CLI, not the machine.
 export HOME="$WORK/home"
+export CLAUDE_CONFIG_DIR="$HOME/claude"
+unset CODEX_HOME GROK_HOME
 export PATH="/usr/bin:/bin"
-mkdir -p "$HOME"
+mkdir -p "$CLAUDE_CONFIG_DIR"
 mkdir -p "$WORK/repo/.git"
 cd "$WORK/repo"
 

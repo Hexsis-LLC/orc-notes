@@ -3,18 +3,44 @@
   "trackId": "harness-agent-skills",
   "title": "Orc Notes skills for Claude Code, Codex, Antigravity, and Grok Build",
   "type": "feature",
-  "status": "planned",
-  "checkpoint": "ready",
-  "revision": 7,
+  "status": "in_progress",
+  "checkpoint": "executing",
+  "revision": 8,
   "dependencies": [],
   "commits": {
-    "spec": "op:revise-367ea36c736c46f10d61e5aee8e30d4b",
-    "plan": "op:revise-367ea36c736c46f10d61e5aee8e30d4b",
+    "spec": "op:revise-211f1514558807d15e3948daca6505f0",
+    "plan": "op:revise-211f1514558807d15e3948daca6505f0",
     "design": null,
-    "dependencyContext": "op:revise-367ea36c736c46f10d61e5aee8e30d4b"
+    "dependencyContext": "op:revise-211f1514558807d15e3948daca6505f0"
   },
   "artifactProgress": [],
-  "operation": null,
+  "operation": {
+    "decisionAuthority": {
+      "policyVersion": 1,
+      "policy": "ask",
+      "originExecutionId": "2026-12-27T09-04-42-548Z",
+      "authorizedAt": "2026-12-27T09:04:42.548Z",
+      "authorization": "Explicit implementation invocation",
+      "baseline": "eef2163073dd1df78f22fdde7f220f3265ff67239872faebc69973d460ad787d"
+    },
+    "action": "implement",
+    "checkpoint": "approved",
+    "baseCommit": "c957d0481849fab4b94bd6c0ff66361e6b7f8718",
+    "expectedCommit": "cadre(implement): start harness-agent-skills",
+    "approvedArtifacts": [
+      "executions/execution-2026-12-27T09-04-42-548Z.json",
+      "state.json"
+    ],
+    "artifactProgress": [],
+    "approvedAt": "2026-12-27T09:04:42.548Z",
+    "executionId": "2026-12-27T09-04-42-548Z",
+    "journal": "executions/execution-2026-12-27T09-04-42-548Z.json",
+    "mode": "parallel",
+    "approvalMode": "track",
+    "approvalPolicyVersion": 2,
+    "graphDigest": "938ead3ec57be4b7dbeb73a3d37dc9fe3ea4bb0005a388796a939029fa528341",
+    "planRevision": 8
+  },
   "lastExecution": null,
   "reviewCycles": [],
   "history": [
@@ -53,6 +79,10 @@
     {
       "action": "refresh",
       "commit": "op:refresh-cbe5c99ed043952e34b83226ff4af540"
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-211f1514558807d15e3948daca6505f0"
     }
   ],
   "design": {

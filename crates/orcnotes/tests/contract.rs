@@ -1698,6 +1698,7 @@ mod given_the_error_codes {
                 "DATA_FOLDERS_CONFLICT",
                 "LEGACY_INSTALL_FOUND",
                 "REFERENCE_SCHEME_RENAMED",
+                "SKILL_FOREIGN_COPY",
                 "SKILL_MISSING",
                 "SKILL_REFRESH_FAILED",
                 "SKILL_NEWER_THAN_CLI",
@@ -2181,7 +2182,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ("skills ack", "{acknowledged_at:_,content_hash:_,version:_}"),
     (
         "skills status",
-        "{acknowledged:_,cli_version:_,installed:_,installed_version:_,path:_}",
+        "{acknowledged:_,cli_version:_,installed:_,installed_version:_,path:_,state:_}",
     ),
     (
         "sync connect",
