@@ -3,8 +3,8 @@
   "trackId": "harness-agent-skills",
   "title": "Orc Notes skills for Claude Code, Codex, Antigravity, and Grok Build",
   "type": "feature",
-  "status": "in_progress",
-  "checkpoint": "executing",
+  "status": "ready_for_review",
+  "checkpoint": "ready_for_review",
   "revision": 8,
   "dependencies": [],
   "commits": {
@@ -14,7 +14,10 @@
     "dependencyContext": "op:revise-211f1514558807d15e3948daca6505f0"
   },
   "artifactProgress": [],
-  "operation": {
+  "operation": null,
+  "lastExecution": {
+    "executionId": "2026-12-27T09-04-42-548Z",
+    "journal": "executions/execution-2026-12-27T09-04-42-548Z.json",
     "decisionAuthority": {
       "policyVersion": 1,
       "policy": "ask",
@@ -23,25 +26,13 @@
       "authorization": "Explicit implementation invocation",
       "baseline": "eef2163073dd1df78f22fdde7f220f3265ff67239872faebc69973d460ad787d"
     },
-    "action": "implement",
-    "checkpoint": "approved",
-    "baseCommit": "c957d0481849fab4b94bd6c0ff66361e6b7f8718",
-    "expectedCommit": "cadre(implement): start harness-agent-skills",
-    "approvedArtifacts": [
-      "executions/execution-2026-12-27T09-04-42-548Z.json",
-      "state.json"
-    ],
-    "artifactProgress": [],
-    "approvedAt": "2026-12-27T09:04:42.548Z",
-    "executionId": "2026-12-27T09-04-42-548Z",
-    "journal": "executions/execution-2026-12-27T09-04-42-548Z.json",
-    "mode": "parallel",
     "approvalMode": "track",
     "approvalPolicyVersion": 2,
+    "planRevision": 8,
     "graphDigest": "938ead3ec57be4b7dbeb73a3d37dc9fe3ea4bb0005a388796a939029fa528341",
-    "planRevision": 8
+    "headCommit": "5d4c9745897d73eacf87abb73a82fde9e91ee0b8",
+    "completedAt": "2026-12-27T14:26:22.421Z"
   },
-  "lastExecution": null,
   "reviewCycles": [],
   "history": [
     {
@@ -83,6 +74,10 @@
     {
       "action": "revise",
       "commit": "op:revise-211f1514558807d15e3948daca6505f0"
+    },
+    {
+      "action": "implement",
+      "commit": "op:implement-7fc0d10e4906def01eb113f1d989336f"
     }
   ],
   "design": {
