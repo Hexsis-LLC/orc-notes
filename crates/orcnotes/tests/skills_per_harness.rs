@@ -291,6 +291,31 @@ mod given_a_shared_folder_that_refuses {
     }
 
     #[test]
+    fn when_its_file_is_foreign_then_an_install_for_alls_advice_installs_both() {
+        let env = Env::without_skill();
+        place(&shared(&env), "Someone else's.\n");
+        let refused = env.run(&["--json", "skills", "install", "--all"]);
+        std::fs::remove_file(shared(&env)).unwrap();
+
+        run_advice(&env, &refused, 0);
+
+        assert_eq!(files(&env.home()), [shared(&env), claude(&env)]);
+    }
+
+    #[test]
+    fn when_its_file_is_foreign_then_a_removal_for_alls_advice_removes_the_other_copy() {
+        let env = Env::without_skill();
+        env.ok(&["skills", "install", "--harness", "claude-code"]);
+        place(&shared(&env), "Someone else's.\n");
+        let refused = env.run(&["--json", "skills", "remove", "--all"]);
+        std::fs::remove_file(shared(&env)).unwrap();
+
+        run_advice(&env, &refused, 0);
+
+        assert_eq!(files(&env.home()).len(), 0);
+    }
+
+    #[test]
     fn when_its_copy_is_newer_then_an_install_for_all_writes_nothing() {
         let env = Env::without_skill();
         place(&shared(&env), &copy_at("999.0.0"));
@@ -315,6 +340,117 @@ mod given_a_shared_folder_that_refuses {
         let run = run_advice(&env, &refused, 0);
 
         assert_eq!((run.code, files(&elsewhere).len()), (0, 0));
+    }
+}
+
+mod given_a_foreign_file_in_each_skill_folder {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = Env::without_skill();
+        place(&claude(&env), "Someone else's.\n");
+        place(&shared(&env), "Someone else's.\n");
+        env
+    }
+
+    #[test]
+    fn when_the_skill_is_installed_for_all_then_one_refusal_names_both() {
+        let env = setup();
+        let run = env.run(&["--json", "skills", "install", "--all"]);
+        assert_eq!(foreign_files(&run), [claude(&env), shared(&env)]);
+    }
+
+    #[test]
+    fn when_both_are_moved_as_the_refusal_says_then_its_command_installs_both() {
+        let env = setup();
+        let refused = env.run(&["--json", "skills", "install", "--all"]);
+        for path in foreign_files(&refused) {
+            std::fs::remove_file(path).unwrap();
+        }
+
+        run_advice(&env, &refused, 0);
+
+        let skill = orcnotes_core::skill::contents();
+        assert_eq!(
+            (read(&claude(&env)), read(&shared(&env))),
+            (skill.clone(), skill)
+        );
+    }
+
+    // Once both are gone there is nothing to remove, so a command would only
+    // be refused.
+    #[test]
+    fn when_the_skill_is_removed_for_all_then_the_refusal_gives_no_command() {
+        let run = setup().run(&["--json", "skills", "remove", "--all"]);
+        assert_eq!(
+            (code(&run), message(&run).contains('`')),
+            ("SKILL_FOREIGN_COPY".into(), false)
+        );
+    }
+
+    /// The files a `SKILL_FOREIGN_COPY` refusal's details name.
+    fn foreign_files(refused: &Run) -> Vec<PathBuf> {
+        let details = refused.json()["error"]["details"].clone();
+        let others = details["others"].as_array().cloned().unwrap_or_default();
+        std::iter::once(&details)
+            .chain(&others)
+            .map(|file| PathBuf::from(file["path"].as_str().unwrap()))
+            .collect()
+    }
+}
+
+// Permissions stop the second folder's change here; Windows has no such
+// read-only folder.
+#[cfg(unix)]
+mod given_a_shared_folder_that_cant_be_changed {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    /// Runs `args` while `folder` is read-only.
+    fn act(env: &Env, folder: &Path, args: &[&str]) -> Run {
+        let set = |mode| {
+            std::fs::set_permissions(folder, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        set(0o555);
+        let run = env.run(args);
+        set(0o755);
+        run
+    }
+
+    /// Whether the refusal names the shared copy as the one that failed, then
+    /// Claude Code's as the one already `done`.
+    fn names_both(env: &Env, run: &Run, done: &str) -> bool {
+        let message = message(run);
+        let failed = message.find(&shared(env).display().to_string());
+        let changed = message.find(&format!("already {done} at {}", claude(env).display()));
+        failed.is_some() && changed.is_some() && failed < changed
+    }
+
+    #[test]
+    fn when_an_install_for_all_fails_there_then_it_names_the_path_and_the_copy_written() {
+        let env = Env::without_skill();
+        let agents = env.home().join(".agents");
+        std::fs::create_dir_all(&agents).unwrap();
+        let run = act(&env, &agents, &["--json", "skills", "install", "--all"]);
+        assert_eq!(
+            (code(&run), names_both(&env, &run, "installed")),
+            ("IO".into(), true),
+            "{}",
+            run.stdout
+        );
+    }
+
+    #[test]
+    fn when_a_removal_for_all_fails_there_then_it_names_the_path_and_the_copy_removed() {
+        let env = installed_for_all();
+        let folder = shared(&env).parent().unwrap().to_path_buf();
+        let run = act(&env, &folder, &["--json", "skills", "remove", "--all"]);
+        assert_eq!(
+            (code(&run), names_both(&env, &run, "removed")),
+            ("IO".into(), true),
+            "{}",
+            run.stdout
+        );
     }
 }
 

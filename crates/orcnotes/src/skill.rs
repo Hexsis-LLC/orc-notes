@@ -8,7 +8,7 @@ use orcnotes_core::names::legacy;
 use orcnotes_core::renamed;
 use orcnotes_core::skill::folders::{SkillFolder, Variables};
 pub use orcnotes_core::skill::{
-    CLI_VERSION, CONTENT_HASH, Copy, Refresh, foreign, notices, refresh,
+    CLI_VERSION, CONTENT_HASH, Copy, Refresh, foreign, notices, outer_link, refresh,
 };
 use orcnotes_core::skill::{OtherCopy, Place, isolation, newer as newer_than_cli, other_copies};
 use orcnotes_core::updates::{self, Delivery};
@@ -144,10 +144,19 @@ pub fn check(
     ack: Ack,
 ) -> Result<()> {
     // First, since installing over someone else's file is refused too.
-    if let Some((place, _)) = copies.own.iter().find(|(_, copy)| *copy == Copy::Foreign) {
-        return Err(foreign(
-            &place.clone().for_harness(harness.unwrap_or_default()),
-        ));
+    let not_ours: Vec<&Place> = copies
+        .own
+        .iter()
+        .filter(|(_, copy)| *copy == Copy::Foreign)
+        .map(|(place, _)| place)
+        .collect();
+    if !not_ours.is_empty() {
+        let steps: String = copies
+            .steps(harness, ack)
+            .iter()
+            .map(|step| format!(", {step}"))
+            .collect();
+        return Err(foreign(&not_ours, &format!("{steps}, then retry")));
     }
     if copies.own.iter().all(|(_, copy)| *copy == Copy::Missing)
         && !copies.others.iter().any(|other| other.project)
@@ -234,7 +243,20 @@ fn other_outdated(
             "the copy of the Orc Notes skill",
         )
     };
-    let them = if outdated.len() == 1 { "it" } else { "each" };
+    let paths: Vec<&Path> = outdated.iter().map(|other| other.path.as_path()).collect();
+    let (links, files) = links_and_files(&paths);
+    // Named again when they aren't every copy the refusal names.
+    let them = if files.len() < paths.len() {
+        let named: Vec<String> = files
+            .iter()
+            .map(|path| path.display().to_string())
+            .collect();
+        named.join(" and ")
+    } else if files.len() == 1 {
+        "it".to_owned()
+    } else {
+        "each".to_owned()
+    };
     let clear = match copies.own_current(|_| true) {
         Some(current) if project => format!(
             "replace {them} with a copy of {}, or remove {them}",
@@ -243,9 +265,34 @@ fn other_outdated(
         _ if project => format!("remove {them}"),
         _ => format!("with the user's say, delete {them}"),
     };
-    let mut steps = vec![clear];
+    let mut steps: Vec<String> = (!files.is_empty()).then_some(clear).into_iter().collect();
+    if !links.is_empty() {
+        let named: Vec<String> = links
+            .iter()
+            .map(|link| link.display().to_string())
+            .collect();
+        // The step before already asks for the user's say, but for the
+        // repository's own files.
+        let say = if project || files.is_empty() {
+            "with the user's say, "
+        } else {
+            ""
+        };
+        let (the, they) = if links.len() == 1 {
+            ("the link", "it leads")
+        } else {
+            ("the links", "they lead")
+        };
+        steps.push(format!(
+            "{say}remove {the} {}, and not what {they} to",
+            named.join(" and ")
+        ));
+    }
     steps.extend(copies.steps(harness, ack));
-    let paths: Vec<&Path> = outdated.iter().map(|other| other.path.as_path()).collect();
+    let mut details = serde_json::json!({ "paths": paths });
+    if !links.is_empty() {
+        details["links"] = serde_json::json!(links);
+    }
     Error::new(
         code,
         format!(
@@ -254,7 +301,24 @@ fn other_outdated(
             then_retry(steps)
         ),
     )
-    .with_details(serde_json::json!({ "paths": paths }))
+    .with_details(details)
+}
+
+/// The links to remove so that the copies at `paths` are gone, and the files
+/// to change instead: a copy reached through a link is what the link leads to,
+/// which may be in a repository. A link to another of the files needs nothing
+/// of its own, since changing that file is enough.
+fn links_and_files<'a>(paths: &[&'a Path]) -> (Vec<&'a Path>, Vec<&'a Path>) {
+    let (linked, files): (Vec<&Path>, Vec<&Path>) =
+        paths.iter().partition(|path| outer_link(path).is_some());
+    let real = |path: &Path| std::fs::canonicalize(path).ok();
+    let changed: Vec<Option<PathBuf>> = files.iter().map(|path| real(path)).collect();
+    let links = linked
+        .into_iter()
+        .filter(|path| !changed.contains(&real(path)))
+        .filter_map(outer_link)
+        .collect();
+    (links, files)
 }
 
 /// Refuses a write in a session whose harness loads no current copy with

@@ -172,7 +172,7 @@ static WRITES: Mutex<()> = Mutex::new(());
 /// repository (NFR-006), or when the file there isn't Orc Notes'. The advice
 /// names the outermost link, so removing it is enough.
 fn ensure_writable(place: &Place) -> Result<()> {
-    if let Some(link) = links(&place.path).last() {
+    if let Some(link) = outer_link(&place.path) {
         return Err(Error::new(
             ErrorCode::Io,
             format!(
@@ -210,7 +210,10 @@ const LINK: &str = if cfg!(windows) {
 fn ensure_ours(place: &Place) -> Result<()> {
     let path = &place.path;
     match Copy::read(path) {
-        Copy::Foreign => Err(foreign(place)),
+        Copy::Foreign => Err(foreign(
+            &[place],
+            &format!(", then run `{}`", place.install_command()),
+        )),
         Copy::Unreadable(cause) => Err(Error::new(
             ErrorCode::Io,
             format!(
@@ -222,32 +225,72 @@ fn ensure_ours(place: &Place) -> Result<()> {
     }
 }
 
-/// The `SKILL_FOREIGN_COPY` refusal for the file at `place`. When a link leads
-/// to it, as `npx skills add` makes one to a folder other harnesses read, the
-/// link is what to remove, or install would be refused over it next. Of two,
-/// that's the outer one, so what it leads to stays as it is.
-pub fn foreign(place: &Place) -> Error {
-    let path = &place.path;
-    let install = place.install_command();
-    if let Some(link) = links(path).last() {
-        return Error::new(
-            ErrorCode::SkillForeignCopy,
+/// The `SKILL_FOREIGN_COPY` refusal for the files at `places`, all of them, so
+/// one round of its advice clears them. `then` ends that advice: what to do
+/// once they're gone, such as `, then run ...`, or nothing. When a link leads
+/// to a file, as `npx skills add` makes one to a folder other harnesses read,
+/// the link is what to remove, or install would be refused over it next. Of
+/// two, that's the outer one, so what it leads to stays as it is.
+pub fn foreign(places: &[&Place], then: &str) -> Error {
+    let files: Vec<(&Path, Option<&Path>)> = places
+        .iter()
+        .map(|place| (place.path.as_path(), outer_link(&place.path)))
+        .collect();
+    let named: Vec<String> = files
+        .iter()
+        .map(|(path, link)| {
+            let through = match link {
+                Some(_) => format!(" and is reached through {LINK}"),
+                None => String::new(),
+            };
             format!(
-                "Orc Notes didn't write the skill at {}, which has no Orc Notes marker and is reached through {LINK}, so it won't change either: with the user's say, remove that link, {}, and not what it leads to, then run `{install}`",
-                path.display(),
-                link.display()
-            ),
+                "at {}, which has no Orc Notes marker{through}",
+                path.display()
+            )
+        })
+        .collect();
+    // The files come first, since a link can lead to one of them.
+    let (linked, plain): (Vec<_>, Vec<_>) = files.iter().partition(|(_, link)| link.is_some());
+    let moved = plain.iter().map(|(path, _)| {
+        format!(
+            "move the file at {} out of its folder or delete it",
+            path.display()
         )
-        .with_details(serde_json::json!({ "path": path, "link": link }));
+    });
+    let unlinked = linked.iter().filter_map(|(_, link)| {
+        link.map(|link| {
+            format!(
+                "remove that link, {}, and not what it leads to",
+                link.display()
+            )
+        })
+    });
+    let clear: Vec<String> = moved.chain(unlinked).collect();
+    let mut details = files.iter().map(|(path, link)| match link {
+        Some(link) => serde_json::json!({ "path": path, "link": link }),
+        None => serde_json::json!({ "path": path }),
+    });
+    let mut first = details.next().unwrap_or_default();
+    let others: Vec<serde_json::Value> = details.collect();
+    if !others.is_empty() {
+        first["others"] = others.into();
     }
     Error::new(
         ErrorCode::SkillForeignCopy,
         format!(
-            "Orc Notes didn't write the skill at {}, which has no Orc Notes marker, so it won't change that file: with the user's say, move it out of its folder or delete it, then run `{install}`",
-            path.display()
+            "Orc Notes didn't write the skill {}, so it won't change {}: with the user's say, {}{then}",
+            named.join(", or the one "),
+            if files.len() == 1 { "it" } else { "either" },
+            clear.join(", and "),
         ),
     )
-    .with_details(serde_json::json!({ "path": path }))
+    .with_details(first)
+}
+
+/// The outermost link that leads to the skill's file at `path`, if any: the
+/// one to remove rather than what it leads to.
+pub fn outer_link(path: &Path) -> Option<&Path> {
+    links(path).last()
 }
 
 /// The parts of the skill's path below the harness's folder that are links,
@@ -534,12 +577,33 @@ pub fn install_all(places: &[Place]) -> Result<Vec<bool>> {
             ),
         ));
     }
+    let mut written = Vec::new();
     for (place, stale) in places.iter().zip(&stale) {
         if *stale {
-            write(&place.path)?;
+            write(&place.path)
+                .map_err(|error| partly("install", "installed", &place.path, &written, error))?;
+            written.push(place.path.as_path());
         }
     }
     Ok(stale)
+}
+
+/// Why the copy at `path` couldn't be installed or removed, as `verb` says,
+/// and the copies this command had already `done`, which stay as they are, so
+/// that a retry has only the rest to do.
+fn partly(verb: &str, done: &str, path: &Path, already: &[&Path], error: Error) -> Error {
+    let already: String = already
+        .iter()
+        .map(|path| format!(", and the copy was already {done} at {}", path.display()))
+        .collect();
+    Error::new(
+        error.code,
+        format!(
+            "couldn't {verb} the Orc Notes skill at {}: {}{already}; fix that, then retry",
+            path.display(),
+            error.message
+        ),
+    )
 }
 
 fn held() -> std::sync::MutexGuard<'static, ()> {
@@ -600,6 +664,7 @@ pub fn remove_all(places: &[Place]) -> Result<Vec<bool>> {
         }
         ensure_ours(place)?;
     }
+    let mut gone = Vec::new();
     let removed = places
         .iter()
         .map(|place| match std::fs::remove_file(&place.path) {
@@ -608,10 +673,17 @@ pub fn remove_all(places: &[Place]) -> Result<Vec<bool>> {
                 if let Some(folder) = place.path.parent() {
                     let _ = std::fs::remove_dir(folder);
                 }
+                gone.push(place.path.as_path());
                 Ok(true)
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
-            Err(error) => Err(error.into()),
+            Err(error) => Err(partly(
+                "remove",
+                "removed",
+                &place.path,
+                &gone,
+                error.into(),
+            )),
         })
         .collect::<Result<Vec<bool>>>()?;
     if removed.contains(&true) {

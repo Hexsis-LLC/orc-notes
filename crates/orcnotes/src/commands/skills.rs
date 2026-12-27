@@ -85,8 +85,32 @@ fn command_for(verb: &str, harnesses: &[&str]) -> String {
     format!("{CLI} skills {verb} {}", flags.join(" "))
 }
 
+/// Refuses to change any of `places` while one holds someone else's file,
+/// naming every such file at once. `then` ends the advice.
+fn ensure_none_foreign(places: &[Place], then: &str) -> Result<()> {
+    let found: Vec<&Place> = places
+        .iter()
+        .filter(|place| Copy::read(&place.path) == Copy::Foreign)
+        .collect();
+    if found.is_empty() {
+        return Ok(());
+    }
+    Err(foreign(&found, then))
+}
+
+/// Whether Orc Notes' own copy, of any version, is at `place`.
+fn holds_ours(place: &Place) -> bool {
+    matches!(
+        Copy::read(&place.path),
+        Copy::Current | Copy::Newer(_) | Copy::Outdated
+    )
+}
+
 fn install(flags: &SkillHarnesses, ctx: &mut Context) -> CommandResult {
-    let places = places_for(&chosen("install", flags)?)?;
+    let harnesses = chosen("install", flags)?;
+    let places = places_for(&harnesses)?;
+    let command = command_for("install", &harnesses);
+    ensure_none_foreign(&places, &format!(", then run `{command}`"))?;
     let written = orcnotes_core::skill::install_all(&places)?;
     let next = if acknowledged(ctx)? {
         "It is already acknowledged."
@@ -136,11 +160,7 @@ fn remove(flags: &SkillHarnesses) -> CommandResult {
             .copied()
             .filter(|id| !harnesses.contains(id))
             .collect();
-        let ours = matches!(
-            Copy::read(&place.path),
-            Copy::Current | Copy::Newer(_) | Copy::Outdated
-        );
-        if ours && !others.is_empty() {
+        if holds_ours(place) && !others.is_empty() {
             let every: Vec<&str> = MANAGED
                 .into_iter()
                 .filter(|id| harnesses.contains(id) || others.contains(id))
@@ -158,6 +178,14 @@ fn remove(flags: &SkillHarnesses) -> CommandResult {
             .into());
         }
     }
+    // With no copy of Orc Notes' own, clearing the files leaves nothing to
+    // remove, so there's no command to give.
+    let then = if places.iter().any(holds_ours) {
+        format!(", then run `{}`", command_for("remove", &harnesses))
+    } else {
+        String::new()
+    };
+    ensure_none_foreign(&places, &then)?;
     let removed = orcnotes_core::skill::remove_all(&places)?;
     let folders: Vec<serde_json::Value> = places
         .iter()
@@ -293,7 +321,10 @@ fn advice_for(place: &Place, copy: &Copy) -> Option<String> {
             "The copy for {names} is newer than the CLI; to get the newer CLI, {}.",
             updates::newest_release_advice(updates::DELIVERY)
         )),
-        Copy::Foreign => Some(format!("{}.", foreign(place).message)),
+        Copy::Foreign => {
+            let then = format!(", then run `{install}`");
+            Some(format!("{}.", foreign(&[place], &then).message))
+        }
         Copy::Unreadable(cause) => Some(format!(
             "The copy for {names} can't be read ({cause}): fix that, then run `{install}`."
         )),

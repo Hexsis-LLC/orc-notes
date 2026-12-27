@@ -330,7 +330,7 @@ mod given_a_linked_skill_folder_inside_a_linked_skills_folder {
         std::fs::create_dir_all(skills.parent().unwrap()).unwrap();
         link_folder(&dotfiles, skills);
 
-        let error = skill::foreign(&claude(&path));
+        let error = skill::foreign(&[&claude(&path)], "");
 
         assert_eq!(
             error.details,

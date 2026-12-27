@@ -5,6 +5,7 @@
 mod support;
 
 use orcnotes_core::skill::folders::{PROJECT_FOLDERS, Variables, joined, other_folders};
+use serde_json::Value;
 use std::path::{Path, PathBuf};
 use support::{Env, Run};
 
@@ -333,6 +334,120 @@ mod given_a_stale_copy_in_a_folder_orc_notes_only_reads {
     const PROJECT: &str = "SKILL_PROJECT_COPY_OUTDATED";
 }
 
+// Someone else's skill in both folders, as a global `npx skills add` leaves
+// it: a file in the shared folder, and a link to it in Claude Code's.
+mod given_a_foreign_file_in_the_shared_folder_and_a_link_to_it_in_claude_codes {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = with_sessions();
+        env.ok(&["skills", "remove", "--all"]);
+        env.sql("DELETE FROM skill_acks");
+        place(&shared(&env), FOREIGN);
+        link_to(&shared(&env), &claude(&env));
+        env
+    }
+
+    #[test]
+    fn when_a_claude_code_agent_writes_then_one_refusal_gives_all_it_has_to_do() {
+        assert_eq!(settled(&setup(), &log_in("claude-code")), [CODE]);
+    }
+
+    #[test]
+    fn when_a_codex_agent_writes_then_one_refusal_gives_all_it_has_to_do() {
+        assert_eq!(settled(&setup(), &log_in("codex")), [CODE]);
+    }
+
+    const CODE: &str = "SKILL_FOREIGN_COPY";
+}
+
+// A link in a folder Orc Notes only reads, such as one into a dotfiles
+// checkout: deleting the file through it would delete the checkout's.
+mod given_a_link_to_a_file_elsewhere_in_codexs_own_folder {
+    use super::*;
+
+    fn setup() -> (Env, PathBuf) {
+        let env = with_sessions();
+        let kept = env.root.path().join("dotfiles").join("SKILL.md");
+        place(&kept, FOREIGN);
+        link_to(&kept, &codexs(&env));
+        (env, kept)
+    }
+
+    #[test]
+    fn when_a_write_runs_then_the_refusal_says_to_remove_the_link() {
+        let (env, _) = setup();
+        let run = write(&env, "codex");
+        let link = codexs(&env).parent().unwrap().display().to_string();
+        assert!(
+            message(&run).contains(&format!("remove the link {link}, and not what it leads to")),
+            "{}",
+            run.stdout
+        );
+    }
+
+    #[test]
+    fn when_another_folder_holds_a_stale_file_then_the_refusal_names_the_one_to_delete() {
+        let (env, _) = setup();
+        let cursors = skill_in(&env.home().join(".cursor").join("skills"));
+        place(&cursors, FOREIGN);
+        let run = write(&env, "codex");
+        assert!(
+            message(&run).contains(&format!("delete {}, remove the link", cursors.display())),
+            "{}",
+            run.stdout
+        );
+    }
+
+    #[test]
+    fn when_the_refusals_advice_is_followed_then_the_file_elsewhere_is_kept() {
+        let (env, kept) = setup();
+        settled(&env, &log_in("codex"));
+        assert_eq!(read(&kept), FOREIGN);
+    }
+}
+
+// A repository can keep its skills in one folder and link the others to it.
+// Removing the link would take every other skill from Claude Code, and
+// putting the one file right is enough.
+mod given_a_project_folder_linked_to_another_that_holds_a_stale_copy {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = with_sessions();
+        place(&in_project(&env, ".agents/skills"), &copy_at("0.0.1"));
+        let linked = in_project(&env, ".claude/skills");
+        let skills = linked.ancestors().nth(2).unwrap();
+        std::fs::create_dir_all(skills.parent().unwrap()).unwrap();
+        let kept = in_project(&env, ".agents/skills");
+        support::link_folder(kept.ancestors().nth(2).unwrap(), skills);
+        env
+    }
+
+    #[test]
+    fn when_a_write_runs_then_the_refusal_names_no_link_to_remove() {
+        let run = write(&setup(), "claude-code");
+        assert_eq!(
+            (
+                code(&run).as_str(),
+                message(&run).contains("remove the link")
+            ),
+            ("SKILL_PROJECT_COPY_OUTDATED", false),
+            "{}",
+            run.stdout
+        );
+    }
+
+    #[test]
+    fn when_the_linked_file_is_replaced_as_the_refusal_says_then_the_write_goes_through() {
+        let env = setup();
+        copy(&claude(&env), &in_project(&env, ".agents/skills"));
+        assert_eq!(write(&env, "claude-code").code, 0);
+    }
+}
+
+const FOREIGN: &str = "---\nname: orcnotes\n---\nSomeone else's.\n";
+
 /// A session per harness is named after it; `pi` is a registered one.
 const HARNESSES: [&str; 6] = [
     "claude-code",
@@ -365,9 +480,9 @@ fn write(env: &Env, session: &str) -> Run {
     env.run(&["--json", "--session", session, "log", "add", "A line."])
 }
 
-/// Runs `args` as an agent does: after each refusal it deletes the copies the
-/// refusal names, runs every command it gives, and tries again. Returns the
-/// refusals' codes.
+/// Runs `args` as an agent does: after each refusal it deletes the files the
+/// refusal names, or removes the links it names instead, runs every command it
+/// gives, and tries again. Returns the refusals' codes.
 fn settled(env: &Env, args: &[String]) -> Vec<String> {
     let mut words = vec!["--json"];
     words.extend(args.iter().map(String::as_str));
@@ -380,9 +495,7 @@ fn settled(env: &Env, args: &[String]) -> Vec<String> {
         assert!(codes.len() < 4, "{codes:?}: {}", run.stdout);
         codes.push(code(&run));
         let error = run.json()["error"].clone();
-        for path in error["details"]["paths"].as_array().into_iter().flatten() {
-            std::fs::remove_file(path.as_str().unwrap()).unwrap();
-        }
+        clear(&error);
         let message = message(&run);
         for command in message.split('`').skip(1).step_by(2) {
             let given = support::shell_words(command);
@@ -390,6 +503,40 @@ fn settled(env: &Env, args: &[String]) -> Vec<String> {
             env.ok(&given);
         }
     }
+}
+
+/// Clears what a refusal over files Orc Notes won't change names: the links,
+/// and each file no link leads to.
+fn clear(error: &Value) {
+    let details = &error["details"];
+    let texts = |list: &Value| -> Vec<PathBuf> {
+        let items = list.as_array().into_iter().flatten();
+        items.map(|item| item.as_str().unwrap().into()).collect()
+    };
+    let mut links = texts(&details["links"]);
+    let mut paths = texts(&details["paths"]);
+    if error["code"] == "SKILL_FOREIGN_COPY" {
+        let others = details["others"].as_array().into_iter().flatten();
+        for file in std::iter::once(details).chain(others) {
+            links.extend(file["link"].as_str().map(PathBuf::from));
+            paths.extend(file["path"].as_str().map(PathBuf::from));
+        }
+    }
+    paths.retain(|path| !links.iter().any(|link| path.starts_with(link)));
+    for link in links {
+        support::remove_link(&link);
+    }
+    for path in paths {
+        std::fs::remove_file(path).unwrap();
+    }
+}
+
+/// Makes the skill's folder that holds `copy` a link to the one that holds
+/// `file`.
+fn link_to(file: &Path, copy: &Path) {
+    let link = copy.parent().unwrap();
+    std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+    support::link_folder(file.parent().unwrap(), link);
 }
 
 fn remove_shared(env: &Env) {
