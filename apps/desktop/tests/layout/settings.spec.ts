@@ -54,6 +54,22 @@ test.describe('Given Settings on Linux at 360 px', () => {
 	});
 });
 
+// harness-agent-skills AC-012: Windows' long paths, which have no spaces.
+test.describe('Given Settings on Windows at 360 px', () => {
+	test.beforeEach(async ({ page }) => openView(page, '/about', 'windows', 360));
+
+	test("When the shared skill's removal is asked for, then its path stays inside the question", async ({
+		page
+	}) => {
+		const row = page.getByText('Codex, Antigravity, and Grok Build skill', { exact: true });
+		await row.locator('xpath=..').getByRole('button', { name: 'Remove…' }).click();
+		const dialog = page.getByRole('dialog');
+		await dialog.getByText('C:\\Users\\sam\\.agents\\skills\\orcnotes\\SKILL.md').waitFor();
+
+		expect(await dialog.evaluate((box) => box.scrollWidth - box.clientWidth)).toBe(0);
+	});
+});
+
 test.describe('Given Settings on Linux at 1512 px', () => {
 	test.beforeEach(async ({ page }) => openView(page, '/about', 'linux', 1512));
 

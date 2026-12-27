@@ -31,6 +31,8 @@ export async function load() {
 		// A delete waiting unsent, and a delete refused, for the workspace-delete screenshots.
 		if (params.get('sync') === 'unsent') fixtures.setFixtureDeletesUnsent(true);
 		if (params.get('delete') === 'refused') fixtures.setFixtureDeleteRefused(true);
+		// Someone else's file where the shared skill copy goes (harness-agent-skills FR-030).
+		if (params.get('skills') === 'foreign') fixtures.setFixtureForeignSkill(true);
 		// Instructions kept from a machine the sync service no longer lists.
 		if (params.get('instructions') === 'removed') fixtures.setFixtureRemovedMachine(true);
 		// A newer release the last check found, which the sidebar offers, and

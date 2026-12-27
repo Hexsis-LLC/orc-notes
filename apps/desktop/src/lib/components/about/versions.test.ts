@@ -5,7 +5,13 @@ const versions = (cli: string | null, skill: string | null, installed = true) =>
 	app: { version: '0.2.0' },
 	cli: { found: cli !== null, version: cli },
 	skills: [
-		{ harness: 'claude-code', path: '/c/skills/orcnotes/SKILL.md', installed, version: skill }
+		{
+			folder: 'claude-code',
+			harnesses: ['claude-code'],
+			path: '/c/skills/orcnotes/SKILL.md',
+			installed,
+			version: skill
+		}
 	]
 });
 
@@ -27,6 +33,26 @@ describe('Given the app, CLI, and skill versions', () => {
 		const skills = found.skills.map((skill) => ({ ...skill, copy: 'foreign' as const }));
 
 		expect(mismatchMessage({ ...found, skills })).toBeNull();
+	});
+
+	it("When the skill can't be read, then its version is not a mismatch", () => {
+		const found = versions('0.2.0', null);
+		const skills = found.skills.map((skill) => ({ ...skill, copy: 'unreadable' as const }));
+
+		expect(mismatchMessage({ ...found, skills })).toBeNull();
+	});
+
+	it('When the shared copy is older, then the message names the agents that share it', () => {
+		const found = versions('0.2.0', '0.1.0');
+		const skills = found.skills.map((skill) => ({
+			...skill,
+			folder: 'shared',
+			harnesses: ['codex', 'antigravity', 'grok-build']
+		}));
+
+		expect(mismatchMessage({ ...found, skills })).toContain(
+			'the Codex, Antigravity, and Grok Build skill is 0.1.0'
+		);
 	});
 
 	it('When the skill is not installed, then its version is not a mismatch', () => {

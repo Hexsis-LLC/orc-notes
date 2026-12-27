@@ -403,14 +403,29 @@ export type SessionLogPage = {
 /** How a copy of the skill compares with the app's. */
 export type SkillCopy = 'missing' | 'current' | 'newer' | 'outdated' | 'foreign' | 'unreadable';
 
+/** Orc Notes' copy of the skill in one skill folder (harness-agent-skills FR-030). */
 export type SkillStatus = {
-	harness: string;
+	/** The skill folder's ID, which the skill commands take: `claude-code` or `shared`. */
+	folder: string;
+	/** The harnesses the copy serves, by ID. */
+	harnesses: string[];
 	path: string;
 	installed: boolean;
 	version: string | null;
 	/** The installed copy's content hash, when its marker records one. */
 	content?: string | null;
 	copy?: SkillCopy;
+};
+
+/** A copy of the skill in a folder Orc Notes only reads (harness-agent-skills FR-031). */
+export type OtherCopy = {
+	path: string;
+	/** The harnesses that load it, by ID. */
+	readers: string[];
+	/** The workspace whose repository holds it, or null for one in the person's own folders. */
+	workspace: string | null;
+	copy: SkillCopy;
+	version: string | null;
 };
 
 /** Everything the Settings screen shows about versions and the app (FR-021, FR-036). */
@@ -427,8 +442,8 @@ export type AppVersions = {
 	skills: SkillStatus[];
 	/** The skill the app bundles, and whether an agent has acknowledged it. */
 	skill?: { version: string; content: string; acknowledged: boolean | null };
-	/** Per-project copies of the skill that aren't the app's. */
-	project_copies?: { workspace: string; path: string; copy: SkillCopy }[];
+	/** The copies that aren't the app's, in folders Orc Notes only reads. */
+	other_copies?: OtherCopy[];
 	about?: { license: string; repository: string; data_dir: string };
 	mismatch: boolean;
 };

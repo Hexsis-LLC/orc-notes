@@ -39,9 +39,10 @@
 		grid-template-columns: 200px minmax(0, 1fr) auto;
 		grid-template-areas:
 			'label value control'
-			'. note note';
+			'label note note';
 		column-gap: var(--space-4);
-		/* A label lines up with the first line of a value that wraps. */
+		/* A label lines up with the first line of a value that wraps, and one
+		   that wraps itself leaves the note right under the value. */
 		align-items: baseline;
 		min-height: var(--bar);
 		align-content: center;

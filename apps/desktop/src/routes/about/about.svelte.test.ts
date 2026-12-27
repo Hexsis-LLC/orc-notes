@@ -66,12 +66,21 @@ const updateStatus = (
 });
 
 const skill = (installed: boolean, version: string | null): SkillStatus => ({
-	harness: 'claude-code',
+	folder: 'claude-code',
+	harnesses: ['claude-code'],
 	path: '/tmp/claude/skills/orcnotes/SKILL.md',
 	installed,
 	version,
 	content: installed ? 'abcdef0123456789' : null,
 	copy: !installed ? 'missing' : version === '0.2.0' ? 'current' : 'outdated'
+});
+
+/** The copy that Codex, Antigravity, and Grok Build share. */
+const shared = (installed: boolean, version: string | null): SkillStatus => ({
+	...skill(installed, version),
+	folder: 'shared',
+	harnesses: ['codex', 'antigravity', 'grok-build'],
+	path: '/home/sam/.agents/skills/orcnotes/SKILL.md'
 });
 
 function backend(
@@ -87,11 +96,13 @@ function backend(
 			cli,
 			skills: [status],
 			skill: { version: '0.2.0', content: 'abcdef0123456789', acknowledged: false },
-			project_copies: [
+			other_copies: [
 				{
 					workspace: 'skills',
 					path: '/dev/skills/.claude/skills/orcnotes/SKILL.md',
-					copy: 'outdated'
+					readers: ['claude-code', 'grok-build'],
+					copy: 'outdated',
+					version: '0.1.0'
 				}
 			],
 			about: {
@@ -238,12 +249,208 @@ describe("Given a skill file Orc Notes didn't write", () => {
 	});
 
 	it('Then no action on the skill is offered', () => {
-		const offered = screen
-			.getAllByRole('button')
-			.map((button) => button.textContent?.trim() ?? '')
-			.filter((name) => /^(Install|Update to|Remove)/.test(name));
+		expect(skillActions()).toEqual([]);
+	});
+});
 
-		expect(offered).toEqual([]);
+describe('Given both copies up to date', () => {
+	let calls: Backend;
+
+	const both = () => ({
+		app: { version: '0.2.0' },
+		cli: found,
+		skills: [skill(true, '0.2.0'), shared(true, '0.2.0')],
+		skill: { version: '0.2.0', content: 'abcdef0123456789', acknowledged: true },
+		other_copies: [],
+		mismatch: false
+	});
+
+	beforeEach(async () => {
+		calls = backend(found, skill(true, '0.2.0'), {
+			app_versions: both,
+			skill_remove: () => shared(false, null)
+		});
+		await show();
+	});
+
+	afterEach(() => {
+		clearMocks();
+		toasts.clear();
+	});
+
+	it("Then each copy's row is named for the agents it serves", () => {
+		expect([
+			screen.queryByText('Claude Code skill') !== null,
+			screen.queryByText('Codex, Antigravity, and Grok Build skill') !== null
+		]).toEqual([true, true]);
+	});
+
+	it('Then both rows say the copy is up to date', () => {
+		expect(screen.getAllByText(/^up to date/)).toHaveLength(2);
+	});
+
+	it('Then no copy elsewhere is out of date', () => {
+		expect(screen.queryByText('None out of date')).not.toBeNull();
+	});
+
+	describe("When the shared copy's removal is asked for", () => {
+		beforeEach(() => userEvent.click(removeOf('Codex, Antigravity, and Grok Build skill')));
+
+		it('Then the question names the three agents', () => {
+			expect(
+				screen.queryByRole('dialog', {
+					name: 'Remove the Codex, Antigravity, and Grok Build skill?'
+				})
+			).not.toBeNull();
+		});
+
+		it('Then it says whose writes the CLI refuses', () => {
+			expect(screen.getByRole('dialog').textContent?.replace(/\s+/g, ' ')).toContain(
+				'refuses writes by agents in Codex, Antigravity, and Grok Build'
+			);
+		});
+
+		it('Then nothing is removed yet', () => {
+			expect(calls.calls.map((c) => c.command)).not.toContain('skill_remove');
+		});
+	});
+
+	describe("When the shared copy's removal is confirmed", () => {
+		beforeEach(async () => {
+			await userEvent.click(removeOf('Codex, Antigravity, and Grok Build skill'));
+			await userEvent.click(screen.getByRole('button', { name: 'Remove' }));
+		});
+
+		it('Then the app removes the shared copy alone', () => {
+			expect(calls.calls.filter((c) => c.command === 'skill_remove').map((c) => c.args)).toEqual([
+				{ folder: 'shared' }
+			]);
+		});
+	});
+
+	describe("When Claude Code's copy's removal is asked for", () => {
+		beforeEach(() => userEvent.click(removeOf('Claude Code skill')));
+
+		it("Then it says only Claude Code's agents' writes are refused", () => {
+			expect(screen.getByRole('dialog').textContent?.replace(/\s+/g, ' ')).toContain(
+				'refuses writes by agents in Claude Code,'
+			);
+		});
+	});
+});
+
+describe('Given both copies out of date and a skill an agent has yet to acknowledge', () => {
+	beforeEach(async () => {
+		backend(found, skill(true, '0.1.0'), {
+			app_versions: () => ({
+				app: { version: '0.2.0' },
+				cli: found,
+				skills: [skill(true, '0.1.0'), shared(true, '0.1.0')],
+				skill: { version: '0.2.0', content: 'abcdef0123456789', acknowledged: false },
+				other_copies: [],
+				mismatch: true
+			}),
+			skill_update: () => shared(true, '0.2.0')
+		});
+		await show();
+	});
+
+	afterEach(() => {
+		clearMocks();
+		toasts.clear();
+	});
+
+	it('When the shared copy is updated, then only its row says what agents do next', async () => {
+		await userEvent.click(
+			screen.getByRole('button', {
+				name: 'Update to 0.2.0',
+				description: 'Codex, Antigravity, and Grok Build skill'
+			})
+		);
+
+		expect(await screen.findAllByText(/skills ack/)).toHaveLength(1);
+	});
+});
+
+describe('Given an acknowledged skill and no copy for Claude Code', () => {
+	beforeEach(async () => {
+		backend(found, skill(false, null), {
+			app_versions: () => ({
+				app: { version: '0.2.0' },
+				cli: found,
+				skills: [skill(false, null), shared(true, '0.2.0')],
+				skill: { version: '0.2.0', content: 'abcdef0123456789', acknowledged: true },
+				other_copies: [],
+				mismatch: false
+			})
+		});
+		await show();
+	});
+
+	afterEach(() => {
+		clearMocks();
+		toasts.clear();
+	});
+
+	it('When it is installed, then nothing says agents must acknowledge it', async () => {
+		await userEvent.click(screen.getByRole('button', { name: 'Install' }));
+		await settle();
+
+		expect(screen.queryByText(/skills ack/)).toBeNull();
+	});
+});
+
+describe("Given a skill file that can't be read", () => {
+	beforeEach(async () => {
+		backend(found, { ...skill(true, null), content: null, copy: 'unreadable' });
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it("Then the screen says it can't be read", () => {
+		expect(screen.queryByText("Can't be read")).not.toBeNull();
+	});
+
+	it('Then no action on the skill is offered', () => {
+		expect(skillActions()).toEqual([]);
+	});
+});
+
+describe("Given an older copy in one of Codex's own folders", () => {
+	beforeEach(async () => {
+		backend(found, skill(true, '0.2.0'), {
+			app_versions: () => ({
+				app: { version: '0.2.0' },
+				cli: found,
+				skills: [skill(true, '0.2.0')],
+				other_copies: [
+					{
+						workspace: null,
+						path: '/home/sam/.codex/skills/orcnotes/SKILL.md',
+						readers: ['codex', 'grok-build'],
+						copy: 'outdated',
+						version: '0.1.0'
+					}
+				],
+				mismatch: false
+			})
+		});
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then it is listed with its path', () => {
+		expect(screen.queryByText('/home/sam/.codex/skills/orcnotes/SKILL.md')).not.toBeNull();
+	});
+
+	it('Then the agents that load it are named', () => {
+		expect(screen.queryByText('Codex and Grok Build')).not.toBeNull();
+	});
+
+	it("Then the screen says the CLI refuses every agent's writes until it's gone", () => {
+		expect(screen.queryByText(/refuses every agent's writes until/)).not.toBeNull();
 	});
 });
 
@@ -322,11 +529,11 @@ describe('Given update checks on and Orc Notes 0.3.1 out', () => {
 		it("Then the skill's content hash shows, and that no agent has acknowledged it", () => {
 			expect([
 				screen.queryByText('abcdef0123456789') !== null,
-				screen.queryByText('not yet acknowledged by an agent') !== null
+				screen.queryByText(/not yet acknowledged by an agent/) !== null
 			]).toEqual([true, true]);
 		});
 
-		it('Then the out-of-date project copy is listed with its workspace', () => {
+		it('Then the out-of-date copy in a workspace is listed with its path', () => {
 			expect(screen.getByText('/dev/skills/.claude/skills/orcnotes/SKILL.md')).toBeTruthy();
 		});
 
@@ -1242,4 +1449,17 @@ describe('Given Settings on Windows with no CLI', () => {
 /** Settings' Check now, whatever it says while it works. */
 function checkNow(): HTMLButtonElement {
 	return screen.getByRole('button', { name: /^(Check now|Checking…)$/ }) as HTMLButtonElement;
+}
+
+/** The Remove… of the row with this label. */
+function removeOf(row: string): HTMLElement {
+	return screen.getByRole('button', { name: 'Remove…', description: row });
+}
+
+/** The names of the actions on the skill that the screen offers. */
+function skillActions(): string[] {
+	return screen
+		.getAllByRole('button')
+		.map((button) => button.textContent?.trim() ?? '')
+		.filter((name) => /^(Install|Update to|Remove)/.test(name));
 }

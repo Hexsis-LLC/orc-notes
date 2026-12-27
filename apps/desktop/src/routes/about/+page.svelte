@@ -3,9 +3,11 @@
 	(close-to-menu-bar FR-009); updates, with the update-check switch the CLI
 	shares; Sync, this machine's connection to the sync service its owner
 	hosts (sync-service FR-013); Workspaces, where a person deletes one, the
-	one change to work the app makes (workspace-delete FR-018); the app's, the CLI's, and the skill's
-	versions with their update actions; and About. Update app downloads, verifies, and installs the newest
-	release, then asks the person to restart (release-homebrew FR-010); the
+	one change to work the app makes (workspace-delete FR-018); Versions, with
+	the app's, the CLI's, and the skill's in each folder Orc Notes keeps a copy
+	in, with their update actions, and the stale copies elsewhere, which it only
+	lists (harness-agent-skills FR-030, FR-031); and About. Update app
+	downloads, verifies, and installs the newest release, then asks the person to restart (release-homebrew FR-010); the
 	CLI inside the app updates with it. On Windows Update app downloads and
 	verifies the release, and the restart installs it (windows-updater FR-002),
 	and closing the window quits, so there is no General group (windows-release
@@ -32,7 +34,8 @@
 		onUpdateProgress,
 		onUpdateSettingsChanged,
 		onUpdateStarted,
-		type Availability
+		type Availability,
+		type OtherCopy
 	} from '$lib/api';
 	import SkillManager from '$lib/components/about/SkillManager.svelte';
 	import { mismatchMessage } from '$lib/components/about/versions';
@@ -43,7 +46,7 @@
 	import Switch from '$lib/components/settings/Switch.svelte';
 	import SyncSettings from '$lib/components/settings/SyncSettings.svelte';
 	import WorkspaceSettings from '$lib/components/settings/WorkspaceSettings.svelte';
-	import { harnessName } from '$lib/format/harness.svelte';
+	import { harnessNames } from '$lib/format/harness.svelte';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
 	import { toasts } from '$lib/nav/toasts.svelte';
 	import { setCrumbs } from '$lib/nav/current.svelte';
@@ -88,7 +91,8 @@
 		}
 	}
 
-	let skillMessage = $state<{ kind: 'ack' | 'error'; text: string } | null>(null);
+	/** What each skill folder's last action left to say, by the folder's ID. */
+	let skillMessages = $state<Record<string, { kind: 'ack' | 'error'; text: string } | null>>({});
 	let updateError = $state<string | null>(null);
 	/** Whether this page's Check now is waiting for its answer. */
 	let asking = $state(false);
@@ -194,6 +198,26 @@
 	});
 
 	let mismatch = $derived(versions.value ? mismatchMessage(versions.value) : null);
+	let otherCopies = $derived(versions.value?.other_copies ?? []);
+	/** Whose writes the copies elsewhere hold: a workspace's in it, any other everywhere. */
+	let othersNote = $derived.by(() => {
+		const inWorkspaces = otherCopies.filter((copy) => copy.workspace !== null).length;
+		const until = "until you replace it with the app's skill or remove it.";
+		const rule =
+			inWorkspaces === otherCopies.length
+				? `The CLI refuses agents' writes in a workspace with such a copy ${until}`
+				: inWorkspaces === 0
+					? `The CLI refuses every agent's writes ${until}`
+					: `The CLI refuses agents' writes in a workspace with such a copy, and everywhere for one outside a workspace, ${until}`;
+		return `Orc Notes doesn't change copies in these folders. ${rule}`;
+	});
+
+	/** How a copy elsewhere compares with the app's. */
+	function describeCopy({ copy, version }: OtherCopy, app: string): string {
+		if (copy === 'foreign') return "not Orc Notes' copy";
+		if (copy === 'unreadable') return "can't be read";
+		return `${version ?? 'unknown version'}, ${copy === 'newer' ? `newer than the app's ${app}` : 'out of date'}`;
+	}
 	/** Why nothing will be checked or installed, when nothing will. */
 	let releaseReason = $derived(updates.value?.reason ?? null);
 	let newer = $derived(updates.value?.availability.state === 'newer');
@@ -475,24 +499,28 @@
 						{/if}
 					{/snippet}
 				</SettingsRow>
-				{#each v.skills as skill (skill.harness)}
-					<SettingsRow label={`${harnessName(skill.harness)} skill`}>
+				{#each v.skills as skill (skill.folder)}
+					{@const message = skillMessages[skill.folder]}
+					<SettingsRow
+						id={`skill-${skill.folder}`}
+						label={`${harnessNames(skill.harnesses)} skill`}
+					>
 						{#snippet value()}
 							{#if skill.copy === 'foreign'}
 								<span class="state warn">Not Orc Notes' copy</span>
+							{:else if skill.copy === 'unreadable'}
+								<span class="state warn">Can't be read</span>
 							{:else if skill.installed}
 								<span class="v">{skill.version ?? 'unknown version'}</span>
 								{#if skill.content}<span class="hash">{skill.content}</span>{/if}
-								{#if skill.copy === 'current' && v.skill}
-									<span class={['state', { warn: v.skill.acknowledged === false }]}>
-										{v.skill.acknowledged === false
-											? 'not yet acknowledged by an agent'
-											: v.skill.acknowledged
-												? 'acknowledged'
-												: ''}
+								{#if skill.copy === 'current'}
+									<span class={['state', { warn: v.skill?.acknowledged === false }]}>
+										{v.skill?.acknowledged === false
+											? 'up to date, not yet acknowledged by an agent'
+											: 'up to date'}
 									</span>
 								{:else if skill.copy === 'outdated'}
-									<span class="state warn">older than the app's {v.app.version}</span>
+									<span class="state warn">out of date</span>
 								{:else if skill.copy === 'newer'}
 									<span class="state">newer than the app's {v.app.version}</span>
 								{/if}
@@ -504,8 +532,9 @@
 							<SkillManager
 								{skill}
 								appVersion={v.app.version}
+								describedby={`skill-${skill.folder}`}
 								onchange={() => void versions.refetch()}
-								onmessage={(message) => (skillMessage = message)}
+								onmessage={(message) => (skillMessages[skill.folder] = message)}
 							/>
 						{/snippet}
 						{#snippet note()}
@@ -515,27 +544,40 @@
 									Orc Notes didn't install this file and won't change it. Move or remove it
 									yourself, then install the skill here. Until then, the CLI refuses agents' writes.
 								</span>
+							{:else if skill.copy === 'unreadable'}
+								<span class="message">
+									Orc Notes can't read this file, so it won't change it. Until you make it readable
+									or remove it, the CLI refuses agents' writes.
+								</span>
+							{:else if skill.harnesses.length > 1}
+								<span class="message">
+									{harnessNames(skill.harnesses)} share this copy, so installing, updating, or removing
+									it here does so for all of them.
+								</span>
 							{/if}
-							{#if skillMessage}
-								<span class="message" role={skillMessage.kind === 'error' ? 'alert' : undefined}>
-									{skillMessage.text}
+							<!-- An acknowledged skill has nothing left to acknowledge: one
+							     acknowledgement covers every copy (ADR 0006). -->
+							{#if message && !(message.kind === 'ack' && v.skill?.acknowledged)}
+								<span class="message" role={message.kind === 'error' ? 'alert' : undefined}>
+									{message.text}
 								</span>
 							{/if}
 						{/snippet}
 					</SettingsRow>
 				{/each}
-				<SettingsRow label="Project copies">
+				<SettingsRow label="Other copies">
 					{#snippet value()}
-						{#if (v.project_copies ?? []).length === 0}
+						{#if otherCopies.length === 0}
 							<span>None out of date</span>
 						{:else}
 							<ul class="copies">
-								{#each v.project_copies ?? [] as copy (copy.path)}
+								{#each otherCopies as copy (copy.path)}
 									<li>
-										<span class="ws">{copy.workspace}</span>
-										<span class="state warn">
-											{copy.copy === 'foreign' ? "not Orc Notes' copy" : copy.copy}
-										</span>
+										<span class="who">{harnessNames(copy.readers)}</span>
+										<span class="state warn">{describeCopy(copy, v.app.version)}</span>
+										{#if copy.workspace}
+											<span class="where">In the workspace {copy.workspace}</span>
+										{/if}
 										<span class="path">{copy.path}</span>
 									</li>
 								{/each}
@@ -543,10 +585,7 @@
 						{/if}
 					{/snippet}
 					{#snippet note()}
-						{#if (v.project_copies ?? []).length > 0}
-							The CLI refuses writes in these repositories until each copy is replaced with the
-							app's skill or removed.
-						{/if}
+						{#if otherCopies.length > 0}{othersNote}{/if}
 					{/snippet}
 				</SettingsRow>
 				{#snippet footer()}
@@ -647,6 +686,10 @@
 		margin-left: var(--space-2);
 		color: var(--text-3);
 	}
+	/* With no version before it, it starts the column. */
+	.state:first-child {
+		margin-left: 0;
+	}
 	/* Something to act on; the accent stays for what needs you. */
 	.state.warn {
 		color: var(--text);
@@ -705,10 +748,18 @@
 		align-items: baseline;
 		gap: 0 var(--space-2);
 	}
+	.copies li + li {
+		margin-top: var(--space-2);
+	}
+	/* On lines of their own, so every copy's path starts at the same edge. */
+	.copies .where,
+	.copies .path {
+		flex-basis: 100%;
+	}
 	.copies .state {
 		margin-left: 0;
 	}
-	.ws {
+	.who {
 		color: var(--text);
 	}
 	p {

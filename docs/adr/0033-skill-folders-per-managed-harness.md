@@ -4,7 +4,7 @@ status: accepted
 
 # Skill folders per managed harness
 
-On 2026-12-14 the owner decided that Orc Notes installs its skill for four managed harnesses, Claude Code, Codex, Antigravity, and Grok Build, instead of Claude Code alone ([decision](../product-decisions.md#install-the-orc-notes-skill-for-each-managed-harness)). Each harness looks in several folders, the folders differ per system, and the vendors move them. Copies already installed on people's machines depend on where Orc Notes writes, so the choice is hard to change later. The Cadre track [`harness-agent-skills`](../../.cadre/tracks/harness-agent-skills/spec.md) builds it in phases: its first gives the core the table below, and its second the commands and the gate, while Settings still manages Claude Code's copy only.
+On 2026-12-14 the owner decided that Orc Notes installs its skill for four managed harnesses, Claude Code, Codex, Antigravity, and Grok Build, instead of Claude Code alone ([decision](../product-decisions.md#install-the-orc-notes-skill-for-each-managed-harness)). Each harness looks in several folders, the folders differ per system, and the vendors move them. Copies already installed on people's machines depend on where Orc Notes writes, so the choice is hard to change later. The Cadre track [`harness-agent-skills`](../../.cadre/tracks/harness-agent-skills/spec.md) builds it in phases: its first gives the core the table below, its second the commands and the gate, and its third Settings, which manages both copies.
 
 ## One table in the core
 
