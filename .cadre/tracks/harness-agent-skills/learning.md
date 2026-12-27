@@ -24,3 +24,21 @@ Reassessed in refresh `20261226`: `actionable-refusals` gained rules on splittin
 
 Reassessed in revision 8: `actionable-refusals` still applies, at the same hash, and the table above names the new codes. Advice that names a path must hold for Windows paths too. The two patterns left out still don't apply.
 <!-- cadre:pattern-seed:end -->
+
+## Phase 1: Skill folders, a safe home, and the built-in harnesses
+
+### Task observations
+
+- T1.2, T1.3: `skill/folders.rs` holds every folder with its readers. A link at `skills`, `orcnotes`, or the file is refused, so a test that needs one uses `support::link_folder`, which makes a junction on Windows.
+- T1.4: `skill::isolation::missing()` says why a build that isn't the installed CLI may not run, and `SETUP` gives the commands. Any test, script, or doc that runs such a build needs all of them, `HOME` included.
+- **A test that changes the home must not be able to reach the real one.** The tests give a stand-in for the account's home through `ORCNOTES_TEST_ACCOUNT_HOME`, which only debug builds read; a missing `HOME` is covered by the pure function alone.
+- T1.5: the setup prompt sends agents in Antigravity and Grok Build to the installed file by its path, since Claude Code's copy is the only one until phase 2.
+
+### Constraints for later phases
+
+- `SKILL_MISSING` applies only while neither skill folder and no per-project folder holds a copy, never because Claude Code's own folder is empty.
+- `README.md` lists the released version's harnesses, and gains the two new ones when a release has them.
+
+### Open questions for later phases
+
+- On macOS, `HOME` spelled through `/System/Volumes/Data/Users/` isn't recognised as the account's home, since the system doesn't resolve that spelling.
