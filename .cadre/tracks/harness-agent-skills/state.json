@@ -3,8 +3,8 @@
   "trackId": "harness-agent-skills",
   "title": "Orc Notes skills for Claude Code, Codex, Antigravity, and Grok Build",
   "type": "feature",
-  "status": "ready_for_review",
-  "checkpoint": "ready_for_review",
+  "status": "completed",
+  "checkpoint": "completed",
   "revision": 8,
   "dependencies": [],
   "commits": {
@@ -33,7 +33,28 @@
     "headCommit": "5d4c9745897d73eacf87abb73a82fde9e91ee0b8",
     "completedAt": "2026-12-27T14:26:22.421Z"
   },
-  "reviewCycles": [],
+  "reviewCycles": [
+    {
+      "cycle": 1,
+      "reviewedAt": "2026-12-27T14:28:00.298Z",
+      "outcome": "clean",
+      "executionId": "2026-12-27T09-04-42-548Z",
+      "planRevision": 8,
+      "graphDigest": "938ead3ec57be4b7dbeb73a3d37dc9fe3ea4bb0005a388796a939029fa528341",
+      "reviewedHead": "5d4c9745897d73eacf87abb73a82fde9e91ee0b8",
+      "commitRange": "c957d0481849fab4b94bd6c0ff66361e6b7f8718..5d4c9745897d73eacf87abb73a82fde9e91ee0b8",
+      "reviewEvidence": "Clean review of the whole track on 2026-12-27, at 5d4c9745897d73eacf87abb73a82fde9e91ee0b8. No High or Medium finding was raised at any point, and no finding is open.\n\nReviews. Pull requests #410, #411, and #412 are everything merged between 1c8f5747 and 5d4c9745, and each merged tree equals its branch head. For each, a separate agent read the full diff once and ran nothing; CI was green, 12 of 12.\n- #410, phase 1, read at 4a88f080: 0 High, 0 Medium, 5 Low, all fixed in 145bc253.\n- #411, phase 2, read at de227313: 0 High, 0 Medium, 4 Low. Three were fixed in a2b3e626. The fourth, two sentences in Settings that phase 2 made untrue, was made true by #412.\n- #412, phase 3, read at f22383ca: 0 High, 0 Medium, 5 Low, all answered in 639ec164. For one of them, stale copies in linked worktrees still aren't listed; Settings now says so.\nThe pushes that fixed the Lows had no further review round, as docs/agents/review.md says for Lows. CI was green at each of those heads, and T4.1 checked the merged result that holds them.\n\nMerged result. T4.1 in the execution journal checked every acceptance criterion at 5d4c9745, headless, with temporary data: the built CLI by hand, the front end's and Settings' layout tests, task bench, CI run 52116185668 (12 of 12, Windows included), and release dry run 52119774367. All 16 pass, AC-016 with one exception, given as an accepted risk. No product file has changed since.\n\nNot checked, as T4.1 lists: no real Claude Code, Codex, Antigravity, or Grok Build has loaded the installed skill on any system; whether CLAUDE_CONFIG_DIR moves Claude Code's skills; what the other harnesses keep of the skill after compaction; Settings in the built app; hand runs on Linux and Windows; and the Windows steps for running a development build.",
+      "acceptedRisks": [
+        "AC-016: until the release that ships this track, README.md, line 140, tells a person to run the bare `orcnotes skills install`, the only form the released 0.10.0 takes; the next sentence gives `--all` for later versions. That release changes README.md and docs/operations/install.md. Accepted by the orchestrating agent (T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116) under the owner's standing rules."
+      ],
+      "approvalConfirmation": {
+        "status": "approved",
+        "proposalDigest": "624d2e69f586f9b031e3c61a0fe968a56ac3b4f6f12cccc3fe8325ba1a228ad5",
+        "confirmedAt": "2026-12-27T14:30:33.759Z",
+        "method": "explicit-apply"
+      }
+    }
+  ],
   "history": [
     {
       "action": "track",
@@ -78,6 +99,10 @@
     {
       "action": "implement",
       "commit": "op:implement-7fc0d10e4906def01eb113f1d989336f"
+    },
+    {
+      "action": "review",
+      "commit": "op:review-62ca88cf8a5472d93213df5516683c0a"
     }
   ],
   "design": {

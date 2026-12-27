@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "operationId": "review-62ca88cf8a5472d93213df5516683c0a",
+  "kind": "review",
+  "status": "completed",
+  "approvalDigest": "624d2e69f586f9b031e3c61a0fe968a56ac3b4f6f12cccc3fe8325ba1a228ad5",
+  "baseCommit": "5789ecdb73a36e237520e17c58713aea909147a9",
+  "artifacts": [
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "a8c3246fca46d01463d69dec2457144c388c4872a8c99d39928062a285c19e3c"
+    },
+    {
+      "path": ".cadre/tracks/harness-agent-skills/state.json",
+      "sha256": "5519214d816168f09a90d3324d5f197cbcd44fdff4e59727d2b7826a8d8ced2d"
+    }
+  ]
+}
