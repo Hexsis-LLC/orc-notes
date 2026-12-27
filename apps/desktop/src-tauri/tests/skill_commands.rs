@@ -22,6 +22,10 @@ const FOLDERS: [&str; 2] = ["claude-code", "shared"];
 const OLD: &str = "# Orc Notes\n<!-- orcnotes-skill-version: 0.0.1 content: 0000000000000000 -->\n";
 const FOREIGN: &str = "---\nname: orcnotes\n---\nSomeone else's.\n";
 
+/// Where the steps that start a development build are, as each message that
+/// points at them names it.
+const RUN_STEPS: &str = r#"docs/development/desktop-app.md, "Run it""#;
+
 type Action = fn(&AppState, &str) -> CommandResult;
 
 const ACTIONS: [Action; 3] = [
@@ -272,17 +276,27 @@ mod given_a_build_whose_home_is_the_accounts {
     }
 
     #[test]
-    fn when_a_development_build_is_refused_then_it_says_why_and_the_commands_that_set_a_home() {
+    fn when_a_development_build_is_refused_then_it_says_why_and_which_steps_set_a_home() {
         let world = setup(true);
         let message = commands::skill_install(&world.state, "shared")
             .unwrap_err()
             .message;
         assert_eq!(
-            (
-                message.contains("HOME is"),
-                message.contains("export HOME=") || cfg!(windows)
-            ),
+            (message.contains("HOME is"), message.contains(RUN_STEPS)),
             (true, true),
+            "{message}"
+        );
+    }
+
+    /// Moving `HOME` alone hides the tools the app is started with, which
+    /// the steps name first.
+    #[test]
+    fn when_a_development_build_is_refused_then_it_gives_no_command_that_moves_the_home() {
+        let message = commands::skill_install(&setup(true).state, "shared")
+            .unwrap_err()
+            .message;
+        assert!(
+            !message.contains("mktemp") && !message.contains("GetTempPath"),
             "{message}"
         );
     }
@@ -365,5 +379,27 @@ mod given_copies_in_other_folders_agents_read {
             .map(|path| std::fs::read_to_string(path).unwrap()),
             [OLD, FOREIGN]
         );
+    }
+}
+
+mod given_task_app_dev_without_a_data_folder {
+    use super::*;
+
+    /// The message the task stops with, from the Taskfile itself.
+    fn message() -> &'static str {
+        include_str!("../../../../Taskfile.yml")
+            .lines()
+            .find(|line| line.contains("msg: 'task app:dev needs"))
+            .unwrap()
+    }
+
+    #[test]
+    fn when_it_stops_then_it_names_the_steps_that_start_the_app() {
+        assert!(message().contains(RUN_STEPS), "{}", message());
+    }
+
+    #[test]
+    fn when_it_stops_then_it_gives_no_command_that_leaves_the_home_out() {
+        assert!(!message().contains("mktemp"), "{}", message());
     }
 }

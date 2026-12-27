@@ -16,6 +16,7 @@
 		skill,
 		appVersion,
 		describedby,
+		only,
 		onchange,
 		onmessage
 	}: {
@@ -23,6 +24,9 @@
 		appVersion: string;
 		/** The row's label, which says whose copy each button acts on. */
 		describedby: string;
+		/** Whether Orc Notes has no other copy installed, so removing this one stops every agent. */
+		only: boolean;
+		/** Reads the copies again, after a refused action too, since something else may have changed them. */
 		onchange: () => void;
 		/** What the last action left to say: that agents acknowledge it, or the core's refusal. */
 		onmessage: (message: { kind: 'ack' | 'error'; text: string } | null) => void;
@@ -56,13 +60,13 @@
 					? `Removed the ${name} skill`
 					: `${action === 'install' ? 'Installed' : 'Updated'} the ${name} skill to ${appVersion}`
 			);
-			onchange();
 		} catch (reason) {
 			const message = ApiError.from(reason).message;
 			onmessage({ kind: 'error', text: message });
 			toasts.error(`Couldn't ${action} the ${name} skill: ${message}`);
 		} finally {
 			busy = false;
+			onchange();
 		}
 	}
 
@@ -95,8 +99,14 @@
 		{#if skill.harnesses.length > 1}
 			{name} share one copy, so this removes it for all of them.
 		{/if}
-		This deletes <code>{skill.path}</code>. Until it's installed again, the <code>orcnotes</code>
-		CLI refuses writes by agents in {name}, because they'd work without its instructions.
+		This deletes <code>{skill.path}</code>.
+		{#if only}
+			Orc Notes has no other copy installed, so until you install one again, the
+			<code>orcnotes</code> CLI refuses every agent's writes, because they'd work without its instructions.
+		{:else}
+			Until it's installed again, the <code>orcnotes</code> CLI refuses writes by agents in {name},
+			because they'd work without its instructions.
+		{/if}
 	</p>
 	<div class="buttons">
 		<ActionButton onclick={() => dialog()?.close()}>Keep it</ActionButton>

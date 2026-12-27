@@ -199,17 +199,35 @@
 
 	let mismatch = $derived(versions.value ? mismatchMessage(versions.value) : null);
 	let otherCopies = $derived(versions.value?.other_copies ?? []);
-	/** Whose writes the copies elsewhere hold: a workspace's in it, any other everywhere. */
+	/**
+	 * Whether the CLI is the app's version, so that it refuses writes over the
+	 * same copies the app says aren't current. One at another version compares
+	 * them with its own.
+	 */
+	let sameCli = $derived(
+		versions.value?.cli.found === true && versions.value.cli.version === versions.value.app.version
+	);
+	/** Where the copies elsewhere were looked for, and what they do: a workspace's stops writes in it, any other everywhere. */
 	let othersNote = $derived.by(() => {
+		const looked =
+			"This looks in your agents' own folders and each workspace's main checkout, but not in linked worktrees.";
+		if (otherCopies.length === 0) return looked;
 		const inWorkspaces = otherCopies.filter((copy) => copy.workspace !== null).length;
-		const until = "until you replace it with the app's skill or remove it.";
-		const rule =
+		const where =
 			inWorkspaces === otherCopies.length
-				? `The CLI refuses agents' writes in a workspace with such a copy ${until}`
+				? 'in its workspace'
 				: inWorkspaces === 0
-					? `The CLI refuses every agent's writes ${until}`
-					: `The CLI refuses agents' writes in a workspace with such a copy, and everywhere for one outside a workspace, ${until}`;
-		return `Orc Notes doesn't change copies in these folders. ${rule}`;
+					? 'in every workspace'
+					: "in its workspace, or in every workspace when it isn't in one";
+		return [
+			"Orc Notes doesn't change these.",
+			...(sameCli ? [`While one is listed, the CLI refuses agents' writes ${where}.`] : []),
+			"Replace it with the app's skill or remove it.",
+			...(otherCopies.some((copy) => copy.copy === 'newer')
+				? ['For a newer one, you can update Orc Notes instead.']
+				: []),
+			looked
+		].join(' ');
 	});
 
 	/** How a copy elsewhere compares with the app's. */
@@ -533,6 +551,7 @@
 								{skill}
 								appVersion={v.app.version}
 								describedby={`skill-${skill.folder}`}
+								only={v.skills.every((other) => other.folder === skill.folder || !other.installed)}
 								onchange={() => void versions.refetch()}
 								onmessage={(message) => (skillMessages[skill.folder] = message)}
 							/>
@@ -549,11 +568,19 @@
 									Orc Notes can't read this file, so it won't change it. Until you make it readable
 									or remove it, the CLI refuses agents' writes.
 								</span>
-							{:else if skill.harnesses.length > 1}
-								<span class="message">
-									{harnessNames(skill.harnesses)} share this copy, so installing, updating, or removing
-									it here does so for all of them.
-								</span>
+							{:else}
+								{#if skill.copy === 'newer'}
+									<span class="message">
+										Update Orc Notes, or remove this copy.
+										{#if sameCli}Until then, the CLI refuses agents' writes.{/if}
+									</span>
+								{/if}
+								{#if skill.harnesses.length > 1}
+									<span class="message">
+										{harnessNames(skill.harnesses)} share this copy, so installing, updating, or removing
+										it here does so for all of them.
+									</span>
+								{/if}
 							{/if}
 							<!-- An acknowledged skill has nothing left to acknowledge: one
 							     acknowledgement covers every copy (ADR 0006). -->
@@ -585,7 +612,7 @@
 						{/if}
 					{/snippet}
 					{#snippet note()}
-						{#if otherCopies.length > 0}{othersNote}{/if}
+						{othersNote}
 					{/snippet}
 				</SettingsRow>
 				{#snippet footer()}

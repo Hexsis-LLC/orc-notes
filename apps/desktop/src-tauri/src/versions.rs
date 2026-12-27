@@ -236,9 +236,10 @@ pub fn cli_on_login_shell() -> CliVersion {
 }
 
 /// The copies of the skill that aren't the app's in the other folders the
-/// coding agents read, the person's own and each workspace's repository's, as
-/// the CLI looks for them (harness-agent-skills FR-031). A missing copy isn't
-/// listed.
+/// coding agents read, the person's own and those in each workspace's main
+/// worktree, as the CLI looks for them (harness-agent-skills FR-031). A linked
+/// worktree's aren't listed, since a workspace records only its main one, and
+/// neither is a missing copy.
 pub fn copies_elsewhere(state: &AppState) -> Vec<OtherCopy> {
     let workspaces: Vec<(PathBuf, String)> = state
         .read(workspace::list)

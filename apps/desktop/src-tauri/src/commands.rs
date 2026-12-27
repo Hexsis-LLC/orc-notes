@@ -21,8 +21,8 @@ use orcnotes_core::map::{self, MapScope};
 use orcnotes_core::overview::{self, FogView};
 use orcnotes_core::reference::{self, Reference, Target, ViewFilter};
 use orcnotes_core::rollup::{self, Rollup};
+use orcnotes_core::skill::Place;
 use orcnotes_core::skill::folders::SkillFolder;
-use orcnotes_core::skill::{Place, isolation};
 use orcnotes_core::types::StatusGroup;
 use orcnotes_core::updates::{self, ReleaseSource};
 use orcnotes_core::workflow_reference::workflow_reference;
@@ -1433,15 +1433,10 @@ fn copy_to_change(state: &AppState, folder: &str) -> CommandResult<Place> {
         ));
     };
     if let Some(reason) = state.host().skills_held() {
-        let setup = if cfg!(windows) {
-            isolation::SETUP_POWERSHELL
-        } else {
-            isolation::SETUP_SH
-        };
         return Err(CommandError::new(
             "DEVELOPMENT_BUILD",
             format!(
-                "this is a development build of Orc Notes, which changes your coding agents' skill only in a temporary home, and {reason}: quit it, run `{setup}`, then start it again from the same terminal (docs/development/desktop-app.md, \"Run it\")"
+                "this is a development build of Orc Notes, which changes your coding agents' skill only in a temporary home, and {reason}: quit it, then start it again with the steps in docs/development/desktop-app.md, \"Run it\""
             ),
         ));
     }

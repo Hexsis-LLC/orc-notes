@@ -30,9 +30,15 @@ orcnotes init   # then add sessions and entries with the same variables set
 task app:dev
 ```
 
+On Windows, use Git Bash, leave out `ASDF_DATA_DIR`, and name the temporary home in `USERPROFILE` too, right after the line that sets `HOME`, since the harnesses look there:
+
+```sh
+export USERPROFILE="$(cygpath -w "$HOME")"
+```
+
 `task app:dev` installs the front end from the frozen lockfile and runs `pnpm tauri dev`, which starts the Vite dev server and opens the app. It refuses to start unless `ORCNOTES_DATA_DIR` is set, so a development build never reaches **your real Orc Notes database**: the app can delete a workspace in Settings › Workspaces ([workspace-delete](../../.cadre/archive/workspace-delete/spec.md) FR-024). It still opens the database read-only for every view and never creates, migrates, or backs it up ([ADR 0007](../adr/0007-desktop-app-read-only-boundary.md)), and a development build never moves the data folder from before the rename to Orc Notes: when that folder still holds a database, it says so and asks you to run any `orcnotes` command, which moves it. Only an installed release build marked by `scripts/release/build-macos.sh` moves it itself ([ADR 0012](../adr/0012-rename-to-orc-notes.md)).
 
-`HOME` and `CLAUDE_CONFIG_DIR` keep Settings' Install, Update, and Remove away from your real copies of the skill. A development build refuses all three, saying what to set, unless `HOME` names an existing folder that neither is your account's home nor holds it, and `CLAUDE_CONFIG_DIR`, and `CODEX_HOME` and `GROK_HOME` when they're set, name existing folders inside it, the same check as a CLI build that isn't the installed one ([ADR 0033](../adr/0033-skill-folders-per-managed-harness.md)). Everything else in it works without them. `ORCNOTES_DATA_DIR` keeps the update-check switch away from your real settings file.
+`HOME` and `CLAUDE_CONFIG_DIR` keep Settings' Install, Update, and Remove away from your real copies of the skill. A development build refuses all three, saying what to set, unless `HOME`, and `USERPROFILE` on Windows, names an existing folder that neither is your account's home nor holds it, and `CLAUDE_CONFIG_DIR`, and `CODEX_HOME` and `GROK_HOME` when they're set, name existing folders inside it, the same check as a CLI build that isn't the installed one ([ADR 0033](../adr/0033-skill-folders-per-managed-harness.md)). Everything else in it works without them. `ORCNOTES_DATA_DIR` keeps the update-check switch away from your real settings file.
 
 On Linux, also point the XDG folders at temporary ones, since GTK and WebKit use them ([setup.md](setup.md#develop-on-linux)):
 

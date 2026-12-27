@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { SkillStatus } from '$lib/api';
+import type { AppVersions, SkillStatus } from '$lib/api';
 import { clearMocks, mockBackend, type Backend } from '$lib/api/testing';
 import { emit } from '@tauri-apps/api/event';
 import { settle } from '$lib/testing/entries';
@@ -143,6 +143,21 @@ function backend(
 			renumbered: []
 		}),
 		...extra
+	});
+}
+
+/** Settings over these versions, on an app and, unless given, a CLI at 0.2.0. */
+function showing(versions: Partial<AppVersions>) {
+	return backend(found, skill(true, '0.2.0'), {
+		app_versions: () => ({
+			app: { version: '0.2.0' },
+			cli: found,
+			skills: [skill(true, '0.2.0'), shared(true, '0.2.0')],
+			skill: { version: '0.2.0', content: 'abcdef0123456789', acknowledged: true },
+			other_copies: [],
+			mismatch: false,
+			...versions
+		})
 	});
 }
 
@@ -293,6 +308,10 @@ describe('Given both copies up to date', () => {
 		expect(screen.queryByText('None out of date')).not.toBeNull();
 	});
 
+	it("Then the screen says linked worktrees aren't looked at", () => {
+		expect(screen.queryByText(/main checkout, but not in linked worktrees/)).not.toBeNull();
+	});
+
 	describe("When the shared copy's removal is asked for", () => {
 		beforeEach(() => userEvent.click(removeOf('Codex, Antigravity, and Grok Build skill')));
 
@@ -336,6 +355,57 @@ describe('Given both copies up to date', () => {
 				'refuses writes by agents in Claude Code,'
 			);
 		});
+	});
+});
+
+describe.each([
+	{ only: "Claude Code's copy", skills: [skill(true, '0.2.0'), shared(false, null)] },
+	{ only: 'the shared copy', skills: [skill(false, null), shared(true, '0.2.0')] }
+])('Given $only and no other', ({ skills }) => {
+	beforeEach(async () => {
+		showing({ skills });
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it("When its removal is asked for, then the question says every agent's writes are refused", async () => {
+		await userEvent.click(screen.getByRole('button', { name: 'Remove…' }));
+
+		expect(screen.getByRole('dialog').textContent?.replace(/\s+/g, ' ')).toContain(
+			"refuses every agent's writes"
+		);
+	});
+});
+
+describe('Given a copy newer than the app', () => {
+	const newer = { ...skill(true, '0.3.0'), copy: 'newer' as const };
+
+	afterEach(() => clearMocks());
+
+	describe("When the CLI is the app's version", () => {
+		beforeEach(async () => {
+			showing({ skills: [newer, shared(true, '0.2.0')] });
+			await show();
+		});
+
+		it('Then its row says to update Orc Notes or remove the copy', () => {
+			expect(screen.queryByText(/Update Orc Notes, or remove this copy\./)).not.toBeNull();
+		});
+
+		it("Then its row says the CLI refuses agents' writes until then", () => {
+			expect(screen.queryByText(/Until then, the CLI refuses agents' writes/)).not.toBeNull();
+		});
+	});
+
+	it("When the CLI is as new as the copy, then nothing says it refuses agents' writes", async () => {
+		showing({
+			skills: [newer, shared(true, '0.2.0')],
+			cli: { found: true, version: '0.3.0', path: '/usr/local/bin/orcnotes', matches: false }
+		});
+		await show();
+
+		expect(screen.queryByText(/refuses agents' writes/)).toBeNull();
 	});
 });
 
@@ -449,8 +519,58 @@ describe("Given an older copy in one of Codex's own folders", () => {
 		expect(screen.queryByText('Codex and Grok Build')).not.toBeNull();
 	});
 
-	it("Then the screen says the CLI refuses every agent's writes until it's gone", () => {
-		expect(screen.queryByText(/refuses every agent's writes until/)).not.toBeNull();
+	it('Then the screen says the CLI refuses writes in every workspace', () => {
+		expect(screen.queryByText(/refuses agents' writes in every workspace\./)).not.toBeNull();
+	});
+});
+
+describe('Given stale copies in folders Orc Notes only reads', () => {
+	const inWorkspace = {
+		workspace: 'skills',
+		path: '/dev/skills/.claude/skills/orcnotes/SKILL.md',
+		readers: ['claude-code', 'grok-build'],
+		copy: 'outdated' as const,
+		version: '0.1.0'
+	};
+	const inHome = {
+		...inWorkspace,
+		workspace: null,
+		path: '/home/sam/.codex/skills/orcnotes/SKILL.md'
+	};
+
+	afterEach(() => clearMocks());
+
+	it('When each is in a workspace, then the screen says the CLI refuses writes there', async () => {
+		showing({ other_copies: [inWorkspace] });
+		await show();
+
+		expect(screen.queryByText(/refuses agents' writes in its workspace\./)).not.toBeNull();
+	});
+
+	it('When only some are in a workspace, then the screen says where each holds writes', async () => {
+		showing({ other_copies: [inHome, inWorkspace] });
+		await show();
+
+		expect(
+			screen.queryByText(/in its workspace, or in every workspace when it isn't in one\./)
+		).not.toBeNull();
+	});
+
+	it('When one is newer than the app, then the screen says updating Orc Notes helps too', async () => {
+		showing({ other_copies: [{ ...inHome, copy: 'newer', version: '0.3.0' }] });
+		await show();
+
+		expect(screen.queryByText(/For a newer one, you can update Orc Notes instead/)).not.toBeNull();
+	});
+
+	it("When the CLI isn't the app's version, then nothing says it refuses agents' writes", async () => {
+		showing({
+			other_copies: [inHome],
+			cli: { found: true, version: '0.1.0', path: '/usr/local/bin/orcnotes', matches: false }
+		});
+		await show();
+
+		expect(screen.queryByText(/refuses agents' writes/)).toBeNull();
 	});
 });
 
@@ -464,6 +584,45 @@ describe('Given no CLI', () => {
 
 	it('Then the screen says no CLI was found', () => {
 		expect(screen.getByText(/Not found on your login shell/)).toBeTruthy();
+	});
+});
+
+describe('Given a copy an agent removed after Settings opened', () => {
+	beforeEach(async () => {
+		let reads = 0;
+		backend(found, skill(true, '0.2.0'), {
+			app_versions: () => ({
+				app: { version: '0.2.0' },
+				cli: found,
+				skills: [reads++ === 0 ? skill(true, '0.2.0') : skill(false, null)],
+				mismatch: false
+			}),
+			skill_remove: () => {
+				throw { code: 'NO_CHANGE', message: "The skill isn't installed.", details: null };
+			}
+		});
+		await show();
+	});
+
+	afterEach(() => {
+		clearMocks();
+		toasts.clear();
+	});
+
+	describe('When its removal is refused', () => {
+		beforeEach(async () => {
+			await userEvent.click(screen.getByRole('button', { name: 'Remove…' }));
+			await userEvent.click(screen.getByRole('button', { name: 'Remove' }));
+			await settle();
+		});
+
+		it("Then the row says it isn't installed", () => {
+			expect(screen.queryByText('Not installed')).not.toBeNull();
+		});
+
+		it("Then the core's message still shows", () => {
+			expect(screen.getByRole('alert').textContent).toContain("The skill isn't installed.");
+		});
 	});
 });
 
