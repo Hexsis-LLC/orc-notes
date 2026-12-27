@@ -7,6 +7,20 @@ case " $* " in
 esac
 case "$1 ${2:-}" in
   "--version ") printf 'orcnotes %s\r\n' "$STAND_IN_VERSION" ;;
+  "skills install")
+    # As the real one does, it needs to know for whom, and looks in the
+    # profile, not in HOME.
+    [ "${3:-}" = --all ] || exit 1
+    homes=("$USERPROFILE")
+    [ "${STAND_IN_FAULT:-}" != skill-goes-to-home ] || homes+=("$HOME")
+    for home in "${homes[@]}"; do
+      for folder in .claude .agents; do
+        [ "${STAND_IN_FAULT:-}$folder" != no-shared-skill.agents ] || continue
+        mkdir -p "$home/$folder/skills/orcnotes"
+        : >"$home/$folder/skills/orcnotes/SKILL.md"
+      done
+    done
+    ;;
   "init "*) mkdir -p "$(dirname "$db")" && : >"$db" ;;
   "entry add") echo "$3" >>"$db" ;;
   "entry edit")
