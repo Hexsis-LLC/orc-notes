@@ -13,7 +13,7 @@ mod given_no_copy_of_the_skill {
 
     fn setup() -> Env {
         let env = Env::with_session();
-        std::fs::remove_file(global_path(&env)).unwrap();
+        env.ok(&["skills", "remove", "--all"]);
         env
     }
 
@@ -71,7 +71,7 @@ mod given_a_current_project_copy_and_no_global_copy {
         let env = Env::with_session();
         let current = std::fs::read_to_string(global_path(&env)).unwrap();
         place(&project_path(&env.repo), &current);
-        std::fs::remove_file(global_path(&env)).unwrap();
+        env.ok(&["skills", "remove", "--all"]);
 
         let run = write(&env, &env.repo);
 
@@ -83,15 +83,27 @@ mod given_a_current_project_copy_and_no_global_copy {
 mod given_no_global_copy_and_an_older_project_copy {
     use super::*;
 
-    #[test]
-    fn when_a_write_runs_then_it_is_refused_with_skill_missing() {
+    // A copy is there, so it isn't missing; the advice clears both at once.
+    fn act() -> (Env, Run) {
         let env = Env::with_session();
         place(&project_path(&env.repo), &copy_at("0.0.1"));
-        std::fs::remove_file(global_path(&env)).unwrap();
-
+        env.ok(&["skills", "remove", "--all"]);
         let run = write(&env, &env.repo);
+        (env, run)
+    }
 
-        assert_eq!(code(&run), "SKILL_MISSING");
+    #[test]
+    fn when_a_write_runs_then_it_is_refused_with_skill_project_copy_outdated() {
+        assert_eq!(code(&act().1), "SKILL_PROJECT_COPY_OUTDATED");
+    }
+
+    #[test]
+    fn when_a_write_runs_then_the_advice_is_to_remove_the_copy_and_install_the_skill() {
+        let message = message(&act().1);
+        assert!(
+            message.contains(": remove it, run `orcnotes skills install --harness claude-code`"),
+            "{message}"
+        );
     }
 }
 

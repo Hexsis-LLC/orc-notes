@@ -18,13 +18,17 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use serde_json::json;
 
+/// T3 Code, which loads no skills of its own: it runs agents as Claude Code
+/// or Codex.
+pub const T3_CODE: &str = "t3-code";
+
 /// The harnesses compiled in, by ID, with their display names.
 pub const BUILT_IN: [(&str, &str); 5] = [
     ("claude-code", "Claude Code"),
     ("codex", "Codex"),
     ("antigravity", "Antigravity"),
     ("grok-build", "Grok Build"),
-    ("t3-code", "T3 Code"),
+    (T3_CODE, "T3 Code"),
 ];
 
 /// The longest harness ID and display name, in characters.

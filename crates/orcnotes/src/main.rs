@@ -183,16 +183,12 @@ fn main() -> ExitCode {
     }
     // The `skills` commands handle the installed copy themselves, and a
     // command only a person completes needs no skill.
-    let refresh = match kind {
-        cli::Kind::Skills | cli::Kind::Person => skill::Refresh::Nothing,
+    let refreshes = match kind {
+        cli::Kind::Skills | cli::Kind::Person => Vec::new(),
         cli::Kind::Read | cli::Kind::Write => skill::refresh(),
     };
     if kind == cli::Kind::Write
-        && let Err(error) = ctx
-            .cwd()
-            .and_then(|cwd| skill::ensure_no_leftovers(&cwd).map(|()| cwd))
-            .and_then(|cwd| skill::check(&refresh, &cwd))
-            .and_then(|copy| commands::skills::ensure_acknowledged(&mut ctx, &copy))
+        && let Err(error) = commands::skills::ensure_in_order(&mut ctx, &cli.command, &refreshes)
     {
         // The refusal stands in for the refresh's notice.
         log(error.code);
@@ -208,9 +204,10 @@ fn main() -> ExitCode {
         log(error.code);
         return output::emit(Err(error.into()), cli.json, &notices, data_moved);
     }
-    let acknowledged = matches!(refresh, skill::Refresh::Refreshed(_))
+    let refreshed = |refresh: &skill::Refresh| matches!(refresh, skill::Refresh::Refreshed(_));
+    let acknowledged = refreshes.iter().any(refreshed)
         && commands::skills::acknowledged(&mut ctx).unwrap_or(false);
-    notices.extend(refresh.notice(acknowledged));
+    notices.extend(skill::notices(&refreshes, acknowledged));
     // A read of one entry or session of a linked workspace goes to the part
     // that has it (sync-service FR-056).
     let mut result = match orcnotes::joined::redirect(&mut cli.command, &mut ctx) {

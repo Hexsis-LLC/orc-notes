@@ -416,17 +416,37 @@ impl Refresh {
     }
 }
 
-/// Rewrites Orc Notes' copy in Claude Code's folder when it is out of date: an
+/// The notices for `refreshes`, one per copy rewritten ([`Refresh::notice`]).
+/// Both copies hold the same text, so a later one says that reading and
+/// acknowledging it once is enough (harness-agent-skills FR-020).
+pub fn notices(refreshes: &[Refresh], acknowledged: bool) -> Vec<String> {
+    let mut notices: Vec<String> = Vec::new();
+    for refresh in refreshes {
+        match refresh {
+            Refresh::Refreshed(path) if !acknowledged && !notices.is_empty() => {
+                notices.push(format!(
+                    "Refreshed the Orc Notes skill at {} to {CLI_VERSION} (content {CONTENT_HASH}). It's the same text, so one reading and one `orcnotes skills ack` cover both.",
+                    path.display()
+                ));
+            }
+            _ => notices.extend(refresh.notice(acknowledged)),
+        }
+    }
+    notices
+}
+
+/// Rewrites Orc Notes' copy in each skill folder when it is out of date: an
 /// older version, or other content at this version. It never creates a copy
 /// that isn't installed and never overwrites a newer one or someone else's
 /// file. Only the installed CLI, or a build run against temporary folders, gets
 /// this far, so a build run from a checkout can't flip the real skill back and
 /// forth with the installed CLI (issue #15).
-pub fn refresh() -> Refresh {
-    match Place::here(SkillFolder::Claude) {
-        Ok(place) => refresh_at(&place),
-        Err(_) => Refresh::Nothing,
-    }
+pub fn refresh() -> Vec<Refresh> {
+    SkillFolder::ALL
+        .into_iter()
+        .filter_map(|folder| Place::here(folder).ok())
+        .map(|place| refresh_at(&place))
+        .collect()
 }
 
 /// [`refresh`] for one copy.

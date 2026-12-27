@@ -396,7 +396,7 @@ A command meets these checks in order, and the first that fails refuses it, so s
 2. `NOT_INSTALLED_CLI`: run the installed `orcnotes`.
 3. `DATA_MOVE_FAILED` or `DATA_FOLDERS_CONFLICT`, for every command, while the data folder from before the rename can't be moved.
 4. `LEGACY_INSTALL_FOUND`, for every write, while an old `ornotes` binary or skill copy is left.
-5. The skill gate, for every write: `SKILL_FOREIGN_COPY`, `SKILL_MISSING`, `SKILL_REFRESH_FAILED`, `SKILL_NEWER_THAN_CLI`, `SKILL_PROJECT_COPY_OUTDATED`, then `SKILL_ACK_REQUIRED`.
+5. The skill gate, for every write: `SKILL_FOREIGN_COPY`, `SKILL_MISSING`, `SKILL_REFRESH_FAILED`, `SKILL_NEWER_THAN_CLI`, `SKILL_OTHER_COPY_OUTDATED`, `SKILL_PROJECT_COPY_OUTDATED`, `SKILL_MISSING_FOR_HARNESS`, then `SKILL_ACK_REQUIRED`.
 6. `CONTEXT_CHECK`, for every session write once the session has made context-check-every session writes (25) or written for context-check-after of active time (60 minutes) since its latest start, resume, reopen, or context check ([After compaction](#after-compaction)).
 7. `INSTRUCTIONS_PENDING`, for every session write while a start or write instruction is pending in the session, and for `session close` while any is.
 8. `FRICTION_PENDING`, while a friction key is pending in the session.
@@ -417,7 +417,7 @@ A refusal never blocks the only command that clears it:
 - `entry delete` and `entry keep-finished` skip check 11, and `entry keep-finished` skips check 9 too. Every write that passes check 9 while a checkpoint is open skips check 11 as well, and so does one that resolves an overdue entry, so settle those first. `session close` never meets it.
 - `entry next`, and any write that gives its subject a new next step, `log add --next-step` included, skips `NEXT_STEP_REQUIRED` and `ENTRY_DRIFTING` for that entry; finishing it skips both, and `entry next --still-current` skips `ENTRY_DRIFTING` and check 10 for its entry. `log add --next-step` giving an overdue entry a new next step skips check 10 too, but not check 9. Repeating its next step and owner gives none and is held.
 - Only `entry next` itself, `--still-current` included, also skips check 9 for its entry, so an entry that started drifting or lost its next step while a checkpoint is open can always be given one. Any other write that carries `--next-step` (`entry edit`, `entry status`, `entry workflow`, `entry restore`) stays held by `CHECKPOINT_PENDING` unless its entry is a pending item's subject: run `entry next` first, settle the checkpoint, then make the other change.
-- `skills install` and `skills status` skip the skill gate, and `skills ack` skips `SKILL_ACK_REQUIRED`. `update` and `update checks` skip the skill gate too, and so do `sync connect`, `sync status`, `sync disconnect`, and `sync now`, which `SYNC_MACHINE_REMOVED` never holds either. Reads are never held.
+- `skills install`, `skills remove`, and `skills status` skip the skill gate, and `skills ack` skips `SKILL_MISSING_FOR_HARNESS` and `SKILL_ACK_REQUIRED`. `update` and `update checks` skip the skill gate too, and so do `sync connect`, `sync status`, `sync disconnect`, and `sync now`, which `SYNC_MACHINE_REMOVED` never holds either. Reads are never held.
 
 ## Updates
 
@@ -508,10 +508,12 @@ What to do for each code the strict CLI and 0.3.0 added:
 | `REFERENCE_SCHEME_RENAMED` | References now start `orcnotes://`: run the command the message gives, which is yours with the reference rewritten. |
 | `SKILL_FOLDER_SHARED` | The copy you asked to remove serves the harnesses in `details.harnesses` too. Ask the user before you run the command it gives, which removes it for them as well. |
 | `SKILL_FOREIGN_COPY` | The file where this skill goes, `details.path`, has no Orc Notes marker, so someone else put it there and Orc Notes won't change it. Tell the user, and with their say move it out of its folder or delete it, then run the install command it gives. When `details.link` is there, that link leads to the file, which other harnesses may read: remove the link instead, not what it leads to. |
-| `SKILL_MISSING` | Run the install command it gives, read the skill, then `orcnotes skills ack`. |
+| `SKILL_MISSING` | No harness has a copy. Do what the message says, in order: install, read the skill, `orcnotes skills ack`, then retry. |
 | `SKILL_REFRESH_FAILED` | Fix the cause the message names, then retry. |
 | `SKILL_NEWER_THAN_CLI` | The skill copy is from a newer CLI, and Orc Notes never downgrades it: tell the user to get the newer CLI as the message says, with `orcnotes update` on macOS and Windows, or the commands for their Linux system's package, or to remove that copy. |
-| `SKILL_PROJECT_COPY_OUTDATED` | Replace or remove the per-project copy in `details.paths`, then retry. |
+| `SKILL_OTHER_COPY_OUTDATED` | An out-of-date copy, in `details.paths`, sits in a folder Orc Notes only reads and would mislead the harnesses the message names. Tell the user, and with their say delete it, then do the rest the message says. |
+| `SKILL_PROJECT_COPY_OUTDATED` | Replace or remove the per-project copy in `details.paths`, do the rest the message says, then retry. |
+| `SKILL_MISSING_FOR_HARNESS` | The session's harness loads no current copy. Run `details.command`, do the rest the message says, then retry. If you now run in another harness, resume the session with `--harness` naming it instead. |
 | `SKILL_ACK_REQUIRED` | Reread this skill, then run `orcnotes skills ack`. |
 | `HARNESS_UNKNOWN` | Use a harness in `details.harnesses`. Check yours for a typo first; if it's right and you run in a harness Orc Notes doesn't know, register it with the `orcnotes harness add <id> --name <display name>` the message gives, then retry. |
 | `NOT_IN_ACTING_SESSION` | Write from the owning session the message names, or take the entry over with `entry move <entry> --to-session <acting session> --reason <text>`. |

@@ -2,15 +2,17 @@
 //! every copy a harness loads beside the CLI's version, acknowledge it, and
 //! remove it. None needs a workspace.
 
-use crate::cli::{SkillHarnesses, SkillsCommand};
+use crate::cli::{Command, SessionCommand, SkillHarnesses, SkillsCommand};
 use crate::context::Context;
 use crate::output::{CommandResult, Output};
-use crate::skill::{self, CLI_VERSION, CONTENT_HASH, Copy, Refresh};
-use orcnotes_core::harness::names_of;
+use crate::skill::{self, Ack, CLI_VERSION, CONTENT_HASH, Copies, Copy, Refresh};
+use orcnotes_core::harness::{T3_CODE, names_of};
 use orcnotes_core::names::CLI;
 use orcnotes_core::skill::folders::{MANAGED, SkillFolder, Variables};
 use orcnotes_core::skill::{Place, foreign, other_copies};
-use orcnotes_core::{Error, ErrorCode, Result, renamed, skill_ack, store, updates};
+use orcnotes_core::{
+    Error, ErrorCode, Result, renamed, session, skill_ack, store, updates, workspace,
+};
 use serde_json::json;
 use std::path::Path;
 
@@ -43,7 +45,7 @@ fn chosen(verb: &str, flags: &SkillHarnesses) -> Result<Vec<&'static str>> {
         return Ok(MANAGED.to_vec());
     }
     for harness in &flags.harness {
-        if harness == "t3-code" {
+        if harness == T3_CODE {
             return refused(format!(
                 "T3 Code loads no skills of its own: it runs agents as Claude Code or Codex, so run `{CLI} skills {verb} --harness claude-code` or `{CLI} skills {verb} --harness codex`, for the one it runs"
             ));
@@ -305,10 +307,17 @@ fn advice_for(place: &Place, copy: &Copy) -> Option<String> {
 /// unless this version and content hash are already acknowledged, which the
 /// acknowledgement then refuses with `NO_CHANGE`.
 fn ack(ctx: &mut Context) -> CommandResult {
-    let refresh = skill::refresh();
-    let copy = skill::check(&refresh, &ctx.cwd()?)?;
-    if let Refresh::Refreshed(path) = &refresh
-        && !acknowledged(ctx)?
+    let refreshes = skill::refresh();
+    let copies = Copies::read(&ctx.cwd()?)?;
+    let acknowledged = acknowledged(ctx)?;
+    skill::check(&refreshes, &copies, None, Ack::Running)?;
+    let copy = skill::ensure_for_harness(&copies, None, false, Ack::Running)?;
+    let refreshed = refreshes.iter().find_map(|refresh| match refresh {
+        Refresh::Refreshed(path) => Some(path),
+        Refresh::Nothing | Refresh::Failed { .. } => None,
+    });
+    if let Some(path) = refreshed
+        && !acknowledged
     {
         return Err(Error::new(
             ErrorCode::SkillAckRequired,
@@ -335,11 +344,61 @@ fn ack(ctx: &mut Context) -> CommandResult {
     ))
 }
 
+/// Refuses the write `command` while the skill isn't in order: the copies,
+/// then the session's harness, then the acknowledgement (ADR 0006). The
+/// folders were refreshed first, as `refreshes` says.
+pub fn ensure_in_order(ctx: &mut Context, command: &Command, refreshes: &[Refresh]) -> Result<()> {
+    let cwd = ctx.cwd()?;
+    skill::ensure_no_leftovers(&cwd)?;
+    let copies = Copies::read(&cwd)?;
+    let ack = if acknowledged(ctx)? {
+        Ack::Given
+    } else {
+        Ack::Due
+    };
+    let (harness, recorded) = match harness_of(ctx, command) {
+        Some((harness, recorded)) => (Some(harness), recorded),
+        None => (None, false),
+    };
+    skill::check(refreshes, &copies, harness.as_deref(), ack)?;
+    let copy = skill::ensure_for_harness(&copies, harness.as_deref(), recorded, ack)?;
+    ensure_acknowledged(ctx, &copy)
+}
+
+/// The harness of the session a write acts in, and whether it's the one the
+/// session's record names: `session start` and `session resume` move the
+/// session to the one `--harness` names, so that one counts
+/// (harness-agent-skills FR-022). `None` when the write acts in no session,
+/// or in one that isn't found, which the command itself refuses.
+fn harness_of(ctx: &mut Context, command: &Command) -> Option<(String, bool)> {
+    let name = match command {
+        Command::Session(
+            SessionCommand::Start { harness, .. }
+            | SessionCommand::Resume {
+                harness: Some(harness),
+                ..
+            },
+        ) => return Some((harness.clone(), false)),
+        Command::Session(SessionCommand::Resume { name, .. }) => name.clone(),
+        _ => ctx.session_flag.clone()?,
+    };
+    let database = store::data_dir().ok()?.join(store::DATABASE_FILE);
+    if !database.exists() {
+        return None;
+    }
+    let locator = ctx.locator().ok()?;
+    let found = ctx.store().ok()?.read(|tx| {
+        let workspace = workspace::find(tx, &locator)?;
+        session::find(tx, &workspace, &name)
+    });
+    Some((found.ok()?.harness, true))
+}
+
 /// Refuses a write with `SKILL_ACK_REQUIRED` until this CLI's version and
 /// skill content hash are acknowledged (FR-007). `copy` is the current copy
 /// the agent should read. Acknowledgements are only ever added, so reading
 /// it before the command's own transaction can't let a write through wrongly.
-pub fn ensure_acknowledged(ctx: &mut Context, copy: &Path) -> Result<()> {
+fn ensure_acknowledged(ctx: &mut Context, copy: &Path) -> Result<()> {
     let acknowledged = ctx
         .store()?
         .read(|tx| skill_ack::is_acknowledged(tx, CLI_VERSION, CONTENT_HASH))?;
