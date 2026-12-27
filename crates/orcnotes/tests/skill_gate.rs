@@ -56,7 +56,7 @@ mod given_no_copy_of_the_skill {
     fn when_the_skill_is_installed_then_it_succeeds() {
         let env = setup();
 
-        let run = env.run(&["skills", "install"]);
+        let run = env.run(&["skills", "install", "--harness", "claude-code"]);
 
         assert_eq!(run.code, 0, "{}", run.stderr);
     }
@@ -267,7 +267,8 @@ mod given_a_global_copy_newer_than_the_cli {
         let run = env.ok(&["skills", "status"]);
 
         assert!(
-            run.stdout.contains("It is newer than the CLI"),
+            run.stdout
+                .contains("- Claude Code: newer than this CLI (9.9.9), at "),
             "{}",
             run.stdout
         );
@@ -287,7 +288,7 @@ mod given_a_global_copy_newer_than_the_cli {
 
         fn act() -> (Env, Run) {
             let env = setup();
-            let run = env.run(&["--json", "skills", "install"]);
+            let run = env.run(&["--json", "skills", "install", "--harness", "claude-code"]);
             (env, run)
         }
 

@@ -304,7 +304,7 @@ fn run_the_loop() -> Transcript {
         envelope
     };
 
-    step("skills install", &["skills", "install"]);
+    step("skills install", &["skills", "install", "--all"]);
     step("init before skills ack", &["init"]);
     step("skills ack", &["skills", "ack"]);
     step("init", &["init"]);

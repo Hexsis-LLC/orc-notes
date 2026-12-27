@@ -743,11 +743,17 @@ fn shapes() -> Vec<(String, String)> {
             "For the contract.",
         ]),
     );
-    record("skills install", env.json(&["skills", "install"]));
+    record("skills remove", env.json(&["skills", "remove", "--all"]));
+    record("skills install", env.json(&["skills", "install", "--all"]));
     // The environment acknowledged this skill already; forget that, so
     // `skills ack` records it again.
     env.sql("DELETE FROM skill_acks");
     record("skills ack", env.json(&["skills", "ack"]));
+    // A copy in a folder Orc Notes only reads, so the status lists one.
+    let shared = env.home().join(".agents/skills/orcnotes/SKILL.md");
+    let other = env.repo.join(".agents/skills/orcnotes/SKILL.md");
+    std::fs::create_dir_all(other.parent().unwrap()).unwrap();
+    std::fs::copy(shared, other).unwrap();
     record("skills status", env.json(&["skills", "status"]));
     let service = support::sync_service::SyncService::start();
     let (_, token) = service.add_machine("mac");
@@ -1698,6 +1704,7 @@ mod given_the_error_codes {
                 "DATA_FOLDERS_CONFLICT",
                 "LEGACY_INSTALL_FOUND",
                 "REFERENCE_SCHEME_RENAMED",
+                "SKILL_FOLDER_SHARED",
                 "SKILL_FOREIGN_COPY",
                 "SKILL_MISSING",
                 "SKILL_REFRESH_FAILED",
@@ -2178,11 +2185,18 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
         "workspace rename",
         "{renamed:{from:_,reason:_,renamed_at:_,session:_,to:_,written_on:_},workspace:{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}}",
     ),
-    ("skills install", "{path:_,version:_}"),
+    (
+        "skills remove",
+        "{folders:[{harnesses:[_],path:_,removed:_}]}",
+    ),
+    (
+        "skills install",
+        "{folders:[{harnesses:[_],path:_,written:_}],version:_}",
+    ),
     ("skills ack", "{acknowledged_at:_,content_hash:_,version:_}"),
     (
         "skills status",
-        "{acknowledged:_,cli_version:_,installed:_,installed_version:_,path:_,state:_}",
+        "{acknowledged:_,cli_version:_,harnesses:[{harness:_,path:_,state:_,version:_}],other_copies:[{path:_,project:_,readers:[_],state:_,version:_}]}",
     ),
     (
         "sync connect",

@@ -12,7 +12,7 @@ mod given_an_empty_claude_config_folder {
 
         fn act() -> (Env, Value) {
             let env = Env::without_skill();
-            let envelope = env.json(&["skills", "install"]);
+            let envelope = env.json(&["skills", "install", "--harness", "claude-code"]);
             (env, envelope)
         }
 
@@ -52,7 +52,7 @@ mod given_an_empty_claude_config_folder {
         fn then_the_data_reports_the_path() {
             let (env, envelope) = act();
             assert_eq!(
-                envelope["data"]["path"],
+                envelope["data"]["folders"][0]["path"],
                 installed_path(&env).display().to_string()
             );
         }
@@ -74,7 +74,7 @@ mod given_an_empty_claude_config_folder {
     fn when_the_skill_is_installed_in_text_mode_then_it_prints_the_path() {
         let env = Env::without_skill();
 
-        let run = env.ok(&["skills", "install"]);
+        let run = env.ok(&["skills", "install", "--harness", "claude-code"]);
 
         assert!(
             run.stdout
@@ -86,7 +86,11 @@ mod given_an_empty_claude_config_folder {
     fn when_the_skill_is_installed_outside_a_repository_then_the_file_is_written() {
         let env = Env::without_skill();
 
-        let run = env.run_with(&env.outside(), &["skills", "install"], &[]);
+        let run = env.run_with(
+            &env.outside(),
+            &["skills", "install", "--harness", "claude-code"],
+            &[],
+        );
 
         assert_eq!(
             (run.code, installed_path(&env).is_file()),
@@ -113,13 +117,13 @@ mod given_an_empty_claude_config_folder {
         }
 
         #[test]
-        fn then_it_reports_the_skill_as_not_installed() {
-            assert_eq!(act()["data"]["installed"], false);
+        fn then_it_reports_claude_codes_copy_as_missing() {
+            assert_eq!(claude_codes(&act())["state"], "missing");
         }
 
         #[test]
-        fn then_it_reports_no_installed_version() {
-            assert_eq!(act()["data"]["installed_version"], Value::Null);
+        fn then_it_reports_no_version_for_claude_codes_copy() {
+            assert_eq!(claude_codes(&act())["version"], Value::Null);
         }
 
         #[test]
@@ -134,7 +138,7 @@ mod given_an_installed_skill {
 
     fn setup() -> Env {
         let env = Env::without_skill();
-        env.ok(&["skills", "install"]);
+        env.ok(&["skills", "install", "--harness", "claude-code"]);
         env
     }
 
@@ -146,13 +150,13 @@ mod given_an_installed_skill {
         }
 
         #[test]
-        fn then_it_reports_the_skill_as_installed() {
-            assert_eq!(act()["data"]["installed"], true);
+        fn then_it_reports_claude_codes_copy_as_current() {
+            assert_eq!(claude_codes(&act())["state"], "current");
         }
 
         #[test]
-        fn then_it_reports_the_cli_version_as_the_installed_version() {
-            assert_eq!(act()["data"]["installed_version"], CLI_VERSION);
+        fn then_it_reports_the_cli_version_as_that_copys() {
+            assert_eq!(claude_codes(&act())["version"], CLI_VERSION);
         }
     }
 
@@ -162,7 +166,7 @@ mod given_an_installed_skill {
 
         let run = env.ok(&["skills", "status"]);
 
-        assert!(run.stdout.contains("It is up to date."));
+        assert!(run.stdout.contains("- Claude Code: up to date, at "));
     }
 
     #[test]
@@ -190,7 +194,7 @@ mod given_an_older_copy_of_the_skill {
     fn when_the_skill_is_installed_then_the_copy_carries_only_the_cli_version_marker() {
         let env = setup();
 
-        env.ok(&["skills", "install"]);
+        env.ok(&["skills", "install", "--harness", "claude-code"]);
 
         assert_eq!(marker_versions(&installed(&env)), vec![CLI_VERSION]);
     }
@@ -277,7 +281,7 @@ mod given_an_older_copy_of_the_skill {
 
         let envelope = env.json(&["skills", "status"]);
 
-        assert_eq!(envelope["data"]["installed_version"], "0.0.0-old");
+        assert_eq!(claude_codes(&envelope)["version"], "0.0.0-old");
     }
 }
 
@@ -333,7 +337,7 @@ mod given_a_copy_at_the_cli_version_with_other_content {
 
         let run = env.ok(&["skills", "status"]);
 
-        assert!(run.stdout.contains("It is out of date"));
+        assert!(run.stdout.contains("- Claude Code: out of date, at "));
     }
 }
 
@@ -362,25 +366,21 @@ mod given_a_copy_without_a_marker {
     }
 
     #[test]
-    fn when_its_status_is_read_then_no_installed_version_is_reported() {
+    fn when_its_status_is_read_then_no_version_is_reported() {
         let env = setup();
 
         let envelope = env.json(&["skills", "status"]);
 
-        assert_eq!(envelope["data"]["installed_version"], Value::Null);
+        assert_eq!(claude_codes(&envelope)["version"], Value::Null);
     }
 
     #[test]
-    fn when_its_status_is_read_then_it_is_reported_as_foreign_and_not_installed() {
+    fn when_its_status_is_read_then_it_is_reported_as_foreign() {
         let env = setup();
 
-        let data = &env.json(&["skills", "status"])["data"];
+        let envelope = env.json(&["skills", "status"]);
 
-        assert_eq!(
-            (&data["installed"], &data["state"]),
-            (&Value::from(false), &Value::from("foreign")),
-            "{data}"
-        );
+        assert_eq!(claude_codes(&envelope)["state"], "foreign");
     }
 
     /// The text [`setup`] placed.
@@ -425,7 +425,7 @@ mod given_a_copy_without_a_marker {
 
         fn act() -> (Env, support::Run) {
             let env = setup();
-            let run = env.run(&["--json", "skills", "install"]);
+            let run = env.run(&["--json", "skills", "install", "--harness", "claude-code"]);
             (env, run)
         }
 
@@ -454,7 +454,7 @@ mod given_a_copy_without_a_marker {
 
         fn act() -> (Env, support::Run) {
             let env = setup();
-            let run = env.run(&["--json", "skills", "remove"]);
+            let run = env.run(&["--json", "skills", "remove", "--harness", "claude-code"]);
             (env, run)
         }
 
@@ -473,7 +473,7 @@ mod given_a_copy_without_a_marker {
     #[test]
     fn when_the_refusals_advice_is_followed_then_the_skill_is_installed() {
         let env = setup();
-        let refused = env.run(&["--json", "skills", "install"]);
+        let refused = env.run(&["--json", "skills", "install", "--harness", "claude-code"]);
         let message = error_message(&refused);
         let command = message.split('`').nth(1).unwrap();
         let words = support::shell_words(command);
@@ -532,7 +532,7 @@ mod given_an_empty_claude_config_dir_variable {
 
         env.run_with(
             &env.repo,
-            &["skills", "install"],
+            &["skills", "install", "--harness", "claude-code"],
             &[("CLAUDE_CONFIG_DIR", "")],
         );
 
@@ -558,7 +558,7 @@ mod given_a_home_and_a_user_profile_that_differ {
                 .env_remove("CLAUDE_CONFIG_DIR")
                 .env("HOME", &home)
                 .env("USERPROFILE", &profile)
-                .args(["skills", "install"])
+                .args(["skills", "install", "--harness", "claude-code"])
                 .output()
                 .unwrap();
             if cfg!(windows) {
@@ -691,7 +691,7 @@ mod given_another_orcnotes_on_path {
             &env,
             &path,
             &[("CLAUDE_CONFIG_DIR", None)],
-            &["skills", "install"],
+            &["skills", "install", "--harness", "claude-code"],
         );
 
         assert!(!home_skill(&env.home()).exists());
@@ -757,7 +757,12 @@ mod given_a_build_whose_home_may_be_the_accounts {
             .map(|(name, path)| (*name, path.to_str()))
             .collect();
         let before = files(&root);
-        let run = run_unisolated(&env, &bin, &vars, &["--json", "skills", "install"]);
+        let run = run_unisolated(
+            &env,
+            &bin,
+            &vars,
+            &["--json", "skills", "install", "--harness", "claude-code"],
+        );
         Ran {
             run,
             before,
@@ -832,7 +837,7 @@ mod given_a_build_whose_home_may_be_the_accounts {
             &env,
             &bin,
             &[("ORCNOTES_DATA_DIR", None)],
-            &["--json", "skills", "install"],
+            &["--json", "skills", "install", "--harness", "claude-code"],
         );
         let message = error_message(&refused);
         let setup = message
@@ -840,7 +845,10 @@ mod given_a_build_whose_home_may_be_the_accounts {
             .find(|quoted| quoted.contains("CLAUDE_CONFIG_DIR"))
             .unwrap_or_else(|| panic!("no command sets the folders: {message}"));
         let build = message.split('`').rfind(|quoted| !quoted.is_empty());
-        let install = format!("{} --json skills install", build.unwrap());
+        let install = format!(
+            "{} --json skills install --harness claude-code",
+            build.unwrap()
+        );
         let (shell, flags) = if cfg!(windows) {
             ("powershell", ["-NoProfile", "-Command"])
         } else {
@@ -865,7 +873,11 @@ mod given_a_build_whose_home_may_be_the_accounts {
         let envelope: Value = serde_json::from_str(printed.trim())
             .unwrap_or_else(|error| panic!("{error}: {printed} {output:?}"));
 
-        let path = PathBuf::from(envelope["data"]["path"].as_str().unwrap_or_default());
+        let path = PathBuf::from(
+            envelope["data"]["folders"][0]["path"]
+                .as_str()
+                .unwrap_or_default(),
+        );
 
         assert!(
             path.is_file() && !path.starts_with(env.home()),
@@ -999,7 +1011,7 @@ mod given_an_older_copy_and_another_orcnotes_on_path {
 
         env.run_with(
             &env.repo,
-            &["skills", "install"],
+            &["skills", "install", "--harness", "claude-code"],
             &[("PATH", path.to_str().unwrap())],
         );
 
@@ -1013,7 +1025,7 @@ mod given_an_installed_skill_and_another_orcnotes_on_path {
     #[test]
     fn when_any_command_runs_then_no_notice_is_reported() {
         let env = Env::without_skill();
-        env.ok(&["skills", "install"]);
+        env.ok(&["skills", "install", "--harness", "claude-code"]);
         let path = other_install(&env);
 
         let run = env.run_with(
@@ -1069,7 +1081,7 @@ mod given_a_skill_folder_symlinked_into_a_repository {
 
         fn act() -> (Env, PathBuf, support::Run) {
             let (env, target) = setup();
-            let run = env.run(&["--json", "skills", "install"]);
+            let run = env.run(&["--json", "skills", "install", "--harness", "claude-code"]);
             (env, target, run)
         }
 
@@ -1236,6 +1248,15 @@ fn files(folder: &Path) -> Vec<PathBuf> {
     found
 }
 
+/// Claude Code's row of a `skills status` envelope.
+fn claude_codes(envelope: &Value) -> Value {
+    envelope["data"]["harnesses"]
+        .as_array()
+        .and_then(|rows| rows.iter().find(|row| row["harness"] == "claude-code"))
+        .unwrap_or_else(|| panic!("no row for claude-code: {envelope}"))
+        .clone()
+}
+
 /// The error message of a JSON run.
 fn error_message(run: &support::Run) -> String {
     run.json()["error"]["message"]
@@ -1251,8 +1272,10 @@ mod given_an_installed_and_acknowledged_skill {
         use super::*;
 
         fn act() -> (Env, Value) {
-            let env = Env::new();
-            let envelope = env.json(&["skills", "remove"]);
+            let env = Env::without_skill();
+            env.ok(&["skills", "install", "--harness", "claude-code"]);
+            env.ok(&["skills", "ack"]);
+            let envelope = env.json(&["skills", "remove", "--harness", "claude-code"]);
             (env, envelope)
         }
 
@@ -1266,8 +1289,9 @@ mod given_an_installed_and_acknowledged_skill {
         fn then_the_data_reports_the_path_it_removed() {
             let (env, envelope) = act();
             let path = env.claude.join("skills").join("orcnotes").join("SKILL.md");
+            let folder = &envelope["data"]["folders"][0];
             assert_eq!(
-                (&envelope["data"]["path"], &envelope["data"]["removed"]),
+                (&folder["path"], &folder["removed"]),
                 (&Value::from(path.display().to_string()), &Value::from(true))
             );
         }
@@ -1290,7 +1314,7 @@ mod given_no_installed_skill {
         #[test]
         fn then_it_is_refused_as_no_change() {
             let env = Env::without_skill();
-            let run = env.run(&["--json", "skills", "remove"]);
+            let run = env.run(&["--json", "skills", "remove", "--harness", "claude-code"]);
             assert_eq!(
                 (run.code, run.json()["error"]["code"].clone()),
                 (1, Value::from("NO_CHANGE"))
@@ -1312,7 +1336,7 @@ mod given_a_skill_folder_symlinked_elsewhere {
             std::fs::write(target.join("SKILL.md"), "kept").unwrap();
             std::fs::create_dir_all(env.claude.join("skills")).unwrap();
             support::link_folder(&target, &env.claude.join("skills").join("orcnotes"));
-            let run = env.run(&["--json", "skills", "remove"]);
+            let run = env.run(&["--json", "skills", "remove", "--harness", "claude-code"]);
             (env, target, run)
         }
 

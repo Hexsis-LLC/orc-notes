@@ -294,7 +294,7 @@ mod given_a_workspace_and_no_skill_installed {
     fn when_its_name_is_typed_at_a_terminal_then_it_is_deleted_without_the_skill_gate() {
         let env = Env::with_session();
         let name = workspace_name(&env);
-        env.ok(&["skills", "remove"]);
+        env.ok(&["skills", "remove", "--all"]);
         let run = at_terminal(
             &env,
             &["workspace", "delete", &name],

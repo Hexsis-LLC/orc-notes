@@ -124,7 +124,7 @@ impl Env {
     /// pass the skill gate.
     pub fn new() -> Env {
         let env = Env::without_skill();
-        env.ok(&["skills", "install"]);
+        env.ok(&["skills", "install", "--all"]);
         env.ok(&["skills", "ack"]);
         env
     }

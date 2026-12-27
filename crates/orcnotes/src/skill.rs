@@ -4,11 +4,9 @@
 
 use orcnotes_core::names::legacy;
 use orcnotes_core::renamed;
-use orcnotes_core::skill::isolation;
-pub use orcnotes_core::skill::{
-    CLI_VERSION, CONFIG_DIR_ENV, CONTENT_HASH, Copy, Refresh, foreign, install, path, refresh,
-    remove, status,
-};
+use orcnotes_core::skill::folders::SkillFolder;
+pub use orcnotes_core::skill::{CLI_VERSION, CONTENT_HASH, Copy, Refresh, foreign, path, refresh};
+use orcnotes_core::skill::{Place, isolation, newer as newer_than_cli};
 use orcnotes_core::updates::{self, Delivery};
 use orcnotes_core::{Error, ErrorCode, Result, detect};
 use std::path::{Path, PathBuf};
@@ -26,7 +24,7 @@ pub fn check(refresh: &Refresh, cwd: &Path) -> Result<PathBuf> {
     let global = Copy::read(&global_path);
     // First, since installing over someone else's file is refused too.
     if global == Copy::Foreign {
-        return Err(foreign(&global_path));
+        return Err(foreign(&Place::new(SkillFolder::Claude, global_path)));
     }
     let projects: Vec<(PathBuf, Copy)> = project_paths(cwd)
         .into_iter()
@@ -44,7 +42,7 @@ pub fn check(refresh: &Refresh, cwd: &Path) -> Result<PathBuf> {
         return Err(Error::new(
             ErrorCode::SkillMissing,
             format!(
-                "the Orc Notes skill isn't installed at {} and no current per-project copy exists: run `orcnotes skills install`, read the skill, then run `orcnotes skills ack`",
+                "the Orc Notes skill isn't installed at {} and no current per-project copy exists: run `orcnotes skills install --all`, read the skill, then run `orcnotes skills ack`",
                 global_path.display()
             ),
         ));
@@ -65,14 +63,7 @@ pub fn check(refresh: &Refresh, cwd: &Path) -> Result<PathBuf> {
             _ => None,
         });
     if let Some((path, version)) = newer {
-        return Err(Error::new(
-            ErrorCode::SkillNewerThanCli,
-            format!(
-                "the Orc Notes skill at {} is version {version}, newer than this CLI's {CLI_VERSION}, and Orc Notes never downgrades it: to get the newer CLI, {}; or remove that copy",
-                path.display(),
-                orcnotes_core::updates::newest_release_advice(orcnotes_core::updates::DELIVERY)
-            ),
-        ));
+        return Err(newer_than_cli(path, version));
     }
     let outdated: Vec<String> = projects
         .iter()
@@ -103,8 +94,9 @@ fn project_paths(cwd: &Path) -> Vec<PathBuf> {
     project_paths_named(cwd, orcnotes_core::names::SKILL)
 }
 
-/// [`project_paths`] for the skill named `skill`.
-fn project_paths_named(cwd: &Path, skill: &str) -> Vec<PathBuf> {
+/// The roots of the repository around `cwd`: its worktree's and the main
+/// worktree's.
+pub fn project_roots(cwd: &Path) -> Vec<PathBuf> {
     let worktree = cwd.canonicalize().ok().and_then(|start| {
         start
             .ancestors()
@@ -119,6 +111,11 @@ fn project_paths_named(cwd: &Path, skill: &str) -> Vec<PathBuf> {
         }
     }
     roots
+}
+
+/// [`project_paths`] for the skill named `skill`.
+fn project_paths_named(cwd: &Path, skill: &str) -> Vec<PathBuf> {
+    project_roots(cwd)
         .into_iter()
         .map(|root| {
             root.join(".claude")

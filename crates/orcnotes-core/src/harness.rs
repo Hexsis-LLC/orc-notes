@@ -46,6 +46,27 @@ pub fn is_built_in(id: &str) -> bool {
     BUILT_IN.iter().any(|(built_in, _)| *built_in == id)
 }
 
+/// The display names of the built-in harnesses `ids`, as a sentence lists them:
+/// "Codex, Antigravity, and Grok Build". An ID that isn't built in stands for
+/// itself.
+pub fn names_of(ids: &[&str]) -> String {
+    let names: Vec<&str> = ids
+        .iter()
+        .map(|id| {
+            BUILT_IN
+                .iter()
+                .find(|(built_in, _)| built_in == id)
+                .map_or(*id, |(_, name)| *name)
+        })
+        .collect();
+    match names.as_slice() {
+        [] => String::new(),
+        [one] => (*one).to_owned(),
+        [one, two] => format!("{one} and {two}"),
+        [rest @ .., last] => format!("{}, and {last}", rest.join(", ")),
+    }
+}
+
 /// Checks a harness ID's shape: lowercase letters and digits in groups
 /// joined by single hyphens, at most [`MAX_LEN`] characters.
 pub fn validate_id(text: &str) -> Result<()> {

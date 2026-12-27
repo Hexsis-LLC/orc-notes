@@ -211,7 +211,7 @@ mod given_a_version_3_database_holding_a_pending_instruction {
         ))
         .unwrap();
         drop(conn);
-        env.ok(&["skills", "install"]);
+        env.ok(&["skills", "install", "--all"]);
         env.ok(&["skills", "ack"]);
         env
     }
