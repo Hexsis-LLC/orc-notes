@@ -21,10 +21,7 @@ mod given_no_database {
 
     fn state() -> (tempfile::TempDir, AppState) {
         let dir = tempfile::tempdir().unwrap();
-        let state = AppState::new(
-            dir.path().join("data"),
-            support::host(&dir.path().join("claude")),
-        );
+        let state = AppState::new(dir.path().join("data"), support::host(dir.path()));
         (dir, state)
     }
 

@@ -7,30 +7,50 @@ use orcnotes_core::detect::Locator;
 use orcnotes_core::entry::{self, NewEntry};
 use orcnotes_core::instruction::{self, Cadence, Layer};
 use orcnotes_core::next_step::NextStep;
+use orcnotes_core::skill::folders::Variables;
 use orcnotes_core::types::{HumanNote, Reason};
 use orcnotes_core::workspace::{self, InitSource};
 use orcnotes_core::{Store, fog, log, session};
 use orcnotes_desktop::commands::{self, FilterArgs, ScopeArgs};
-use orcnotes_desktop::state::{AppState, Host};
+use orcnotes_desktop::state::{AppState, Host, Surroundings};
 use orcnotes_desktop::versions::CliVersion;
 use serde_json::Value;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 
-/// A host that reaches nothing on the person's machine: Claude Code's
-/// folder is `claude_config`, and no CLI is found.
-pub fn host(claude_config: &Path) -> Host {
+/// What a development build finds with `home` as its home folder and `claude`
+/// in it as Claude Code's, on an account whose own home is elsewhere.
+pub fn surroundings(home: &Path) -> Surroundings {
+    let home = home.as_os_str().to_owned();
+    Surroundings {
+        development: true,
+        variables: Variables {
+            windows: cfg!(windows),
+            claude_config_dir: Some(Path::new(&home).join("claude").into_os_string()),
+            user_profile: Some(home.clone()),
+            home: Some(home.clone()),
+            ..Variables::default()
+        },
+        data_dir: Some(home),
+        accounts: vec![PathBuf::from("/the/accounts/own/home")],
+    }
+}
+
+/// A host that reaches nothing on the person's machine: the coding agents'
+/// folders are in `home`, and no CLI is found.
+pub fn host(home: &Path) -> Host {
     Host::Fixed {
-        claude_config: claude_config.to_path_buf(),
+        around: Box::new(surroundings(home)),
         cli: CliVersion::not_found(),
         revealed: Default::default(),
     }
 }
 
-/// The state for the data folder `dir`, with Claude Code's folder in the
-/// temporary folder returned beside it.
+/// The state for the data folder `dir`, with the coding agents' folders in
+/// the temporary home returned beside it.
 pub fn state(dir: &Path) -> (AppState, TempDir) {
     let home = tempfile::tempdir().unwrap();
+    std::fs::create_dir(home.path().join("claude")).unwrap();
     (AppState::new(dir, host(home.path())), home)
 }
 

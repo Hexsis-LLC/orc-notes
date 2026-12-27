@@ -22,6 +22,9 @@ const REAL_MACHINE: &[&str] = &[
     "AppState::from_env",
     "store::data_dir",
     "skill::path()",
+    "Place::here",
+    "Variables::current",
+    "isolation::missing()",
     "\"HOME\"",
     "\"SHELL\"",
     "\"CLAUDE_CONFIG_DIR\"",
@@ -89,10 +92,13 @@ mod given_the_state_every_test_builds {
         fn then_the_skill_is_looked_for_in_the_tests_own_folder_and_no_cli_is_run() {
             let seeded = support::seeded();
             let versions = commands::app_versions(&seeded.state).unwrap();
-            let skill_path = PathBuf::from(versions["skills"][0]["path"].as_str().unwrap());
+            let skills = versions["skills"].as_array().unwrap();
+            let in_the_home = |skill: &Value| {
+                Path::new(skill["path"].as_str().unwrap()).starts_with(seeded.home.path())
+            };
             assert_eq!(
                 (
-                    skill_path.starts_with(seeded.home.path()),
+                    skills.len() == 2 && skills.iter().all(in_the_home),
                     versions["cli"]["found"].clone(),
                     versions["cli"]["path"].clone(),
                 ),

@@ -34,7 +34,7 @@ fn state(dir: &Path, base: &Path, allow_move: bool) -> AppState {
         base.to_path_buf(),
         allow_move,
         Vec::new(),
-        support::host(&dir.join("claude")),
+        support::host(dir),
     )
 }
 
@@ -217,12 +217,7 @@ mod given_a_refusal_while_finding_the_folder {
             OsString::from("ORNOTES_DATA_DIR"),
             OsString::from("/tmp/old"),
         )]);
-        let app = AppState::resolving(
-            base,
-            true,
-            renamed,
-            support::host(&dir.path().join("claude")),
-        );
+        let app = AppState::resolving(base, true, renamed, support::host(dir.path()));
         let status = commands::database_status(&app).unwrap();
         assert_eq!(status["code"], "ENV_VAR_RENAMED");
         assert!(

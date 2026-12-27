@@ -1,19 +1,17 @@
 //! The versions the Settings screen shows (FR-021, FR-036): the app's, the
 //! CLI's found through the login shell, or on Windows on PATH or beside the
-//! app, and whether it matches, the skill's
-//! for each harness with its content hash and acknowledgement, per-project
-//! copies that are out of date, and the About details.
+//! app, and whether it matches, the skill's in each skill folder with its
+//! content hash and acknowledgement, the copies in other folders the coding
+//! agents read that aren't the app's, and the About details.
 
 use crate::state::AppState;
-use orcnotes_core::skill::{self, Copy};
+use orcnotes_core::skill::folders::SkillFolder;
+use orcnotes_core::skill::{self, Copy, Place, other_copies};
 use orcnotes_core::{skill_ack, updates, workspace};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
-
-/// The one harness the app manages a skill for.
-pub const CLAUDE_CODE: &str = "claude-code";
 
 /// How long finding the CLI may take before the app gives up on it.
 const CLI_TIMEOUT: Duration = Duration::from_secs(3);
@@ -63,16 +61,20 @@ impl CliVersion {
     }
 }
 
+/// Orc Notes' copy in one skill folder.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SkillStatus {
-    pub harness: String,
+    /// The skill folder's ID, which the skill commands take.
+    pub folder: &'static str,
+    /// The harnesses the copy serves, by ID.
+    pub harnesses: &'static [&'static str],
     pub path: String,
     pub installed: bool,
     pub version: Option<String>,
     /// The installed copy's content hash, when its marker records one.
     pub content: Option<String>,
     /// The copy compared with the app's: `missing`, `current`, `newer`,
-    /// `outdated`, or `unreadable`.
+    /// `outdated`, `foreign`, or `unreadable`.
     pub copy: &'static str,
 }
 
@@ -86,12 +88,18 @@ pub struct SkillBundle {
     pub acknowledged: Option<bool>,
 }
 
-/// A per-project copy of the skill that isn't the app's.
+/// A copy of the skill that isn't the app's, in a folder Orc Notes only reads.
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct ProjectCopy {
-    pub workspace: String,
+pub struct OtherCopy {
     pub path: String,
+    /// The harnesses that load it, by ID.
+    pub readers: &'static [&'static str],
+    /// The workspace whose repository holds it, or `None` for one in the
+    /// person's own folders.
+    pub workspace: Option<String>,
     pub copy: &'static str,
+    /// The version its marker names.
+    pub version: Option<String>,
 }
 
 /// What the Settings screen's About section shows.
@@ -108,23 +116,28 @@ pub struct Versions {
     pub cli: CliVersion,
     pub skills: Vec<SkillStatus>,
     pub skill: SkillBundle,
-    pub project_copies: Vec<ProjectCopy>,
+    pub other_copies: Vec<OtherCopy>,
     pub about: About,
     /// Whether the CLI or an installed skill is at another version.
     pub mismatch: bool,
 }
 
-/// The skill's status for `harness`, at `path`.
-pub fn skill_status_at(harness: &str, path: &Path) -> orcnotes_core::Result<SkillStatus> {
-    let status = skill::status_at(path)?;
-    Ok(SkillStatus {
-        harness: harness.to_owned(),
-        path: status.path.display().to_string(),
-        installed: status.installed,
-        version: status.installed_version,
-        content: status.installed_content,
-        copy: status.copy.state(),
-    })
+/// The status of the copy at `place`. One that can't be read counts as
+/// installed, since something is there.
+pub fn skill_status(place: &Place) -> SkillStatus {
+    let copy = Copy::read(&place.path);
+    let status = skill::status_at(&place.path).ok();
+    SkillStatus {
+        folder: place.folder.id(),
+        harnesses: place.folder.serves(),
+        path: place.path.display().to_string(),
+        installed: copy != Copy::Missing,
+        version: status
+            .as_ref()
+            .and_then(|found| found.installed_version.clone()),
+        content: status.and_then(|found| found.installed_content),
+        copy: copy.state(),
+    }
 }
 
 /// Runs `program` with `args` and returns its trimmed standard output, or
@@ -222,26 +235,32 @@ pub fn cli_on_login_shell() -> CliVersion {
     path.map_or_else(CliVersion::not_found, |found| CliVersion::at(found, true))
 }
 
-/// The per-project copies of the skill in each workspace's repository that
-/// aren't the app's: `<repo>/.claude/skills/orcnotes/SKILL.md`, as the CLI
-/// looks for them. A missing copy isn't listed.
-pub fn project_copies(state: &AppState) -> Vec<ProjectCopy> {
-    let workspaces = state.read(workspace::list).unwrap_or_default();
-    workspaces
+/// The copies of the skill that aren't the app's in the other folders the
+/// coding agents read, the person's own and each workspace's repository's, as
+/// the CLI looks for them (harness-agent-skills FR-031). A missing copy isn't
+/// listed.
+pub fn copies_elsewhere(state: &AppState) -> Vec<OtherCopy> {
+    let workspaces: Vec<(PathBuf, String)> = state
+        .read(workspace::list)
+        .unwrap_or_default()
         .into_iter()
-        .filter_map(|found| {
-            let root = std::path::PathBuf::from(found.repo_root?);
-            let path = root
-                .join(".claude")
-                .join("skills")
-                .join(orcnotes_core::names::SKILL)
-                .join("SKILL.md");
-            let copy = Copy::read(&path);
-            (!matches!(copy, Copy::Missing | Copy::Current)).then(|| ProjectCopy {
-                workspace: found.name,
-                path: path.display().to_string(),
-                copy: copy.state(),
-            })
+        .filter_map(|found| Some((PathBuf::from(found.repo_root?), found.name)))
+        .collect();
+    let roots: Vec<PathBuf> = workspaces.iter().map(|(root, _)| root.clone()).collect();
+    other_copies(&state.host().variables(), &roots)
+        .into_iter()
+        .filter(|found| found.copy != Copy::Current)
+        .map(|found| OtherCopy {
+            // The innermost of the repositories the path is in.
+            workspace: workspaces
+                .iter()
+                .filter(|(root, _)| found.project && found.path.starts_with(root))
+                .max_by_key(|(root, _)| root.components().count())
+                .map(|(_, name)| name.clone()),
+            path: found.path.display().to_string(),
+            readers: found.readers,
+            copy: found.copy.state(),
+            version: found.version,
         })
         .collect()
 }
@@ -257,10 +276,11 @@ fn acknowledged(state: &AppState) -> Option<bool> {
 /// Every version the Settings screen shows.
 pub fn app_versions(state: &AppState) -> Versions {
     let host = state.host();
-    let skills: Vec<SkillStatus> = host
-        .skill_path()
-        .and_then(|path| skill_status_at(CLAUDE_CODE, &path))
+    let variables = host.variables();
+    let skills: Vec<SkillStatus> = SkillFolder::ALL
         .into_iter()
+        .filter_map(|folder| Some(Place::new(folder, folder.copy_path(&variables).ok()?)))
+        .map(|place| skill_status(&place))
         .collect();
     versions_with(state, host.cli(), skills)
 }
@@ -271,9 +291,10 @@ pub fn versions_with(state: &AppState, cli: CliVersion, skills: Vec<SkillStatus>
     let mismatch = cli.version.as_deref().is_some_and(|version| version != app)
         || skills
             .iter()
-            // A file Orc Notes didn't write has no version to compare.
-            .filter(|skill| skill.copy != Copy::Foreign.state())
-            .any(|skill| skill.installed && skill.version.as_deref() != Some(app));
+            // A file Orc Notes didn't write, or can't read, has no version to
+            // compare.
+            .filter_map(|skill| skill.version.as_deref())
+            .any(|version| version != app);
     Versions {
         app: AppVersion { version: app },
         cli,
@@ -283,7 +304,7 @@ pub fn versions_with(state: &AppState, cli: CliVersion, skills: Vec<SkillStatus>
             content: skill::CONTENT_HASH,
             acknowledged: acknowledged(state),
         },
-        project_copies: project_copies(state),
+        other_copies: copies_elsewhere(state),
         about: About {
             license: updates::LICENSE,
             repository: updates::REPOSITORY_URL,

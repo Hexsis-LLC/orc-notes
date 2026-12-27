@@ -79,6 +79,22 @@ pub enum SkillFolder {
 impl SkillFolder {
     pub const ALL: [SkillFolder; 2] = [SkillFolder::Claude, SkillFolder::Shared];
 
+    /// Its ID, by which the app's commands name it (harness-agent-skills
+    /// FR-032).
+    pub fn id(self) -> &'static str {
+        match self {
+            SkillFolder::Claude => CLAUDE_CODE,
+            SkillFolder::Shared => "shared",
+        }
+    }
+
+    /// The folder with the ID `id`.
+    pub fn with_id(id: &str) -> Option<SkillFolder> {
+        SkillFolder::ALL
+            .into_iter()
+            .find(|folder| folder.id() == id)
+    }
+
     /// The managed harnesses whose copy is the one in this folder.
     pub fn serves(self) -> &'static [&'static str] {
         match self {

@@ -14,17 +14,25 @@ Every front-end tool, including Tauri's CLI, comes from the app's pnpm devDepend
 
 ## Run it
 
-Run it on a temporary data folder, set for the app and for the CLI that seeds it:
+Run it with a temporary home and data folder, set for the app and for the CLI that seeds it. Moving `HOME` also moves where Rust, asdf, and pnpm look, so name their real folders first:
 
 ```sh
-export ORCNOTES_DATA_DIR="$(mktemp -d)" CLAUDE_CONFIG_DIR="$(mktemp -d)"
+export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
+export ASDF_DATA_DIR="${ASDF_DATA_DIR:-$HOME/.asdf}"
+export pnpm_config_store_dir="$(cd apps/desktop && pnpm store path)"
+export HOME="$(mktemp -d)"
+export CLAUDE_CONFIG_DIR="$HOME/claude" ORCNOTES_DATA_DIR="$HOME/data"
+mkdir "$CLAUDE_CONFIG_DIR"
+unset CODEX_HOME GROK_HOME
+orcnotes skills install --all
+orcnotes skills ack
 orcnotes init   # then add sessions and entries with the same variables set
 task app:dev
 ```
 
-`task app:dev` installs the front end from the frozen lockfile and runs `pnpm tauri dev`, which starts the Vite dev server and opens the app. It refuses to start unless `ORCNOTES_DATA_DIR` is set, naming these commands, so a development build never reaches **your real Orc Notes database**: the app can delete a workspace in Settings › Workspaces ([workspace-delete](../../.cadre/archive/workspace-delete/spec.md) FR-024). It still opens the database read-only for every view and never creates, migrates, or backs it up ([ADR 0007](../adr/0007-desktop-app-read-only-boundary.md)), and a development build never moves the data folder from before the rename to Orc Notes: when that folder still holds a database, it says so and asks you to run any `orcnotes` command, which moves it. Only an installed release build marked by `scripts/release/build-macos.sh` moves it itself ([ADR 0012](../adr/0012-rename-to-orc-notes.md)).
+`task app:dev` installs the front end from the frozen lockfile and runs `pnpm tauri dev`, which starts the Vite dev server and opens the app. It refuses to start unless `ORCNOTES_DATA_DIR` is set, so a development build never reaches **your real Orc Notes database**: the app can delete a workspace in Settings › Workspaces ([workspace-delete](../../.cadre/archive/workspace-delete/spec.md) FR-024). It still opens the database read-only for every view and never creates, migrates, or backs it up ([ADR 0007](../adr/0007-desktop-app-read-only-boundary.md)), and a development build never moves the data folder from before the rename to Orc Notes: when that folder still holds a database, it says so and asks you to run any `orcnotes` command, which moves it. Only an installed release build marked by `scripts/release/build-macos.sh` moves it itself ([ADR 0012](../adr/0012-rename-to-orc-notes.md)).
 
-`CLAUDE_CONFIG_DIR` keeps Settings' skill install and removal away from your real skill copy, and `ORCNOTES_DATA_DIR` keeps its update-check switch away from your real settings file.
+`HOME` and `CLAUDE_CONFIG_DIR` keep Settings' Install, Update, and Remove away from your real copies of the skill. A development build refuses all three, saying what to set, unless `HOME` names an existing folder that neither is your account's home nor holds it, and `CLAUDE_CONFIG_DIR`, and `CODEX_HOME` and `GROK_HOME` when they're set, name existing folders inside it, the same check as a CLI build that isn't the installed one ([ADR 0033](../adr/0033-skill-folders-per-managed-harness.md)). Everything else in it works without them. `ORCNOTES_DATA_DIR` keeps the update-check switch away from your real settings file.
 
 On Linux, also point the XDG folders at temporary ones, since GTK and WebKit use them ([setup.md](setup.md#develop-on-linux)):
 
@@ -36,7 +44,7 @@ Leave `XDG_RUNTIME_DIR` alone: the session bus lives there, and the tray icon an
 
 ## View the screens in a browser
 
-From `apps/desktop`, `pnpm dev` serves the front end at `http://localhost:5173`. Outside Tauri, a dev-only fixture backend (`src/lib/api/fixtures/`) answers the commands with invented sample data, so you can look at every screen without a database; it's never in a build. Its workspace cards are a connected MacBook Pro's: `orc-notes` is on two other machines, one of which hasn't sent its path, `reading-list` is a workspace outside any repository with its folder, and `security-pack` one with no folder recorded yet. The view tests render every screen over the same sample data. The app follows the system's appearance; add `?theme=light` to the URL to see the light theme on a Mac set to dark. Add `?platform=linux` to see the app as Linux reports it (no traffic-light band, Ctrl shortcuts, Settings' package rows), and `?database=missing`, `older`, or `newer` to see the screen that stands in for every view that reads work; Add a project and Settings still open. With `missing`, the fixtures refuse every command that reads the database, as an empty data folder does. Add `?linked=2` or `?linked=3` to see `orc-notes` linked on that many machines; with three, one machine's copy has stopped and has a status the others lack. Add `?old-changes=behind`, `several`, `never`, `mixed`, `service`, or `refused` to see what Settings › Sync says while old changes stay on the sync service. Each is read once, when the page loads.
+From `apps/desktop`, `pnpm dev` serves the front end at `http://localhost:5173`. Outside Tauri, a dev-only fixture backend (`src/lib/api/fixtures/`) answers the commands with invented sample data, so you can look at every screen without a database; it's never in a build. Its workspace cards are a connected MacBook Pro's: `orc-notes` is on two other machines, one of which hasn't sent its path, `reading-list` is a workspace outside any repository with its folder, and `security-pack` one with no folder recorded yet. The view tests render every screen over the same sample data. The app follows the system's appearance; add `?theme=light` to the URL to see the light theme on a Mac set to dark. Add `?platform=linux` to see the app as Linux reports it (no traffic-light band, Ctrl shortcuts, Settings' package rows), and `?database=missing`, `older`, or `newer` to see the screen that stands in for every view that reads work; Add a project and Settings still open. With `missing`, the fixtures refuse every command that reads the database, as an empty data folder does. Add `?linked=2` or `?linked=3` to see `orc-notes` linked on that many machines; with three, one machine's copy has stopped and has a status the others lack. Add `?old-changes=behind`, `several`, `never`, `mixed`, `service`, or `refused` to see what Settings › Sync says while old changes stay on the sync service. Add `?skills=foreign` to see Settings › Versions when a file Orc Notes didn't write is where the shared copy goes. Each is read once, when the page loads.
 
 ## Check and format
 
