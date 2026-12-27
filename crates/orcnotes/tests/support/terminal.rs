@@ -68,6 +68,7 @@ fn run(
         .args(args)
         .current_dir(dir)
         .env("HOME", env.home())
+        .env("USERPROFILE", env.home())
         .env("XDG_DATA_HOME", env.app_data())
         .env("CLAUDE_CONFIG_DIR", &env.claude)
         .env("PATH", &env.bin)

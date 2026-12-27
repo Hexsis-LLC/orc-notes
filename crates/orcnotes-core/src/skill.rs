@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 pub mod folders;
+pub mod isolation;
 
 /// The environment variable that replaces Claude Code's folder.
 pub const CONFIG_DIR_ENV: &str = "CLAUDE_CONFIG_DIR";

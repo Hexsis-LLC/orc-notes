@@ -1,6 +1,6 @@
 //! Shared helpers for the CLI's integration tests: each test runs the built
-//! binary against its own temporary data folder, Claude Code folder, PATH,
-//! and repository.
+//! binary against its own temporary home, data folder, Claude Code folder,
+//! PATH, and repository.
 #![allow(dead_code)]
 
 pub mod full_copy;
@@ -37,8 +37,10 @@ impl Run {
 /// A temporary environment: data folder, Claude Code folder, a `bin` folder
 /// that is the whole PATH, and a repository (a folder with a `.git`
 /// directory). The `bin` folder's `orcnotes` links to the built binary, so
-/// every run is the installed CLI unless a test sets PATH itself. Both
-/// folders are always set, so every run also passes the installed-CLI check.
+/// every run is the installed CLI unless a test sets PATH itself. The home is
+/// a temporary folder too, which holds Claude Code's, and every other folder a
+/// harness uses, so every run also passes the check on a build that isn't the
+/// installed CLI.
 pub struct Env {
     pub root: TempDir,
     pub data: PathBuf,
@@ -132,7 +134,7 @@ impl Env {
     pub fn without_skill() -> Env {
         let root = tempfile::tempdir().unwrap();
         let data = root.path().join("data");
-        let claude = root.path().join("claude");
+        let claude = root.path().join("home").join("claude");
         let bin = root.path().join("bin");
         let repo = root.path().join("repo");
         std::fs::create_dir_all(repo.join(".git")).unwrap();
@@ -189,9 +191,9 @@ impl Env {
         command
             .current_dir(dir)
             .env("HOME", self.home())
+            .env("USERPROFILE", self.home())
             .env("XDG_DATA_HOME", self.app_data())
             .env("CLAUDE_CONFIG_DIR", &self.claude)
-            .env("USERPROFILE", self.home())
             .env("PATH", &self.bin)
             .env_remove("ORCNOTES_DATA_DIR");
         for name in inherited_variables() {
@@ -461,7 +463,9 @@ pub const NEXT_STEP: &str = "Carry on.";
 /// `ORCNOTES_SESSION`, and any variable from before the rename, which would
 /// refuse every run with ENV_VAR_RENAMED.
 pub fn inherited_variables() -> Vec<std::ffi::OsString> {
-    let mut names = vec![std::ffi::OsString::from("ORCNOTES_SESSION")];
+    let mut names: Vec<std::ffi::OsString> = ["ORCNOTES_SESSION", "CODEX_HOME", "GROK_HOME"]
+        .map(Into::into)
+        .into();
     names.extend(
         std::env::vars_os()
             .map(|(name, _)| name)
@@ -492,10 +496,6 @@ pub fn link_file(target: &Path, link: &Path) {
         .unwrap();
 }
 
-/// The texts of an envelope's due instructions.
-pub fn instruction_texts(envelope: &Value) -> Vec<String> {
-    envelope["instructions"]
-        .as_array()
 /// Makes `link` lead to the folder `target`: a symbolic link, or on Windows a
 /// junction, which any account may make.
 pub fn link_folder(target: &Path, link: &Path) {
@@ -515,6 +515,10 @@ pub fn link_folder(target: &Path, link: &Path) {
     }
 }
 
+/// The texts of an envelope's due instructions.
+pub fn instruction_texts(envelope: &Value) -> Vec<String> {
+    envelope["instructions"]
+        .as_array()
         .unwrap()
         .iter()
         .map(|instruction| instruction["text"].as_str().unwrap().to_owned())

@@ -2,7 +2,7 @@
 # Runs the core's, the CLI's, and the sync client's Rust tests on Windows, in
 # Git Bash, with every folder that could hold the person's own data pointing at
 # a temporary one: HOME, USERPROFILE, APPDATA, LOCALAPPDATA, ORCNOTES_DATA_DIR,
-# and CLAUDE_CONFIG_DIR. Temporary folders don't protect the registry, so a test
+# and CLAUDE_CONFIG_DIR, which is inside that HOME. Temporary folders don't protect the registry, so a test
 # that could change something outside them never runs on Windows
 # (docs/development/setup.md#build-on-windows).
 #
@@ -92,15 +92,15 @@ export CARGO_HOME RUSTUP_HOME
 temporary=$(mktemp -d)
 # Windows can still hold a cache it made in there, which doesn't fail the run.
 trap 'rm -rf "$temporary" 2>/dev/null || true' EXIT
-mkdir "$temporary"/{home,appdata,localappdata,data,claude}
+mkdir "$temporary"/{home,home/claude,appdata,localappdata,data}
 mine=$(cygpath -m "$temporary")
-unset CODEX_HOME
+unset CODEX_HOME GROK_HOME
 HOME="$mine/home" \
   USERPROFILE="$mine/home" \
   APPDATA="$mine/appdata" \
   LOCALAPPDATA="$mine/localappdata" \
   ORCNOTES_DATA_DIR="$mine/data" \
-  CLAUDE_CONFIG_DIR="$mine/claude" \
+  CLAUDE_CONFIG_DIR="$mine/home/claude" \
   TEST_WINDOWS_RAN="$mine/ran" \
   "${cargo_test[@]}"
 if $sharing && ! [ -s "$temporary/ran" ]; then
