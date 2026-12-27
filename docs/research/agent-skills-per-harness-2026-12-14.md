@@ -1,5 +1,7 @@
 # Agent skills in each harness, 2026-12-14
 
+> Amended on 2026-12-27: [agent-skills-per-harness-2026-12-27.md](agent-skills-per-harness-2026-12-27.md) checks this note against the vendors' pages again and adds Windows. One finding here was already out of date: since Codex CLI 0.176.0, of 2026-12-10, Codex lists each skill's name and path to the model without its description. The folders stand.
+
 Where Claude Code, Codex, Antigravity, and Grok Build look for agent skills, the format each reads, how each loads them, and what each keeps of a skill after it compacts a conversation. This research informs the Cadre track `harness-agent-skills` ([spec](../../.cadre/tracks/harness-agent-skills/spec.md)), which installs the Orc Notes skill for each of them.
 
 Every claim comes from the vendor's own docs or source code, read on 2026-12-14. **Unconfirmed** marks anything those sources don't settle. No page gives separate paths for macOS and Linux: each writes `~`, the user's home folder, on both.
