@@ -13,7 +13,7 @@
   "executionId": "2026-12-27T09-04-42-548Z",
   "trackId": "harness-agent-skills",
   "status": "in_progress",
-  "checkpoint": "P1:completed",
+  "checkpoint": "P2:completed",
   "requestedMode": "parallel",
   "effectiveMode": "parallel",
   "approvalMode": "track",
@@ -251,15 +251,15 @@
       "dependencies": [
         "P1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "f86ab86cb45625ce8e4e0989574a00e7f110bf2b",
+      "mergeCommit": "f86ab86cb45625ce8e4e0989574a00e7f110bf2b",
+      "verification": "T2.1 to T2.6 are complete at this commit. CI is green at it, the W tests ran on Windows, the release dry run passed the installer check for both copies, and both benches passed.",
+      "approval": "Persisted track approval mode, and the orchestrator's instruction in the thread to build phase 2.",
       "blocker": null
     },
     "T2.1": {
@@ -270,16 +270,40 @@
       "dependencies": [
         "P1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "627cf609ab19cae2656beb6bd16eb6f181d17594",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Tests written before the commands (tests/skills_per_harness.rs); they were not run against the old build, where the flags don't exist. Green, one binary at a time: core skill 22, names 12, skill_folders 26; CLI skills_per_harness 32, skills 81, skill_gate 34, skill_ack 26, skill_text 43, contract 40, offline 1, migration 12, strict_loop 26, workspace_delete 27, earlier_builds 8; desktop isolation 7, skill_commands 8. Clippy with -D warnings clean for the core, the CLI, and the desktop crate; cargo fmt --check and scripts/check-names.sh clean.",
+      "approval": "Persisted track approval mode, and the orchestrator's instruction in the thread to build phase 2.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "A refusal's advice names the harness the caller asked for, else the first one the folder serves.",
+          "Installing over a current copy is refused with NO_CHANGE; install --all writes nothing when any folder refuses.",
+          "The status compares folders with links followed, so a repository that is the home folder lists no copy twice."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T2.2: the gate over both folders, the harness check, and the other-copy refusal.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/commands/skills.rs",
+            "sha256": "149e46e0336f02eca09a1815668861bb4be113ee456c3c629778f1a976ddaf7e"
+          },
+          {
+            "path": "crates/orcnotes-core/src/skill.rs",
+            "sha256": "b4f70a254db09340c95fc1b74d3fdf5471ad4a2f7db9769d4811550832a3f444"
+          },
+          {
+            "path": "crates/orcnotes/tests/skills_per_harness.rs",
+            "sha256": "80017c59b6f06888341298adfcc10f8c1e5a85d15dcf342fbf1d29fc534229b3"
+          }
+        ]
+      }
     },
     "T2.2": {
       "commitGroup": "gate",
@@ -290,16 +314,41 @@
         "P1",
         "T2.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "34a89c07172d745bd1844252f2a8dc784ea86290",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "tests/skill_gate_harnesses.rs written first: against T2.1's code 20 of its 29 tests failed; with the gate all 29 pass, each refusal's advice followed by a test, the upgrade from 0.10.0 in six harnesses among them. Also green, one binary at a time: skill_gate 35, skills 81, skill_ack 26, skill_text 43, contract 40, strict_loop 26, offline 1, refusal_log 8, refusals_change_nothing 16, migration 12, old_installs 12, data_move 11, harnesses 33, harness_sync 14, skills_per_harness 32. cargo fmt --check and scripts/check-names.sh clean.",
+      "approval": "Persisted track approval mode, and the orchestrator's instruction in the thread to build phase 2.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "SKILL_MISSING applies only while neither skill folder and no per-project folder holds a copy, so a lone out-of-date project copy is now SKILL_PROJECT_COPY_OUTDATED, whose advice installs too.",
+          "Every refusal about a copy lists all the steps left: clear, install, read, acknowledge, retry.",
+          "The harness is the one --harness names on session start and resume, else the one recorded for the --session or the session resumed; a write in no session has none.",
+          "A newer copy in any folder is SKILL_NEWER_THAN_CLI."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T2.3: the skill's text.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/skill.rs",
+            "sha256": "0c1decb2382a66866a2b687a9cb394fc2e121e76ba149b72481655de2c261bb6"
+          },
+          {
+            "path": "crates/orcnotes/src/commands/skills.rs",
+            "sha256": "4af33be10a8423079bc70681436bf374ac3a7414de8193a099658aaddb5d3f76"
+          },
+          {
+            "path": "crates/orcnotes/tests/skill_gate_harnesses.rs",
+            "sha256": "9662b1fe5753a5b6d8c167acb99a36dedc7613a4ab64f0c490b2a072e5708ca4"
+          }
+        ]
+      }
     },
     "T2.3": {
       "commitGroup": "skill-text",
@@ -310,16 +359,35 @@
         "P1",
         "T2.2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "09ef124a3ae1e559684e2fc14462c3ca915dae3b",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Tests written first: 6 of the 10 new skill_text tests failed against the old text; all 53 pass with the new one. The other 4 pin what already held: valid frontmatter, a row for each SKILL_ code, and the size. Clippy with -D warnings clean for the core, the CLI, and the desktop crate; cargo fmt --check and scripts/check-names.sh clean.",
+      "approval": "Persisted track approval mode, and the orchestrator's instruction in the thread to build phase 2.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The after-compaction steps and the read-in-parts rule are a section of their own, first after the introduction.",
+          "The skill gives its size as about 150 KB, which it now is, not the spec's 148 KB; a test keeps that within a tenth."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T2.4: everything that names the old command or folders.",
+        "sources": [
+          {
+            "path": "skills/orcnotes/SKILL.md",
+            "sha256": "65b1802539e24fc03400d89d558efdaeff9e67bf6c906d0010059b40bf64ff2e"
+          },
+          {
+            "path": "crates/orcnotes/tests/skill_text.rs",
+            "sha256": "93b69c7bc8d1050fc00799e3d92b2d5ff7a3adeebc651a5986ace8aeb8d36521"
+          }
+        ]
+      }
     },
     "T2.4": {
       "commitGroup": "docs",
@@ -330,16 +398,35 @@
         "P1",
         "T2.3"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "b941807ec6e2a4b5fb00367b3ecaf2f8cac1ea0e",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Tests first: 3 setup_prompt tests failed against the old prompts; all 64 pass now. Desktop commands 34 and setup_prompt 5, Vitest 195 in 6 files (DatabaseState, Add a project, Settings), svelte-autofixer clean on both components, pnpm lint and lint:docs, cargo fmt --check, and scripts/check-names.sh clean. A search of the repository finds a bare skills install or remove to run only in README.md and install.md, for 0.10.0 and older, each beside the later command, and in dated records.",
+      "approval": "Persisted track approval mode, and the orchestrator's instruction in the thread to build phase 2.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "README.md and install.md give 0.10.0's bare command and the later one side by side, since both are read before the next release; the release drops the old form.",
+          "Register notes of 2026-12-27 correct what the entries on linked workspaces and version finality say of today, also under Let agents rename a workspace, whose text said the same."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T2.5: the release dry run on GitHub.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/setup_prompt.rs",
+            "sha256": "52e03d1b71f81ae39d5b7b821a5bd75e68edaa413d95c00c3f775ad9110564cf"
+          },
+          {
+            "path": "docs/operations/install.md",
+            "sha256": "0e6be5856518a7c1ea3c7d3235ce296763cf8ca82997e498b938976aae87feec"
+          }
+        ]
+      }
     },
     "T2.5": {
       "commitGroup": "installer-check",
@@ -350,16 +437,36 @@
         "P1",
         "T2.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "f86ab86cb45625ce8e4e0989574a00e7f110bf2b",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Release workflow dry run 52102289988 on GitHub succeeded at 4c94b9dc, whose scripts/release/try-windows-installer.sh is byte-identical to this commit's. Its Windows job 161106106502 ran `skills install --all` with HOME naming another folder and found both copies, .claude and .agents, in the runner's profile (AC-015). The job that signs and attaches was skipped, no environment approval was asked, and nothing was published. The script's own 24 tests pass locally, and CI at this commit is green, five Windows jobs included.",
+      "approval": "Persisted track approval mode, and the orchestrator's instruction in the thread to build phase 2.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The installer check sets HOME to another folder and USERPROFILE stays the runner's profile, so a copy written under HOME fails the check."
+        ],
+        "failedApproaches": [
+          "The first push missed crates/release-tools/tests/try_windows_installer.rs, whose stand-in CLI didn't know `skills install --all`; CI caught it and f86ab86c corrected it. Search for a script's name with underscores as well as hyphens."
+        ],
+        "openQuestions": [],
+        "nextAction": "Record T2.6, then complete P2.",
+        "sources": [
+          {
+            "path": "scripts/release/try-windows-installer.sh",
+            "sha256": "967ffd5323db0d28ca5fca41775b0608db40e938e85f6fd9ad1d529e8a078d5c"
+          },
+          {
+            "path": "crates/release-tools/tests/try_windows_installer.rs",
+            "sha256": "9a48acbcdfc561b57678cf2f8b3913d3fbe84eed1913a8bf64457caaf10d77ed"
+          }
+        ]
+      }
     },
     "T2.6": {
       "id": "T2.6",
@@ -373,15 +480,15 @@
         "T2.4",
         "T2.5"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "f86ab86cb45625ce8e4e0989574a00e7f110bf2b",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "Checked by the implementing agent, headless. The built CLI with a temporary home and data folder ran AC-001 and AC-003 to AC-008 as command sequences, each with the expected output and files. The CLI bench and the desktop bench both passed (CLI reads averaged 17.2 ms and writes 25.8 ms). CI at this commit is green, and the five Windows jobs' logs show every test of skills_per_harness, skill_gate_harnesses, skill_text and the core skill tests ran there and passed, which covers the W tests of AC-001, AC-004 and AC-006. The release dry run 52102289988 passed AC-015 on GitHub's Windows runner and published nothing.",
+      "approval": "Persisted track approval mode, and the orchestrator's instruction in the thread to build phase 2.",
       "blocker": null
     },
     "P3": {
