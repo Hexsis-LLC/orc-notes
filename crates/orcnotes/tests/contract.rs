@@ -2182,7 +2182,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ("skills ack", "{acknowledged_at:_,content_hash:_,version:_}"),
     (
         "skills status",
-        "{acknowledged:_,cli_version:_,installed:_,installed_version:_,path:_}",
+        "{acknowledged:_,cli_version:_,installed:_,installed_version:_,path:_,state:_}",
     ),
     (
         "sync connect",

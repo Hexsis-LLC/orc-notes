@@ -15,9 +15,9 @@ How to build, check, and try the `orcnotes` CLI and its skill. Read this before 
 
 ## Try it without touching real data
 
-A build that isn't the installed CLI, the first `orcnotes` on PATH, refuses every command but `--version` and `--help` with `NOT_INSTALLED_CLI` unless its folders are all temporary ones, so it can't reach your real data or skill copies ([ADR 0033](../adr/0033-skill-folders-per-managed-harness.md#builds-that-arent-the-installed-cli)):
+A build that isn't the installed CLI, the first `orcnotes` on PATH, refuses every command but `--version` and `--help` with `NOT_INSTALLED_CLI` unless it runs with a temporary home folder that holds every harness's folder, so it can't reach your real skill copies ([ADR 0033](../adr/0033-skill-folders-per-managed-harness.md#builds-that-arent-the-installed-cli)):
 
-- `ORCNOTES_DATA_DIR`, `CLAUDE_CONFIG_DIR`, and `HOME` are set, and on Windows `USERPROFILE` too.
+- `ORCNOTES_DATA_DIR`, `CLAUDE_CONFIG_DIR`, and `HOME` are set, and on Windows `USERPROFILE` too. Where `ORCNOTES_DATA_DIR` points isn't checked: if your shell profile sets it to your real data, the build opens that data.
 - `HOME`, and `USERPROFILE` on Windows, names an existing folder that neither is your account's home nor holds it.
 - `CLAUDE_CONFIG_DIR`, and `CODEX_HOME` and `GROK_HOME` when they are set, names an existing folder inside that home.
 

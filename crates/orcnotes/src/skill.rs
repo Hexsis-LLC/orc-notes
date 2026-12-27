@@ -179,9 +179,7 @@ pub fn ensure_installed_cli() -> Result<()> {
             &missing,
         ));
     }
-    let running = std::env::current_exe()
-        .map(|exe| exe.display().to_string())
-        .unwrap_or_else(|_| "this orcnotes".to_owned());
+    let running = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("this orcnotes"));
     let found = match &on_path {
         Some(found) => format!("the `orcnotes` on PATH is {}", found.display()),
         None => "no `orcnotes` is on PATH".to_owned(),
@@ -189,20 +187,26 @@ pub fn ensure_installed_cli() -> Result<()> {
     Err(Error::new(
         ErrorCode::NotInstalledCli,
         format!(
-            "{running} isn't the installed CLI ({found}): run the installed `orcnotes`, or, where {} isn't installed, {}; to run this build, install it from its checkout with `task install`, or {}",
+            "{} isn't the installed CLI ({found}): run the installed `orcnotes`, or, where {} isn't installed, {}; to run this build, install it from its checkout with `task install`, or {}",
+            running.display(),
             orcnotes_core::names::PRODUCT,
             orcnotes_core::updates::install_advice(orcnotes_core::updates::DELIVERY),
-            isolation_advice(&missing)
+            isolation_advice(
+                &missing,
+                "a shell",
+                isolation::SETUP_SH,
+                &shell_quote(&running)
+            )
         ),
     ))
 }
 
 /// How to run a build against temporary folders, while `missing` keeps this
-/// run from being one.
-fn isolation_advice(missing: &str) -> String {
+/// run from being one: `setup` in `shell`, then the build as `binary` names it
+/// there, since `cargo run` may not work once `HOME` has moved.
+fn isolation_advice(missing: &str, shell: &str, setup: &str, binary: &str) -> String {
     format!(
-        "run it against temporary folders, which this run doesn't ({missing}): in a shell of its own, run `{}`, then retry there",
-        isolation::SETUP
+        "run it against temporary folders, which this run doesn't ({missing}): in {shell} of its own, run `{setup}`, then run the build there by its path, `{binary}`"
     )
 }
 
@@ -260,7 +264,13 @@ fn not_installed_on_windows(
                     "{} isn't the installed CLI ({found}): run the installed `orcnotes`, or, where {product} isn't installed, {}; to run this build, {}",
                     running.display(),
                     updates::install_advice(Delivery::Installer),
-                    isolation_advice(missing)
+                    isolation_advice(
+                        missing,
+                        "a PowerShell window",
+                        isolation::SETUP_POWERSHELL,
+                        // PowerShell runs a quoted path only after `&`.
+                        &format!("& '{}'", running.display().to_string().replace('\'', "''"))
+                    )
                 ),
                 None,
             )
@@ -669,8 +679,13 @@ mod not_installed_on_windows {
         }
 
         #[test]
+        fn then_the_message_says_its_commands_are_for_powershell() {
+            assert!(act().contains("PowerShell"), "{}", act());
+        }
+
+        #[test]
         fn then_the_message_gives_the_commands_that_isolate_a_build() {
-            assert!(act().contains(isolation::SETUP), "{}", act());
+            assert!(act().contains(isolation::SETUP_POWERSHELL), "{}", act());
         }
     }
 }

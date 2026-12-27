@@ -515,6 +515,14 @@ pub fn link_folder(target: &Path, link: &Path) {
     }
 }
 
+/// Removes the folder link [`link_folder`] made, and not what it leads to.
+pub fn remove_link(link: &Path) {
+    #[cfg(unix)]
+    std::fs::remove_file(link).unwrap();
+    #[cfg(windows)]
+    std::fs::remove_dir(link).unwrap();
+}
+
 /// The texts of an envelope's due instructions.
 pub fn instruction_texts(envelope: &Value) -> Vec<String> {
     envelope["instructions"]

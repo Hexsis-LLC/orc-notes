@@ -15,13 +15,11 @@ use std::path::{Path, PathBuf};
 pub const TEST_ACCOUNT_HOME_ENV: &str = "ORCNOTES_TEST_ACCOUNT_HOME";
 
 /// The commands that make temporary folders and set every variable that a
-/// build other than the installed CLI needs, in one line: for `sh`, or for
-/// PowerShell on Windows.
-pub const SETUP: &str = if cfg!(windows) {
-    r#"$env:USERPROFILE = (New-Item -ItemType Directory (Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid()))).FullName; $env:HOME = $env:USERPROFILE; $env:CLAUDE_CONFIG_DIR = (New-Item -ItemType Directory "$env:HOME\claude").FullName; $env:ORCNOTES_DATA_DIR = "$env:HOME\data"; $env:CODEX_HOME = $null; $env:GROK_HOME = $null"#
-} else {
-    r#"export HOME="$(mktemp -d)" && export CLAUDE_CONFIG_DIR="$HOME/claude" ORCNOTES_DATA_DIR="$HOME/data" && mkdir "$CLAUDE_CONFIG_DIR" && unset CODEX_HOME GROK_HOME"#
-};
+/// build other than the installed CLI needs, in one line, for `sh`.
+pub const SETUP_SH: &str = r#"export HOME="$(mktemp -d)" && export CLAUDE_CONFIG_DIR="$HOME/claude" ORCNOTES_DATA_DIR="$HOME/data" && mkdir "$CLAUDE_CONFIG_DIR" && unset CODEX_HOME GROK_HOME"#;
+
+/// [`SETUP_SH`] for PowerShell, on Windows.
+pub const SETUP_POWERSHELL: &str = r#"$env:USERPROFILE = (New-Item -ItemType Directory (Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid()))).FullName; $env:HOME = $env:USERPROFILE; $env:CLAUDE_CONFIG_DIR = (New-Item -ItemType Directory "$env:HOME\claude").FullName; $env:ORCNOTES_DATA_DIR = "$env:HOME\data"; $env:CODEX_HOME = $null; $env:GROK_HOME = $null"#;
 
 /// Why this process isn't isolated, or `None` when it is.
 pub fn missing() -> Option<String> {

@@ -181,8 +181,22 @@ fn ensure_ours(path: &Path) -> Result<()> {
     }
 }
 
-/// The `SKILL_FOREIGN_COPY` refusal for the file at `path`.
+/// The `SKILL_FOREIGN_COPY` refusal for the file at `path`. When a link leads
+/// to it, as `npx skills add` makes one to a folder other harnesses read, the
+/// link is what to remove, or install would be refused over it next. Of two,
+/// that's the outer one, so what it leads to stays as it is.
 pub fn foreign(path: &Path) -> Error {
+    if let Some(link) = links(path).last() {
+        return Error::new(
+            ErrorCode::SkillForeignCopy,
+            format!(
+                "Orc Notes didn't write the skill at {}, which has no Orc Notes marker and is reached through {LINK}, so it won't change either: with the user's say, remove that link, {}, and not what it leads to, then run `orcnotes skills install`",
+                path.display(),
+                link.display()
+            ),
+        )
+        .with_details(serde_json::json!({ "path": path, "link": link }));
+    }
     Error::new(
         ErrorCode::SkillForeignCopy,
         format!(
@@ -198,7 +212,12 @@ pub fn foreign(path: &Path) -> Error {
 /// into a repository, such as a dotfiles checkout (NFR-006). The harness's
 /// folder itself is the harness's to place.
 fn linked_part(path: &Path) -> Option<&Path> {
-    path.ancestors().take(3).find(|part| is_symlink(part))
+    links(path).next()
+}
+
+/// Every such part, from the file outwards.
+fn links(path: &Path) -> impl Iterator<Item = &Path> {
+    path.ancestors().take(3).filter(|part| is_symlink(part))
 }
 
 /// Whether a path is itself a link (not followed): a symbolic link, or on
@@ -228,6 +247,18 @@ pub enum Copy {
 }
 
 impl Copy {
+    /// The state's name in machine-readable output.
+    pub fn state(&self) -> &'static str {
+        match self {
+            Copy::Missing => "missing",
+            Copy::Current => "current",
+            Copy::Newer(_) => "newer",
+            Copy::Outdated => "outdated",
+            Copy::Foreign => "foreign",
+            Copy::Unreadable(_) => "unreadable",
+        }
+    }
+
     /// Reads the copy at `path`.
     pub fn read(path: &Path) -> Copy {
         let text = match std::fs::read(path) {

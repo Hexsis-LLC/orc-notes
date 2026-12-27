@@ -87,7 +87,9 @@ fn status(ctx: &mut Context) -> CommandResult {
     Ok(Output::new(
         json!({
             "path": shown,
-            "installed": status.installed,
+            // Someone else's file isn't this skill installed.
+            "installed": status.installed && status.copy != Copy::Foreign,
+            "state": status.copy.state(),
             "installed_version": status.installed_version,
             "cli_version": CLI_VERSION,
             "acknowledged": acknowledged,

@@ -306,6 +306,33 @@ mod given_a_skills_folder_that_is_a_symbolic_link {
     }
 }
 
+mod given_a_linked_skill_folder_inside_a_linked_skills_folder {
+    use super::*;
+
+    // Removing the inner link would change the folder the outer one leads to,
+    // and install would still be refused over the outer one.
+    #[test]
+    fn when_its_foreign_file_is_refused_then_the_outer_link_is_named() {
+        let (dir, path) = skill_path();
+        let dotfiles = dir.path().join("dotfiles");
+        let target = dir.path().join("shared");
+        std::fs::create_dir_all(&dotfiles).unwrap();
+        std::fs::create_dir_all(&target).unwrap();
+        std::fs::write(target.join("SKILL.md"), "Someone else's.").unwrap();
+        link_folder(&target, &dotfiles.join("orcnotes"));
+        let skills = path.parent().unwrap().parent().unwrap();
+        std::fs::create_dir_all(skills.parent().unwrap()).unwrap();
+        link_folder(&dotfiles, skills);
+
+        let error = skill::foreign(&path);
+
+        assert_eq!(
+            error.details,
+            Some(serde_json::json!({ "path": path, "link": skills }))
+        );
+    }
+}
+
 mod given_many_installs_at_once {
     use super::*;
 

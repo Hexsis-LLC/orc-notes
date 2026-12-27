@@ -370,6 +370,19 @@ mod given_a_copy_without_a_marker {
         assert_eq!(envelope["data"]["installed_version"], Value::Null);
     }
 
+    #[test]
+    fn when_its_status_is_read_then_it_is_reported_as_foreign_and_not_installed() {
+        let env = setup();
+
+        let data = &env.json(&["skills", "status"])["data"];
+
+        assert_eq!(
+            (&data["installed"], &data["state"]),
+            (&Value::from(false), &Value::from("foreign")),
+            "{data}"
+        );
+    }
+
     /// The text [`setup`] placed.
     const PLACED: &str = "---\nname: orcnotes\n---\nA copy without a marker.\n";
 
@@ -809,8 +822,8 @@ mod given_a_build_whose_home_may_be_the_accounts {
         assert!(message.contains("GROK_HOME is "), "{message}");
     }
 
-    // The command the refusal gives, run as written by the shell it is for,
-    // then the build in that shell.
+    // The commands the refusal gives, run as written by the shell they are
+    // for: the setup, then the build by the path it names.
     #[test]
     fn when_the_refusals_advice_is_followed_then_the_skill_is_installed_in_the_folders_it_made() {
         let env = Env::without_skill();
@@ -826,13 +839,12 @@ mod given_a_build_whose_home_may_be_the_accounts {
             .split('`')
             .find(|quoted| quoted.contains("CLAUDE_CONFIG_DIR"))
             .unwrap_or_else(|| panic!("no command sets the folders: {message}"));
-        let cli = support::built_binary();
-        let (shell, flags, install) = if cfg!(windows) {
-            let install = format!("& '{}' --json skills install", cli.display());
-            ("powershell", ["-NoProfile", "-Command"], install)
+        let build = message.split('`').rfind(|quoted| !quoted.is_empty());
+        let install = format!("{} --json skills install", build.unwrap());
+        let (shell, flags) = if cfg!(windows) {
+            ("powershell", ["-NoProfile", "-Command"])
         } else {
-            let install = format!("'{}' --json skills install", cli.display());
-            ("/bin/sh", ["-c", ""], install)
+            ("/bin/sh", ["-c", ""])
         };
         let mut command = std::process::Command::new(shell);
         command
