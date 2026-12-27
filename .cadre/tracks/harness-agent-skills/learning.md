@@ -61,3 +61,17 @@ Reassessed in revision 8: `actionable-refusals` still applies, at the same hash,
 ### Open questions for later phases
 
 - A session started in T3 Code passes with either copy, so an agent T3 Code runs as Codex isn't told when only Claude Code's copy is there. The spec accepts that, since the session's record doesn't say which harness T3 Code runs.
+
+## Phase 3: Settings manages both copies
+
+### Task observations
+
+- T3.1: the app's commands take a skill folder's ID, `claude-code` or `shared` (`SkillFolder::id`), and `Host::skills_held` says why a development build may not run them. A desktop test gives the home, the variables, and the accounts' homes through `support::surroundings`, never the real ones.
+- T3.2: a Settings row is named for the agents its copy serves, through `harnessNames`, and each of its buttons is described by the row's name, since the two rows' buttons have the same words.
+- T3.2: one acknowledgement covers both copies, so Settings says that agents must acknowledge an installed copy only while none has.
+- **`app_versions` lists a copy elsewhere only when it isn't current.** It covers every folder the write gate reads, so Settings and the gate can't disagree about which folders count.
+
+### Constraints for later phases
+
+- Phase 4 checks the merged result, and lists that no harness on a real Windows machine has loaded the skill.
+- `?skills=foreign` in the browser fixtures shows the foreign row; the other states need no address of their own.

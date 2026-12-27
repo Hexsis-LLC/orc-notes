@@ -26,7 +26,7 @@ tasks:
     dir: apps/desktop
     preconditions:
       - sh: test -n "$ORCNOTES_DATA_DIR"
-        msg: 'task app:dev needs ORCNOTES_DATA_DIR, so a development build never reaches your real data: the app can delete a workspace. Run `export ORCNOTES_DATA_DIR="$(mktemp -d)" CLAUDE_CONFIG_DIR="$(mktemp -d)"`, seed it with `orcnotes init`, then run `task app:dev` again (docs/development/desktop-app.md, "Run it").'
+        msg: 'task app:dev needs ORCNOTES_DATA_DIR, so a development build never reaches your real data: the app can delete a workspace. Start it with the steps in docs/development/desktop-app.md, "Run it", which also give it a temporary home.'
     cmds:
       - pnpm install --frozen-lockfile
       - pnpm tauri dev

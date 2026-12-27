@@ -12,10 +12,7 @@ use serde_json::{Value, json};
 fn state() -> (tempfile::TempDir, AppState) {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join("data")).unwrap();
-    let state = AppState::new(
-        dir.path().join("data"),
-        support::host(&dir.path().join("claude")),
-    );
+    let state = AppState::new(dir.path().join("data"), support::host(dir.path()));
     (dir, state)
 }
 

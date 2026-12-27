@@ -433,7 +433,7 @@ mod given_a_workspace_whose_repository_holds_an_old_skill_copy {
         fn then_the_copy_is_listed_as_outdated() {
             let (_data, repo, state, _home) = with_old_copy();
             let versions = commands::app_versions(&state).unwrap();
-            let copies = versions["project_copies"].as_array().unwrap();
+            let copies = versions["other_copies"].as_array().unwrap();
             assert_eq!(
                 (
                     copies.len(),

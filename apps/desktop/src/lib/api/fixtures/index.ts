@@ -22,6 +22,7 @@ import type {
 	ReferenceTarget,
 	SessionOverview,
 	SetupOptions,
+	OtherCopy,
 	SkillStatus,
 	Version,
 	UpdateDelivery
@@ -48,14 +49,78 @@ import {
 
 const APP_VERSION = '0.1.0';
 const SKILL_HASH = '4f1c2a9e7b3d5c80';
-const skill: SkillStatus = {
-	harness: 'claude-code',
-	path: '~/.claude/skills/orcnotes/SKILL.md',
+/** Orc Notes' two copies of the skill: Claude Code's, out of date, and the shared one. */
+const skills: SkillStatus[] = [
+	{
+		folder: 'claude-code',
+		harnesses: ['claude-code'],
+		path: '~/.claude/skills/orcnotes/SKILL.md',
+		installed: true,
+		version: '0.0.9',
+		content: '0be7a41d93c2e6f5',
+		copy: 'outdated'
+	},
+	{
+		folder: 'shared',
+		harnesses: ['codex', 'antigravity', 'grok-build'],
+		path: '~/.agents/skills/orcnotes/SKILL.md',
+		installed: true,
+		version: APP_VERSION,
+		content: SKILL_HASH,
+		copy: 'current'
+	}
+];
+/** Copies in folders Orc Notes only reads: one in a workspace, one in Codex's own folder. */
+const otherCopies: OtherCopy[] = [
+	{
+		workspace: null,
+		path: '~/.codex/skills/orcnotes/SKILL.md',
+		readers: ['codex', 'grok-build'],
+		copy: 'outdated',
+		version: '0.0.8'
+	},
+	{
+		workspace: 'skills',
+		path: '~/dev/skills/.claude/skills/orcnotes/SKILL.md',
+		readers: ['claude-code', 'grok-build'],
+		copy: 'outdated',
+		version: '0.0.9'
+	}
+];
+/** Whether someone else's file sits where the shared copy goes. */
+let sharedForeign = false;
+
+/** Puts someone else's file where the shared copy goes, as `?skills=foreign` asks. */
+export function setFixtureForeignSkill(foreign: boolean): void {
+	sharedForeign = foreign;
+}
+
+/** A sample path as the fixtures' platform writes it. */
+function pathHere(path: string): string {
+	return fixturePlatform === 'windows'
+		? path.replace(/^~/, 'C:\\Users\\sam').replaceAll('/', '\\')
+		: path;
+}
+
+function skillHere(skill: SkillStatus): SkillStatus {
+	const here = { ...skill, path: pathHere(skill.path) };
+	return sharedForeign && skill.folder === 'shared'
+		? { ...here, installed: true, version: null, content: null, copy: 'foreign' }
+		: here;
+}
+
+/** Changes the copy in the folder a skill command names, and answers as the app does. */
+function changeSkill(folder: unknown, change: Partial<SkillStatus>): SkillStatus {
+	const skill = skills.find((known) => known.folder === folder);
+	if (!skill) throw new Refusal('INVALID_INPUT', `'${String(folder)}' isn't a skill folder's ID`);
+	return skillHere(Object.assign(skill, change));
+}
+const appSkill = {
 	installed: true,
-	version: '0.0.9',
-	content: '0be7a41d93c2e6f5',
-	copy: 'outdated'
-};
+	version: APP_VERSION,
+	content: SKILL_HASH,
+	copy: 'current'
+} as const;
 // The settings the CLI and the app share, as the core keeps them.
 const updateSettings = {
 	check_for_updates: true,
@@ -1214,38 +1279,20 @@ const handlers: Record<string, (args: Args) => unknown> = {
 	app_versions: () => ({
 		app: { version: APP_VERSION },
 		cli: fixtureCli(),
-		skills: [{ ...skill }],
-		skill: { version: APP_VERSION, content: SKILL_HASH, acknowledged: skill.copy === 'current' },
-		project_copies: [
-			{
-				workspace: 'skills',
-				path: '~/dev/skills/.claude/skills/orcnotes/SKILL.md',
-				copy: 'outdated' as const
-			}
-		],
+		skills: skills.map(skillHere),
+		skill: { version: APP_VERSION, content: SKILL_HASH, acknowledged: true },
+		other_copies: otherCopies.map((copy) => ({ ...copy, path: pathHere(copy.path) })),
 		about: {
 			license: 'MIT',
 			repository: 'https://github.com/Hexsis-LLC/orc-notes',
 			data_dir: '~/Library/Application Support/com.hexsis.orcnotes'
 		},
-		mismatch: skill.installed && skill.version !== APP_VERSION
+		mismatch: skills.map(skillHere).some((s) => s.version !== null && s.version !== APP_VERSION)
 	}),
-	skill_install: () =>
-		Object.assign(skill, {
-			installed: true,
-			version: APP_VERSION,
-			content: SKILL_HASH,
-			copy: 'current'
-		}),
-	skill_update: () =>
-		Object.assign(skill, {
-			installed: true,
-			version: APP_VERSION,
-			content: SKILL_HASH,
-			copy: 'current'
-		}),
-	skill_remove: () =>
-		Object.assign(skill, { installed: false, version: null, content: null, copy: 'missing' }),
+	skill_install: ({ folder }) => changeSkill(folder, appSkill),
+	skill_update: ({ folder }) => changeSkill(folder, appSkill),
+	skill_remove: ({ folder }) =>
+		changeSkill(folder, { installed: false, version: null, content: null, copy: 'missing' }),
 	update_status: () => updateStatus(),
 	set_update_check: ({ enabled }) => {
 		updateSettings.check_for_updates = Boolean(enabled);

@@ -21,6 +21,8 @@ use orcnotes_core::map::{self, MapScope};
 use orcnotes_core::overview::{self, FogView};
 use orcnotes_core::reference::{self, Reference, Target, ViewFilter};
 use orcnotes_core::rollup::{self, Rollup};
+use orcnotes_core::skill::Place;
+use orcnotes_core::skill::folders::SkillFolder;
 use orcnotes_core::types::StatusGroup;
 use orcnotes_core::updates::{self, ReleaseSource};
 use orcnotes_core::workflow_reference::workflow_reference;
@@ -1419,65 +1421,59 @@ pub fn reveal_data_folder(state: &AppState) -> CommandResult {
     Ok(Value::Null)
 }
 
-/// The harness whose skill the app manages; only Claude Code has one.
-fn skill_path(state: &AppState, harness: &str) -> CommandResult<PathBuf> {
-    if harness != versions::CLAUDE_CODE {
+/// The copy in the skill folder with the ID `folder`, for a command that
+/// changes it: refused in a development build that could reach the person's
+/// own folders.
+fn copy_to_change(state: &AppState, folder: &str) -> CommandResult<Place> {
+    let Some(folder) = SkillFolder::with_id(folder) else {
+        let ids = SkillFolder::ALL.map(SkillFolder::id).join(" or ");
         return Err(CommandError::new(
-            "HARNESS_UNKNOWN",
+            "INVALID_INPUT",
+            format!("a skill folder is {ids}, not '{folder}'"),
+        ));
+    };
+    if let Some(reason) = state.host().skills_held() {
+        return Err(CommandError::new(
+            "DEVELOPMENT_BUILD",
             format!(
-                "the app manages the skill for {} only, not '{harness}'",
-                versions::CLAUDE_CODE
+                "this is a development build of Orc Notes, which changes your coding agents' skill only in a temporary home, and {reason}: quit it, then start it again with the steps in docs/development/desktop-app.md, \"Run it\""
             ),
         ));
     }
-    Ok(state.host().skill_path()?)
+    let path = folder.copy_path(&state.host().variables())?;
+    Ok(Place::new(folder, path))
 }
 
-/// Claude Code's copy at `path`, the only one the app manages.
-fn claude_copy(path: &Path) -> skill::Place {
-    skill::Place::new(skill::folders::SkillFolder::Claude, path.to_owned())
+/// Installs the skill in `folder`, a skill folder's ID (FR-022,
+/// harness-agent-skills FR-032), refusing to downgrade a newer copy.
+pub fn skill_install(state: &AppState, folder: &str) -> CommandResult {
+    let place = copy_to_change(state, folder)?;
+    skill::install(&place)?;
+    value(versions::skill_status(&place))
 }
 
-/// Installs the skill for `harness` (FR-022).
-pub fn skill_install(state: &AppState, harness: &str) -> CommandResult {
-    skill_install_at(harness, &skill_path(state, harness)?)
-}
-
-/// Installs the skill at `path`, refusing to downgrade a newer copy.
-pub fn skill_install_at(harness: &str, path: &Path) -> CommandResult {
-    skill::install(&claude_copy(path))?;
-    value(versions::skill_status_at(harness, path)?)
-}
-
-/// Updates the installed skill for `harness` to the app's version.
-pub fn skill_update(state: &AppState, harness: &str) -> CommandResult {
-    skill_update_at(harness, &skill_path(state, harness)?)
-}
-
-/// Updates the copy at `path`, refusing when there's none to update.
-pub fn skill_update_at(harness: &str, path: &Path) -> CommandResult {
-    if !path.exists() {
+/// Updates the copy in `folder` to the app's version, refusing when there's
+/// none to update.
+pub fn skill_update(state: &AppState, folder: &str) -> CommandResult {
+    let place = copy_to_change(state, folder)?;
+    if !place.path.exists() {
         return Err(CommandError::new(
             "SKILL_MISSING",
             format!(
                 "the skill isn't installed at {}; install it instead",
-                path.display()
+                place.path.display()
             ),
         ));
     }
-    skill::install(&claude_copy(path))?;
-    value(versions::skill_status_at(harness, path)?)
+    skill::install(&place)?;
+    value(versions::skill_status(&place))
 }
 
-/// Removes the skill for `harness`.
-pub fn skill_remove(state: &AppState, harness: &str) -> CommandResult {
-    skill_remove_at(harness, &skill_path(state, harness)?)
-}
-
-/// Removes the copy at `path`, refusing a symbolic link or a missing copy.
-pub fn skill_remove_at(harness: &str, path: &Path) -> CommandResult {
-    skill::remove(&claude_copy(path))?;
-    value(versions::skill_status_at(harness, path)?)
+/// Removes the copy in `folder`, refusing a symbolic link or a missing copy.
+pub fn skill_remove(state: &AppState, folder: &str) -> CommandResult {
+    let place = copy_to_change(state, folder)?;
+    skill::remove(&place)?;
+    value(versions::skill_status(&place))
 }
 
 /// This machine's sync connection and what the app's sync worker knows:

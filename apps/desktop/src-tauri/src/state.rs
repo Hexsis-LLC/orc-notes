@@ -6,26 +6,44 @@ use crate::error::{CommandError, CommandResult};
 use crate::versions::{self, CliVersion};
 use orcnotes_core::read_only::{self, DatabaseStatus, Opened, ReadOnlyStore};
 use orcnotes_core::renamed::{self, RenamedVariable};
-use orcnotes_core::{data_move, names, skill, store};
+use orcnotes_core::skill::folders::Variables;
+use orcnotes_core::skill::isolation;
+use orcnotes_core::{data_move, names, store};
 use rusqlite::Connection;
 use serde::Serialize;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-/// Where the app looks outside its data folder, for Settings: the Claude
-/// Code folder that holds the skill, the CLI on the login shell's `PATH`,
+/// What the app takes from its build, its environment, and the account it runs
+/// as to find the coding agents' folders and decide whether it may change the
+/// skill in them.
+#[derive(Debug, Clone)]
+pub struct Surroundings {
+    /// Whether this is a development build, as `task app:dev` makes.
+    pub development: bool,
+    /// The variables that say where the folders are.
+    pub variables: Variables,
+    /// The value of `ORCNOTES_DATA_DIR`.
+    pub data_dir: Option<OsString>,
+    /// The folders that count as the account's home.
+    pub accounts: Vec<PathBuf>,
+}
+
+/// Where the app looks outside its data folder, for Settings: the coding
+/// agents' folders that hold the skill, the CLI on the login shell's `PATH`,
 /// and the file manager that shows the data folder. Tests give a fixed
 /// host, so none reaches the person's machine or opens anything on their
 /// desktop.
 #[derive(Debug, Clone)]
 pub enum Host {
-    /// The person's machine: `CLAUDE_CONFIG_DIR` or `~/.claude`, the CLI
-    /// the login shell finds, and the system's file manager.
+    /// The person's machine: the folders this process's variables give, the
+    /// CLI the login shell finds, and the system's file manager.
     System,
-    /// A Claude Code folder at `claude_config`, `cli` as the CLI found, and
-    /// `revealed` recording each folder shown instead of opening it.
+    /// The folders `around` gives, `cli` as the CLI found, and `revealed`
+    /// recording each folder shown instead of opening it.
     Fixed {
-        claude_config: PathBuf,
+        around: Box<Surroundings>,
         cli: CliVersion,
         revealed: Revealed,
     },
@@ -36,11 +54,25 @@ pub enum Host {
 pub struct Revealed(std::sync::Arc<Mutex<Vec<PathBuf>>>);
 
 impl Host {
-    /// Where the skill is installed.
-    pub fn skill_path(&self) -> orcnotes_core::Result<PathBuf> {
+    /// The variables that say where the coding agents' folders are.
+    pub fn variables(&self) -> Variables {
         match self {
-            Host::System => skill::path(),
-            Host::Fixed { claude_config, .. } => Ok(skill::path_in(claude_config)),
+            Host::System => Variables::current(),
+            Host::Fixed { around, .. } => around.variables.clone(),
+        }
+    }
+
+    /// Why this build may not change the skill in the coding agents' folders,
+    /// or `None` when it may: a development build must be kept away from the
+    /// person's own, as a CLI that isn't the installed one is
+    /// (harness-agent-skills FR-034).
+    pub fn skills_held(&self) -> Option<String> {
+        match self {
+            Host::System if cfg!(debug_assertions) => isolation::missing(),
+            Host::Fixed { around, .. } if around.development => {
+                isolation::missing_from(&around.variables, &around.data_dir, &around.accounts)
+            }
+            Host::System | Host::Fixed { .. } => None,
         }
     }
 

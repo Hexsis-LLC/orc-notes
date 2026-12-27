@@ -260,7 +260,7 @@ orcnotes skills install --all
 - for Claude Code, `~/.claude/skills/orcnotes/SKILL.md`, or `skills/orcnotes/SKILL.md` in the folder `CLAUDE_CONFIG_DIR` names when that's set;
 - for Codex, Antigravity, and Grok Build, which share one, `~/.agents/skills/orcnotes/SKILL.md`.
 
-On Windows, `~` is your profile, `%USERPROFILE%`, whatever `HOME` says. To install it for one of them, name it, as in `orcnotes skills install --harness codex`; the names are `claude-code`, `codex`, `antigravity`, and `grok-build`. T3 Code runs agents as Claude Code or Codex, so install it for the one you use there. Settings' Versions group can install, update, and remove Claude Code's copy too. No package installs the skill for you.
+On Windows, `~` is your profile, `%USERPROFILE%`, whatever `HOME` says. To install it for one of them, name it, as in `orcnotes skills install --harness codex`; the names are `claude-code`, `codex`, `antigravity`, and `grok-build`. T3 Code runs agents as Claude Code or Codex, so install it for the one you use there. Settings' Versions group shows both copies, and can install, update, and remove each. No package installs the skill for you.
 
 `orcnotes skills status` lists each agent's copy and says whether it's up to date, then any copy in another folder those agents read, which Orc Notes never changes. `orcnotes skills remove` takes the same flags as the install; Codex, Antigravity, and Grok Build share one copy, so it's removed for all three together.
 

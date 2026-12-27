@@ -13,12 +13,13 @@
 use orcnotes_core::detect::Locator;
 use orcnotes_core::entry::{self, EntryEdit, NewEntry};
 use orcnotes_core::next_step::NextStep;
+use orcnotes_core::skill::folders::Variables;
 use orcnotes_core::types::HumanNote;
 use orcnotes_core::workspace::{self, InitSource};
 use orcnotes_core::{Store, fog, log, session};
 use orcnotes_desktop::commands::{self, FilterArgs, ScopeArgs};
 use orcnotes_desktop::error::CommandResult;
-use orcnotes_desktop::state::{AppState, Host};
+use orcnotes_desktop::state::{AppState, Host, Surroundings};
 use orcnotes_desktop::versions::CliVersion;
 use std::path::Path;
 use std::process::ExitCode;
@@ -268,7 +269,17 @@ fn main() -> ExitCode {
     let state = AppState::new(
         dir.path(),
         Host::Fixed {
-            claude_config: dir.path().join("claude"),
+            around: Box::new(Surroundings {
+                development: true,
+                variables: Variables {
+                    windows: cfg!(windows),
+                    home: Some(dir.path().into()),
+                    user_profile: Some(dir.path().into()),
+                    ..Variables::default()
+                },
+                data_dir: None,
+                accounts: Vec::new(),
+            }),
             cli: CliVersion::not_found(),
             revealed: Default::default(),
         },

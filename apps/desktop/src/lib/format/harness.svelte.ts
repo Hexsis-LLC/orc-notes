@@ -27,8 +27,15 @@ export function setHarnesses(harnesses: Harness[]): void {
  * harness list, or the ID itself when the list doesn't hold it (FR-027).
  */
 export function harnessName(harness: string): string {
-	const list = source.query?.value?.harnesses ?? source.given;
-	return list.find((known) => known.id === harness)?.name ?? builtIn[harness] ?? harness;
+	const known = source.query?.value?.harnesses ?? source.given;
+	return known.find(({ id }) => id === harness)?.name ?? builtIn[harness] ?? harness;
+}
+
+const conjunction = new Intl.ListFormat('en-US');
+
+/** The names of several harnesses as people read them: `Codex, Antigravity, and Grok Build`. */
+export function harnessNames(harnesses: string[]): string {
+	return conjunction.format(harnesses.map(harnessName));
 }
 
 /**
