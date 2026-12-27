@@ -19,9 +19,11 @@ use serde::Serialize;
 use serde_json::json;
 
 /// The harnesses compiled in, by ID, with their display names.
-pub const BUILT_IN: [(&str, &str); 3] = [
+pub const BUILT_IN: [(&str, &str); 5] = [
     ("claude-code", "Claude Code"),
     ("codex", "Codex"),
+    ("antigravity", "Antigravity"),
+    ("grok-build", "Grok Build"),
     ("t3-code", "T3 Code"),
 ];
 

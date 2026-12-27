@@ -444,6 +444,38 @@ mod given_a_harness_or_session_name_the_cli_refuses {
     }
 }
 
+// Neither loads Claude Code's copy for certain, so each reads the file.
+mod given_antigravity_or_grok_build {
+    use super::*;
+
+    #[test]
+    fn then_it_starts_the_session_in_that_harness() {
+        for harness in ["antigravity", "grok-build"] {
+            let text = prompt(harness);
+            assert!(text.contains(&format!("--harness {harness}`")), "{text}");
+        }
+    }
+
+    #[test]
+    fn then_it_registers_no_harness() {
+        for harness in ["antigravity", "grok-build"] {
+            let text = prompt(harness);
+            assert!(!text.contains("harness add"), "{text}");
+        }
+    }
+
+    #[test]
+    fn then_it_says_to_read_the_installed_skill_file() {
+        for harness in ["antigravity", "grok-build"] {
+            let text = prompt(harness);
+            assert!(
+                text.contains("ead the installed file at the path"),
+                "{text}"
+            );
+        }
+    }
+}
+
 // A person pastes the prompt into an agent, which follows it literally; a
 // name from before the rename would install or run the old CLI (rename track
 // FR-010).
@@ -453,7 +485,13 @@ mod given_every_harness {
 
     #[test]
     fn then_no_prompt_names_the_cli_or_skill_from_before_the_rename() {
-        for harness in ["claude-code", "codex", "t3-code"] {
+        for harness in [
+            "claude-code",
+            "codex",
+            "antigravity",
+            "grok-build",
+            "t3-code",
+        ] {
             let text = prompt(harness);
             assert!(
                 !text.contains(&format!("{} ", legacy::CLI))
@@ -483,6 +521,15 @@ mod given_a_harness_that_isnt_built_in {
     #[test]
     fn then_it_registers_the_harness() {
         assert!(custom().contains(&format!("`{CLI} harness add pi-agent --name \"Pi Agent\"`")));
+    }
+
+    #[test]
+    fn then_it_names_every_harness_that_needs_no_registering() {
+        let text = custom();
+        assert!(
+            text.contains("Claude Code, Codex, Antigravity, Grok Build, and T3 Code"),
+            "{text}"
+        );
     }
 
     #[test]

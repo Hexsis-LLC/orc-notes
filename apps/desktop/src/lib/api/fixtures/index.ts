@@ -794,6 +794,8 @@ function sessionOverview(workspace: string, name: string): SessionOverview {
 const fixtureHarnesses: Harness[] = [
 	{ id: 'claude-code', name: 'Claude Code', built_in: true, machine: null },
 	{ id: 'codex', name: 'Codex', built_in: true, machine: null },
+	{ id: 'antigravity', name: 'Antigravity', built_in: true, machine: null },
+	{ id: 'grok-build', name: 'Grok Build', built_in: true, machine: null },
 	{ id: 't3-code', name: 'T3 Code', built_in: true, machine: null },
 	{ id: 'pi', name: 'Pi', built_in: false, machine: omarchyMachine }
 ];

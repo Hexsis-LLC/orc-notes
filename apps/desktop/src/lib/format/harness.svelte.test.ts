@@ -28,6 +28,13 @@ describe('Given no harness list has been read', () => {
 		expect(harnessName('t3-code')).toBe('T3 Code');
 	});
 
+	it('Then Antigravity and Grok Build show by their names', () => {
+		expect([harnessName('antigravity'), harnessName('grok-build')]).toEqual([
+			'Antigravity',
+			'Grok Build'
+		]);
+	});
+
 	it('Then a harness the list does not hold shows as its ID', () => {
 		expect(harnessName('pi')).toBe('pi');
 	});
