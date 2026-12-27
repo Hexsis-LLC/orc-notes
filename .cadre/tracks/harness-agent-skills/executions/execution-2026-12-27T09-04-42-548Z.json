@@ -12,8 +12,8 @@
   "schemaVersion": 1,
   "executionId": "2026-12-27T09-04-42-548Z",
   "trackId": "harness-agent-skills",
-  "status": "in_progress",
-  "checkpoint": "P3:completed",
+  "status": "completed",
+  "checkpoint": "completed",
   "requestedMode": "parallel",
   "effectiveMode": "parallel",
   "approvalMode": "track",
@@ -25,8 +25,8 @@
   "graphDigest": "938ead3ec57be4b7dbeb73a3d37dc9fe3ea4bb0005a388796a939029fa528341",
   "baseCommit": "c957d0481849fab4b94bd6c0ff66361e6b7f8718",
   "startedAt": "2026-12-27T09:04:42.548Z",
-  "completedAt": null,
-  "headCommit": null,
+  "completedAt": "2026-12-27T14:26:22.421Z",
+  "headCommit": "5d4c9745897d73eacf87abb73a82fde9e91ee0b8",
   "nodes": {
     "P1": {
       "id": "P1",
@@ -624,15 +624,15 @@
         "P2",
         "P3"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "5d4c9745897d73eacf87abb73a82fde9e91ee0b8",
+      "mergeCommit": "5d4c9745897d73eacf87abb73a82fde9e91ee0b8",
+      "verification": "T4.1's evidence at this commit: every acceptance criterion passes, AC-016 with the README exception it records. CI run 52116185668 on main is green, 12 of 12, and no product file has changed since.",
+      "approval": "Approved by the orchestrating agent (T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116) under the owner's standing rules, naming digest e3e5d04b768e31aea26a8f7392be82926ed39fdd00a6b09bfeb15d3c9d568cbe, which covers completing P4 and execution_finish.",
       "blocker": null
     },
     "T4.1": {
@@ -644,15 +644,15 @@
         "P2",
         "P3"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "5d4c9745897d73eacf87abb73a82fde9e91ee0b8",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "Checked by the implementing agent on 2026-12-27, headless, with temporary data, at 5d4c9745897d73eacf87abb73a82fde9e91ee0b8. \"Hand\" is the CLI built from that commit, run as the only `orcnotes` on PATH in a temporary home on macOS. \"CI\" is run 52116185668 on main at that commit: 12 of 12 jobs green, no test failed, and its Windows jobs ran the tests of every criterion marked W.\n\n- AC-001 (W): pass. Hand: `--harness codex` wrote only the shared copy and named Codex, Antigravity, and Grok Build; `--all` left exactly two files with one SHA-256. CI: skills_per_harness given_no_copy, on Windows too.\n- AC-002 (W): pass. CI on Windows: skill_folders given_home_and_a_user_profile_that_differ; skills given_a_home_and_a_user_profile_that_differ, where the built CLI wrote in the profile and nothing in HOME.\n- AC-003: pass. Hand: neither form, both, and t3-code were refused with the forms that work, and a second `--all` was refused as nothing to install; the files stayed the same. CI: skills_per_harness given_a_command_that_names_no_managed_harness.\n- AC-004 (W): pass. Hand: `skills status --json` listed the four harnesses with path and state, and a stale copy in ~/.gemini/config/skills with reader antigravity. CI: skills_per_harness given_copies_in_several_states, on Windows too.\n- AC-005: pass. Hand: `skills remove --harness codex` was refused, the command it gave removed the shared copy, and so did `--all`. CI: skills_per_harness given_a_copy_in_each_skill_folder.\n- AC-006 (W): pass. Hand: the next read refreshed both older copies with a notice each, a write was then refused until one `skills ack`, and then went through. CI: skill_gate_harnesses given_an_older_copy_in_each_skill_folder, on Windows too. When the next command is a write, its refusal stands in for the notices, as in 0.10.0 (skill_ack then_no_notice_is_reported).\n- AC-007: pass. Hand: with Claude Code's copy alone, writes in codex, antigravity, and grok-build sessions were refused with the exact install command; those in claude-code, t3-code, and a registered harness's went through, as did the codex session's after a resume with `--harness claude-code`. CI: skill_gate_harnesses given_claude_codes_current_copy_alone.\n- AC-008: pass. Hand: a stale copy in each of the 7 other skill folders and 6 per-project folders refused a write with its path and readers, and `remove --all` and `install --all` left each as it was. CI: skill_gate_harnesses given_a_stale_copy_in_a_folder_orc_notes_only_reads.\n- AC-009 (W): pass. Hand: a symbolic link at the skills or orcnotes folder, for either copy, refused install and remove, and nothing changed. CI: skill given_a_skills_folder_that_is_a_symbolic_link and given_a_skill_folder_that_is_a_symbolic_link, with junctions on Windows.\n- AC-010 (W): pass. Hand, with a stand-in for the account's home: ten ways to fail were refused with the reason and wrote nothing, a parent of that home and a link to either included. CI: skill_isolation (24 tests), `/` and a missing HOME included, and skills given_a_build_whose_home_may_be_the_accounts, on Windows too. The built CLI was never run with HOME=/ or without HOME.\n- AC-011: pass. Hand: sessions started in antigravity and grok-build without `harness add`, and `harness list` showed each once. CI: harness_sync given_an_older_version_on_the_mac_registered_a_harness_built_in_now, and core harnesses for replays under another name.\n- AC-012: pass. The 7 Settings layout tests and 1,157 Vitest tests passed at this commit; 36 screenshots from headless Chromium, taken at 639ec164, whose tree is the same, show every state the criterion names. CI: skill_commands, 20 tests. The screens hold sample data; the built app wasn't opened.\n- AC-013: pass. CI: skill_text. Hand: the installed copy has the after-compaction steps and the read-in-parts rule within its first 16,000 bytes.\n- AC-014 (W): pass. Hand: a foreign file in either folder was byte for byte the same after a read, install, and remove, and writes were refused until it was moved. CI: skill given_a_file_without_the_marker and skills given_a_copy_without_a_marker, on Windows too.\n- AC-015: pass. Release dry run 52119774367 on main at this commit: the installed CLI, run with HOME elsewhere, wrote both copies in the runner's profile and nothing in HOME. It attached and published nothing.\n- AC-016: pass with one exception. The contract test passed in CI, and #410, #411, and #412 were green at their heads (145bc253, a2b3e626, 639ec164). `task bench` passed: reads average 16.9 ms of 50, writes 25.6 ms of 100, `retro` 64.8 ms of 200, and the app's slowest read command 9.2 ms of 50. Exception: README.md, line 140, tells a person to run the bare `orcnotes skills install`, because the released 0.10.0 takes only that form; the next sentence gives `--all` for later versions. The release that ships this track drops the old form. No other place outside dated records tells anyone to run a bare command.\n\nNot checked, and who would meet it:\n\n- No real Claude Code, Codex, Antigravity, or Grok Build loaded the installed skill, on any system. If a vendor's folder differs from its documentation, its agents on that system wouldn't load the skill by themselves. On Windows this also covers whether Claude Code ignores HOME, and where Grok Build's desktop app looks.\n- Whether CLAUDE_CONFIG_DIR moves the folder Claude Code loads skills from: people who set it.\n- What Codex, Antigravity, and Grok Build's desktop app keep of the skill after compaction: their agents after a compaction. The skill tells them to load it again.\n- Settings in the built app, on any system: people who manage the copies there. Its commands and its screens were tested separately.\n- The hand runs on Linux and Windows: only CI's tests and, on Windows, the installer check ran there.\n- The Windows steps for running a development build in docs/development/desktop-app.md: contributors on Windows.",
+      "approval": "Approved by the orchestrating agent (T3 thread 1eba98bb-dae7-47f9-a25a-088f0637f116) under the owner's standing rules, naming digest e3e5d04b768e31aea26a8f7392be82926ed39fdd00a6b09bfeb15d3c9d568cbe, the SHA-256 of the evidence record, and accepting the AC-016 exception until the release that ships this track.",
       "blocker": null
     }
   }

@@ -75,3 +75,15 @@ Reassessed in revision 8: `actionable-refusals` still applies, at the same hash,
 
 - Phase 4 checks the merged result, and lists that no harness on a real Windows machine has loaded the skill.
 - `?skills=foreign` in the browser fixtures shows the foreign row; the other states need no address of their own.
+
+## Phase 4: Track-level check of the merged result
+
+### Task observations
+
+- T4.1: every criterion passes at `5d4c9745`, AC-016 with one exception: `README.md` gives the bare command that the released 0.10.0 takes.
+- T4.1: after a review changes the install code, AC-015 needs a new release dry run at the merged commit.
+
+### Constraints for later work
+
+- The release that ships this track changes `README.md` and `docs/operations/install.md` to `orcnotes skills install --all` alone, and the README names the four harnesses.
+- No real harness has loaded the installed skill, on any system.

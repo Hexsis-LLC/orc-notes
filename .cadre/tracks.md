@@ -9,7 +9,7 @@ Generated from track-local `state.json` files by the Cadre MCP server.
 | `close-to-menu-bar` Ask whether closing the window keeps Orc Notes running | feature | archived | 1 |
 | `desktop-app` Desktop app (read-only) | feature | archived | 17 |
 | `desktop-layout-linux` Responsive desktop app and Linux rough edges | bug | archived | 1 |
-| `harness-agent-skills` Orc Notes skills for Claude Code, Codex, Antigravity, and Grok Build | feature | planned | 8 |
+| `harness-agent-skills` Orc Notes skills for Claude Code, Codex, Antigravity, and Grok Build | feature | completed | 8 |
 | `prune-old-work` Remove old work for good | feature | archived | 4 |
 | `release-arch-linux` Release Orc Notes for Arch Linux | feature | archived | 4 |
 | `release-deb-rpm` Release Orc Notes as .deb and .rpm packages | feature | archived | 3 |
