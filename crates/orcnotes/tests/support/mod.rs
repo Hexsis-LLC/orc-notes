@@ -181,8 +181,8 @@ impl Env {
         command
     }
 
-    /// A command with `HOME` (and `XDG_DATA_HOME`) inside the temporary root
-    /// and no `ORCNOTES_DATA_DIR`, so the CLI resolves its data folder the
+    /// A command with `HOME`, `USERPROFILE`, which is the home folder on
+    /// Windows, and `XDG_DATA_HOME` inside the temporary root and no `ORCNOTES_DATA_DIR`, so the CLI resolves its data folder the
     /// way an installed one does, under [`Env::home`] (rename track NFR-001).
     pub fn command_with_home(&self, dir: &Path) -> Command {
         let mut command = Command::cargo_bin("orcnotes").unwrap();
@@ -191,6 +191,7 @@ impl Env {
             .env("HOME", self.home())
             .env("XDG_DATA_HOME", self.app_data())
             .env("CLAUDE_CONFIG_DIR", &self.claude)
+            .env("USERPROFILE", self.home())
             .env("PATH", &self.bin)
             .env_remove("ORCNOTES_DATA_DIR");
         for name in inherited_variables() {
@@ -495,6 +496,25 @@ pub fn link_file(target: &Path, link: &Path) {
 pub fn instruction_texts(envelope: &Value) -> Vec<String> {
     envelope["instructions"]
         .as_array()
+/// Makes `link` lead to the folder `target`: a symbolic link, or on Windows a
+/// junction, which any account may make.
+pub fn link_folder(target: &Path, link: &Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target, link).unwrap();
+    #[cfg(windows)]
+    {
+        // `mklink` reads `/` as the start of a switch.
+        let native = |path: &Path| path.display().to_string().replace('/', "\\");
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(native(link))
+            .arg(native(target))
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+    }
+}
+
         .unwrap()
         .iter()
         .map(|instruction| instruction["text"].as_str().unwrap().to_owned())

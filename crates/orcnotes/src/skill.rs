@@ -5,8 +5,8 @@
 use orcnotes_core::names::legacy;
 use orcnotes_core::renamed;
 pub use orcnotes_core::skill::{
-    CLI_VERSION, CONFIG_DIR_ENV, CONTENT_HASH, Copy, Refresh, install, path, refresh, remove,
-    status,
+    CLI_VERSION, CONFIG_DIR_ENV, CONTENT_HASH, Copy, Refresh, foreign, install, path, refresh,
+    remove, status,
 };
 use orcnotes_core::store::DATA_DIR_ENV;
 use orcnotes_core::updates::{self, Delivery};
@@ -14,7 +14,8 @@ use orcnotes_core::{Error, ErrorCode, Result, detect};
 use std::path::{Path, PathBuf};
 
 /// Refuses a write while the skill isn't in order (FR-006), after
-/// [`refresh`] ran: `SKILL_MISSING` when there's no global copy and no current
+/// [`refresh`] ran: `SKILL_FOREIGN_COPY` when the file in the skill's place
+/// isn't Orc Notes', `SKILL_MISSING` when there's no global copy and no current
 /// per-project copy, `SKILL_REFRESH_FAILED` when the refresh failed,
 /// `SKILL_NEWER_THAN_CLI` when a copy is newer than the CLI, and
 /// `SKILL_PROJECT_COPY_OUTDATED` when a per-project copy isn't current.
@@ -23,6 +24,10 @@ use std::path::{Path, PathBuf};
 pub fn check(refresh: &Refresh, cwd: &Path) -> Result<PathBuf> {
     let global_path = path()?;
     let global = Copy::read(&global_path);
+    // First, since installing over someone else's file is refused too.
+    if global == Copy::Foreign {
+        return Err(foreign(&global_path));
+    }
     let projects: Vec<(PathBuf, Copy)> = project_paths(cwd)
         .into_iter()
         .map(|path| {

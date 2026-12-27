@@ -1698,6 +1698,7 @@ mod given_the_error_codes {
                 "DATA_FOLDERS_CONFLICT",
                 "LEGACY_INSTALL_FOUND",
                 "REFERENCE_SCHEME_RENAMED",
+                "SKILL_FOREIGN_COPY",
                 "SKILL_MISSING",
                 "SKILL_REFRESH_FAILED",
                 "SKILL_NEWER_THAN_CLI",

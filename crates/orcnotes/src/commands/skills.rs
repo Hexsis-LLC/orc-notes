@@ -6,6 +6,7 @@ use crate::cli::SkillsCommand;
 use crate::context::Context;
 use crate::output::{CommandResult, Output};
 use crate::skill::{self, CLI_VERSION, CONTENT_HASH, Copy, Refresh};
+use orcnotes_core::skill::foreign;
 use orcnotes_core::{Error, ErrorCode, Result, skill_ack, store, updates};
 use serde_json::json;
 use std::path::Path;
@@ -53,7 +54,12 @@ fn status(ctx: &mut Context) -> CommandResult {
     let status = skill::status()?;
     let acknowledged = acknowledged(ctx)?;
     let shown = status.path.display().to_string();
-    let mut text = if status.installed {
+    let mut text = if status.copy == Copy::Foreign {
+        format!(
+            "The Orc Notes skill isn't installed: {}.",
+            foreign(&status.path).message
+        )
+    } else if status.installed {
         let verdict = match status.copy {
             Copy::Current => "It is up to date.".to_owned(),
             Copy::Newer(_) => format!(

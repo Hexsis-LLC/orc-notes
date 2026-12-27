@@ -1,16 +1,20 @@
-//! The Orc Notes skill for Claude Code (desktop-app spec FR-022): embedded in
-//! the binary and installed into Claude Code's global skill folder with a
-//! marker naming the version of Orc Notes that wrote it and a hash of the
-//! skill's content. The CLI and the desktop app share these rules, so both
-//! install, refresh, and remove it the same way and refuse the same things
-//! (`core-invariant-guards`); the CLI's write gate stays in the CLI.
+//! The Orc Notes skill (desktop-app spec FR-022): embedded in the binary and
+//! installed into a harness's skill folder ([`folders`]) with a marker naming
+//! the version of Orc Notes that wrote it and a hash of the skill's content.
+//! A file without that marker is someone else's: it is never overwritten,
+//! refreshed, or removed ([`Copy::Foreign`]). The CLI and the desktop app
+//! share these rules, so both install, refresh, and remove it the same way and
+//! refuse the same things (`core-invariant-guards`); the CLI's write gate stays
+//! in the CLI.
 
 use crate::error::{Error, ErrorCode, Result};
 use crate::semver;
 use crate::whole_file;
-use std::ffi::OsString;
+use folders::{SkillFolder, Variables};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+
+pub mod folders;
 
 /// The environment variable that replaces Claude Code's folder.
 pub const CONFIG_DIR_ENV: &str = "CLAUDE_CONFIG_DIR";
@@ -58,43 +62,17 @@ const fn content_hash() -> &'static str {
     }
 }
 
-/// Where the skill is installed: `<claude-config>/skills/orcnotes/SKILL.md`,
-/// where `<claude-config>` is `CLAUDE_CONFIG_DIR` when set and non-empty, and
-/// `$HOME/.claude` otherwise. Windows seldom sets `HOME`, so there
-/// `%USERPROFILE%\.claude` stands in when it's missing.
+/// Where the skill is installed for Claude Code:
+/// `<claude-config>/skills/orcnotes/SKILL.md`, where `<claude-config>` is
+/// `CLAUDE_CONFIG_DIR` when set and non-empty, and `.claude` in the home
+/// folder otherwise ([`Variables::home_folder`]).
 pub fn path() -> Result<PathBuf> {
-    let config = match std::env::var_os(CONFIG_DIR_ENV).filter(|dir| !dir.is_empty()) {
-        Some(dir) => PathBuf::from(dir),
-        None => home(
-            cfg!(windows),
-            std::env::var_os("HOME"),
-            std::env::var_os("USERPROFILE"),
-        )
-        .map(|home| PathBuf::from(home).join(".claude"))
-        .ok_or_else(|| {
-            Error::new(
-                ErrorCode::Io,
-                "can't find Claude Code's folder: set CLAUDE_CONFIG_DIR or HOME",
-            )
-        })?,
-    };
-    Ok(path_in(&config))
-}
-
-/// The person's home folder: `HOME`, or on Windows, where programs seldom
-/// set that, `USERPROFILE` when it's missing.
-fn home(windows: bool, home: Option<OsString>, user_profile: Option<OsString>) -> Option<OsString> {
-    let set = |dir: &OsString| !dir.is_empty();
-    home.filter(set)
-        .or_else(|| user_profile.filter(|dir| windows && set(dir)))
+    SkillFolder::Claude.copy_path(&Variables::current())
 }
 
 /// Where the skill is installed under the Claude Code folder `config`.
 pub fn path_in(config: &Path) -> PathBuf {
-    config
-        .join("skills")
-        .join(crate::names::SKILL)
-        .join("SKILL.md")
+    folders::copy_in(&config.join("skills"))
 }
 
 /// The installed copy's text: the skill followed by the marker line, which
@@ -143,9 +121,9 @@ pub fn marker(text: &str) -> Option<Marker<'_>> {
     })
 }
 
-/// Writes the skill at `path`, creating its folders and replacing any copy.
-/// It writes a temporary file beside it and renames it into place, so a
-/// reader never sees a half-written copy. It refuses to write when the
+/// Writes the skill at `path`, creating its folders and replacing Orc Notes'
+/// own copy. It writes a temporary file beside it and renames it into place, so
+/// a reader never sees a half-written copy. It refuses to write when the
 /// `skills` folder, the skill's folder, or the file is a symbolic link, which
 /// may point into a repository (NFR-006).
 pub fn write(path: &Path) -> Result<()> {
@@ -167,25 +145,63 @@ fn write_held(path: &Path) -> Result<()> {
         return Err(Error::new(
             ErrorCode::Io,
             format!(
-                "{} is a symbolic link, which may point into a repository, so Orc Notes won't write through it; replace it with a real folder to let `orcnotes skills install` manage the skill",
+                "{} is {LINK}, which may point into a repository, so Orc Notes won't write through it; replace it with a real folder to let `orcnotes skills install` manage the skill",
                 link.display()
             ),
         ));
     }
+    ensure_ours(path)?;
     std::fs::create_dir_all(folder)?;
     whole_file::replace(path, contents().as_bytes())?;
     Ok(())
 }
 
-/// The first part of the skill's path below the Claude Code folder that is a
-/// symbolic link: `skills`, `skills/orcnotes`, or `SKILL.md`. Any of them may
-/// point into a repository, such as a dotfiles checkout (NFR-006). The
-/// Claude Code folder itself is Claude Code's to place.
+/// What a refusal calls a link. Windows' folder junctions count as links too.
+const LINK: &str = if cfg!(windows) {
+    "a symbolic link or junction"
+} else {
+    "a symbolic link"
+};
+
+/// Refuses to change a file at `path` that Orc Notes didn't write, which has
+/// no marker, with `SKILL_FOREIGN_COPY`, and one it can't read, which could
+/// be someone's too.
+fn ensure_ours(path: &Path) -> Result<()> {
+    match Copy::read(path) {
+        Copy::Foreign => Err(foreign(path)),
+        Copy::Unreadable(cause) => Err(Error::new(
+            ErrorCode::Io,
+            format!(
+                "can't read {} to see whether Orc Notes wrote it, so it is left as it is: {cause}",
+                path.display()
+            ),
+        )),
+        Copy::Missing | Copy::Current | Copy::Newer(_) | Copy::Outdated => Ok(()),
+    }
+}
+
+/// The `SKILL_FOREIGN_COPY` refusal for the file at `path`.
+pub fn foreign(path: &Path) -> Error {
+    Error::new(
+        ErrorCode::SkillForeignCopy,
+        format!(
+            "Orc Notes didn't write the skill at {}, which has no Orc Notes marker, so it won't change that file: with the user's say, move it out of its folder or delete it, then run `orcnotes skills install`",
+            path.display()
+        ),
+    )
+    .with_details(serde_json::json!({ "path": path }))
+}
+
+/// The first part of the skill's path below the harness's folder that is a
+/// link: `skills`, `skills/orcnotes`, or `SKILL.md`. Any of them may point
+/// into a repository, such as a dotfiles checkout (NFR-006). The harness's
+/// folder itself is the harness's to place.
 fn linked_part(path: &Path) -> Option<&Path> {
     path.ancestors().take(3).find(|part| is_symlink(part))
 }
 
-/// Whether a path is itself a symbolic link (not followed).
+/// Whether a path is itself a link (not followed): a symbolic link, or on
+/// Windows a junction, which the standard library counts as one.
 fn is_symlink(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink())
 }
@@ -200,9 +216,12 @@ pub enum Copy {
     /// Its marker names a newer version than this CLI's, which the CLI never
     /// overwrites.
     Newer(String),
-    /// Anything else: an older version, other content at this version, or no
-    /// marker.
+    /// Orc Notes' own, of an older version or with other content at this
+    /// version.
     Outdated,
+    /// Someone else's file: it has no Orc Notes marker, as one installed with
+    /// `npx skills add` hasn't.
+    Foreign,
     /// It couldn't be read, for this reason.
     Unreadable(String),
 }
@@ -220,7 +239,8 @@ impl Copy {
             Some(found) if semver::is_newer(found.version, CLI_VERSION) => {
                 Copy::Newer(found.version.to_owned())
             }
-            _ => Copy::Outdated,
+            Some(_) => Copy::Outdated,
+            None => Copy::Foreign,
         }
     }
 }
@@ -228,7 +248,7 @@ impl Copy {
 /// What the automatic refresh of Claude Code's global copy did.
 #[derive(Debug)]
 pub enum Refresh {
-    /// Nothing: there's no copy, or it is current or newer.
+    /// Nothing: there's no copy, or it is current, newer, or someone else's.
     Nothing,
     /// It rewrote the out-of-date copy at this path.
     Refreshed(PathBuf),
@@ -257,18 +277,23 @@ impl Refresh {
     }
 }
 
-/// Rewrites Claude Code's global copy when it is out of date: an older
-/// version, other content at this version, or no marker. It never creates a
-/// copy that isn't installed and never overwrites a newer one. Only the
-/// installed CLI, or a build run against temporary folders, gets this far
-/// ([`ensure_installed_cli`]), so a build run from a checkout can't flip the
-/// real skill back and forth with the installed CLI (issue #15).
+/// Rewrites Orc Notes' copy in Claude Code's folder when it is out of date: an
+/// older version, or other content at this version. It never creates a copy
+/// that isn't installed and never overwrites a newer one or someone else's
+/// file. Only the installed CLI, or a build run against temporary folders, gets
+/// this far, so a build run from a checkout can't flip the real skill back and
+/// forth with the installed CLI (issue #15).
 pub fn refresh() -> Refresh {
     let Ok(path) = path() else {
         return Refresh::Nothing;
     };
+    refresh_at(path)
+}
+
+/// [`refresh`] for the copy at `path`, in any of Orc Notes' skill folders.
+pub fn refresh_at(path: PathBuf) -> Refresh {
     match Copy::read(&path) {
-        Copy::Missing | Copy::Current | Copy::Newer(_) => Refresh::Nothing,
+        Copy::Missing | Copy::Current | Copy::Newer(_) | Copy::Foreign => Refresh::Nothing,
         Copy::Unreadable(cause) => Refresh::Failed { path, cause },
         Copy::Outdated => match write(&path) {
             Ok(()) => Refresh::Refreshed(path),
@@ -324,7 +349,8 @@ pub fn status_at(path: &Path) -> Result<Status> {
 
 /// Installs or updates the skill at `path`, refusing to replace a copy newer
 /// than this version with `SKILL_NEWER_THAN_CLI`, because Orc Notes never
-/// downgrades it (FR-006).
+/// downgrades it (FR-006), and to replace someone else's file with
+/// `SKILL_FOREIGN_COPY`.
 pub fn install(path: &Path) -> Result<()> {
     let _held = WRITES
         .lock()
@@ -344,8 +370,8 @@ pub fn install(path: &Path) -> Result<()> {
 
 /// Removes the skill at `path`, and its folder once that's empty. It refuses
 /// when the `skills` folder, the skill's folder, or the file is a symbolic
-/// link, which may point into a repository, and refuses with `NO_CHANGE` when
-/// no copy is there.
+/// link, which may point into a repository, with `SKILL_FOREIGN_COPY` when the
+/// file is someone else's, and with `NO_CHANGE` when no copy is there.
 pub fn remove(path: &Path) -> Result<()> {
     let _held = WRITES
         .lock()
@@ -357,11 +383,12 @@ pub fn remove(path: &Path) -> Result<()> {
         return Err(Error::new(
             ErrorCode::Io,
             format!(
-                "{} is a symbolic link, which may point into a repository, so Orc Notes won't remove through it; remove it yourself if you mean to",
+                "{} is {LINK}, which may point into a repository, so Orc Notes won't remove through it; remove it yourself if you mean to",
                 link.display()
             ),
         ));
     }
+    ensure_ours(path)?;
     match std::fs::remove_file(path) {
         Ok(()) => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -378,44 +405,4 @@ pub fn remove(path: &Path) -> Result<()> {
     // The folder goes too once nothing else is in it.
     let _ = std::fs::remove_dir(folder);
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::home;
-    use std::ffi::OsString;
-
-    fn dir(path: &str) -> Option<OsString> {
-        Some(OsString::from(path))
-    }
-
-    mod given_windows {
-        use super::*;
-
-        #[test]
-        fn when_home_is_missing_then_the_user_profile_stands_in() {
-            assert_eq!(home(true, None, dir(r"C:\Users\ada")), dir(r"C:\Users\ada"));
-        }
-
-        #[test]
-        fn when_home_is_empty_then_the_user_profile_stands_in() {
-            assert_eq!(
-                home(true, dir(""), dir(r"C:\Users\ada")),
-                dir(r"C:\Users\ada")
-            );
-        }
-
-        #[test]
-        fn when_home_is_set_then_it_wins() {
-            assert_eq!(
-                home(true, dir(r"D:\home"), dir(r"C:\Users\ada")),
-                dir(r"D:\home")
-            );
-        }
-    }
-
-    #[test]
-    fn given_another_platform_when_home_is_missing_then_the_user_profile_is_ignored() {
-        assert_eq!(home(false, None, dir("/profile")), None);
-    }
 }

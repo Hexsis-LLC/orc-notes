@@ -127,6 +127,8 @@ status: accepted
 
 > Amended on 2026-12-26: an open session's old log lines and settled checkpoints are removed (prune-old-work FR-014, FR-019, [decision](../product-decisions.md#drop-old-log-lines-and-settled-checkpoints-after-30-days)), and the reads gain three fields, each left out when it doesn't apply. `removed_before` is the time up to which some may be gone: of log lines in `log`, `session show`, and `session resume`, and of settled checkpoints in `retro` and `changes`. It's there when the list reaches back that far: it leaves nothing out from before then, or it shows something from then or before. `removed` in `checkpoint list` is how many checkpoints are gone. `items_removed: true` on a checkpoint, in `checkpoint show`, `checkpoint list`, and the opened ones of `changes`, says that some of its items are. In the `details` of a refused `checkpoint settle`, an item can have the new state `removed`.
 
+> Amended on 2026-12-27: `SKILL_FOREIGN_COPY` is a new code, for a file where the skill goes that Orc Notes didn't write; its `details` name the file as `path` ([ADR 0006](0006-acknowledgement-model.md)).
+
 Agents parse the `ornotes` CLI's output and branch on its exit codes, so its output is a contract that follows semantic versioning. A breaking change needs the owner's approval and a major version.
 
 ## Text

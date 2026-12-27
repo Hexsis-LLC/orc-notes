@@ -121,6 +121,7 @@ fn copy_name(copy: &Copy) -> &'static str {
         Copy::Current => "current",
         Copy::Newer(_) => "newer",
         Copy::Outdated => "outdated",
+        Copy::Foreign => "foreign",
         Copy::Unreadable(_) => "unreadable",
     }
 }
@@ -282,6 +283,8 @@ pub fn versions_with(state: &AppState, cli: CliVersion, skills: Vec<SkillStatus>
     let mismatch = cli.version.as_deref().is_some_and(|version| version != app)
         || skills
             .iter()
+            // A file Orc Notes didn't write has no version to compare.
+            .filter(|skill| skill.copy != copy_name(&Copy::Foreign))
             .any(|skill| skill.installed && skill.version.as_deref() != Some(app));
     Versions {
         app: AppVersion { version: app },

@@ -357,7 +357,7 @@ mod given_a_copy_without_a_marker {
 
     fn setup() -> Env {
         let env = Env::without_skill();
-        place(&env, "---\nname: orcnotes\n---\nA copy without a marker.\n");
+        place(&env, PLACED);
         env
     }
 
@@ -370,13 +370,108 @@ mod given_a_copy_without_a_marker {
         assert_eq!(envelope["data"]["installed_version"], Value::Null);
     }
 
+    /// The text [`setup`] placed.
+    const PLACED: &str = "---\nname: orcnotes\n---\nA copy without a marker.\n";
+
     #[test]
-    fn when_any_command_runs_then_the_copy_carries_the_cli_version_marker() {
+    fn when_its_status_is_read_in_text_mode_then_it_says_orc_notes_didnt_write_it() {
         let env = setup();
 
-        env.ok(&["workspace", "list"]);
+        let run = env.ok(&["skills", "status"]);
 
-        assert_eq!(marker_versions(&installed(&env)), vec![CLI_VERSION]);
+        assert!(
+            run.stdout.contains("Orc Notes didn't write the skill at"),
+            "{}",
+            run.stdout
+        );
+    }
+
+    mod when_any_command_runs {
+        use super::*;
+
+        fn act() -> (Env, Value) {
+            let env = setup();
+            let envelope = env.json(&["workspace", "list"]);
+            (env, envelope)
+        }
+
+        #[test]
+        fn then_the_file_is_left_as_it_was() {
+            assert_eq!(installed(&act().0), PLACED);
+        }
+
+        #[test]
+        fn then_no_notice_is_reported() {
+            let (_env, envelope) = act();
+            assert!(notices(&envelope).is_empty(), "{envelope}");
+        }
+    }
+
+    mod when_the_skill_is_installed {
+        use super::*;
+
+        fn act() -> (Env, support::Run) {
+            let env = setup();
+            let run = env.run(&["--json", "skills", "install"]);
+            (env, run)
+        }
+
+        #[test]
+        fn then_it_is_refused_with_skill_foreign_copy() {
+            assert_eq!(act().1.json()["error"]["code"], "SKILL_FOREIGN_COPY");
+        }
+
+        #[test]
+        fn then_the_details_name_the_file() {
+            let (env, run) = act();
+            assert_eq!(
+                run.json()["error"]["details"]["path"],
+                installed_path(&env).display().to_string()
+            );
+        }
+
+        #[test]
+        fn then_the_file_is_left_as_it_was() {
+            assert_eq!(installed(&act().0), PLACED);
+        }
+    }
+
+    mod when_the_skill_is_removed {
+        use super::*;
+
+        fn act() -> (Env, support::Run) {
+            let env = setup();
+            let run = env.run(&["--json", "skills", "remove"]);
+            (env, run)
+        }
+
+        #[test]
+        fn then_it_is_refused_with_skill_foreign_copy() {
+            assert_eq!(act().1.json()["error"]["code"], "SKILL_FOREIGN_COPY");
+        }
+
+        #[test]
+        fn then_the_file_is_left_as_it_was() {
+            assert_eq!(installed(&act().0), PLACED);
+        }
+    }
+
+    // The refusal's advice, carried out: the file goes, then the command runs.
+    #[test]
+    fn when_the_refusals_advice_is_followed_then_the_skill_is_installed() {
+        let env = setup();
+        let refused = env.run(&["--json", "skills", "install"]);
+        let message = error_message(&refused);
+        let command = message.split('`').nth(1).unwrap();
+        let words = support::shell_words(command);
+        assert_eq!(words[0], "orcnotes", "{message}");
+        let path = refused.json()["error"]["details"]["path"].clone();
+        std::fs::remove_file(path.as_str().unwrap()).unwrap();
+        let args: Vec<&str> = words[1..].iter().map(String::as_str).collect();
+
+        env.ok(&args);
+
+        assert!(installed(&env).starts_with(SKILL.trim_end()));
     }
 }
 
@@ -421,34 +516,56 @@ mod given_an_empty_claude_config_dir_variable {
     #[test]
     fn when_the_skill_is_installed_then_it_is_written_under_home() {
         let env = Env::without_skill();
-        let home = home(&env);
 
         env.run_with(
             &env.repo,
             &["skills", "install"],
-            &[("CLAUDE_CONFIG_DIR", ""), ("HOME", home.to_str().unwrap())],
+            &[("CLAUDE_CONFIG_DIR", "")],
         );
 
-        assert!(home_skill(&home).is_file());
+        assert!(home_skill(&env.home()).is_file());
     }
 }
 
-mod given_no_claude_config_dir_variable {
+// On Windows the harnesses find their folders in `USERPROFILE`, whatever
+// `HOME` says; everywhere else in `HOME` (harness-agent-skills FR-002, issue
+// #351).
+mod given_a_home_and_a_user_profile_that_differ {
     use super::*;
 
-    #[test]
-    fn when_the_skill_is_installed_then_it_is_written_under_home() {
-        let env = Env::without_skill();
-        let home = home(&env);
+    mod when_the_skill_is_installed_without_claude_config_dir {
+        use super::*;
 
-        env.command(&env.repo)
-            .env_remove("CLAUDE_CONFIG_DIR")
-            .env("HOME", &home)
-            .args(["skills", "install"])
-            .output()
-            .unwrap();
+        /// The environment, the folder the harnesses use here, and the other.
+        fn act() -> (Env, PathBuf, PathBuf) {
+            let env = Env::without_skill();
+            let [home, profile] = ["home", "profile"].map(|name| env.root.path().join(name));
+            std::fs::create_dir_all(&profile).unwrap();
+            env.command(&env.repo)
+                .env_remove("CLAUDE_CONFIG_DIR")
+                .env("HOME", &home)
+                .env("USERPROFILE", &profile)
+                .args(["skills", "install"])
+                .output()
+                .unwrap();
+            if cfg!(windows) {
+                (env, profile, home)
+            } else {
+                (env, home, profile)
+            }
+        }
 
-        assert!(home_skill(&home).is_file());
+        #[test]
+        fn then_the_copy_is_in_the_home_the_harnesses_use() {
+            let (_env, used, _) = act();
+            assert!(home_skill(&used).is_file());
+        }
+
+        #[test]
+        fn then_nothing_is_written_in_the_other() {
+            let (_env, _, other) = act();
+            assert!(!other.join(".claude").exists());
+        }
     }
 }
 
@@ -769,7 +886,7 @@ mod given_a_skill_folder_symlinked_into_a_repository {
         std::fs::create_dir_all(&target).unwrap();
         std::fs::write(target.join("SKILL.md"), old_copy("0.0.1")).unwrap();
         std::fs::create_dir_all(env.claude.join("skills")).unwrap();
-        std::os::unix::fs::symlink(&target, env.claude.join("skills").join("orcnotes")).unwrap();
+        support::link_folder(&target, &env.claude.join("skills").join("orcnotes"));
         (env, target.join("SKILL.md"))
     }
 
@@ -812,7 +929,7 @@ mod given_a_skill_folder_symlinked_into_a_repository {
     }
 }
 
-#[cfg(unix)]
+
 mod given_a_skill_file_symlinked_into_a_repository {
     use super::*;
 
@@ -1015,7 +1132,6 @@ mod given_no_installed_skill {
     }
 }
 
-#[cfg(unix)]
 mod given_a_skill_folder_symlinked_elsewhere {
     use super::*;
 
@@ -1028,8 +1144,7 @@ mod given_a_skill_folder_symlinked_elsewhere {
             std::fs::create_dir_all(&target).unwrap();
             std::fs::write(target.join("SKILL.md"), "kept").unwrap();
             std::fs::create_dir_all(env.claude.join("skills")).unwrap();
-            std::os::unix::fs::symlink(&target, env.claude.join("skills").join("orcnotes"))
-                .unwrap();
+            support::link_folder(&target, &env.claude.join("skills").join("orcnotes"));
             let run = env.run(&["--json", "skills", "remove"]);
             (env, target, run)
         }

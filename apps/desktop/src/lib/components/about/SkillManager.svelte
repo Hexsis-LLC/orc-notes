@@ -1,6 +1,7 @@
 <!--
 	Skill management (FR-022): install the skill when it's absent, update it
 	when its copy differs from the app's, and remove it after a confirmation.
+	A file Orc Notes didn't write is left alone, so it offers no action.
 	The core's rules apply, so a refusal (such as a skill folder that's a
 	symbolic link) shows as the core says it, through `onmessage`.
 -->
@@ -67,7 +68,9 @@
 	}
 </script>
 
-{#if !skill.installed}
+{#if skill.copy === 'foreign'}
+	<!-- No action: only the person may move or remove someone else's file. -->
+{:else if !skill.installed}
 	<ActionButton primary disabled={busy} onclick={() => run('install')}>Install</ActionButton>
 {:else}
 	{#if outdated}

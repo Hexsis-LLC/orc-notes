@@ -95,6 +95,56 @@ mod given_no_global_copy_and_an_older_project_copy {
     }
 }
 
+// Someone else's file where the skill goes, such as one installed with
+// `npx skills add`, has no marker (harness-agent-skills FR-024).
+mod given_a_global_file_without_a_marker {
+    use super::*;
+
+    const FOREIGN: &str = "---\nname: orcnotes\n---\nSomeone else's.\n";
+
+    fn setup() -> Env {
+        let env = Env::with_session();
+        place(&global_path(&env), FOREIGN);
+        env
+    }
+
+    mod when_a_write_runs {
+        use super::*;
+
+        fn act() -> (Env, Run) {
+            let env = setup();
+            let run = write(&env, &env.repo);
+            (env, run)
+        }
+
+        #[test]
+        fn then_it_is_refused_with_skill_foreign_copy() {
+            assert_eq!(code(&act().1), "SKILL_FOREIGN_COPY");
+        }
+
+        #[test]
+        fn then_the_file_is_unchanged() {
+            let (env, _) = act();
+            assert_eq!(read(&global_path(&env)), FOREIGN);
+        }
+
+        #[test]
+        fn then_nothing_is_written() {
+            let (env, _) = act();
+            assert!(log_lines(&env).is_empty());
+        }
+    }
+
+    #[test]
+    fn when_a_read_runs_then_it_succeeds() {
+        let env = setup();
+
+        let run = env.run(&["entry", "list"]);
+
+        assert_eq!(run.code, 0, "{}", run.stderr);
+    }
+}
+
 mod given_a_global_copy_newer_than_the_cli {
     use super::*;
 

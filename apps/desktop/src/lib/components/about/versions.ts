@@ -15,7 +15,8 @@ export function mismatchMessage(versions: Versions): string | null {
 		differing.push(`the CLI is ${versions.cli.version}`);
 	}
 	for (const skill of versions.skills) {
-		if (skill.installed && skill.version !== app) {
+		// A file Orc Notes didn't write has no version to compare.
+		if (skill.installed && skill.copy !== 'foreign' && skill.version !== app) {
 			differing.push(`the ${harnessName(skill.harness)} skill is ${skill.version ?? 'unknown'}`);
 		}
 	}

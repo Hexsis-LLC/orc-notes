@@ -22,6 +22,13 @@ describe('Given the app, CLI, and skill versions', () => {
 		expect(mismatchMessage(versions('0.1.3', '0.2.0'))).toContain('the CLI is 0.1.3');
 	});
 
+	it("When the skill's file isn't Orc Notes' own, then its version is not a mismatch", () => {
+		const found = versions('0.2.0', null);
+		const skills = found.skills.map((skill) => ({ ...skill, copy: 'foreign' as const }));
+
+		expect(mismatchMessage({ ...found, skills })).toBeNull();
+	});
+
 	it('When the skill is not installed, then its version is not a mismatch', () => {
 		expect(mismatchMessage(versions('0.2.0', null, false))).toBeNull();
 	});
