@@ -43,8 +43,10 @@
 		</p>
 		<ol class="steps">
 			<li>
-				<code>orcnotes skills install</code>
-				<span>installs the skill, so the agent knows how to use the CLI.</span>
+				<code>orcnotes skills install --all</code>
+				<span>
+					installs the skill, so the agent knows how to use the CLI, whichever harness it runs in.
+				</span>
 			</li>
 			<li>
 				<code>orcnotes skills ack</code>

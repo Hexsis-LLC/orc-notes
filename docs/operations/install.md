@@ -63,7 +63,7 @@ Do this only for a copy installed from the Hexsis tap.
 brew uninstall --cask orc-notes
 ```
 
-This removes the app and the `orcnotes` link and keeps your data. `brew uninstall --zap --cask orc-notes` also deletes the data folder, `~/Library/Application Support/com.hexsis.orcnotes`, which holds every workspace's database, and the app's caches. Copies of the skill that the CLI installed into your coding agents' skill folders stay; remove them with `orcnotes skills remove` before you uninstall.
+This removes the app and the `orcnotes` link and keeps your data. `brew uninstall --zap --cask orc-notes` also deletes the data folder, `~/Library/Application Support/com.hexsis.orcnotes`, which holds every workspace's database, and the app's caches. Copies of the skill that the CLI installed into your coding agents' skill folders stay; remove them with `orcnotes skills remove --all` before you uninstall.
 
 ## Arch Linux
 
@@ -120,7 +120,7 @@ On Linux the app doesn't update itself and never checks for updates. Your packag
 sudo pacman -R orc-notes-bin
 ```
 
-This removes the app, the CLI, the desktop entry, and the icons, and keeps your data folder, `~/.local/share/com.hexsis.orcnotes`, which holds every workspace's database. Delete that folder yourself to remove your data too. Copies of the skill that the CLI installed into your coding agents' skill folders stay; remove them with `orcnotes skills remove` before you uninstall.
+This removes the app, the CLI, the desktop entry, and the icons, and keeps your data folder, `~/.local/share/com.hexsis.orcnotes`, which holds every workspace's database. Delete that folder yourself to remove your data too. Copies of the skill that the CLI installed into your coding agents' skill folders stay; remove them with `orcnotes skills remove --all` before you uninstall.
 
 ## Debian and Ubuntu
 
@@ -204,7 +204,7 @@ This removes the app, the CLI, the desktop entry, and the icons, and keeps your 
 
 ## On every Linux system
 
-The window, the tray icon, and the fix for a blank window are the same on every Linux system: [Arch Linux](#arch-linux)'s sections on them hold for Debian, Ubuntu, Fedora, and RHEL too. Copies of the skill that the CLI installed into your coding agents' skill folders stay when you remove the package; remove them with `orcnotes skills remove` first.
+The window, the tray icon, and the fix for a blank window are the same on every Linux system: [Arch Linux](#arch-linux)'s sections on them hold for Debian, Ubuntu, Fedora, and RHEL too. Copies of the skill that the CLI installed into your coding agents' skill folders stay when you remove the package; remove them with `orcnotes skills remove --all` first.
 
 ## Windows
 
@@ -245,14 +245,23 @@ You don't need to stop your agents for that: a command that's running carries on
 
 ### Remove
 
-Remove **Orc Notes** in Windows' **Settings > Apps > Installed apps**. Leave **Delete the application data** unticked: ticking it deletes `%APPDATA%\com.hexsis.orcnotes`, which holds every workspace, for good. The uninstaller also takes `%LOCALAPPDATA%\Orc Notes` out of your `PATH`; 0.8.0's doesn't. Copies of the skill that the CLI installed stay; run `orcnotes skills remove` before you uninstall to remove them.
+Remove **Orc Notes** in Windows' **Settings > Apps > Installed apps**. Leave **Delete the application data** unticked: ticking it deletes `%APPDATA%\com.hexsis.orcnotes`, which holds every workspace, for good. The uninstaller also takes `%LOCALAPPDATA%\Orc Notes` out of your `PATH`; 0.8.0's doesn't. Copies of the skill that the CLI installed stay; run `orcnotes skills remove --all` before you uninstall to remove them.
 
 ## Install the skill
 
-On any system, once Orc Notes is installed, install its skill into Claude Code, so your agent knows how to use the CLI:
+On any system, once Orc Notes is installed, install its skill for your coding agents, so they know how to use the CLI:
 
 ```sh
-orcnotes skills install
+orcnotes skills install --all
 ```
 
-It writes the skill to `$CLAUDE_CONFIG_DIR/skills/orcnotes/SKILL.md`, or to `~/.claude/skills/orcnotes/SKILL.md` when that variable isn't set. Settings' Versions group can install, update, and remove it too. No package installs the skill for you.
+0.10.0 and older take `orcnotes skills install`, and `orcnotes skills remove`, without a flag, and write Claude Code's copy only. Later versions write two:
+
+- for Claude Code, `~/.claude/skills/orcnotes/SKILL.md`, or `skills/orcnotes/SKILL.md` in the folder `CLAUDE_CONFIG_DIR` names when that's set;
+- for Codex, Antigravity, and Grok Build, which share one, `~/.agents/skills/orcnotes/SKILL.md`.
+
+On Windows, `~` is your profile, `%USERPROFILE%`, whatever `HOME` says. To install it for one of them, name it, as in `orcnotes skills install --harness codex`; the names are `claude-code`, `codex`, `antigravity`, and `grok-build`. T3 Code runs agents as Claude Code or Codex, so install it for the one you use there. Settings' Versions group can install, update, and remove Claude Code's copy too. No package installs the skill for you.
+
+`orcnotes skills status` lists each agent's copy and says whether it's up to date, then any copy in another folder those agents read, which Orc Notes never changes. `orcnotes skills remove` takes the same flags as the install; Codex, Antigravity, and Grok Build share one copy, so it's removed for all three together.
+
+**In Codex, name the skill.** Codex gives an agent only a skill's name and path until someone asks for it, so start with `$orcnotes` in your message, or have your repository's instructions say to use it. The setup prompt in the app's Add a project page can add that to your repository.

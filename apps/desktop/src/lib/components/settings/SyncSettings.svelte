@@ -384,8 +384,8 @@
 				{:else if stream.state === 'waiting_for_database'}
 					The app never creates or updates the database, so Sync starts once the CLI has. On a new
 					machine, <code>orcnotes skills ack</code> creates it, after
-					<code>orcnotes skills install</code>, as you set up your first repository; otherwise the
-					next <code>orcnotes</code> command updates it.
+					<code>orcnotes skills install --all</code>, as you set up your first repository; otherwise
+					the next <code>orcnotes</code> command updates it.
 				{/if}
 			{/snippet}
 		</SettingsRow>

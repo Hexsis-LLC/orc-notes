@@ -332,12 +332,11 @@ mod given_codex {
         assert!(prompt("codex").contains("--harness codex`"));
     }
 
+    // Codex gives an agent only a skill's name and path until it's named
+    // (harness-agent-skills FR-042).
     #[test]
-    fn then_it_tells_codex_to_read_the_installed_skill_file() {
-        assert!(
-            prompt("codex")
-                .contains("Codex doesn't load Claude Code's skills: read the installed file")
-        );
+    fn then_it_tells_codex_to_name_the_skill() {
+        assert!(prompt("codex").contains("load it with `$orcnotes`"));
     }
 }
 
@@ -398,6 +397,11 @@ mod given_the_repository_rule {
             headings(&with_rule())[4..],
             ["## 5. Add the repository rule", "## 6. Verify"]
         );
+    }
+
+    #[test]
+    fn then_the_rule_names_the_skill_as_codex_needs_it() {
+        assert!(with_rule().contains("`$orcnotes` in Codex"));
     }
 
     #[test]
@@ -481,6 +485,45 @@ mod given_antigravity_or_grok_build {
 // FR-010).
 mod given_every_harness {
     use super::*;
+
+    // A bare `skills install` is refused (harness-agent-skills FR-010).
+    #[test]
+    fn then_each_prompt_installs_the_skill_where_that_harness_loads_it() {
+        let expected = [
+            ("claude-code", vec!["--harness claude-code"]),
+            ("codex", vec!["--harness codex"]),
+            ("antigravity", vec!["--harness antigravity"]),
+            ("grok-build", vec!["--harness grok-build"]),
+            ("t3-code", vec!["--harness claude-code", "--harness codex"]),
+            ("pi-agent", vec!["--all"]),
+        ];
+        let given: Vec<(&str, Vec<String>)> = expected
+            .iter()
+            .map(|(harness, _)| {
+                let text = setup_prompt(&SetupOptions {
+                    harness: (*harness).to_owned(),
+                    harness_name: Some("Pi Agent".to_owned()),
+                    ..Default::default()
+                })
+                .unwrap();
+                let flags = text
+                    .split('`')
+                    .filter_map(|quoted| quoted.strip_prefix("orcnotes skills install"))
+                    .map(|flags| flags.trim().to_owned())
+                    .collect();
+                (*harness, flags)
+            })
+            .collect();
+        assert_eq!(
+            given,
+            expected.map(|(harness, flags)| {
+                (
+                    harness,
+                    flags.into_iter().map(str::to_owned).collect::<Vec<_>>(),
+                )
+            })
+        );
+    }
     use orcnotes_core::names::legacy;
 
     #[test]
