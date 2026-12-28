@@ -8,6 +8,7 @@ use crate::Result;
 use crate::error::{Error, ErrorCode};
 use crate::harness::{self, T3_CODE};
 use crate::names::{CLI, PRODUCT, SCHEME, SKILL, VERSION};
+use crate::renamed::{advised_span, code_span, flag};
 use crate::skill::folders::MANAGED;
 use crate::types::validate_name;
 use crate::updates::{self, Delivery, LinuxFamily};
@@ -166,16 +167,29 @@ pub fn setup_prompt_on(
          If the folder isn't a Git repository, run `{CLI} init --workspace <name>` instead, with a short name such as the folder's, and add `--workspace <name>` to every command below.\n\n\
          Run `{CLI} workspace show`. Success: it prints the workspace's name and path.",
         match repository {
-            Some(path) => format!("Work in the repository at `{path}`: run every command below from its root."),
+            Some(path) => format!(
+                "Work in the repository at `{path}`: run every command below from its root.",
+            ),
             None => "Use the repository you're working in: run every command below from its root (`git rev-parse --show-toplevel` prints it).".to_owned(),
         }
     ));
     steps.push(format!(
         "## Start your session\n\n\
-         Run `{CLI} session start {session} --harness {harness}`. Success: it prints `Started the session {session} in {harness}` and lists the instructions due. If a session with that name already exists, resume it with `{CLI} session resume {session} --harness {harness}` instead.\n\n\
-         Acknowledge each start instruction: do what it says, then run `{CLI} instructions ack <id> --session {session}`. `{CLI} instructions pending --session {session}` lists what's left; success is that it lists none.\n\n\
-         Record your commitments as entries, each with its next step and who takes it, which every unfinished entry needs: `{CLI} entry add <title> --workflow work --status todo --next-step <text> --next-by agent --session {session}`. Your first write opens checkpoint c1: settle each item it lists with the command it gives.\n\n\
-         Run `{CLI} instructions --session {session}` and follow what it prints. Pass `--session {session}` on every write from now on."
+         Run {}. Success: it prints {} and lists the instructions due. If a session with that name already exists, resume it with {} instead.\n\n\
+         Acknowledge each start instruction: do what it says, then run {}. {} lists what's left; success is that it lists none.\n\n\
+         Record your commitments as entries, each with its next step and who takes it, which every unfinished entry needs: {}. Your first write opens checkpoint c1: settle each item it lists with the command it gives.\n\n\
+         Run {} and follow what it prints. Pass {} on every write from now on.",
+        advised_span("orcnotes session start {} --harness {}", &[&session, &harness]),
+        code_span(&format!("Started the session {session} in {harness}")),
+        advised_span("orcnotes session resume {} --harness {}", &[&session, &harness]),
+        advised_span("orcnotes instructions ack <id> --session {}", &[&session]),
+        advised_span("orcnotes instructions pending --session {}", &[&session]),
+        advised_span(
+            "orcnotes entry add <title> --workflow work --status todo --next-step <text> --next-by agent --session {}",
+            &[&session],
+        ),
+        advised_span("orcnotes instructions --session {}", &[&session]),
+        code_span(&flag("session", session))
     ));
     if options.repository_rule {
         steps.push(format!(
@@ -238,11 +252,18 @@ fn register_step(options: &SetupOptions) -> Result<Option<String>> {
             ),
         )));
     }
+    // Double quotes hold any name: `validate_name` refuses what a shell
+    // reads inside them.
+    let given = format!(
+        "--name{}\"{name}\"",
+        if name.starts_with('-') { '=' } else { ' ' }
+    );
     Ok(Some(format!(
         "## Register your harness\n\n\
-         {PRODUCT} builds in {}. You run in {name}, so register it once on this machine: run `{CLI} harness add {id} --name \"{name}\"`. Success: it prints `Registered the harness {id} as {name}`, or says it's already registered with that name, which is fine. It syncs to the user's other connected machines.\n\n\
+         {PRODUCT} builds in {}. You run in {name}, so register it once on this machine: run {}. Success: it prints `Registered the harness {id} as {name}`, or says it's already registered with that name, which is fine. It syncs to the user's other connected machines.\n\n\
          Run `{CLI} harness list`. Success: it lists `{id}`.",
-        built_in_names()
+        built_in_names(),
+        advised_span("orcnotes harness add {} {+}", &[&id, &given])
     )))
 }
 
@@ -269,8 +290,9 @@ fn install_skill(harness: &str) -> String {
     }
     if MANAGED.contains(&harness) {
         return format!(
-            "{status} its line for {} says `up to date`. If it doesn't, run `{CLI} skills install --harness {harness}`.",
-            harness::names_of(&[harness])
+            "{status} its line for {} says `up to date`. If it doesn't, run {}.",
+            harness::names_of(&[harness]),
+            advised_span("orcnotes skills install --harness {}", &[&harness])
         );
     }
     format!(

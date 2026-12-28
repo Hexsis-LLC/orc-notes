@@ -5,6 +5,7 @@
 use crate::error::{Error, ErrorCode, Result};
 use crate::names::{self, legacy};
 use std::ffi::OsString;
+use std::fmt::Display;
 
 /// An old environment variable that's set.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -188,6 +189,81 @@ pub fn command_with(head: &str, args: &[Arg<'_>], flags: &str, dashed: bool) -> 
     } else {
         format!("{head} {}{flags}", words.join(" "))
     }
+}
+
+/// An advised command, from a template that reads as the command does, such
+/// as `orcnotes entry status {} <status> --session {}`, and `values` for its
+/// gaps in order (agent-paper-cuts FR-020). Every command Orc Notes prints or
+/// returns with a name in it is built here or with [`command`], so it runs as
+/// printed whatever the name holds:
+///
+/// - `{}` is a value given as one shell word, with the text around it, as in
+///   `{}:{}`. A flag's value that starts with `-` follows `=`, and when a
+///   positional one does, the positional arguments go last, after `--`.
+/// - `{+}` is text given as it is, such as [`crate::next_step::FLAGS`] or a
+///   placeholder. An empty one leaves no space behind.
+///
+/// A command whose values need no quoting is the template with its gaps
+/// filled.
+pub fn advised(template: &str, values: &[&dyn Display]) -> String {
+    let mut values = values.iter().map(ToString::to_string);
+    let mut next = || values.next().expect("a value for each gap of the template");
+    let (mut head, mut positional, mut flags) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut in_flags, mut dashed) = (false, false);
+    let mut words = template.split(' ').peekable();
+    while let Some(word) = words.next() {
+        if let Some(name) = word.strip_prefix("--") {
+            in_flags = true;
+            flags.push(match words.next_if(|value| value.contains("{}")) {
+                Some(value) => flag(name, &fill(value, &mut next)),
+                None => word.to_owned(),
+            });
+        } else if word == "{+}" {
+            let given = next().trim().to_owned();
+            if given.is_empty() {
+                continue;
+            }
+            in_flags |= !positional.is_empty();
+            if in_flags { &mut flags } else { &mut head }.push(given);
+        } else if in_flags {
+            debug_assert!(
+                !word.contains('{'),
+                "a bare gap among the flags: {template}"
+            );
+            flags.push(word.to_owned());
+        } else if word.contains("{}") {
+            let given = fill(word, &mut next);
+            dashed |= given.starts_with('-');
+            positional.push(shell_word(&given));
+        } else if positional.is_empty() && !word.starts_with('<') {
+            head.push(word.to_owned());
+        } else {
+            positional.push(word.to_owned());
+        }
+    }
+    debug_assert!(values.next().is_none(), "a value with no gap: {template}");
+    if dashed {
+        flags.push("--".to_owned());
+        [head, flags, positional].concat().join(" ")
+    } else {
+        [head, positional, flags].concat().join(" ")
+    }
+}
+
+/// `word` with each `{}` in it filled by the next value.
+fn fill(word: &str, next: &mut impl FnMut() -> String) -> String {
+    let mut parts = word.split("{}");
+    let mut filled = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        filled.push_str(&next());
+        filled.push_str(part);
+    }
+    filled
+}
+
+/// [`advised`] as a Markdown code span, as a message gives a command.
+pub fn advised_span(template: &str, values: &[&dyn Display]) -> String {
+    code_span(&advised(template, values))
 }
 
 /// `text` as a Markdown code span: fenced by one more backtick than its

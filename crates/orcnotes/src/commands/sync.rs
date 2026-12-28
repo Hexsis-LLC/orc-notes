@@ -7,6 +7,7 @@ use crate::cli::SyncCommand;
 use crate::context::Context;
 use crate::output::{CommandResult, Output};
 use orcnotes_core::clock;
+use orcnotes_core::renamed::{advised, advised_span, code_span};
 use orcnotes_core::sync::settings::{Connection, Disconnect, Files};
 use orcnotes_sync_client::connection::{self, Reach, Status};
 use orcnotes_sync_client::{Hello, MachineView};
@@ -27,8 +28,10 @@ pub fn run(command: &SyncCommand, ctx: &Context) -> CommandResult {
             } else {
                 connection::Share::Unconfirmed
             };
-            let again =
-                format!("orcnotes sync connect {url} --token <connect-token> --abandon-deletes");
+            let again = advised(
+                "orcnotes sync connect {} --token <connect-token> --abandon-deletes",
+                &[&url],
+            );
             let unsent = unsent_deletes(&files, *abandon_deletes, json, &again)?;
             let connected = connection::connect(&files, url, token, share, unsent)?;
             let shared = if connected.shared.is_empty() {
@@ -124,16 +127,24 @@ pub fn run(command: &SyncCommand, ctx: &Context) -> CommandResult {
             let disconnect = connection::disconnect(&files, reason, unsent)?;
             let text = if disconnect.paused.is_some() {
                 format!(
-                    "Disconnected this machine, {}, from {}, and forgot its token. It's paused, not gone: it keeps recording its writes, in its slot, to send when it connects again to {}, as it was; connecting to another service shares every workspace there afresh instead. To connect again, make a new connect token for it in the service's web UI and run `orcnotes sync connect {} --token <connect-token>`.",
+                    "Disconnected this machine, {}, from {}, and forgot its token. It's paused, not gone: it keeps recording its writes, in its slot, to send when it connects again to {}, as it was; connecting to another service shares every workspace there afresh instead. To connect again, make a new connect token for it in the service's web UI and run {}.",
                     disconnect.machine_name,
                     disconnect.service_url,
                     disconnect.service_url,
-                    disconnect.service_url
+                    advised_span(
+                        "orcnotes sync connect {} --token <connect-token>",
+                        &[&disconnect.service_url]
+                    )
                 )
             } else {
                 format!(
-                    "Disconnected this machine, {}, from {}, which had removed it, and forgot its token. It has left sync: it records nothing to send, and numbers its short IDs as a machine that never connected. To sync it again, add it again in the service's web UI and run `orcnotes sync connect {} --token <connect-token>`; it then shares every workspace again, as a new machine.",
-                    disconnect.machine_name, disconnect.service_url, disconnect.service_url
+                    "Disconnected this machine, {}, from {}, which had removed it, and forgot its token. It has left sync: it records nothing to send, and numbers its short IDs as a machine that never connected. To sync it again, add it again in the service's web UI and run {}; it then shares every workspace again, as a new machine.",
+                    disconnect.machine_name,
+                    disconnect.service_url,
+                    advised_span(
+                        "orcnotes sync connect {} --token <connect-token>",
+                        &[&disconnect.service_url]
+                    )
                 )
             };
             let mut disconnected = disconnect_json(&disconnect);
@@ -168,7 +179,8 @@ fn unsent_deletes(
         return Err(orcnotes_core::Error::new(
             orcnotes_core::ErrorCode::HumanOnly,
             format!(
-                "Only the user can abandon a workspace's delete, which leaves it on the sync service for good. Don't look for another way to do it: ask the user to run `{again}` in their own terminal."
+                "Only the user can abandon a workspace's delete, which leaves it on the sync service for good. Don't look for another way to do it: ask the user to run {} in their own terminal.",
+                code_span(again)
             ),
         )
         .with_details(json!({"workspaces": workspaces, "needs": "terminal"})));
@@ -576,12 +588,19 @@ fn status_text(connection: &Connection, reach: &Reach) -> String {
             "The service didn't answer: {why}. Writes here still commit, and nothing is lost."
         )),
         Reach::Removed => lines.push(format!(
-            "The service says this machine was removed, so writes here are refused with SYNC_MACHINE_REMOVED. Run `orcnotes sync disconnect --reason <text>` to keep working offline, or add the machine again in the web UI and run `orcnotes sync connect {} --token <connect-token>`.",
-            connection.service.url
+            "The service says this machine was removed, so writes here are refused with SYNC_MACHINE_REMOVED. Run `orcnotes sync disconnect --reason <text>` to keep working offline, or add the machine again in the web UI and run {}.",
+            advised_span(
+                "orcnotes sync connect {} --token <connect-token>",
+                &[&connection.service.url],
+            ),
         )),
         Reach::TokenReplaced => lines.push(format!(
-            "The service no longer knows this machine's token: a newer connect replaced it. Make a new connect token for {} in the web UI, run `orcnotes sync disconnect --reason <text>`, then `orcnotes sync connect {} --token <connect-token>`.",
-            connection.machine.name, connection.service.url
+            "The service no longer knows this machine's token: a newer connect replaced it. Make a new connect token for {} in the web UI, run `orcnotes sync disconnect --reason <text>`, then {}.",
+            connection.machine.name,
+            advised_span(
+                "orcnotes sync connect {} --token <connect-token>",
+                &[&connection.service.url],
+            ),
         )),
         Reach::Refused { code, message } => {
             lines.push(format!("The service refused: {code}: {message}"))

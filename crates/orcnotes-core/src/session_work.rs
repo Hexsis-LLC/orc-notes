@@ -11,6 +11,7 @@ use crate::instruction::{self, Instruction, PendingInstruction};
 use crate::log::{self, LogLine};
 use crate::next_step::NextStep;
 use crate::removal::{self, entry_removed};
+use crate::renamed::advised_span;
 use crate::session::{self, EventKind, HarnessChange, Session, SessionEvent, SessionState};
 use crate::version::{Snapshot, entry_id};
 use crate::workspace::Workspace;
@@ -117,9 +118,12 @@ impl Retry<'_> {
     pub(crate) fn first(self, session: &str) -> String {
         match self {
             Retry::CarryOut(ids) => format!(
-                ", and until the instructions this write names with --for ({}) are acknowledged they hold the commands that settle it, so first acknowledge each with `orcnotes instructions ack {} --session {session}`, then settle",
+                ", and until the instructions this write names with --for ({}) are acknowledged they hold the commands that settle it, so first acknowledge each with {}, then settle",
                 ids.join(", "),
-                ids.join(" ")
+                advised_span(
+                    "orcnotes instructions ack {+} --session {}",
+                    &[&ids.join(" "), &session]
+                )
             ),
             Retry::Command | Retry::Close => String::new(),
         }
@@ -129,7 +133,10 @@ impl Retry<'_> {
     pub(crate) fn then(self, session: &str) -> String {
         match self {
             Retry::Command => "then run the command again".to_owned(),
-            Retry::Close => format!("then run `orcnotes session close {session}` again"),
+            Retry::Close => format!(
+                "then run {} again",
+                advised_span("orcnotes session close {}", &[&session])
+            ),
             Retry::CarryOut(_) => {
                 "then run the command again without --for, doing what each says".to_owned()
             }

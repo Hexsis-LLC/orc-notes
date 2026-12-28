@@ -10,6 +10,7 @@
 use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
 use crate::machine::MachineRef;
+use crate::renamed::{advised, advised_span, code_span, flag};
 use crate::session::{self, Session};
 use crate::types::{Reason, StalenessRule, validate_slug};
 use crate::workflow_reference::{WorkflowReference, workflow_reference};
@@ -1055,8 +1056,9 @@ fn ensure_owned_here(instruction: &Instruction, verb: &str, flags: &str) -> Resu
     Err(Error::new(
         ErrorCode::InstructionOnOtherMachine,
         format!(
-            "{} is {machine}'s instruction, kept here from its copy, so it changes only on {machine}; run `orcnotes instructions {verb} {}{flags}` there",
-            instruction.id, instruction.id
+            "{} is {machine}'s instruction, kept here from its copy, so it changes only on {machine}; run {} there",
+            instruction.id,
+            advised_span("orcnotes instructions {+} {} {+}", &[&verb, &instruction.id, &flags]),
         ),
     )
     .with_details(serde_json::json!({
@@ -1083,10 +1085,10 @@ pub fn edit_scoped(
         // of #142, L3).
         let mut flags = String::new();
         if let Some(text) = text {
-            flags.push_str(&format!(" --text {}", shell_quote(text)));
+            flags.push_str(&format!(" {}", flag("text", text)));
         }
         if let Some(cadence) = cadence {
-            flags.push_str(&format!(" --cadence {cadence}"));
+            flags.push_str(&format!(" {}", flag("cadence", &cadence.to_string())));
         }
         match rescope {
             Some(Rescope::Machine(gid)) => {
@@ -1098,7 +1100,7 @@ pub fn edit_scoped(
                     )
                     .optional()?
                     .unwrap_or_else(|| gid.to_owned());
-                flags.push_str(&format!(" --machine {}", shell_quote(&name)));
+                flags.push_str(&format!(" {}", flag("machine", &name)));
             }
             Some(Rescope::AnyMachine) => flags.push_str(" --any-machine"),
             None => {}
@@ -1200,7 +1202,7 @@ pub fn remove(
     ensure_owned_here(
         &instruction,
         "remove",
-        &format!(" --reason {}", shell_quote(reason.as_str())),
+        &format!(" {}", flag("reason", reason.as_str())),
     )?;
     ensure_not_pending_in_open_sessions(conn, &instruction, "remove")?;
     let pending_in: Vec<String> = {
@@ -1279,9 +1281,10 @@ fn ensure_not_pending_in_open_sessions(
     Err(Error::new(
         ErrorCode::InstructionsPending,
         format!(
-            "{id} is pending in the open {} {}, and an instruction that is due is acknowledged, not changed; do what it says and run `orcnotes instructions ack {id} --session <name>` in each session's workspace first, then {verb} it",
+            "{id} is pending in the open {} {}, and an instruction that is due is acknowledged, not changed; do what it says and run {} in each session's workspace first, then {verb} it",
             if sessions.len() == 1 { "session" } else { "sessions" },
-            listed.join(", ")
+            listed.join(", "),
+            advised_span("orcnotes instructions ack {} --session <name>", &[&id]),
         ),
     )
     .with_details(serde_json::json!({
@@ -1872,24 +1875,24 @@ pub fn ensure_none_pending_to_settle(
         return Ok(());
     }
     let name = &session.name;
-    let ack = ack_command(session, &pending);
+    let ack = code_span(&ack_command(session, &pending));
     let (what, order) = match settling {
         Settling::CheckpointItem => (
             "settle a checkpoint item",
             format!(
-                "the open checkpoint holds the writes that would carry them out, so acknowledge each now with `{ack}`, then run this command again and settle the checkpoint's other items, and only then do what each says"
+                "the open checkpoint holds the writes that would carry them out, so acknowledge each now with {ack}, then run this command again and settle the checkpoint's other items, and only then do what each says"
             ),
         ),
         Settling::CheckpointRun => (
             "open a checkpoint",
             format!(
-                "acknowledge each now with `{ack}`, then run this command again and settle each item of the checkpoint it opens, which holds the session's writes, and only then do what each says"
+                "acknowledge each now with {ack}, then run this command again and settle each item of the checkpoint it opens, which holds the session's writes, and only then do what each says"
             ),
         ),
         Settling::Friction => (
             "settle friction",
             format!(
-                "the pending friction holds the writes that would carry them out, so acknowledge each now with `{ack}`, then run this command again, and only then do what each says"
+                "the pending friction holds the writes that would carry them out, so acknowledge each now with {ack}, then run this command again, and only then do what each says"
             ),
         ),
     };
@@ -1910,10 +1913,9 @@ pub(crate) fn ack_command(session: &Session, instructions: &[Instruction]) -> St
         .iter()
         .map(|instruction| instruction.id.as_str())
         .collect();
-    format!(
-        "orcnotes instructions ack {} --session {}",
-        ids.join(" "),
-        session.name
+    advised(
+        "orcnotes instructions ack {+} --session {}",
+        &[&ids.join(" "), &session.name],
     )
 }
 
@@ -1976,10 +1978,10 @@ pub(crate) fn pending_error(session: &Session, instructions: &[Instruction], wha
     Error::new(
         ErrorCode::InstructionsPending,
         format!(
-            "the session '{}' has instructions to acknowledge before it can {what}: {}; do what each says, then run `orcnotes instructions ack <id> --session {}` for each, or name each with `--for <id>` on the write that carries it out (reads still work)",
+            "the session '{}' has instructions to acknowledge before it can {what}: {}; do what each says, then run {} for each, or name each with `--for <id>` on the write that carries it out (reads still work)",
             session.name,
             joined_ids(instructions),
-            session.name
+            advised_span("orcnotes instructions ack <id> --session {}", &[&session.name]),
         ),
     )
     .with_details(serde_json::json!({ "instructions": instructions }))
@@ -1990,9 +1992,9 @@ pub(crate) fn pending_error(session: &Session, instructions: &[Instruction], wha
             session.write_count
         ),
         format!(
-            "Refused: instructions {} are still pending in this session. See `orcnotes instructions pending --session {}`.",
+            "Refused: instructions {} are still pending in this session. See {}.",
             joined_ids(instructions),
-            session.name
+            advised_span("orcnotes instructions pending --session {}", &[&session.name]),
         ),
     )
 }
@@ -2015,8 +2017,10 @@ pub(crate) fn close_pending_error(
     Error::new(
         ErrorCode::InstructionsPending,
         format!(
-            "the session '{name}' has instructions to acknowledge before it can close: {}; do what each says ({writes}), then run `orcnotes instructions ack <id> --session {name}` for each, then run `orcnotes session close {name}` again",
+            "the session '{name}' has instructions to acknowledge before it can close: {}; do what each says ({writes}), then run {} for each, then run {} again",
             joined_ids(instructions),
+            advised_span("orcnotes instructions ack <id> --session {}", &[&name]),
+            advised_span("orcnotes session close {}", &[&name]),
         ),
     )
     .with_details(serde_json::json!({ "instructions": instructions }))
@@ -2352,24 +2356,28 @@ fn not_pending_error(
         .collect();
     let close_advice = |id: &str| {
         format!(
-            "{id} is a close instruction that isn't pending in the session '{name}' yet: it becomes pending only when `orcnotes session close {name}` is refused over it; run `orcnotes session close {name}` first, do what that refusal asks, and once a close is refused over {id}, acknowledge it"
+            "{id} is a close instruction that isn't pending in the session '{name}' yet: it becomes pending only when {} is refused over it; run {} first, do what that refusal asks, and once a close is refused over {id}, acknowledge it",
+            advised_span("orcnotes session close {}", &[&name]),
+            advised_span("orcnotes session close {}", &[&name])
         )
     };
     let message = match (named, not_pending, close_to_come.as_slice()) {
         (1, [instruction], [_]) => close_advice(&instruction.id),
         (1, [instruction], _) => format!(
-            "{} isn't pending in the session '{name}', so there is nothing to acknowledge; run `orcnotes instructions pending --session {name}` to see what is",
-            instruction.id
+            "{} isn't pending in the session '{name}', so there is nothing to acknowledge; run {} to see what is",
+            instruction.id,
+            advised_span("orcnotes instructions pending --session {}", &[&name])
         ),
         _ => {
             let mut message = format!(
-                "{} {} pending in the session '{name}', so none of the {named} instructions named was acknowledged; name only pending ones (run `orcnotes instructions pending --session {name}` to see them)",
+                "{} {} pending in the session '{name}', so none of the {named} instructions named was acknowledged; name only pending ones (run {} to see them)",
                 joined_ids(not_pending),
                 if not_pending.len() == 1 {
                     "isn't"
                 } else {
                     "aren't"
                 },
+                advised_span("orcnotes instructions pending --session {}", &[&name])
             );
             for instruction in close_to_come {
                 message.push_str(". ");
@@ -2738,20 +2746,6 @@ pub fn now_everywhere(conn: &Connection) -> Result<Option<Vec<Instruction>>> {
         &[],
     )?;
     Ok(Some(everywhere))
-}
-
-/// `text` as one shell word: as it is when it's plain, otherwise in single
-/// quotes.
-fn shell_quote(text: &str) -> String {
-    if !text.is_empty()
-        && text
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "-_./:@".contains(c))
-    {
-        text.to_owned()
-    } else {
-        format!("'{}'", text.replace('\'', "'\\''"))
-    }
 }
 
 /// The `sync_state` key holding the name of a machine the sync service no

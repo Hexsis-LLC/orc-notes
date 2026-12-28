@@ -7,6 +7,7 @@ use crate::context::Context;
 use crate::output::{CommandResult, Output, to_value};
 use orcnotes_core::ErrorCode;
 use orcnotes_core::harness::{self, Harness};
+use orcnotes_core::renamed::{code_span, flag};
 use serde_json::json;
 
 pub fn run(command: &HarnessCommand, ctx: &mut Context) -> CommandResult {
@@ -21,7 +22,8 @@ fn add(id: &str, name: &str, ctx: &mut Context) -> CommandResult {
         Ok(added) => Ok(Output::new(
             json!({"harness": to_value(&added), "added": true}),
             format!(
-                "Registered the harness {id} as {name}. Start or resume a session in it with `--harness {id}`."
+                "Registered the harness {id} as {name}. Start or resume a session in it with {}.",
+                code_span(&flag("harness", id))
             ),
         )),
         // A built-in ID, or one already held with this name: the write

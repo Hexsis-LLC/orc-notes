@@ -5,6 +5,7 @@ use crate::context::Context;
 use crate::output::{CommandResult, Output, to_value};
 use orcnotes_core::clock;
 use orcnotes_core::deletion::RecordFailure;
+use orcnotes_core::renamed::{advised_span, code_span, flag};
 use orcnotes_core::staleness::IdleAfter;
 use orcnotes_core::types::{StalenessRule, UserSaid};
 use orcnotes_core::workspace::{
@@ -103,7 +104,7 @@ pub fn run(command: &WorkspaceCommand, ctx: &mut Context) -> CommandResult {
                 let theirs = store.read(listed_rows)?;
                 if !theirs.is_empty() {
                     text.push_str(&format!(
-                        "\n\nOn {}, read-only (read with --machine {}):\n{}",
+                        "\n\nOn {}, read-only (read with {}):\n{}",
                         copy.machine.name,
                         copy.machine.name,
                         theirs
@@ -509,8 +510,9 @@ fn delete(name: &str, ctx: &mut Context) -> CommandResult {
             "A checkout of {root} now finds no workspace until `orcnotes init` makes a new one."
         ),
         None => format!(
-            "`--workspace {}` now finds no workspace until `orcnotes init --workspace {}` makes a new one.",
-            deleted.workspace, deleted.workspace
+            "{} now finds no workspace until {} makes a new one.",
+            code_span(&flag("workspace", &deleted.workspace)),
+            advised_span("orcnotes init --workspace {}", &[&deleted.workspace])
         ),
     });
     if !deleted.checkpointed {
@@ -547,7 +549,8 @@ fn human_only(name: &str) -> orcnotes_core::Error {
     orcnotes_core::Error::new(
         orcnotes_core::ErrorCode::HumanOnly,
         format!(
-            "Only the user can delete a workspace. Don't look for another way to do it: ask the user to run `orcnotes workspace delete {name}` in their own terminal, or to delete it in the Orc Notes app under Settings › Workspaces."
+            "Only the user can delete a workspace. Don't look for another way to do it: ask the user to run {} in their own terminal, or to delete it in the Orc Notes app under Settings › Workspaces.",
+            advised_span("orcnotes workspace delete {}", &[&name]),
         ),
     )
     .with_details(json!({"workspace": name, "needs": "terminal"}))

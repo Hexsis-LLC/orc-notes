@@ -6,6 +6,7 @@ use crate::clock;
 use crate::detect::Locator;
 use crate::error::{Error, ErrorCode, Result};
 use crate::instruction;
+use crate::renamed::advised_span;
 use crate::session::Session;
 use crate::types::{StalenessRule, UserSaid, slugify, validate_slug};
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -751,7 +752,8 @@ pub fn find_by_name(conn: &Connection, name: &str) -> Result<Workspace> {
     Err(Error::new(
         ErrorCode::WorkspaceNotFound,
         format!(
-            "no workspace is named '{name}'; run `orcnotes workspace list`, or `orcnotes init --workspace {name}` to create it"
+            "no workspace is named '{name}'; run `orcnotes workspace list`, or {} to create it",
+            advised_span("orcnotes init --workspace {}", &[&name])
         ),
     )
     // The CLI turns it into WORKSPACE_ON_OTHER_MACHINE when only another
@@ -793,7 +795,8 @@ fn refuse_received(conn: &Connection, name: &str) -> Result<()> {
     Err(Error::new(
         ErrorCode::WorkspaceOnOtherMachine,
         format!(
-            "the workspace '{name}' belongs to {owner}, linked here from it, so it can't be copied from on this machine; run `orcnotes init --from {name}` on {owner}, or copy from a workspace this machine made"
+            "the workspace '{name}' belongs to {owner}, linked here from it, so it can't be copied from on this machine; run {} on {owner}, or copy from a workspace this machine made",
+            advised_span("orcnotes init --from {}", &[&name]),
         ),
     )
     .with_details(serde_json::json!({"workspace": name, "machine": machine})))

@@ -3,7 +3,7 @@
 //! when one starts with `-`, and a code span its text can't end early
 //! (review rounds 1 and 2 of #223).
 
-use orcnotes_core::renamed::{Arg, code_span, command, flag, shell_word};
+use orcnotes_core::renamed::{Arg, advised, advised_span, code_span, command, flag, shell_word};
 
 mod given_a_name {
     use super::*;
@@ -119,6 +119,63 @@ mod given_a_command {
                 ""
             ),
             "orcnotes entry status e1 <status>"
+        );
+    }
+}
+
+mod given_a_template {
+    use super::*;
+
+    const STATUS: &str = "orcnotes entry status {} <status> --reason <text> {+} --session {}";
+
+    #[test]
+    fn when_its_values_are_plain_then_it_is_the_template_filled_in() {
+        assert_eq!(
+            advised(STATUS, &[&"e1", &"--next-by agent", &"s1"]),
+            "orcnotes entry status e1 <status> --reason <text> --next-by agent --session s1"
+        );
+    }
+
+    #[test]
+    fn when_text_given_as_it_is_is_empty_then_it_leaves_no_space() {
+        assert_eq!(
+            advised(STATUS, &[&"e1", &"", &"s1"]),
+            "orcnotes entry status e1 <status> --reason <text> --session s1"
+        );
+    }
+
+    #[test]
+    fn when_a_flags_value_starts_with_a_dash_then_it_follows_an_equals_sign() {
+        assert_eq!(
+            advised("orcnotes checkpoint show --session {}", &[&"-Release 0.9"]),
+            "orcnotes checkpoint show --session='-Release 0.9'"
+        );
+    }
+
+    #[test]
+    fn when_a_positional_value_starts_with_a_dash_then_every_one_goes_last_after_a_double_dash() {
+        assert_eq!(
+            advised(STATUS, &[&"-x", &"--next-by agent", &"s1"]),
+            "orcnotes entry status --reason <text> --next-by agent --session s1 -- -x <status>"
+        );
+    }
+
+    #[test]
+    fn when_two_values_make_one_word_then_the_word_is_quoted_whole() {
+        assert_eq!(
+            advised(
+                "orcnotes workflow move-entries --from {}:{} --to <workflow>:<status>",
+                &[&"my work", &"doing"]
+            ),
+            "orcnotes workflow move-entries --from 'my work:doing' --to <workflow>:<status>"
+        );
+    }
+
+    #[test]
+    fn when_a_value_holds_a_backtick_then_a_longer_fence_spans_the_command() {
+        assert_eq!(
+            advised_span("orcnotes session close {}", &[&"a`b"]),
+            "``orcnotes session close 'a`b'``"
         );
     }
 }

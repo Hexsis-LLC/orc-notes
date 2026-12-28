@@ -14,6 +14,7 @@ use orcnotes_core::context_check::{self, SessionCheck};
 use orcnotes_core::detect::Locator;
 use orcnotes_core::instruction::{self, Moment};
 use orcnotes_core::reference::Target;
+use orcnotes_core::renamed::{advised_span, code_span};
 use orcnotes_core::session::{self, CheckAnswer, Session, SessionState};
 use orcnotes_core::session_work::{self, Resumption, SessionView};
 use orcnotes_core::staleness;
@@ -35,7 +36,7 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
             })?;
             ctx.act_in(&started.name);
             let text = format!(
-                "Started the session {} in {}.\nPass --session {} on every write.",
+                "Started the session {} in {}.\nPass {} on every write.",
                 started.name, started.harness, started.name
             );
             Ok(Output::new(json!({"session": to_value(&started)}), text).with_instructions(due))
@@ -147,8 +148,12 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
             Ok(simple(
                 &deleted,
                 format!(
-                    "Deleted the session {}; `orcnotes session restore {} --reason <text>` brings it back.",
-                    deleted.name, deleted.name
+                    "Deleted the session {}; {} brings it back.",
+                    deleted.name,
+                    advised_span(
+                        "orcnotes session restore {} --reason <text>",
+                        &[&deleted.name]
+                    )
                 ),
             ))
         }
@@ -295,9 +300,10 @@ fn check_text(checked: &SessionCheck, harness: &str) -> String {
     let mut lines = context_check::list_lines(checked);
     if checked.cleared {
         lines.push(format!(
-            "Cleared the context check; it comes due again after {} writes or {} of writing. If you don't recognise the state above, run `orcnotes session resume {name} --harness {harness}`.",
+            "Cleared the context check; it comes due again after {} writes or {} of writing. If you don't recognise the state above, run {}.",
             checked.every,
-            context_check::hours_and_minutes(checked.after_secs)
+            context_check::hours_and_minutes(checked.after_secs),
+            advised_span("orcnotes session resume {} --harness {}", &[&name, &harness]),
         ));
     } else {
         lines.extend(context_check::answer_lines(name, harness));
@@ -329,7 +335,8 @@ pub(crate) fn context_check_line(view: &SessionView) -> String {
     let name = &view.summary.session.name;
     if check.is_due() {
         return format!(
-            "Context check: due; run `orcnotes session check --session {name}` before the next write."
+            "Context check: due; run {} before the next write.",
+            advised_span("orcnotes session check --session {}", &[&name])
         );
     }
     let left = check.writes_left();
@@ -428,7 +435,7 @@ pub fn pending_friction_section(pending: &[orcnotes_core::friction::FrictionDue]
         pending.iter().flat_map(|due| {
             [
                 crate::output::friction_due_line(due)[2..].to_owned(),
-                format!("    settle it with `{}`", due.settle),
+                format!("    settle it with {}", code_span(&due.settle)),
             ]
         }),
     )

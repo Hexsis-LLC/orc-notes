@@ -10,7 +10,7 @@
 
 use crate::error::{Error, ErrorCode, Result};
 use crate::next_step::{NextBy, NextStep};
-use crate::renamed::{Arg, code_span, command, command_with, flag};
+use crate::renamed::{Arg, advised_span, code_span, command, command_with, flag};
 use crate::types::StatusGroup;
 use crate::version::entry_id;
 use crate::workflow::{self, Status, Workflow};
@@ -314,8 +314,9 @@ pub(crate) fn ensure_still_placed(conn: &Connection, before: &[i64]) -> Result<(
     let commands: Vec<String> = displaced
         .iter()
         .map(|(id, _, session, _, _)| {
-            format!(
-                "`orcnotes entry next {id} --next-step <text> --next-by agent --session {session}`"
+            advised_span(
+                "orcnotes entry next {} --next-step <text> --next-by agent --session {}",
+                &[&id, &session],
             )
         })
         .collect();

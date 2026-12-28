@@ -5,6 +5,7 @@ use crate::cli::MachineCommand;
 use crate::context::Context;
 use crate::output::{CommandResult, Output, to_value};
 use orcnotes_core::machine;
+use orcnotes_core::renamed::{code_span, flag};
 use orcnotes_core::types::Reason;
 use serde_json::json;
 
@@ -16,8 +17,9 @@ pub fn run(command: &MachineCommand, ctx: &mut Context) -> CommandResult {
             Ok(Output::new(
                 json!({"machine": to_value(&added)}),
                 format!(
-                    "Added the machine {}, which never connects. Give a next step to it with `--runs-on {}`.",
-                    added.name, added.name
+                    "Added the machine {}, which never connects. Give a next step to it with {}.",
+                    added.name,
+                    code_span(&flag("runs-on", &added.name))
                 ),
             ))
         }

@@ -3,6 +3,7 @@
 
 use orcnotes::{advice, cli, commands, context, misplaced, only_reads, output, skill};
 use orcnotes_core::refused_write;
+use orcnotes_core::renamed::{advised_span, code_span};
 
 use clap::error::ErrorKind;
 use clap::{CommandFactory, FromArgMatches};
@@ -111,7 +112,10 @@ fn main() -> ExitCode {
     {
         // The advice names the session the command was given, when it was.
         let why = match &cli.session {
-            Some(session) => why.replace("--session <name>", &format!("--session {session}")),
+            Some(session) => why.replace(
+                "`orcnotes instructions ack <id> --session <name>`",
+                &advised_span("orcnotes instructions ack <id> --session {}", &[session]),
+            ),
             None => why.to_owned(),
         };
         let error = orcnotes_core::Error::new(
@@ -498,12 +502,15 @@ fn on_other_machine(
     // Only a read that takes --machine is advised to add it (review round
     // 2, N2); any other command runs on the machine the workspace is on.
     let way_out = if reads_copies {
-        let words = words_of(args)
-            .into_iter()
-            .chain(["--machine".to_owned(), machine.to_owned()]);
+        let mut words = words_of(args);
+        if machine.starts_with('-') {
+            words.push(format!("--machine={machine}"));
+        } else {
+            words.extend(["--machine".to_owned(), machine.to_owned()]);
+        }
         format!(
-            "this machine holds only its read-only copy; read it with `{}`",
-            advice::command(words)
+            "this machine holds only its read-only copy; read it with {}",
+            code_span(&advice::command(words))
         )
     } else if init {
         // Run there, `init --from` would make the workspace there (review
@@ -725,7 +732,7 @@ fn renamed_reference_advice(args: &[std::ffi::OsString], message: &str) -> Strin
         .into_iter()
         .map(|word| orcnotes_core::renamed::rewritten_reference(&word).unwrap_or(word));
     let base = message.split(": use '").next().unwrap_or(message);
-    format!("{base}: run `{}`", advice::command(words))
+    format!("{base}: run {}", code_span(&advice::command(words)))
 }
 
 /// The exact advice for a former name's refusal, `WORKSPACE_RENAMED`
@@ -802,7 +809,7 @@ fn renamed_workspace_advice(
         .message
         .rsplit_once("; ")
         .map_or(error.message.as_str(), |(base, _)| base);
-    format!("{base}; run `{}`", advice::command(out))
+    format!("{base}; run {}", code_span(&advice::command(out)))
 }
 
 /// `word` as a reference whose workspace is `old`, ignoring case, naming

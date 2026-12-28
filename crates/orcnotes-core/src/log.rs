@@ -14,6 +14,7 @@ use crate::error::{Error, ErrorCode, Result};
 use crate::next_step::{self, NextStep};
 use crate::note_shape;
 use crate::removal;
+use crate::renamed::{advised_span, flag};
 use crate::session::{self, Session};
 use crate::types::StatusGroup;
 use crate::version::entry_id;
@@ -214,10 +215,12 @@ pub fn add_line(
         return Err(Error::new(
             ErrorCode::InvalidInput,
             format!(
-                "--next-step and --next-by give one entry its next step, so they need exactly one --entry, and this line names {}; name the one entry, or give the others their next steps with `orcnotes entry next <entry> {} --session {}`",
+                "--next-step and --next-by give one entry its next step, so they need exactly one --entry, and this line names {}; name the one entry, or give the others their next steps with {}",
                 entries.len(),
-                next_step::FLAGS,
-                acting.name
+                advised_span(
+                    "orcnotes entry next <entry> {+} --session {}",
+                    &[&next_step::FLAGS, &acting.name]
+                )
             ),
         ));
     }
@@ -325,8 +328,9 @@ pub fn follow_up(
         return Err(Error::new(
             ErrorCode::NotInActingSession,
             format!(
-                "the log line belongs to the session '{session}', not the acting session '{}'; create its follow-ups with --session {session}",
-                acting.name
+                "the log line belongs to the session '{session}', not the acting session '{}'; create its follow-ups with {}",
+                acting.name,
+                flag("session", &session)
             ),
         )
         .with_details(json!({"session": session})));
@@ -420,10 +424,9 @@ fn needs_human(workflow: &workflow::Workflow, status: &workflow::Status, session
     } else {
         ""
     };
-    let command = format!(
-        "orcnotes entry status <id> {} --human-note-file <path>{reason} {} --session {session}",
-        status.name,
-        next_step::FLAGS
+    let command = advised_span(
+        "orcnotes entry status <id> {} --human-note-file <path> {+} {+} --session {}",
+        &[&status.name, &reason, &next_step::FLAGS, &session],
     );
     let note = format!(
         "where <id> is the follow-up's ID and the file at <path> holds its human note, in {}",
@@ -433,7 +436,7 @@ fn needs_human(workflow: &workflow::Workflow, status: &workflow::Status, session
         (false, _) => (
             leading_in.clone(),
             format!(
-                "{opening}; run this command again with `--follow-up-status` set to a status of '{}' that doesn't need the human and leads to '{}' ({}), then move each follow-up there with `{command}`, {note}",
+                "{opening}; run this command again with `--follow-up-status` set to a status of '{}' that doesn't need the human and leads to '{}' ({}), then move each follow-up there with {command}, {note}",
                 workflow.name,
                 status.name,
                 leading_in.join(", ")
@@ -442,7 +445,7 @@ fn needs_human(workflow: &workflow::Workflow, status: &workflow::Status, session
         (true, false) => (
             without_human.clone(),
             format!(
-                "{opening}; run this command again with `--follow-up-status` set to an unfinished status of '{}' that doesn't need the human ({}), then move each follow-up along the workflow's transitions to '{}', the last move with `{command}`, {note}",
+                "{opening}; run this command again with `--follow-up-status` set to an unfinished status of '{}' that doesn't need the human ({}), then move each follow-up along the workflow's transitions to '{}', the last move with {command}, {note}",
                 workflow.name,
                 without_human.join(", "),
                 status.name

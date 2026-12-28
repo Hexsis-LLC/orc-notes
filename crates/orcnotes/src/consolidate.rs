@@ -15,6 +15,7 @@ use orcnotes_core::entry::{self, Entry};
 use orcnotes_core::instruction::Instruction;
 use orcnotes_core::next_step::{NextBy, NextStep};
 use orcnotes_core::reference::{self, Target};
+use orcnotes_core::renamed::{advised_span, flag};
 use orcnotes_core::sync::group::{self, Mark};
 use orcnotes_core::sync::operation::Ref;
 use orcnotes_core::types::{Reason, StatusGroup};
@@ -67,7 +68,8 @@ fn project(ctx: &mut Context, command: &str) -> Result<Group> {
         Error::new(
             ErrorCode::InvalidInput,
             format!(
-                "`orcnotes entry {command}` works across the machines of a linked project, and this workspace isn't linked to another machine's; link it first with `orcnotes workspace link`"
+                "{} works across the machines of a linked project, and this workspace isn't linked to another machine's; link it first with `orcnotes workspace link`",
+                advised_span("orcnotes entry {+}", &[&command]),
             ),
         )
     })
@@ -265,11 +267,14 @@ fn refuse_merged(merges: &Merges, one: &Found) -> Result<()> {
     Err(Error::new(
         ErrorCode::NoChange,
         format!(
-            "{} is already merged into {}; nothing was changed. To merge it elsewhere, take that back first with `orcnotes entry unmerge {} --reason '<why>'` on {}",
+            "{} is already merged into {}; nothing was changed. To merge it elsewhere, take that back first with {} on {}",
             one.name(),
             mark["reference"].as_str().unwrap_or_default(),
-            one.reference(),
-            mark["merged_by"]["name"].as_str().unwrap_or("this machine"),
+            advised_span(
+                "orcnotes entry unmerge {} --reason '<why>'",
+                &[&one.reference()]
+            ),
+            mark["merged_by"]["name"].as_str().unwrap_or("this machine")
         ),
     ))
 }
@@ -294,14 +299,20 @@ pub fn unmerge(ctx: &mut Context, names: &[String], reason: &str) -> Result<Done
                     Some(by) => Error::new(
                         ErrorCode::InvalidInput,
                         format!(
-                            "{by} merged {}, so only {by} takes it back: run `orcnotes entry unmerge {} --reason '<why>'` there; nothing was changed",
+                            "{by} merged {}, so only {by} takes it back: run {} there; nothing was changed",
                             one.name(),
-                            one.reference()
+                            advised_span(
+                                "orcnotes entry unmerge {} --reason '<why>'",
+                                &[&one.reference()],
+                            ),
                         ),
                     ),
                     None => Error::new(
                         ErrorCode::NoChange,
-                        format!("{} isn't merged into another entry; nothing was changed", one.name()),
+                        format!(
+                            "{} isn't merged into another entry; nothing was changed",
+                            one.name(),
+                        ),
                     ),
                 });
             }
@@ -583,12 +594,20 @@ fn finishing(part: &Part, entry: &Entry, kept: &str) -> Result<String> {
     })?;
     Ok(match done {
         Some(status) => format!(
-            "finish this copy with `orcnotes entry status {} {status} --reason 'Merged into {kept}.' --session {}`",
-            entry.id, entry.session
+            "finish this copy with {}",
+            advised_span(
+                "orcnotes entry status {} {} {+} --session {}",
+                &[
+                    &entry.id,
+                    &status,
+                    &flag("reason", &format!("Merged into {kept}.")),
+                    &entry.session
+                ],
+            )
         ),
         None => format!(
-            "finish this copy too, from the statuses `orcnotes entry transitions {}` lists",
-            entry.id
+            "finish this copy too, from the statuses {} lists",
+            advised_span("orcnotes entry transitions {}", &[&entry.id])
         ),
     })
 }

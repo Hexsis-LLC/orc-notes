@@ -7,6 +7,7 @@ use orcnotes_core::carry_out::{self, CarryOut};
 use orcnotes_core::checkpoint::{self, CheckpointDue};
 use orcnotes_core::detect::{self, Locator};
 use orcnotes_core::instruction::{Instruction, Moment};
+use orcnotes_core::renamed::advised_span;
 use orcnotes_core::session::{self, Session};
 use orcnotes_core::session_work::{self, Place, WriteOptions};
 use orcnotes_core::workspace::{self, Workspace};
@@ -472,7 +473,9 @@ impl Context {
                 .ok()
                 .filter(|name| !name.is_empty())
                 .map(|_| {
-                    format!("; {REMOVED_SESSION_ENV} was removed and is never read, so name the session with --session")
+                    format!(
+                        "; {REMOVED_SESSION_ENV} was removed and is never read, so name the session with --session",
+                    )
                 })
                 .unwrap_or_default();
             Error::new(
@@ -661,8 +664,12 @@ impl Context {
                     let session = self.acting_session().unwrap_or_default();
                     return Err(Error {
                         message: format!(
-                            "{}, so this write carries out no instruction; acknowledge what it names with `orcnotes instructions ack {ids} --session {session}` instead",
-                            error.message
+                            "{}, so this write carries out no instruction; acknowledge what it names with {} instead",
+                            error.message,
+                            advised_span(
+                                "orcnotes instructions ack {+} --session {}",
+                                &[&ids, &session]
+                            )
                         ),
                         ..error
                     });

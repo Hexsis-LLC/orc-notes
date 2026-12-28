@@ -15,6 +15,7 @@ use orcnotes_core::fog;
 use orcnotes_core::instruction::Instruction;
 use orcnotes_core::instruction_read;
 use orcnotes_core::reference::{self, Reference, Target, ViewFilter};
+use orcnotes_core::renamed::advised_span;
 use orcnotes_core::session;
 use orcnotes_core::session_work;
 use orcnotes_core::workspace;
@@ -222,8 +223,12 @@ fn shown(
                     let mut output = human_note_output(&view, false);
                     if view.human_note.is_none() {
                         output.text = format!(
-                            "The person asked for a human note on {}, and it has none; write one with `orcnotes entry human-note set {} --text <text>` (or `--file <path>`).",
-                            view.entry, view.entry
+                            "The person asked for a human note on {}, and it has none; write one with {} (or `--file <path>`).",
+                            view.entry,
+                            advised_span(
+                                "orcnotes entry human-note set {} --text <text>",
+                                &[&view.entry]
+                            )
                         );
                     }
                     output
