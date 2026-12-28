@@ -42,7 +42,7 @@ Complete. Opening a checkpoint takes as long as before: a median of 26.2 ms, aga
 
 ## Phase 2: A refusal can't be missed
 
-Complete.
+Complete. Its execution was recorded at `9fded1a9`. The fixes of review round 1 came after, in `5a524f3c`, `3bc9cf11` and `fe3e9952`, and change no requirement: FR-011 to FR-013 stand as written.
 
 - `Context::store_write` is the one way a session write commits, so it's where the command learns whether it changed something. A command that writes any other way calls `Context::writes_elsewhere` first, or its refusal would claim too much.
 - A commit that itself fails leaves the command unable to tell. That refusal ends with `REFUSED <CODE>.`, which the list of refusals that commit doesn't name but FR-010's "or can't tell" covers.
@@ -50,3 +50,8 @@ Complete.
 - Two suites, `refusals_change_nothing` and `retro_refusals`, compare every table before and after a refusal. Anything new a refusal records has to be left out there by its exact key, never by its table.
 - Any command that succeeds uses up the notice, a `--json` read inside a script included. A hands-on script that reads JSON between steps hides the notice from the step after it.
 - Test a refusal's last line on both streams joined. Each stream looks right by itself even when the instructions due print after the line.
+- What a refusal records needs the workspace even when the refusal is about the workspace's name. `refused_write` follows a former name to the workspace's name now, as the refusal log does; a record that phases 3 to 6 add has to as well.
+- A usage error is never parsed, so `Command::kind` can't be asked about it. `only_reads` asks it about a line made from the command tree instead. An argument phases 3 to 6 add whose value none of `VALUES` suits, such as one with a parser of its own, fails `tests/only_reads.rs`: add a value there. A read that gains a flag that writes is handled by itself.
+- A misspelt subcommand can be followed by a word that is another subcommand's name, as in `entry ad list`. `CommandPath::certain` says whether the words can name no other command; ask it before you trust `command_path_of`.
+- What is read, shown and then cleared can grow in between. Take off what was shown, not the row, in one statement.
+- A hold's line starts with `Refused: ` in JSON, and `RefusalText` drops it from a repeat's text. Keep that start on a new hold's line.
