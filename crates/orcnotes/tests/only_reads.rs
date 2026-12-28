@@ -76,6 +76,13 @@ mod given_a_line_that_may_name_a_write {
     }
 
     #[test]
+    fn when_an_unknown_option_follows_one_whose_value_is_missing_then_it_isnt_known_to_only_read() {
+        assert!(!only_reads(&words(
+            "--session s1 retro --since --summary=Done"
+        )));
+    }
+
+    #[test]
     fn when_a_reads_name_may_be_an_unknown_options_value_then_it_isnt_known_to_only_read() {
         assert!(!only_reads(&words("--session s1 entry --titel list ad")));
     }

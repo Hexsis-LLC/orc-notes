@@ -2441,7 +2441,10 @@ impl CommandPath {
                 });
                 match option {
                     Some(arg) if arg.get_action().takes_values() && !word.contains('=') => {
-                        words.next();
+                        // An option in place of its value may be unknown.
+                        let value = words.next();
+                        path.certain &=
+                            !(group && value.is_some_and(|value| value.starts_with('-')));
                     }
                     Some(_) => {}
                     None => path.certain &= !group,
