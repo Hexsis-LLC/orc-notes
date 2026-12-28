@@ -181,6 +181,63 @@ mod given_a_session {
     }
 }
 
+mod given_a_session_of_a_renamed_workspace {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = Env::with_session();
+        env.write(&["workspace", "rename", "renamed", "--reason", "Clearer."]);
+        env
+    }
+
+    #[test]
+    fn when_a_write_naming_its_former_name_is_refused_then_the_next_command_says_so() {
+        let env = setup();
+        env.run_with(
+            &env.outside(),
+            &[
+                "--workspace",
+                "repo",
+                "--session",
+                "s1",
+                "log",
+                "add",
+                "One.",
+            ],
+            &[],
+        );
+        assert_eq!(
+            notices(&s1(&env, &["entry", "list"])),
+            [
+                "1 write in this session was refused and changed nothing: log add (WORKSPACE_RENAMED)."
+            ]
+        );
+    }
+
+    #[test]
+    fn when_a_write_naming_its_former_name_is_refused_in_its_repository_then_the_next_command_says_so()
+     {
+        let env = setup();
+        s1(&env, &["--workspace", "repo", "log", "add", "One."]);
+        assert_eq!(
+            notices(&s1(&env, &["entry", "list"])),
+            [
+                "1 write in this session was refused and changed nothing: log add (WORKSPACE_RENAMED)."
+            ]
+        );
+    }
+
+    #[test]
+    fn when_a_write_naming_its_former_name_is_a_usage_error_then_the_next_command_says_so() {
+        let env = setup();
+        s1(&env, &["--workspace", "repo", "log", "add"]);
+        assert_eq!(
+            notices(&s1(&env, &["entry", "list"])),
+            ["1 write in this session was refused and changed nothing: log add (USAGE)."]
+        );
+    }
+}
+
 mod given_a_database_that_cant_keep_the_marker {
     use super::*;
 

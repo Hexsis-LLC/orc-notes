@@ -13,7 +13,7 @@
 
 use crate::clock;
 use crate::detect::Locator;
-use crate::error::Result;
+use crate::error::{ErrorCode, Result};
 use crate::refusal::open_existing;
 use crate::session;
 use crate::workspace::{self, Workspace};
@@ -84,7 +84,7 @@ pub fn record(dir: &Path, refused: &RefusedWrite<'_>) {
         let Some(conn) = open_existing(dir)? else {
             return Ok(());
         };
-        let workspace = workspace::find(&conn, refused.locator)?;
+        let workspace = named(&conn, refused.locator)?;
         let kept = Kept {
             count: 1,
             code: refused.code.to_owned(),
@@ -125,19 +125,47 @@ pub fn pending(conn: &Connection, workspace: &Workspace, name: &str) -> Result<O
         .transpose()
 }
 
-/// Clears `shown`, whose notice was printed, ignoring every failure: the
-/// notice then prints again. One that counted another refusal since it was
-/// read stays, so that one is told too.
+/// Takes off `shown`, whose notice was printed, ignoring every failure: the
+/// notice then prints again. The marker goes, unless it counted another
+/// refusal since it was read: only what the notice told is then taken off,
+/// so the next one tells the rest.
 pub fn clear(dir: &Path, shown: &Marker) {
     let _ = (|| -> Result<()> {
-        if let Some(conn) = open_existing(dir)? {
+        let Some(conn) = open_existing(dir)? else {
+            return Ok(());
+        };
+        let gone = conn.execute(
+            "DELETE FROM sync_state WHERE key = ?1 AND value = ?2",
+            [&shown.key, &shown.value],
+        )?;
+        if gone == 0 {
+            // One statement, so a refusal at the same moment is counted. A
+            // marker with no more than was shown is one another command
+            // cleared and a refusal began again.
             conn.execute(
-                "DELETE FROM sync_state WHERE key = ?1 AND value = ?2",
-                [&shown.key, &shown.value],
+                "UPDATE sync_state
+                    SET value = json_set(value, '$.count', value ->> '$.count' - ?2)
+                  WHERE key = ?1 AND value ->> '$.count' > ?2",
+                params![shown.key, shown.kept.count],
             )?;
         }
         Ok(())
     })();
+}
+
+/// The workspace `locator` names, by one of its former names too: a write
+/// refused with `WORKSPACE_RENAMED` is told where its session is.
+fn named(conn: &Connection, locator: &Locator) -> Result<Workspace> {
+    workspace::find(conn, locator).or_else(|error| {
+        let now = match (&error.code, &error.details) {
+            (ErrorCode::WorkspaceRenamed, Some(details)) => details["now"].as_str(),
+            _ => None,
+        };
+        match now {
+            Some(now) => workspace::find(conn, &Locator::Named(now.to_owned())),
+            None => Err(error),
+        }
+    })
 }
 
 fn key(conn: &Connection, workspace: &Workspace, name: &str) -> Result<String> {
