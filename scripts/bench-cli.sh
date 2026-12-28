@@ -39,11 +39,17 @@ cd "$WORK/repo"
 s() { "$BIN" --session bench "$@"; }
 
 # Settles every pending item of the session's open checkpoint, grouped by
-# kind, with the outcome that says nothing needed doing. The bench's data
-# raises no item that only a write settles.
+# kind, with the outcome that says nothing needed doing. A next_step_stale
+# item takes none, so its entry's next step is confirmed instead. The
+# bench's data raises no other item that only a write settles.
 settle_all() {
-  local kind ids
-  for kind in log_line friction entry_not_updated next_step_stale open_fog checklist_open; do
+  local kind ids entry
+  for entry in $(s checkpoint show | awk '
+      /^- c[0-9]+\.[0-9]+ \[/ { k = $3; entry = $4; next }
+      /^    pending:/ && k == "[next_step_stale]" { print entry }'); do
+    s entry next "$entry" --still-current --note "Bench." >/dev/null
+  done
+  for kind in log_line friction entry_not_updated open_fog checklist_open; do
     ids=$(s checkpoint show | awk -v kind="[$kind]" '
       /^- c[0-9]+\.[0-9]+ \[/ { id = $2; k = $3; next }
       /^    pending:/ && k == kind { print id }')
@@ -52,7 +58,6 @@ settle_all() {
       log_line) set -- --outcome no-promise ;;
       friction) set -- --outcome none ;;
       entry_not_updated) set -- --outcome no-update-needed --note "Bench." ;;
-      next_step_stale) set -- --outcome still-current ;;
       open_fog | checklist_open) set -- --outcome still-open --note "Bench." ;;
     esac
     # shellcheck disable=SC2086
@@ -90,19 +95,24 @@ for n in $(seq 1 5000); do
 done
 # Raise and settle everything the seeding wrote, so each timed checkpoint
 # below covers what a working session would: the lines since the last
-# checkpoint, and every entry whose next step is older than a line naming
-# it.
+# checkpoint, and every entry that changed since its next step was set.
 s checkpoint run >/dev/null
 settle_all
 # Seed settled checkpoint history, as a long-lived database holds: each
-# `checkpoint run` raises a next_step_stale item for every seeded entry,
-# each named by a line since its next step changed, and the friction
-# question, and each is settled, so every timed write below runs against
-# about 100,000 settled items.
+# `checkpoint run` raises an open_fog item for each of 1,000 open fog items,
+# and the friction question, and each is settled, so every timed write below
+# runs against about 100,000 settled items. The fog items are dismissed
+# before anything is timed, so no timed checkpoint raises them.
 echo "Seeding settled checkpoint history..."
+for n in $(seq 1 1000); do
+  s fog add "Seeded question $n?" >/dev/null
+done
 for n in $(seq 1 100); do
   s checkpoint run >/dev/null
   settle_all
+done
+for n in $(seq 1 1000); do
+  s fog dismiss "f$n" --reason "Bench: only the history needed it." >/dev/null
 done
 settled_items=$(s --json checkpoint list | grep -o '"items":[0-9]*' | awk -F: '{ total += $2 } END { print total }')
 echo "Settled checkpoint items: $settled_items"

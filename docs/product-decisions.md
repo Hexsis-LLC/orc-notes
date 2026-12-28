@@ -523,7 +523,7 @@ Accepted on 2026-11-29. A log line that defers, promises, or hands off something
 
 Changed on 2026-12-14: a line can declare at write time that it promises nothing, with `orcnotes log add <text> --no-promise`, and checkpoints raise no item for that line. A line with neither `--no-promise` nor a follow-up is still raised ([decision](#take-the-recommended-options-for-agent-friction)).
 
-Changed on 2026-12-28: a checkpoint skips a line when an unfinished entry it names got or confirmed its next step at or after that line, since that entry already tracks the work. It still raises every other line with neither `--no-promise` nor a follow-up. Until it's built, every such line is raised as before ([decision](#take-the-recommended-options-for-agent-paper-cuts)).
+Changed on 2026-12-28: a checkpoint skips a line when an unfinished entry it names got or confirmed its next step at or after that line, since that entry already tracks the work. It still raises every other line with neither `--no-promise` nor a follow-up. Built on 2026-12-28 ([decision](#take-the-recommended-options-for-agent-paper-cuts)).
 
 ## Run checkpoints for the agent and settle each item
 
@@ -539,7 +539,7 @@ Changed on 2026-12-14: while a checkpoint is open, `log add` goes through when t
 
 Changed on 2026-12-25: a session still in use drops its settled checkpoints after 30 days, built on 2026-12-26 ([decision](#drop-old-log-lines-and-settled-checkpoints-after-30-days)).
 
-Changed on 2026-12-28: a checkpoint asks whether a next step may be out of date only when the entry itself changed since the step was set or confirmed, not when a log line named the entry. The answer "still right" needs a short note and is remembered, so the question isn't asked again until something changes. A log line whose promise an unfinished entry already tracks raises no item. Until it's built, checkpoints ask as before ([decision](#take-the-recommended-options-for-agent-paper-cuts)).
+Changed on 2026-12-28: a checkpoint asks whether a next step may be out of date only when the entry itself changed since the step was set or confirmed, not when a log line named the entry. The answer "still right" needs a short note and is remembered, so the question isn't asked again until something changes. A log line whose promise an unfinished entry already tracks raises no item. Built on 2026-12-28 ([decision](#take-the-recommended-options-for-agent-paper-cuts)).
 
 ## Track friction and bring it to the user
 
