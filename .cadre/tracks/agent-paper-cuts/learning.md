@@ -23,3 +23,14 @@ Reassessed in revision 2: all three patterns apply as the table says, at the sam
 
 Reassessed in revision 3: unchanged.
 <!-- cadre:pattern-seed:end -->
+
+## Phase 1: Checkpoints ask less and remember
+
+T1.5's `task bench` hasn't run on a quiet machine yet, so the phase isn't complete.
+
+- Readers of an outcome live outside the crates too. `scripts/bench-cli.sh` settled `next_step_stale` items with `still-current`, and seeded its 100,000 old items from log lines that no longer raise one. Only running it showed that. Search `scripts/` for every command and outcome a phase changes.
+- A test that needs `entry_not_updated` straight away has to give its entry a next step older than the session's previous checkpoint: set `next_step_changed_at` back with `checked_at` and `updated_at`.
+- An entry's step tracks a line only when the step was set or confirmed with it or after it. A test that needs a `log_line` item about an entry writes the line after the step.
+- `entry link` is a change to the entry, so an entry linked after its step was set is asked about.
+- `STALE_RAISED_SQL` decides what a checkpoint raises, and the wider `STALE_SQL` what a confirmation confirms and what settles an item. A change to one needs a look at the other, and `checkpoint_walk` checks both.
+- The commands in `Ways` still print a session's name unquoted, except the confirmation. Phase 3 (FR-020) covers the rest.
