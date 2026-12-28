@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-c60abce5756f9cbb51387a3807c515dd",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "0eaf7ca52cf639bdbfb5c6eed807354121645f41668c03c03fe70a762b2046d4",
+  "baseCommit": "29691b989fe1e8ccdd2445266abd1d4a7a475db6",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/sync-upgrade-order-0-11-0.json",
+      "sha256": "3e11bcf6ef05cf7806174c69452b4de10c2b57742f69c7067d6be25fdd4492a5"
+    }
+  ]
+}
