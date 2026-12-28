@@ -30,9 +30,10 @@ mod given_a_line_that_names_a_read {
         assert!(only_reads(&words("--session s1 entry list --bogus")));
     }
 
+    // The skill says to write the flag as one word.
     #[test]
-    fn when_an_option_of_a_group_that_reads_is_unknown_then_it_only_reads() {
-        assert!(only_reads(&words("--session s1 log --bogus")));
+    fn when_the_session_is_given_as_one_word_then_it_only_reads() {
+        assert!(only_reads(&words("--session=s1 entry list --bogus")));
     }
 
     #[test]
@@ -62,6 +63,16 @@ mod given_a_line_that_may_name_a_write {
     #[test]
     fn when_its_subcommand_is_misspelt_before_a_reads_name_then_it_isnt_known_to_only_read() {
         assert!(!only_reads(&words("--session s1 entry ad list")));
+    }
+
+    #[test]
+    fn when_a_group_that_reads_gets_its_subcommands_option_then_it_isnt_known_to_only_read() {
+        assert!(!only_reads(&words("--session s1 retro --summary=Done")));
+    }
+
+    #[test]
+    fn when_a_group_that_reads_gets_a_misspelt_option_then_it_isnt_known_to_only_read() {
+        assert!(!only_reads(&words("--session s1 retro --sumary=Done")));
     }
 
     #[test]

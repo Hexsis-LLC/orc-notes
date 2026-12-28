@@ -2414,9 +2414,9 @@ pub fn command_path_of(words: &[String]) -> String {
 /// The subcommand path a command line's words name.
 pub struct CommandPath {
     pub names: Vec<String>,
-    /// Whether the words can name no other command. A word that is no
-    /// subcommand where one could be may be one misspelt, and a subcommand's
-    /// name after an unknown option may be that option's value.
+    /// Whether the words can name no other command. Where a subcommand could
+    /// be, a word that is none may be one misspelt, and an unknown option may
+    /// be meant for one left out.
     pub certain: bool,
 }
 
@@ -2430,32 +2430,34 @@ impl CommandPath {
             names: Vec::new(),
             certain: true,
         };
-        let mut after_unknown_option = false;
         let mut words = words.iter();
         while let Some(word) = words.next() {
+            let group = command.has_subcommands();
             if word.starts_with('-') {
+                let name = word.split('=').next();
                 let option = global.iter().chain(command.get_arguments()).find(|arg| {
                     arg.get_long()
-                        .is_some_and(|long| *word == format!("--{long}"))
+                        .is_some_and(|long| name == Some(&format!("--{long}")))
                 });
-                after_unknown_option = option.is_none() && !word.contains('=');
-                if option.is_some_and(|arg| arg.get_action().takes_values()) {
-                    words.next();
+                match option {
+                    Some(arg) if arg.get_action().takes_values() && !word.contains('=') => {
+                        words.next();
+                    }
+                    Some(_) => {}
+                    None => path.certain &= !group,
                 }
                 continue;
             }
-            if command.get_subcommands().next().is_none() {
+            if !group {
                 break;
             }
             match command.find_subcommand(word).cloned() {
                 Some(sub) => {
-                    path.certain &= !after_unknown_option;
                     path.names.push(sub.get_name().to_owned());
                     command = sub;
                 }
                 None => path.certain = false,
             }
-            after_unknown_option = false;
         }
         path
     }

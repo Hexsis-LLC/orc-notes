@@ -44,7 +44,12 @@ mod given_a_marker_read_for_its_notice {
 
         refused_write::clear(folder(&test), &read);
 
-        assert!(pending(&mut test).is_some());
+        assert_eq!(
+            pending(&mut test).map(|left| left.notice()).as_deref(),
+            Some(
+                "1 write in this session was refused and changed nothing: log add (ENTRY_NOT_FOUND)."
+            )
+        );
     }
 }
 
