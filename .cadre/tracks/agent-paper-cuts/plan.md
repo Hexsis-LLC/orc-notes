@@ -1,8 +1,8 @@
 # Plan: Agent paper cuts
 
 - Track: `agent-paper-cuts`
-- Spec revision: 2
-- Plan revision: 2
+- Spec revision: 3
+- Plan revision: 3
 - Status: proposed
 
 Six pull requests against `main`, one per phase, each merged with a merge commit so the commits Cadre records stay reachable. Phases 1, 2, and 3 run in that order, since they share `checkpoint.rs` and `main.rs`. Phases 4 and 5 may run beside them. Phase 6 follows phase 2. Every phase edits the skill, so a phase that runs beside another merges `main` again before its last push. `main` can be released after any phase. Execution uses `approvalMode: track`, as `harness-agent-skills` did.
