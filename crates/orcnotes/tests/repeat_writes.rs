@@ -640,13 +640,15 @@ mod given_a_batch_the_context_check_refused_partway {
 mod given_an_open_checkpoint_with_an_item_about_e1 {
     use super::*;
 
-    /// [`setup`] with a line naming e1 since it last changed, then
+    /// [`setup`] with e1's next step older than the first checkpoint and a
+    /// line naming e1 since it last changed, then
     /// `checkpoint run`, which opens c2 with c2.1, `entry_not_updated` for
     /// e1, as its first item.
     fn setup_open() -> Env {
         let env = setup();
         env.sql(&format!(
-            "UPDATE entries SET checked_at = '{0}', updated_at = '{0}' WHERE number = 1",
+            "UPDATE entries SET checked_at = '{0}', updated_at = '{0}', next_step_changed_at = '{0}'
+              WHERE number = 1",
             orcnotes_core::clock::seconds_ago(60)
         ));
         env.write(&["log", "add", "Looked at e1", "--entry", "e1"]);

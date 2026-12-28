@@ -339,10 +339,23 @@ mod given_the_repository_skill {
     }
 
     #[test]
-    fn then_its_checkpoints_section_says_a_stale_next_step_counts_since_it_last_changed_or_was_confirmed()
-     {
+    fn then_its_checkpoints_section_says_a_stale_next_step_counts_changes_and_not_log_lines() {
         assert!(skill_section("## Checkpoints").contains(
-            "| `next_step_stale` | An entry that changed or was logged about since its next step last changed or was confirmed. |"
+            "| `next_step_stale` | An entry that changed since its next step last changed or was confirmed. A log line that only names it doesn't count"
+        ));
+    }
+
+    #[test]
+    fn then_its_checkpoints_section_says_a_line_a_next_step_tracks_isnt_raised() {
+        assert!(skill_section("## Checkpoints").contains(
+            "| `log_line` | A new log line with no follow-up that doesn't declare `--no-promise`, unless an unfinished entry it names got or confirmed its next step in the same write or since. |"
+        ));
+    }
+
+    #[test]
+    fn then_its_session_log_section_says_to_give_a_tracked_lines_other_promise_a_follow_up() {
+        assert!(skill_section("## Session log").contains(
+            "When such a line promises anything other than that entry's next step, give it a `--follow-up`"
         ));
     }
 

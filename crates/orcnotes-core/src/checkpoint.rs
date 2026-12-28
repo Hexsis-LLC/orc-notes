@@ -54,10 +54,12 @@ pub enum ItemKind {
     /// revisit time (retro-findings FR-036).
     RevisitDue,
     /// A live unfinished entry named by a covered log line, with no
-    /// entry-level change since the latest such line.
+    /// entry-level change since the latest such line. One whose next step
+    /// was set or confirmed since the previous checkpoint is asked about at
+    /// the next one instead (agent-paper-cuts FR-003).
     EntryNotUpdated,
-    /// A live unfinished entry with a version written or a log line naming
-    /// it since its next step last changed or was confirmed.
+    /// A live unfinished entry that changed since its next step last changed
+    /// or was confirmed, a log line alone aside (agent-paper-cuts FR-001).
     NextStepStale,
     /// A live unfinished entry with open checklist items, raised beside any
     /// other item about the entry (retro-findings FR-017).
@@ -71,8 +73,10 @@ pub enum ItemKind {
     DeadlinePassed,
     /// An open fog item of the session.
     OpenFog,
-    /// A covered log line of the session that created no follow-up and
-    /// didn't declare that it promises nothing (agent-friction FR-018).
+    /// A covered log line of the session that created no follow-up, didn't
+    /// declare that it promises nothing (agent-friction FR-018), and names
+    /// no unfinished entry whose next step was set or confirmed at or after
+    /// it (agent-paper-cuts FR-004).
     LogLine,
     /// The question "any friction since the last check?".
     Friction,
@@ -585,19 +589,36 @@ fn open(
     opened_by: OpenedBy,
     marks: &WriteMarks,
 ) -> Result<Checkpoint> {
-    let previous: Option<(i64, Option<i64>)> = conn
+    let previous: Option<(i64, Option<i64>, String, Option<String>)> = conn
         .query_row(
-            "SELECT number, opened_log_mark FROM checkpoints
-              WHERE session_id = ?1 ORDER BY number DESC LIMIT 1",
+            "SELECT c.number, c.opened_log_mark, c.opened_at,
+                    (SELECT b.opened_at FROM checkpoints b
+                      WHERE b.session_id = c.session_id AND b.number = c.number - 1)
+               FROM checkpoints c
+              WHERE c.session_id = ?1 ORDER BY c.number DESC LIMIT 1",
             [acting.id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
         )
         .optional()?;
-    let (number, covered_after) = match previous {
-        Some((number, mark)) => (number + 1, mark.unwrap_or(0)),
-        None => (1, marks.log_line),
+    let (number, covers) = match previous {
+        Some((number, mark, opened_at, before)) => (
+            number + 1,
+            Covers {
+                after: mark.unwrap_or(0),
+                previous_opened_at: Some(opened_at),
+                before_previous_opened_at: before,
+            },
+        ),
+        None => (
+            1,
+            Covers {
+                after: marks.log_line,
+                previous_opened_at: None,
+                before_previous_opened_at: None,
+            },
+        ),
     };
-    let items = compute(conn, workspace, acting, covered_after)?;
+    let items = compute(conn, workspace, acting, &covers)?;
     conn.execute(
         "INSERT INTO checkpoints
              (session_id, number, opened_at, opened_by, opened_write_count, opened_log_mark)
@@ -639,25 +660,55 @@ fn open(
     load(conn, row)
 }
 
-/// The items a checkpoint of `session` raises, covering its log lines above
-/// `covered_after` (spec FR-034): one per live unfinished entry of the
+/// What a checkpoint about to open covers.
+struct Covers {
+    /// The session's log lines above this row.
+    after: i64,
+    /// When the session's previous checkpoint opened; `None` for its first.
+    previous_opened_at: Option<String>,
+    /// When the one before that opened; `None` when there is none, or it
+    /// was removed.
+    before_previous_opened_at: Option<String>,
+}
+
+/// SQL for the log line row above which a line naming the entry `e` asks
+/// whether it was updated (agent-paper-cuts FR-003), with `?2`, `?5`, and
+/// `?6` the three fields of [`Covers`]. A next step set or confirmed since
+/// the previous checkpoint opened asks about no line yet. The checkpoint
+/// after that asks about every line past the step's mark, so the lines the
+/// one before left out are asked about once. An older step asks about the
+/// covered lines, as a session's first checkpoint does. When the checkpoint
+/// before the previous one is missing, the step counts as set since it, so
+/// a line may be asked about twice and never not at all. The checkpoint a
+/// write opens takes that write's own time, so a step of the same time was
+/// set before it.
+const ASKS_AFTER_SQL: &str = "CASE
+     WHEN ?5 IS NULL THEN ?2
+     WHEN e.next_step_changed_at > ?5 THEN 9223372036854775807
+     WHEN e.next_step_changed_at > COALESCE(?6, '') THEN COALESCE(e.next_step_log_mark, 0)
+     ELSE ?2 END";
+
+/// The items a checkpoint of `session` raises, covering what `covers` says
+/// (spec FR-034): one per live unfinished entry of the
 /// session, of the first kind that applies; one per open fog item; one per
-/// covered line that created no follow-up and didn't declare that it
-/// promises nothing (agent-friction FR-018); and the friction question. A
+/// covered line that created no follow-up, didn't declare that it promises
+/// nothing (agent-friction FR-018), and is tracked by no entry it names
+/// (agent-paper-cuts FR-004); and the friction question. A
 /// few grouped queries, so a session of a thousand entries and thousands of
 /// lines stays within the CLI's speed targets (NFR-001).
 fn compute(
     conn: &Connection,
     _workspace: &Workspace,
     session: &Session,
-    covered_after: i64,
+    covers: &Covers,
 ) -> Result<Vec<NewItem>> {
     let mut items = Vec::new();
     let sql = format!(
         "SELECT e.id, e.next_step IS NULL, st.check_within_secs, e.checked_at, {},
                 (SELECT MAX(l.written_at) FROM log_line_entries le
                    JOIN log_lines l ON l.id = le.log_line_id
-                  WHERE le.entry_id = e.id AND le.log_line_id > ?2 AND l.session_id = ?1),
+                  WHERE le.entry_id = e.id AND le.log_line_id > {ASKS_AFTER_SQL}
+                    AND l.session_id = ?1),
                 {}, e.revisit_at,
                 (IFNULL(e.next_by, '') = 'human' AND st.needs_human = 0),
                 {},
@@ -670,7 +721,7 @@ fn compute(
           WHERE e.session_id = ?1 AND e.deleted_at IS NULL AND st.status_group != 'done'
           ORDER BY e.number",
         *drift::COLUMNS,
-        *STALE_SQL,
+        *STALE_RAISED_SQL,
         BLOCKER_FINISHED_UNRAISED_SQL,
         REVISIT_DUE_SQL,
         crate::park::WAKE_ENDED_AT_SQL,
@@ -686,7 +737,15 @@ fn compute(
         crate::deadline::warning_secs(conn, session.workspace_id)?,
     );
     let mut stmt = conn.prepare_cached(&sql)?;
-    let rows = stmt.query_map(params![session.id, covered_after, now, near_until], |row| {
+    let covered = params![
+        session.id,
+        covers.after,
+        now,
+        near_until,
+        covers.previous_opened_at,
+        covers.before_previous_opened_at
+    ];
+    let rows = stmt.query_map(covered, |row| {
         let deadline = if row.get(15)? {
             Some(ItemKind::DeadlineNear)
         } else if row.get(16)? {
@@ -754,13 +813,22 @@ fn compute(
             log_line: None,
         });
     }
+    // An unfinished entry whose next step was set or confirmed at or after a
+    // line naming it tracks what the line says (agent-paper-cuts FR-004).
+    // Rows are compared, not times, which can tie.
     let mut stmt = conn.prepare_cached(
         "SELECT l.id FROM log_lines l
           WHERE l.session_id = ?1 AND l.id > ?2 AND l.no_promise = 0
             AND NOT EXISTS (SELECT 1 FROM log_line_follow_ups f WHERE f.log_line_id = l.id)
+            AND NOT EXISTS (SELECT 1 FROM log_line_entries le
+                              JOIN entries e ON e.id = le.entry_id
+                              JOIN statuses st ON st.id = e.status_id
+                             WHERE le.log_line_id = l.id AND e.deleted_at IS NULL
+                               AND st.status_group != 'done' AND e.next_step IS NOT NULL
+                               AND e.next_step_log_mark >= l.id)
           ORDER BY l.id",
     )?;
-    for line in stmt.query_map(params![session.id, covered_after], |row| {
+    for line in stmt.query_map(params![session.id, covers.after], |row| {
         row.get::<_, i64>(0)
     })? {
         items.push(NewItem {
@@ -779,11 +847,43 @@ fn compute(
     Ok(items)
 }
 
-/// SQL for whether the entry `e`'s next step is stale: it has a next step,
-/// and a version was written or a counted log line names it since the next
-/// step last changed or was confirmed. The version that recorded the change
-/// or confirmation is written at or after it in the same command, so a
-/// second version at or after it is one written since.
+/// SQL for whether a checkpoint asks if the entry `e`'s next step is still
+/// right: the entry changed after the version that recorded the step being
+/// set or confirmed (agent-paper-cuts FR-001). That version is the first
+/// written at or after the step's time that isn't about the checklist or
+/// the deadline alone, which none that sets or confirms a step is, so a tie
+/// asks. A later version that only touched the entry or moved its deadline
+/// doesn't count, and one that changed only its checklist counts only beside
+/// a counted log line, since it also settles whether the entry was updated
+/// after that line.
+///
+/// Whatever this raises, [`STALE_SQL`] holds for, so a confirmation always
+/// has it to confirm.
+static STALE_RAISED_SQL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    format!(
+        "EXISTS (SELECT 1 FROM entry_versions v
+           WHERE e.next_step IS NOT NULL AND v.entry_id = e.id
+             AND v.version > (SELECT MIN(r.version) FROM entry_versions r
+                               WHERE r.entry_id = e.id
+                                 AND r.written_at >= e.next_step_changed_at
+                                 AND r.changed NOT IN ('[\"checklist\"]', '[\"deadline_at\"]'))
+             AND v.changed NOT IN ('[\"touched\"]', '[\"deadline_at\"]')
+             AND (v.changed != '[\"checklist\"]'
+                  OR EXISTS (SELECT 1 FROM log_line_entries le WHERE {})))",
+        drift::COUNTED
+    )
+});
+
+/// SQL for whether the entry `e`'s next step has anything to confirm: it has
+/// a next step, and a version was written or a counted log line names it
+/// since the next step last changed or was confirmed. The version that
+/// recorded the change or confirmation is written at or after it in the same
+/// command, so a second version at or after it is one written since. It also
+/// decides whether a pending `next_step_stale` item still holds. It stays
+/// wider than [`STALE_RAISED_SQL`], as releases to 0.11.0 have it: a
+/// confirmation has to clear drift, and an item one of them raised over a
+/// log line has to settle here by the write that settles it there
+/// (agent-paper-cuts FR-002).
 static STALE_SQL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
     format!(
         "e.next_step IS NOT NULL AND (

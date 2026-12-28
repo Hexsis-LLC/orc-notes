@@ -18,7 +18,7 @@ mod given_a_pending_log_line_item_naming_e1_which_then_drifts {
 
     fn setup() -> Env {
         let env = open_c2_about_a_line_naming_e1();
-        for n in 1..=3 {
+        for n in 1..=2 {
             let text = format!("s2 looked at e1, take {n}");
             env.ok(&["--session", "s2", "log", "add", &text, "--entry", "e1"]);
         }
@@ -201,8 +201,9 @@ mod given_a_pending_log_line_item_naming_e1_which_then_has_no_next_step {
 /// The next step e1 is given before c2 opens.
 const FIRST_NEXT: &str = "Look at A";
 
-/// The review's state: s1 with e1, named by a line written before e1 was
-/// given its current next step, so e1 qualifies for no item; then
+/// The review's state: s1 with e1, given its next step since the first
+/// checkpoint opened and then named by a line, so e1 qualifies for no item
+/// yet; then
 /// `checkpoint run` opens c2 with c2.1 the line and c2.2 the friction
 /// question; and s2 started with its own first checkpoint settled, so it can
 /// write about e1.
@@ -227,7 +228,7 @@ fn open_c2_about_a_line_naming_e1() -> Env {
         "--status",
         "todo",
         "--next-step",
-        "Start A",
+        FIRST_NEXT,
         "--next-by",
         "agent",
     ]);
@@ -239,17 +240,6 @@ fn open_c2_about_a_line_naming_e1() -> Env {
         "Will look at A later",
         "--entry",
         "e1",
-    ]);
-    env.ok(&[
-        "--session",
-        "s1",
-        "entry",
-        "next",
-        "e1",
-        "--next-step",
-        FIRST_NEXT,
-        "--next-by",
-        "agent",
     ]);
     let opened = env.json(&["--session", "s1", "checkpoint", "run"]);
     let kinds: Vec<&str> = opened["checkpoint"]["items"]

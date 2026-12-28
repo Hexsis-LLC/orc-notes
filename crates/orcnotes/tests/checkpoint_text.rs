@@ -528,8 +528,9 @@ fn settle_first_checkpoint(env: &Env) {
     ]);
 }
 
-/// s1, its first checkpoint settled, with e1 named by a line since it last
-/// changed and the open fog item f1; then `checkpoint run` opens c2: c2.1
+/// s1, its first checkpoint settled, with e1, its next step older than that
+/// checkpoint, named by a line since it last changed, and the open fog item
+/// f1; then `checkpoint run` opens c2: c2.1
 /// entry_not_updated for e1, c2.2 open_fog for f1, c2.3 the line, and c2.4
 /// the friction question.
 fn open_c2() -> Env {
@@ -552,7 +553,8 @@ fn open_c2() -> Env {
     ]);
     env.ok(&["--session", "s1", "fog", "add", "Which DB?"]);
     env.sql(&format!(
-        "UPDATE entries SET checked_at = '{0}', updated_at = '{0}' WHERE number = 1",
+        "UPDATE entries SET checked_at = '{0}', updated_at = '{0}', next_step_changed_at = '{0}'
+          WHERE number = 1",
         orcnotes_core::clock::seconds_ago(60)
     ));
     env.ok(&[
