@@ -1,7 +1,7 @@
 # Design: Agent paper cuts
 
 - Track: `agent-paper-cuts`
-- Design revision: 2
+- Design revision: 3
 
 ## Approach
 
@@ -9,7 +9,7 @@ Every rule stays in the core, judged by the machine that writes. A copy keeps th
 
 **Checkpoints (FR-001 to FR-008).** `STALE_SQL` in `checkpoint.rs` serves three uses today: raising the item, resolving it, and saying what a confirmation has to confirm. It splits in two. The narrow rule raises. It finds the version that recorded the step, the first with `written_at >= next_step_changed_at`, and looks for a later version that counts; a checklist-only one counts when `drift::COUNTED` finds a line. Counting to two, as now, would go wrong: an overdue confirmation's own version is `touched`-only and would be left out of the count. The wide rule, today's text, keeps the other two uses. The narrow rule implies the wide one, so every raised item has something to confirm, unless the clock was set back in between (the spec's known rare case).
 
-For `entry_not_updated`, the lines that count depend on when the step was set or confirmed: since the previous checkpoint opened, none; since the one before that, or when that one is missing, those past the step's mark; earlier, those past the previous checkpoint's `opened_log_mark`, as today.
+For `entry_not_updated`, the lines that count depend on when the step was set or confirmed: since the previous checkpoint opened, none; since the one before that, or when that one is missing, those past the step's mark; earlier, those past the previous checkpoint's `opened_log_mark`, as today. The checkpoint after one that raised `blocker_finished` for the entry instead counts every line past both the step's mark and the last checkpoint that asked.
 
 **Refusals (FR-010 to FR-013).** `output.rs` prints the last line in one place that every exit path goes through, after standard output is flushed. It claims that nothing was changed only when told so: `Context::committed()` is false, or the command was refused before it had a context. Commands of kind `Skills`, and a person's delete past its confirmation, never tell it so. The marker is a `sync_state` row, `refused_write:<session global ID>`, written after the refused transaction rolls back, as `context_check::record_refused_print` is.
 
