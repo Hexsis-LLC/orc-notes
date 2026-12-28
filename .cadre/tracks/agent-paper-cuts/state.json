@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 2,
+  "trackId": "agent-paper-cuts",
+  "title": "Agent paper cuts",
+  "type": "feature",
+  "status": "planned",
+  "checkpoint": "ready",
+  "revision": 3,
+  "dependencies": [],
+  "commits": {
+    "spec": "op:revise-4c01bb229c12df63bd9788ee92fa3917",
+    "plan": "op:revise-4c01bb229c12df63bd9788ee92fa3917",
+    "design": "op:revise-3233fd0dc1112d22489d2c43d4c08a3f",
+    "dependencyContext": "op:revise-4c01bb229c12df63bd9788ee92fa3917"
+  },
+  "artifactProgress": [],
+  "operation": null,
+  "lastExecution": null,
+  "reviewCycles": [],
+  "history": [
+    {
+      "action": "track",
+      "commit": "op:track-b21c34c27bdb622f0bdfeebb43f83b18"
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-3233fd0dc1112d22489d2c43d4c08a3f"
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-4c01bb229c12df63bd9788ee92fa3917"
+    }
+  ],
+  "design": {
+    "required": true,
+    "rationale": "Changes what the CLI prints and accepts for agents, and must keep applying other releases' operations.",
+    "revision": 2
+  }
+}

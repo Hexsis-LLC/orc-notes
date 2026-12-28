@@ -311,6 +311,8 @@ Changed on 2026-12-03: one command is for people only. `orcnotes workspace delet
 
 Changed on 2026-12-05: an exact repeat of a write succeeds and changes nothing, instead of being refused. When a checkpoint or the context check refused part of a batch, re-running the batch failed on the writes that had already applied, so the agent had to work out by hand which had landed ([issue #141](https://github.com/Hexsis-LLC/orc-notes/issues/141)). The owner called it a bug and left the approach to the agents, and the orchestrator chose this one. `entry edit`, `entry next`, `entry status`, `entry workflow`, `entry move`, `entry human-note set`, `fog edit`, and `fog move` given exactly the state their entry or fog item is already in exit 0, say nothing changed, and give `changed: false`. Such a repeat writes nothing: no version, no write counted, no staleness clock restarted, no checkpoint item settled, no instruction acknowledged, and no drift cleared. The exception is an overdue entry: there a repeat that would resolve it counts as a check, as `entry touch` does, writing a version that changes only `touched` and restarting the clock, so it never exits 0 and leaves the entry overdue. A repeat is judged on the subject's state, so a reason isn't compared: a repeat with a different reason writes nothing and keeps the old one, while a check on an overdue entry records the new reason on its version. A check, too, carries out no instruction, so with `--for` it is refused with `NO_CHANGE`. A write with any other value changes things as before. `entry touch` is never a repeat, since each touch says the agent checked the entry and restarts its clock. A repeat stays refused with `NO_CHANGE` where it would hide a mistake: with `--for`, since it carries out no instruction; for a settings change made on the user's word, a reopen, a `session keep`, and an acknowledgement. This narrows "A command that would do nothing is refused" above.
 
+Changed on 2026-12-28: a command that only reads, and refused `--session` until now, accepts it when it names a session that exists, and reads as it would without it. A read that uses the flag to choose what it prints goes on doing so. A name no session has is still refused, and so is `--session` on a command that neither reads nor acts in a session. This narrows "silently forgive" above, since the CLI still checks the name. Until it's built, such a read is refused as before ([decision](#take-the-recommended-options-for-agent-paper-cuts)).
+
 ## Have agents acknowledge due instructions
 
 Accepted on 2026-11-29. An instruction that comes due is pending for the session until the agent acknowledges it with `ornotes instructions ack <id>`, optionally with a note. While any is pending, the session's writes are refused and the refusal lists them; reads still work. Closing a session is refused until every close instruction that applies to it is acknowledged, so no instruction appears after the session has closed. Reopening a session counts as a start. This changes how the CLI delivers instructions in [Give each session harness-aware instructions](#give-each-session-harness-aware-instructions) ([issue #26](https://github.com/exaby73/or-notes/issues/26)).
@@ -513,11 +515,15 @@ Accepted on 2026-11-29. Once the **Session log** names an entry a set number of 
 
 Changed on 2026-12-14: `orcnotes entry next <entry> --still-current --note <why>` confirms that the entry's next step is still right. It is recorded as a version with the note as its reason and restarts the drift count, so the entry drifts again once 3 more lines name it. A repeat with no line counted since still clears nothing ([decision](#take-the-recommended-options-for-agent-friction)).
 
+Changed on 2026-12-28: not narrowed. Checkpoints stop asking about a next step because a log line named its entry, and drift goes on counting those lines ([decision](#take-the-recommended-options-for-agent-paper-cuts)).
+
 ## Turn promises in the log into follow-up entries
 
 Accepted on 2026-11-29. A log line that defers, promises, or hands off something creates each thing it promises as a **Follow-up** in the same command: `ornotes log add <text> --follow-up <title>`, repeatable, makes one entry per follow-up, each with its own next step, related to the entries the line names. The line and its follow-ups are written together or not at all, and the log and `session resume` show each line's follow-ups. OR Notes can't read a promise from text, so the skill tells agents to give every such line a follow-up, and each checkpoint raises every new line without one ([decision](#run-checkpoints-for-the-agent-and-settle-each-item)). A follow-up is related to the line's entries, not part of them, so it never blocks finishing them.
 
 Changed on 2026-12-14: a line can declare at write time that it promises nothing, with `orcnotes log add <text> --no-promise`, and checkpoints raise no item for that line. A line with neither `--no-promise` nor a follow-up is still raised ([decision](#take-the-recommended-options-for-agent-friction)).
+
+Changed on 2026-12-28: a checkpoint skips a line when an unfinished entry it names got or confirmed its next step at or after that line, since that entry already tracks the work. It still raises every other line with neither `--no-promise` nor a follow-up. Until it's built, every such line is raised as before ([decision](#take-the-recommended-options-for-agent-paper-cuts)).
 
 ## Run checkpoints for the agent and settle each item
 
@@ -532,6 +538,8 @@ Changed on 2026-12-14: a checkpoint also raises `deadline_near` from the workspa
 Changed on 2026-12-14: while a checkpoint is open, `log add` goes through when the line declares its promise, with `--follow-up` or `--no-promise`, and meets every other hold as before; an undeclared line stays held. Checkpoints raise no item for a line written with `--no-promise` ([decision](#take-the-recommended-options-for-agent-friction)).
 
 Changed on 2026-12-25: a session still in use drops its settled checkpoints after 30 days, built on 2026-12-26 ([decision](#drop-old-log-lines-and-settled-checkpoints-after-30-days)).
+
+Changed on 2026-12-28: a checkpoint asks whether a next step may be out of date only when the entry itself changed since the step was set or confirmed, not when a log line named the entry. The answer "still right" needs a short note and is remembered, so the question isn't asked again until something changes. A log line whose promise an unfinished entry already tracks raises no item. Until it's built, checkpoints ask as before ([decision](#take-the-recommended-options-for-agent-paper-cuts)).
 
 ## Track friction and bring it to the user
 
@@ -851,6 +859,8 @@ The context check now comes due after 25 session writes or 60 minutes of active 
 Changed on 2026-12-02: print first, then answer. `--have-all` is refused until a plain `orcnotes session check` has printed the list since the session's last write, so an agent can't confirm instructions it hasn't just read; `--missing` and `--reload` print the text themselves. The orchestrator proposed it after PR #87's second review, and the owner confirmed: "Keep the stricter --have-all rule".
 
 Changed on 2026-12-14: the context check's refusal prints the list a plain `orcnotes session check` prints and counts as that print, so `--have-all` answers it next. `--have-all` is still refused unless a print came after the session's last write ([decision](#take-the-recommended-options-for-agent-friction)).
+
+Changed on 2026-12-28: `--have-all` needs proof. `orcnotes session check` and the `CONTEXT_CHECK` refusal name two of the listed instructions, and `--have-all` must give each one's last words. An agent that can't give them reads every instruction again with `--reload`. `--missing` stays as it is, for an agent that knows which ones it lacks and asks for those instead. Until it's built, `--have-all` takes the agent's word as before ([decision](#take-the-recommended-options-for-agent-paper-cuts)).
 
 ## Start sync's phase 3 with two parts of phase 2's check not checked
 
@@ -1326,6 +1336,21 @@ Accepted on 2026-12-26. Removing old work means sending a full copy of the works
 So a machine with something to remove sends it no sooner than a week after its last full copies, unless many changes start a round first. It removes nothing until then, on the machine itself too, so its own database and the others' never disagree. This covers removed entries and sessions as well as old log lines and checkpoints. Full copies that many changes start, at most once a day, take what is due with them. It narrows [Remove deleted work for good after 14 days](#remove-deleted-work-for-good-after-14-days) and [Drop old log lines and settled checkpoints after 30 days](#drop-old-log-lines-and-settled-checkpoints-after-30-days), whose limits are the earliest time something goes.
 
 Built on 2026-12-26 ([ADR 0017](adr/0017-sync-service-stores-and-relays.md)).
+
+## Take the recommended options for agent paper cuts
+
+Accepted on 2026-12-28. A check of the open issues agents had filed about everyday use, against release 0.11.0, found four fixes that would narrow an owner decision. The owner was asked about each and chose the recommended option every time, relayed by the orchestrator:
+
+1. Checkpoints stop agents about every 10 writes to ask if each entry's next step is still right. May they ask less (#45, #63, #98)? "Ask less (Recommended)". A checkpoint asks only when the entry itself changed since its next step was set, not when a log line just mentioned it. A "still right" answer needs a short note and is remembered, so it isn't asked again until something changes. This narrows [Run checkpoints for the agent and settle each item](#run-checkpoints-for-the-agent-and-settle-each-item).
+2. Checkpoints also ask if each new log line hides a promise. When should they still ask (#42)? "Only if untracked (Recommended)". A line is skipped when an unfinished entry it names got or confirmed its next step at or after that line. All the others are asked about. This narrows [Turn promises in the log into follow-up entries](#turn-promises-in-the-log-into-follow-up-entries).
+3. Agents are regularly asked if they still have all their rules in memory. Should they have to prove it (#379)? "Ask for proof (Recommended)". Orc Notes names two rules, and the agent must give each one's last words. If it can't, it has to read them again. This narrows [Recover an agent's context after compaction, in any harness](#recover-an-agents-context-after-compaction-in-any-harness).
+4. Agents often add their session name to commands that only read, and get refused. May those commands accept it (#363)? "Accept a real one (Recommended)". The read works as normal, and a session name that doesn't exist is still refused. This narrows [Make the CLI as strict as possible for agents](#make-the-cli-as-strict-as-possible-for-agents).
+
+For 1 and 2 the owner saw what five days of real use had shown: 708 of 777 next-step questions were answered "nothing changed", and 1 of 405 log-line questions had hidden a promise.
+
+Two decisions stay as they are, and the owner wasn't asked about them. Log lines are never edited ([decision](#keep-the-orchestrators-log-in-or-notes)), so #178 stays open. A status has no check-within rule until an agent sets one ([decision](#treat-a-session-as-stale-after-14-idle-days-by-default)); for #65, Orc Notes only lists the unfinished statuses without one, and the skill recommends times.
+
+The Cadre track `agent-paper-cuts` builds all of this, with smaller fixes that needed no answer ([spec](../.cadre/tracks/agent-paper-cuts/spec.md)).
 
 ## Open
 
