@@ -1,8 +1,8 @@
 # Plan: Agent paper cuts
 
 - Track: `agent-paper-cuts`
-- Spec revision: 1
-- Plan revision: 1
+- Spec revision: 2
+- Plan revision: 2
 - Status: proposed
 
 Six pull requests against `main`, one per phase, each merged with a merge commit so the commits Cadre records stay reachable. Phases 1, 2, and 3 run in that order, since they share `checkpoint.rs` and `main.rs`. Phases 4 and 5 may run beside them. Phase 6 follows phase 2. Every phase edits the skill, so a phase that runs beside another merges `main` again before its last push. `main` can be released after any phase. Execution uses `approvalMode: track`, as `harness-agent-skills` did.
@@ -29,7 +29,7 @@ A checkpoint asks about a step only when its entry changed, and about a line onl
 
 Docs: the skill's Next steps, Session log, Checkpoints, and Retros sections; notes on ADR 0004, 0010, 0021, and 0029; `docs/product/overview.md`, "Checkpoints and friction".
 
-- [ ] T1.1 Test first, in the core: a model test over every order of up to five events (AC-002, AC-003), its expected items written from the spec. Then split the stale rule in two and add the delay for `entry_not_updated` (FR-001 to FR-003, FR-008).
+- [ ] T1.1 Test first, in the core: a model test over every order of up to five events (AC-002, AC-003), checklist and deadline changes after a line included, its expected items written from the spec's table. Then split the stale rule in two and add the delay for `entry_not_updated` (FR-001 to FR-003, FR-008).
   - Task dependencies: none
   - Commit group: raise-less
 - [ ] T1.2 Test first: every mix of named entries and marks in AC-004. Then skip the tracked lines (FR-004).
@@ -57,10 +57,10 @@ The last line of any refusal says so, and a refused write nobody read shows on t
 
 Docs: the skill's "JSON output and notices", "The order of refusals", and its lines on running writes (FR-014); notes on ADR 0004 and 0021; `docs/product/overview.md` on the CLI; `docs/development/cli.md`.
 
-- [ ] T2.1 Test first: the last line for every error code, a usage error, a repeated hold, and a refusal printed with due instructions, both streams joined (AC-010). Then print it from one place, and update the tests that pin refusal text so each still asserts only what its name says (FR-010, FR-011).
+- [ ] T2.1 Test first: the last line for every error code, a usage error, a repeated hold, a repeated context check, a refusal printed with due instructions, and both refusals of a `session close`, both streams joined (AC-010). Then print it from one place, and update the tests that pin refusal text so each still asserts only what its name says (FR-010, FR-011).
   - Task dependencies: none
   - Commit group: last-line
-- [ ] T2.2 Test first: the notice of AC-011, for one refusal and several, a usage error, a read as the next command, and a database that can't be written; and that no operation, full copy, removal, or workspace deletion keeps the marker. Then build it (FR-012, FR-013).
+- [ ] T2.2 Test first: the notice of AC-011, for one refusal and several, a usage error, a read as the next command, a refused close that committed, and a database that can't be written; and that no operation, full copy, removal, or workspace deletion keeps the marker. Then build it (FR-012, FR-013).
   - Task dependencies: T2.1
   - Commit group: refused-notice
 - [ ] T2.3 Write the skill's lines of FR-014, with a test that runs `--session=<name>` from a shell variable, and the ADR notes and docs.
@@ -157,13 +157,13 @@ A read takes a real session's name. An agent whose context was compacted can't s
 
 Docs: the skill's Start, After compaction, The order of refusals, Staleness rules, and Error codes sections; notes on ADR 0004, 0006, and 0022; `GLOSSARY.md`, **Context check**; `docs/product/overview.md` and `docs/development/cli.md` on the check.
 
-- [ ] T6.1 Test first: a walk over every command by kind, with a real, a made-up, and a deleted session, here and with `--machine` (AC-050). Then accept the flag on reads (FR-050).
+- [ ] T6.1 Test first: a walk over every command by kind, with a real, a made-up, and a deleted session, here and with `--machine`, that also pins what each read that takes the flag today prints with it (AC-050). Then accept the flag on the reads that refuse it (FR-050).
   - Task dependencies: none
   - Commit group: read-session
-- [ ] T6.2 Test first, in the core: the pick for every set of up to four instructions of 0 to 12 words, and the comparison for every way to drop, add, or change a word, case, space, and punctuation (AC-051). Then the two functions (FR-052 to FR-054).
+- [ ] T6.2 Test first, in the core: the pick for every set of up to four instructions of 0 to 12 words, with separators such as `/` between them, and the comparison for every way to drop, add, or change a word, case, space, and punctuation (AC-051). Then the two functions (FR-052 to FR-054).
   - Task dependencies: none
   - Commit group: proof
-- [ ] T6.3 Test first: the print, the refusals, and what they never show; the search of every file and operation for the words given (AC-052); `session.check` from older releases. Then `--last-words`, `prove`, and the skill's text (FR-051, FR-055, FR-056).
+- [ ] T6.3 Test first: the print, the refusals, and what they never show; the search of every file and operation for the words given (AC-052); the shown form run through a shell (AC-054); `session.check` from older releases. Then `--last-words`, `prove`, and the skill's text (FR-051, FR-055, FR-056, FR-058).
   - Task dependencies: T6.2
   - Commit group: proof
 - [ ] T6.4 Test first, then the listing of statuses without a rule, and the skill's recommended times (FR-057, AC-053).

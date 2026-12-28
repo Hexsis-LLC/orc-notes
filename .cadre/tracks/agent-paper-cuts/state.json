@@ -5,13 +5,13 @@
   "type": "feature",
   "status": "planned",
   "checkpoint": "ready",
-  "revision": 1,
+  "revision": 2,
   "dependencies": [],
   "commits": {
-    "spec": "op:track-b21c34c27bdb622f0bdfeebb43f83b18",
-    "plan": "op:track-b21c34c27bdb622f0bdfeebb43f83b18",
-    "design": "op:track-b21c34c27bdb622f0bdfeebb43f83b18",
-    "dependencyContext": "op:track-b21c34c27bdb622f0bdfeebb43f83b18"
+    "spec": "op:revise-3233fd0dc1112d22489d2c43d4c08a3f",
+    "plan": "op:revise-3233fd0dc1112d22489d2c43d4c08a3f",
+    "design": "op:revise-3233fd0dc1112d22489d2c43d4c08a3f",
+    "dependencyContext": "op:revise-3233fd0dc1112d22489d2c43d4c08a3f"
   },
   "artifactProgress": [],
   "operation": null,
@@ -21,11 +21,15 @@
     {
       "action": "track",
       "commit": "op:track-b21c34c27bdb622f0bdfeebb43f83b18"
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-3233fd0dc1112d22489d2c43d4c08a3f"
     }
   ],
   "design": {
     "required": true,
     "rationale": "Changes what the CLI prints and accepts for agents, and must keep applying other releases' operations.",
-    "revision": 1
+    "revision": 2
   }
 }

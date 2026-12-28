@@ -6,17 +6,18 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":1,"planRevision":1,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"002a562644a33f64852e9eb28c9bb6a99a474d0fbd223967ba462d6244f8d4c3"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
+{"schemaVersion":1,"specRevision":2,"planRevision":2,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"002a562644a33f64852e9eb28c9bb6a99a474d0fbd223967ba462d6244f8d4c3"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
-- Spec revision: 1
-- Plan revision: 1
+- Spec revision: 2
+- Plan revision: 2
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
 | `patterns/actionable-refusals.md` | Every phase adds or changes a refusal, and phase 3 is about the commands they give. | Give exact commands in backticks, built with `renamed::command` and `renamed::flag`. Run each one in a test, split as a shell does, with the helpers that fill in flags turned off. Never block the command that clears a hold. Phase 6's refusal gives commands and never the words it asks for. |
 | `patterns/core-invariant-guards.md` | Phases 4 and 5 refuse a second copy of an instruction and of a friction key, each reachable by more than one command. | Put the check in the core, on every path: `instructions add` and a friction settlement, `friction add` and `checkpoint settle --friction-key`. Test each path, and that nothing was written. Skip it in a replay. |
 | `patterns/scope-guards-to-the-change.md` | Copies of instructions and repeated keys already exist, and older releases go on making them. | Refuse only the write that adds one. Existing pairs are listed, never refused, and block no other write. |
+Reassessed in revision 2: all three patterns apply as the table says, at the same hashes. `actionable-refusals` also covers the quoting of `--last-words` (FR-058).
 <!-- cadre:pattern-seed:end -->

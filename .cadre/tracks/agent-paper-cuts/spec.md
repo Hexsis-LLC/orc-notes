@@ -3,7 +3,7 @@
 - Track: `agent-paper-cuts`
 - Type: `feature`
 - Decides experiment: none
-- Revision: 1
+- Revision: 2
 - Status: proposed
 
 ## Goal and scope
@@ -29,7 +29,7 @@ Words used below: the **step** is an entry's next step. The step's **mark** is t
 
 ### Phase 1: checkpoints
 
-- FR-001: A checkpoint raises `next_step_stale` for an entry that isn't parked only when a version of it was written after the version that recorded its step being set or confirmed. Versions that change only the checklist, only the deadline, or only `touched` don't count, and log lines don't count. When times tie, it asks.
+- FR-001: A checkpoint raises `next_step_stale` for an entry that isn't parked only when a version of it was written after the version that recorded its step being set or confirmed. Versions that change only the deadline or only `touched` don't count. One that changes only the checklist counts only when a log line past the step's mark names the entry, since such a change also settles whether the entry was updated after that line. Log lines don't count by themselves. When times tie, it asks.
 - FR-002: What a confirmation has to confirm, and what resolves a pending `next_step_stale` item, stay as they are: a log line past the step's mark counts there, as does any version that counts today. So a confirmation still clears drift, and an item an older release raised over a line is still settled only by a write that settles it there too.
 - FR-003: A checkpoint doesn't raise `entry_not_updated` for an entry whose step was set or confirmed since the session's previous checkpoint opened. The next checkpoint asks instead, once, if a line named the entry after its step and the entry still hasn't changed. After that, only new lines count, as today. When the checkpoint before the previous one is missing, the question may come twice and is never lost. A session's first checkpoint works as today.
 - FR-004: A checkpoint doesn't raise a `log_line` item when the line names a live, unfinished entry whose step's mark is at or past the line. Rows are compared, never times. Every other line with neither a follow-up nor `--no-promise` is raised as today.
@@ -40,9 +40,9 @@ Words used below: the **step** is an entry's next step. The step's **mark** is t
 
 ### Phase 2: refusals
 
-- FR-010: In text, the last line of every refusal, on standard error and after everything else the command prints on either stream, is `REFUSED <CODE>: nothing was changed.` A usage error (exit 2) ends the same way with `USAGE`. `--help` and `--version` have no such line. Commands that don't run as one transaction (those on skills, sync, and updates) end with `REFUSED <CODE>.` and claim nothing.
-- FR-011: A repeated hold stays one line, which starts with FR-010's text and goes on with today's pointer. The text form drops the line `repeated: false`. JSON keeps `repeated`.
-- FR-012: After a write that names a session is refused, a usage error with a readable `--session` included, the machine keeps a marker for the session: how many were refused since the last one shown, and the newest one's code, command name without arguments, and time. The session's next command that succeeds, a read included, prints one notice from it and clears it: `notice: 2 writes in this session were refused and changed nothing, the last of them entry status (CHECKPOINT_PENDING).` In JSON it's one more line in `notices`.
+- FR-010: In text, the last line of every refusal, on standard error and after everything else the command prints on either stream, is `REFUSED <CODE>: nothing was changed.` when the command committed nothing, and `REFUSED <CODE>.` when it did or can't tell. A usage error (exit 2) ends the first way, with `USAGE`. `--help` and `--version` have no such line, and neither has output that couldn't be written, which isn't a refusal. What this machine records about a refusal, its refusal log row, FR-012's marker, and the context check's print, isn't a change. Neither is what any command does as it starts: moving the data folder, refreshing the skill, renumbering this machine's instructions, and applying other machines' changes. Additional Information lists the refusals that commit.
+- FR-011: A repeated hold stays one line, which starts with FR-010's text and goes on with today's pointer, except `CONTEXT_CHECK`, whose repeat prints the whole list again, and the instructions to prove (FR-051), before the last line. The text form drops the line `repeated: false`. JSON keeps `repeated`.
+- FR-012: After a write that names a session is refused and committed nothing, a usage error with a readable `--session` included, the machine keeps a marker for the session: how many were refused since the last one shown, and the newest one's code, command name without arguments, and time. The session's next command that succeeds, a read included, prints one notice from it and clears it: `notice: 2 writes in this session were refused and changed nothing, the last of them entry status (CHECKPOINT_PENDING).` In JSON it's one more line in `notices`.
 - FR-013: The marker never syncs, goes in no full copy, holds no argument or text, goes with its session's removal and its workspace's deletion, and never makes a command fail. A usage error whose session can't be read leaves none.
 - FR-014: The skill says never to filter or discard a write's output, to read its exit code, and to write `--session=<name>` as one word when the flag is kept in a shell variable. This settles #179.
 
@@ -73,14 +73,15 @@ Words used below: the **step** is an entry's next step. The step's **mark** is t
 
 ### Phase 6: reads, proof, and rules
 
-- FR-050: Every command of kind read accepts `--session`, checks that the session exists and isn't deleted in the workspace the command names or runs in (with `--machine`, in that machine's copy), and prints what it prints without the flag. That includes reads that name a session or an entry themselves. A name no session has is refused with `SESSION_NOT_FOUND`, and where there is no workspace to check in, with today's refusal for that. Commands that neither read nor act in a session, such as those on skills, sync, and updates, still refuse the flag. Help says what the flag does on a read.
+- FR-050: Every command of kind read that refuses `--session` today accepts it, checks that the session exists and isn't deleted in the workspace the command names or runs in (with `--machine`, in that machine's copy), and prints what it prints without the flag. That includes reads that name a session or an entry themselves. A name no session has is refused with `SESSION_NOT_FOUND`, and where there is no workspace to check in, with today's refusal for that. A read that already takes the flag goes on using it as today, such as `entry list`, `fog list`, `log`, `changes`, `map`, and `waiting`, which print only that session's work. Commands that neither read nor act in a session, such as those on skills, sync, and updates, still refuse the flag. Help says what the flag does on each read.
 - FR-051: A plain `session check` and the `CONTEXT_CHECK` refusal name the instructions to prove, two of those listed, by ID, and `--have-all` needs `--last-words <id>=<words>` for each: its last five words. JSON gains `prove`, the IDs, and `prove_words`, 5.
-- FR-052: Words are what spaces separate, counting only those with a letter or a digit. An instruction of five words or fewer is printed whole in the list, so it's never asked about. Instructions of ten or more are picked first, since none of their last five words are printed; those of six to nine only when fewer than two longer ones apply, and their last word is never printed. Two with the same text are never both picked. With one to pick, one is asked; with none, `--have-all` works as today.
+- FR-052: An instruction the list prints whole, by the same count the list uses, is never asked about, and only such an instruction is exempt. An instruction's last five words are the last five that hold a letter or a digit, or all of them when it has fewer. Instructions with none of those words among the printed ones are picked first, and the others only when fewer than two of the first kind apply. One whose unprinted part has no letter or digit proves nothing, which is accepted. Two with the same text are never both picked. With one to pick, one is asked; with none, `--have-all` works as today.
 - FR-053: The pick stays the same for one context check, on every print, and changes with the next. The agent can't choose it.
 - FR-054: An answer is right when its letters and digits, with case, spaces, punctuation, and every other character ignored, are the end of the instruction's, and at least as long as those of its last five words. So a quote or backtick a shell drops doesn't matter, and giving more than five words is fine.
-- FR-055: `--have-all` with a proof missing or wrong is refused with `CONTEXT_CHECK`. The refusal names the instructions whose proof is missing or wrong, says how many words are asked and how they're compared, and gives the `--missing <ids>` and `--reload` commands that print them again. It never prints the words, how many matched, or the text. `--last-words` for an instruction not asked about is refused with `INVALID_INPUT`; without `--have-all` it's a usage error.
-- FR-056: Nothing about the proof is stored, logged, or synced: not the answer, the pick, or that one was wrong beyond the refusal log's usual row. The `session.check` operation is unchanged, and a replay asks for no proof. `--missing`, `--reload`, `session resume`, and "print first, then answer" are unchanged.
+- FR-055: `--have-all` with a proof missing or wrong is refused with `CONTEXT_CHECK`. The refusal names the instructions whose proof is missing or wrong, says how many words are asked and how they're compared, and gives `--reload` as the one command that clears the check for an agent that can't give them, since an agent that lacks one instruction's words may lack every instruction. It doesn't name `--missing`. It never prints the words, how many matched, or the text. `--last-words` for an instruction not asked about is refused with `INVALID_INPUT`; without `--have-all` it's a usage error.
+- FR-056: Nothing about the proof is stored, logged, or synced: not the answer, the pick, or that one was wrong beyond the refusal log's usual row. The `session.check` operation is unchanged, and a replay asks for no proof. `--missing`, `--reload`, `session resume`, and "print first, then answer" are unchanged: the plain `session check` and the first refusal go on offering `--missing`, for an agent that knows which instructions it lacks.
 - FR-057: `workflow show` and `instructions` list each workflow's unfinished statuses with no check-within rule, with the command that sets one. JSON gains `no_check_within`. Nothing is refused over it, and no rule gets a default. The skill recommends times for each kind of status (#65).
+- FR-058: Every place that prints or teaches `--last-words` (the prints, the refusals, help, and the skill) shows its value in single quotes, `--last-words '<id>=<words>'`, and says why: inside double quotes a shell runs what is in backticks and expands `$`, so an instruction's words could run as a command. It also says to leave an apostrophe out, which FR-054 allows, since one ends a single-quoted value.
 
 ## Non-Functional Requirements
 
@@ -95,24 +96,25 @@ Words used below: the **step** is an entry's next step. The step's **mark** is t
 
 ## Acceptance Criteria
 
-- AC-001: An entry named by one or two log lines since its step was set, with no version since, isn't raised as `next_step_stale`. One edited since is. After a confirmation it isn't raised again until another edit (FR-001, FR-005).
-- AC-002: A test over every order of up to five events (set step, confirm, edit, touch, tick, name in a line, open a checkpoint) finds the items FR-001 to FR-003 give, that three lines still make the entry drift, and that a confirmation clears every pending `next_step_stale` item.
+- AC-001: An entry named by one or two log lines since its step was set, with no version since, isn't raised as `next_step_stale`. One edited since is, and so is one whose checklist changed since when a line past the step's mark names it. After a confirmation it isn't raised again until another edit (FR-001, FR-005).
+- AC-002: A test over every order of up to five events (set step, confirm, edit, touch, change the checklist, change the deadline, name in a line, open a checkpoint) finds the items FR-001 to FR-003 give, that three lines still make the entry drift, and that a confirmation clears every pending `next_step_stale` item. The clock in it never goes back.
 - AC-003: A line named after a fresh step raises nothing at the next checkpoint, `entry_not_updated` at the one after when the entry hasn't changed, and nothing at the third (FR-003).
 - AC-004: A line is skipped or raised as FR-004 says for every mix of: names no entry, a finished, a deleted, or an unfinished one, with a step from before, with, or after the line.
 - AC-005: `--outcome still-current` on a `next_step_stale` item is refused, and running each command the refusal gives settles the items (FR-005). On `blocker_finished` it needs a note (FR-006).
 - AC-006: Operations recorded by 0.7.0 to 0.11.0 that settle both kinds with `still-current` and no note apply on the new build. The operations the new build records keep the form those releases read, and a 0.11.0 build applies them (NFR-001).
 - AC-007: Every JSON form of an item carries `outcomes`, and the app's contract tests pass with it (FR-007).
-- AC-010: For each error code, a refusal's last line with both streams joined is FR-010's, also when due instructions are printed with it. A repeated hold prints one line.
-- AC-011: After two refused writes with their output discarded, the session's next successful command shows the notice once, and the one after shows none. The marker is in no operation and no full copy (FR-012, FR-013).
+- AC-010: For each error code, a refusal's last line with both streams joined is FR-010's, also when due instructions are printed with it. The first `session close` refused over a close instruction ends with `REFUSED INSTRUCTIONS_PENDING.`, and the instruction is pending afterwards; closing again before it's acknowledged ends with the claim. A repeated hold prints one line, except `CONTEXT_CHECK`, whose repeat names the same instructions to prove.
+- AC-011: After two refused writes with their output discarded, the session's next successful command shows the notice once, and the one after shows none. The first refused close of AC-010 sets no marker. The marker is in no operation and no full copy (FR-012, FR-013).
 - AC-020: In a session named `-Release 0.9`, with a workspace, workflow, status, machine, and friction key whose names need quoting, each refusal's commands parse, and run where a test can run them (FR-020, FR-021, FR-023).
 - AC-021: A person's `workspace delete` of another machine's workspace gives FR-022's refusal.
 - AC-030: Adding a copy of another machine's global instruction is refused and names it; a different cadence is accepted; two copies that came by sync are marked both ways (FR-030 to FR-032).
 - AC-031: The five texts and `owner` read as FR-033 and FR-034 say.
 - AC-040: Each of FR-040 to FR-046 has a test that fails on `47cc1c9e`.
-- AC-050: Each read, with a real session, prints what it prints without the flag, and with a made-up one is refused. Each command FR-050 leaves out still refuses (FR-050).
-- AC-051: An agent that holds only the printed first words can't clear the check with `--have-all`, whichever instructions apply. One that holds the texts can, also after a shell has dropped quotes (FR-051 to FR-055).
+- AC-050: Each read that refuses the flag today, with a real session, prints what it prints without the flag, and with a made-up one is refused. Each read that takes it today prints what it printed before with a session named, so `entry list --session a` still prints only `a`'s entries. Each command FR-050 leaves out still refuses (FR-050).
+- AC-051: An agent that holds only the printed first words can't clear the check with `--have-all`, whichever instructions apply, but for those FR-052 accepts. One that holds the texts can, also after a shell has dropped quotes (FR-051 to FR-055). With five instructions applying, the refusal of a wrong proof gives `--reload` and no `--missing` command.
 - AC-052: After a wrong proof and a right one, the words given are in no file of the data folder and no operation (FR-056).
 - AC-053: The listing shows an unfinished status without a rule, and drops it once the rule is set (FR-057).
+- AC-054: An instruction that ends with a backticked command, a `$` word, and a word with an apostrophe is proved by the form the refusal shows, run through a shell with the apostrophe left out, and nothing in it runs (FR-058).
 
 ## Dependencies
 
@@ -134,6 +136,8 @@ Each way an entry or a promise can be forgotten today, and what catches it after
 | --- | --- | --- |
 | The entry changed and its step wasn't looked at | `next_step_stale` | The same (FR-001) |
 | The log names the entry and the entry isn't updated | `entry_not_updated` | The same; one checkpoint later when the step was fresh (FR-003) |
+| The log names it, then its checklist changes and its step isn't looked at | `next_step_stale` | The same, since the line makes the checklist change count (FR-001) |
+| The log names it, then its deadline changes | `entry_not_updated`, since a deadline doesn't count as an update | The same |
 | The log keeps naming it and the step stands still | Drift at 3 lines | The same (FR-008) |
 | It's confirmed or answered without a look | Nothing; any number in one call, with no note | One entry per command, with a note kept in its history (FR-005) |
 | It was only touched | `next_step_stale`, at each checkpoint | A touch says it was checked. The log, drift, and its check-within rule still catch it |
@@ -146,6 +150,14 @@ Each way an entry or a promise can be forgotten today, and what catches it after
 | A line's promise is in an unfinished entry's newer step | `log_line` | That entry, by the rows above |
 | A line names an entry with a newer step, and promises something else | `log_line` | **Nothing.** The owner accepted this (1 of 405 lines hid a promise). The skill says to use `--follow-up` |
 | A line is wrongly declared `--no-promise` | Nothing | The same |
+
+Refusals that commit something (FR-010), found by reading how each command writes:
+
+- The first `session close` refused over close instructions it hasn't stored yet. It stores them as pending, and on a connected machine records an operation. Closing again before they're acknowledged commits nothing. This is the only session write of the kind.
+- Commands on skills, sync, and updates, which take several steps, so an earlier one can stand when a later one fails.
+- Any command that fails after its write committed, such as a person's `workspace delete` when the database can't be used straight after. It's rare, and never one of the CLI's own rules.
+
+Known rare case: if the machine's clock is set back after a step is set, an edit made before the clock catches up can raise a `next_step_stale` item that a confirmation doesn't settle, since what counts as confirmed goes by times. Parking or finishing the entry settles it, and so does a confirmation once the clock has caught up. Settling it at once would need a second rule for what resolves an item, and releases to 0.11.0 would skip that confirmation when they apply it, so their copy would miss its version.
 
 Risks: a confirmation counts as a session write and a settle doesn't, so confirming many entries brings the next checkpoint sooner; with far fewer questions this should cost less than today. The retro's count of `still-current` falls for the same reason, and the skill's retro section says so.
 
