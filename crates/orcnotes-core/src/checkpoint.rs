@@ -352,6 +352,10 @@ pub struct Item {
     /// such as the outcome that says no action was needed; empty once it is
     /// settled.
     pub alternatives: Vec<String>,
+    /// The outcomes `checkpoint settle` takes for its kind, pending or
+    /// settled; empty for a kind only a write settles (agent-paper-cuts
+    /// FR-007).
+    pub outcomes: &'static [Outcome],
 }
 
 /// A checkpoint with its items, as reads give it.
@@ -434,6 +438,8 @@ pub struct DueItem {
     pub text: String,
     pub settle: String,
     pub alternatives: Vec<String>,
+    /// As [`Item::outcomes`].
+    pub outcomes: &'static [Outcome],
 }
 
 /// The checkpoint a command opened: the envelope's `checkpoint`, and the
@@ -459,6 +465,7 @@ impl From<&Checkpoint> for CheckpointDue {
                     text: item.text.clone(),
                     settle: item.settle.clone().unwrap_or_default(),
                     alternatives: item.alternatives.clone(),
+                    outcomes: item.outcomes,
                 })
                 .collect(),
         }
@@ -1487,6 +1494,7 @@ fn load(conn: &Connection, row: i64) -> Result<Checkpoint> {
             settled_at: r.get(10)?,
             settle,
             alternatives,
+            outcomes: kind.outcomes(),
         })
     })?;
     let items = items.collect::<rusqlite::Result<Vec<Item>>>()?;
@@ -1663,8 +1671,9 @@ impl Ways {
 }
 
 /// Every way to settle a pending item, as prose with each command in
-/// backticks, the action first: what `Checkpoint c<N> due:`,
-/// `CHECKPOINT_PENDING`, `checkpoint show`, and `session resume` print.
+/// backticks, the action first, and that it takes no outcome when its kind
+/// takes none: what `Checkpoint c<N> due:`, `checkpoint show`, and `session
+/// resume` print.
 pub fn ways_text(kind: ItemKind, settle: &str, alternatives: &[String], session: &str) -> String {
     let alternative = |index: usize| {
         alternatives
@@ -1672,7 +1681,7 @@ pub fn ways_text(kind: ItemKind, settle: &str, alternatives: &[String], session:
             .map(String::as_str)
             .unwrap_or_default()
     };
-    match kind {
+    let ways = match kind {
         ItemKind::Overdue if settle.starts_with("orcnotes entry next ") => format!(
             "give it a next step, which also restarts its clock, with `{settle}`, finish it, `{}`, or, if you are waiting on something, give it a next step and park it until you can act, `{}`; any of them settles it",
             alternative(0),
@@ -1746,6 +1755,11 @@ pub fn ways_text(kind: ItemKind, settle: &str, alternatives: &[String], session:
             alternative(0),
             alternative(1)
         ),
+    };
+    if kind.outcomes().is_empty() {
+        format!("{ways}; it {TAKES_NO_OUTCOME}")
+    } else {
+        ways
     }
 }
 
@@ -1854,6 +1868,7 @@ pub(crate) fn pending_error(
                 "text": item.text,
                 "settle": item.settle,
                 "alternatives": item.alternatives,
+                "outcomes": item.outcomes,
             })
         })
         .collect();
@@ -1892,7 +1907,8 @@ pub(crate) fn pending_error(
 /// One pending item as a refusal lists it: `<id> [<kind>] <subject> <text>:
 /// `<first way>``, the text cut to its first line and at most
 /// [`LINE_TEXT`] characters. The friction item also gives `recorded`, with
-/// the friction in the same command or after recording each (spec FR-005).
+/// the friction in the same command or after recording each (spec FR-005),
+/// and an item whose kind takes no outcome says so.
 pub fn pending_line(item: &Item, session: &str) -> String {
     let subject = item
         .subject
@@ -1909,6 +1925,7 @@ pub fn pending_line(item: &Item, session: &str) -> String {
         (ItemKind::Friction, [one, recorded, ..]) => format!(
             ", or record each friction and settle it in one command, `{one}`, or record each with `orcnotes friction add <kind> --key <key> --session {session}` and then `{recorded}`"
         ),
+        _ if item.outcomes.is_empty() => format!(" ({TAKES_NO_OUTCOME})"),
         _ => String::new(),
     };
     format!(

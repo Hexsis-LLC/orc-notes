@@ -8,7 +8,7 @@
 
 mod support;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use support::{Env, Run, shell_words};
 
 const SESSION: &str = "Release 'x' day";
@@ -57,6 +57,15 @@ mod given_two_entries_whose_next_steps_may_be_stale {
                 advised(&env, &command);
             }
             assert_eq!(states(&env, "next_step_stale"), vec!["settled", "settled"]);
+        }
+
+        #[test]
+        fn then_it_says_the_items_take_no_outcome() {
+            let refused = act().1.json();
+            assert_eq!(
+                refused["error"]["details"]["items"][0]["outcomes"],
+                json!([])
+            );
         }
     }
 
