@@ -3,7 +3,8 @@
 //! pending, the checkpoint it opened, and notices beside the result, and the session the command acted
 //! in. In text, notices print on standard
 //! output as `notice:` lines before the command's output, never on standard
-//! error.
+//! error. A refusal's text ends with one line on standard error that names
+//! its code, and says that nothing was changed when that's known.
 
 use orcnotes_core::checkpoint::{CheckpointDue, ItemKind, ways_text};
 use orcnotes_core::clock;
@@ -98,20 +99,49 @@ impl From<Error> for Failure {
 
 pub type CommandResult = Result<Output, Failure>;
 
+/// What a refused command knows of what it changed (agent-paper-cuts
+/// FR-010). What this machine records about the refusal, and what any
+/// command does as it starts, isn't a change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Changed {
+    /// It committed nothing.
+    Nothing,
+    /// It committed something, or can't tell.
+    MaybeSomething,
+}
+
 /// Prints a result and returns the exit code: 0 on success, 1 on failure.
 /// When standard output can't be written, such as a pipe whose reader has
 /// gone, it exits 1 and says so on standard error, even when the command
-/// already committed (FR-010).
+/// already committed (FR-010). `changed` is what a refused command knows of
+/// what it changed; a success doesn't read it.
 pub fn emit(
     result: CommandResult,
     json: bool,
     notices: &[String],
     data_moved: Option<&DataMoved>,
+    changed: Changed,
 ) -> ExitCode {
-    match print_result(result, json, notices, data_moved) {
+    match print_result(result, json, notices, data_moved, changed) {
         Ok(code) => code,
         Err(error) => output_failed(&error),
     }
+}
+
+/// [`emit`] for a command refused before it ran, so it changed nothing.
+pub fn refuse(
+    error: Error,
+    json: bool,
+    notices: &[String],
+    data_moved: Option<&DataMoved>,
+) -> ExitCode {
+    emit(
+        Err(error.into()),
+        json,
+        notices,
+        data_moved,
+        Changed::Nothing,
+    )
 }
 
 fn print_result(
@@ -119,6 +149,7 @@ fn print_result(
     json: bool,
     notices: &[String],
     data_moved: Option<&DataMoved>,
+    changed: Changed,
 ) -> io::Result<ExitCode> {
     match result {
         Ok(output) => {
@@ -192,37 +223,80 @@ fn print_result(
                 );
                 write_stdout(&format!("{envelope}\n"))?;
             } else {
-                let mut before = String::new();
-                push_notices(&mut before, notices);
-                let notices_written = write_stdout(&before);
-                let mut error = format!("error: {}\n", failure.error.message);
-                // A repeated hold prints its one line only (retro-findings
-                // FR-042).
-                if let Some(details) = &failure.error.details
-                    && !message_lists_details(failure.error.code)
-                    && details.get("repeated") != Some(&Value::Bool(true))
-                {
-                    for line in detail_lines(details) {
-                        push_line(&mut error, &format!("  {line}"));
-                    }
-                }
-                // The refusal reaches standard error even when its notices
-                // couldn't be written; the output failure is reported after
-                // it (FR-010).
-                write_stderr(&error);
-                notices_written?;
-                let mut after = String::new();
-                let session = failure.session.as_deref();
-                let hint = if failure.unstored_close {
-                    close_first_hint(session)
-                } else {
-                    ack_hint(session)
-                };
-                push_instructions(&mut after, &failure.instructions, &hint);
-                write_stdout(&after)?;
+                return Ok(RefusalText::new(&failure, notices, changed).print());
             }
             Ok(ExitCode::from(1))
         }
+    }
+}
+
+/// A refusal as text, in the order it prints: `notices` and `instructions`
+/// on standard output, `error` and `last` on standard error.
+struct RefusalText {
+    notices: String,
+    error: String,
+    instructions: String,
+    last: String,
+}
+
+impl RefusalText {
+    fn new(failure: &Failure, notices: &[String], changed: Changed) -> RefusalText {
+        let Failure { error, .. } = failure;
+        let details = error.details.as_ref();
+        let repeated = details.and_then(|details| details.get("repeated"));
+        let last = last_line(error.code, changed);
+        let mut text = RefusalText {
+            notices: String::new(),
+            error: String::new(),
+            instructions: String::new(),
+            last: format!("{last}\n"),
+        };
+        push_notices(&mut text.notices, notices);
+        if repeated == Some(&Value::Bool(true)) && error.code != ErrorCode::ContextCheck {
+            // A repeated hold is one line (retro-findings FR-042), but for
+            // the context check, whose repeat prints its whole list again.
+            text.last = format!("{last} {}\n", error.message);
+        } else {
+            push_line(&mut text.error, &format!("error: {}", error.message));
+            if let Some(details) = details
+                && !message_lists_details(error.code)
+            {
+                for line in detail_lines(details) {
+                    push_line(&mut text.error, &format!("  {line}"));
+                }
+            }
+        }
+        let session = failure.session.as_deref();
+        let hint = if failure.unstored_close {
+            close_first_hint(session)
+        } else {
+            ack_hint(session)
+        };
+        push_instructions(&mut text.instructions, &failure.instructions, &hint);
+        text
+    }
+
+    /// Prints it and returns exit code 1. The refusal reaches standard error
+    /// even when standard output can't be written; that failure is reported
+    /// after it (FR-010), and the last line comes last all the same.
+    fn print(&self) -> ExitCode {
+        let written = write_stdout(&self.notices);
+        write_stderr(&self.error);
+        let code = match written.and_then(|()| write_stdout(&self.instructions)) {
+            Ok(()) => ExitCode::from(1),
+            Err(failure) => output_failed(&failure),
+        };
+        write_stderr(&self.last);
+        code
+    }
+}
+
+/// The line that ends a refusal's text (agent-paper-cuts FR-010). It says
+/// that nothing was changed only when the command knows it.
+fn last_line(code: ErrorCode, changed: Changed) -> String {
+    match changed {
+        Changed::Nothing => format!("REFUSED {code}: nothing was changed."),
+        Changed::MaybeSomething => format!("REFUSED {code}."),
     }
 }
 
@@ -316,7 +390,8 @@ pub fn usage_error(message: &str, json: bool) -> ExitCode {
             return output_failed(&failure);
         }
     } else {
-        write_stderr(message);
+        let last = last_line(ErrorCode::Usage, Changed::Nothing);
+        write_stderr(&format!("{}\n{last}\n", message.trim_end()));
     }
     ExitCode::from(2)
 }
@@ -468,6 +543,9 @@ fn detail_lines(details: &Value) -> Vec<String> {
     let mut lines = Vec::new();
     for (key, value) in object {
         match value {
+            // Only `--json` says a hold isn't a repeat (agent-paper-cuts
+            // FR-011).
+            Value::Bool(false) if key == "repeated" => {}
             Value::Array(items) if items.iter().all(Value::is_object) => {
                 for item in items {
                     lines.push(format!("{key}: {}", detail_item(item)));
@@ -522,4 +600,82 @@ fn detail_item(item: &Value) -> String {
 /// Serializes a value for `data`.
 pub fn to_value(value: impl serde::Serialize) -> Value {
     serde_json::to_value(value).expect("command data always serializes")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Every error code, so one added later ends its refusal the same way
+    // (agent-paper-cuts AC-010).
+    mod given_a_refusal_of_each_error_code_with_a_notice_details_and_an_instruction_due {
+        use super::*;
+
+        fn setup(code: ErrorCode, changed: Changed) -> String {
+            let error = Error::new(code, "a message").with_details(json!({"entry": "e1"}));
+            let failure = Failure {
+                instructions: vec![instruction()],
+                ..Failure::from(error)
+            };
+            joined(&RefusalText::new(
+                &failure,
+                &["a notice".to_owned()],
+                changed,
+            ))
+        }
+
+        #[test]
+        fn then_the_last_line_says_nothing_was_changed_when_its_known() {
+            let wrong: Vec<String> = ErrorCode::ALL
+                .iter()
+                .map(|code| (code, setup(*code, Changed::Nothing)))
+                .filter(|(code, text)| {
+                    !text.ends_with(&format!("\nREFUSED {code}: nothing was changed.\n"))
+                })
+                .map(|(_, text)| text)
+                .collect();
+            assert!(wrong.is_empty(), "{wrong:#?}");
+        }
+
+        #[test]
+        fn then_the_last_line_is_only_the_code_when_it_isnt_known() {
+            let wrong: Vec<String> = ErrorCode::ALL
+                .iter()
+                .map(|code| (code, setup(*code, Changed::MaybeSomething)))
+                .filter(|(code, text)| !text.ends_with(&format!("\nREFUSED {code}.\n")))
+                .map(|(_, text)| text)
+                .collect();
+            assert!(wrong.is_empty(), "{wrong:#?}");
+        }
+    }
+
+    /// The refusal's text with both streams joined, in the order it prints.
+    fn joined(text: &RefusalText) -> String {
+        [&text.notices, &text.error, &text.instructions, &text.last]
+            .map(String::as_str)
+            .concat()
+    }
+
+    fn instruction() -> Instruction {
+        use orcnotes_core::instruction::{Cadence, Layer, Scope};
+        Instruction {
+            row_id: 1,
+            workspace_id: None,
+            id: "i1".to_owned(),
+            layer: Layer::Global,
+            harness: None,
+            cadence: Cadence::Close,
+            text: "Do it.".to_owned(),
+            scope: Scope {
+                layer: Layer::Global,
+                harness: None,
+                machine: None,
+            },
+            owner: None,
+            owned_here: true,
+            everywhere: false,
+            not_applied: None,
+            removal: None,
+        }
+    }
 }

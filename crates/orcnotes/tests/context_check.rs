@@ -966,10 +966,10 @@ mod given_a_due_session_whose_instructions_werent_printed {
     }
 
     #[test]
-    fn when_it_answers_have_all_then_the_refusal_is_one_line_naming_the_plain_check_and_reload() {
+    fn when_it_answers_have_all_then_the_refusal_names_the_plain_check_and_reload() {
         let run = s1(&setup(), &["session", "check", "--have-all"]);
         assert_eq!(
-            run.stderr.trim_end(),
+            run.stderr.lines().next().unwrap_or_default(),
             "error: Refused: print the instructions first with `orcnotes session check --session s1`, then answer, or answer with `orcnotes session check --session s1 --reload`."
         );
     }

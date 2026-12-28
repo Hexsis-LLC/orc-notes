@@ -2,6 +2,7 @@
 //! the acting session for writes, which the output names.
 
 use crate::cli::{Cli, Command, EntryCommand};
+use crate::output::Changed;
 use orcnotes_core::carry_out::{self, CarryOut};
 use orcnotes_core::checkpoint::{self, CheckpointDue};
 use orcnotes_core::detect::{self, Locator};
@@ -45,6 +46,9 @@ pub struct Context {
     replaying: Option<crate::operations::Replaying>,
     /// Whether a write of the command committed.
     committed: bool,
+    /// Whether the command may have changed something without saying so in
+    /// `committed`; see [`Context::changed`].
+    unsure: bool,
     /// The folder the command runs in, when not the process's.
     cwd: Option<PathBuf>,
     /// The other machine's read-only copy a read reads, with `--machine`
@@ -126,6 +130,7 @@ impl Context {
             recording: None,
             replaying: None,
             committed: false,
+            unsure: false,
             cwd: None,
             reading: None,
             notices: Vec::new(),
@@ -187,6 +192,7 @@ impl Context {
             recording: None,
             replaying: Some(replaying),
             committed: false,
+            unsure: false,
             cwd: None,
             reading: None,
             notices: Vec::new(),
@@ -232,6 +238,23 @@ impl Context {
         self.committed
     }
 
+    /// What the command knows of what it changed, for the last line of its
+    /// refusal (agent-paper-cuts FR-010).
+    pub fn changed(&self) -> Changed {
+        if self.committed || self.unsure {
+            Changed::MaybeSomething
+        } else {
+            Changed::Nothing
+        }
+    }
+
+    /// Notes that the command now writes by other means than
+    /// [`Context::store_write`], so a failure from here on can't say that
+    /// nothing was changed.
+    pub fn writes_elsewhere(&mut self) {
+        self.unsure = true;
+    }
+
     /// Runs `f` in one write transaction of the store, recording the
     /// command's operation in it, or, when the command replays one,
     /// checking the holds it raised against the operation's.
@@ -242,6 +265,7 @@ impl Context {
         let session = self.session_flag.clone();
         let carry_out = self.carry_out.clone();
         let files = orcnotes_core::sync::settings::Files::in_dir(&self.store()?.data_dir());
+        let mut done = false;
         let result = self.store()?.write(|tx| {
             // A machine connected before identities were recorded records
             // its current one in its first write (workspace-delete FR-015).
@@ -281,11 +305,15 @@ impl Context {
             if let (Some(replaying), Some(before)) = (&replaying, &before) {
                 crate::operations::reconcile(tx, replaying, before)?;
             }
+            done = true;
             Ok(value)
         });
         if result.is_ok() {
             self.committed = true;
             self.recording = None;
+        } else if done {
+            // The commit itself failed, which doesn't say what it left.
+            self.unsure = true;
         }
         result
     }

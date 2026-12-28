@@ -501,6 +501,7 @@ fn delete(name: &str, ctx: &mut Context) -> CommandResult {
         .with_details(json!({"workspace": preview.workspace, "typed": typed}))
         .into());
     }
+    ctx.writes_elsewhere();
     let deleted = workspace::delete(ctx.store()?, name)?;
     let mut text = vec![format!("Deleted the workspace '{}'.", deleted.workspace)];
     text.push(match &deleted.repo_root {
