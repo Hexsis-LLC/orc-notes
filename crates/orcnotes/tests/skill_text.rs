@@ -346,6 +346,13 @@ mod given_the_repository_skill {
     }
 
     #[test]
+    fn then_its_checkpoints_section_says_a_stale_next_step_is_confirmed_and_takes_no_outcome() {
+        assert!(skill_section("## Checkpoints").contains(
+            "`entry next --still-current --note <why>`, one command for each entry; it takes no `--outcome`"
+        ));
+    }
+
+    #[test]
     fn then_its_checkpoints_section_says_a_line_a_next_step_tracks_isnt_raised() {
         assert!(skill_section("## Checkpoints").contains(
             "| `log_line` | A new log line with no follow-up that doesn't declare `--no-promise`, unless an unfinished entry it names got or confirmed its next step in the same write or since. |"

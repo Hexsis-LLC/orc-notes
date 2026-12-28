@@ -2035,7 +2035,7 @@ pub enum CheckpointCommand {
         /// The items, such as c3.2; name each one.
         #[arg(required = true, value_name = "ITEM")]
         items: Vec<String>,
-        /// no-update-needed (needs --note), still-current, still-open (needs
+        /// no-update-needed, still-current, or still-open (each needs
         /// --note), no-promise, follow-up (needs the follow-up flags), none,
         /// or recorded.
         #[arg(long, value_parser = parse_checkpoint_outcome)]

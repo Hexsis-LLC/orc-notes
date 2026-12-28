@@ -276,7 +276,8 @@ fn latest_checkpoint_kinds(env: &Env) -> Vec<String> {
 }
 
 /// Settles every item of s1's open checkpoint, if it has one, with an
-/// outcome its kind takes.
+/// outcome its kind takes, or, for a `next_step_stale` one, by confirming
+/// the step.
 fn settle_open_checkpoint(env: &Env) {
     let shown = env.json(&["--session", "s1", "checkpoint", "show"]);
     let items = shown["data"]["checkpoint"]["items"]
@@ -287,20 +288,23 @@ fn settle_open_checkpoint(env: &Env) {
         if item["state"] != "pending" {
             continue;
         }
-        let outcome = match item["kind"].as_str().unwrap() {
-            "log_line" => "no-promise",
-            "friction" => "none",
-            "entry_not_updated" => "no-update-needed",
-            "open_fog" | "checklist_open" => "still-open",
-            _ => "still-current",
+        let id = item["id"].as_str().unwrap();
+        let settle = |outcome| vec!["checkpoint", "settle", id, "--outcome", outcome];
+        let mut args = match item["kind"].as_str().unwrap() {
+            "log_line" => settle("no-promise"),
+            "friction" => settle("none"),
+            "entry_not_updated" => settle("no-update-needed"),
+            "open_fog" | "checklist_open" => settle("still-open"),
+            "next_step_stale" => {
+                let entry = item["subject"].as_str().unwrap();
+                vec!["entry", "next", entry, "--still-current"]
+            }
+            _ => settle("still-current"),
         };
-        env.write(&[
-            "checkpoint",
-            "settle",
-            item["id"].as_str().unwrap(),
-            "--outcome",
-            outcome,
-        ]);
+        if !["log_line", "friction"].contains(&item["kind"].as_str().unwrap()) {
+            args.extend(["--note", "Read it."]);
+        }
+        env.write(&args);
     }
 }
 

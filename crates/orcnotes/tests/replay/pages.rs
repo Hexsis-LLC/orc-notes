@@ -142,6 +142,7 @@ pub fn make(copy_partway: bool) -> Made {
     );
     mac.ok(&["sync", "now"]);
     what_only_the_mac_may_do(&mac, &pc);
+    what_0_11_0_settled(&mac);
     what_a_full_copy_left_pending(&mac, copy_partway);
 
     let spare = working(&service, "spare", None);
@@ -233,6 +234,56 @@ fn what_only_the_mac_may_do(mac: &Env, pc: &Env) {
     std::fs::create_dir_all(folder.join(".git")).unwrap();
     let made = mac.run_with(&folder, &["init", "--from", "repo"], &[]);
     assert_eq!(made.code, 0, "{made:?}");
+    mac.ok(&["sync", "now"]);
+}
+
+/// A settle of a `next_step_stale` item and a `blocker_finished` one as
+/// `still-current` with no note, as releases to 0.11.0 recorded it: this
+/// build refuses both to its own agents, and a copy takes them
+/// (agent-paper-cuts FR-005, FR-006).
+fn what_0_11_0_settled(mac: &Env) {
+    ok(
+        mac,
+        &["session", "start", "older", "--harness", "claude-code"],
+    );
+    mac.ack_pending("older");
+    let older = |args: &[&str]| ok(mac, &[&["--session", "older"], args].concat());
+    let add = |title: &str| {
+        let place = ["--workflow", "check", "--status", "doing"];
+        let step = ["--next-step", "Do it.", "--next-by", "agent"];
+        let added = older(&[&["entry", "add", title], &place[..], &step[..]].concat());
+        added["data"]["entry"]["id"].as_str().unwrap().to_owned()
+    };
+    let blocked = add("Waits for another.");
+    older(&["checkpoint", "settle", "c1.1", "--outcome", "none"]);
+    let (blocker, edited) = (add("Holds another."), add("Changes after its step."));
+    older(&["entry", "link", &blocked, "--blocked-by", &blocker]);
+    older(&["entry", "status", &blocker, "done"]);
+    older(&["entry", "edit", &edited, "--append", "More."]);
+    let opened = older(&["checkpoint", "run"]);
+    let item = |kind: &str| {
+        let items = opened["data"]["checkpoint"]["items"].as_array().unwrap();
+        let found = items.iter().find(|item| item["kind"] == kind);
+        found.unwrap()["id"].as_str().unwrap().to_owned()
+    };
+    let (finished, stale) = (item("blocker_finished"), item("next_step_stale"));
+
+    go_offline(mac);
+    let settle = ["checkpoint", "settle", &finished, "--outcome"];
+    older(&[&settle[..], &["still-current", "--note", "Held."]].concat());
+    mac.sql(&format!(
+        "UPDATE sync_outbox
+            SET envelope = json_set(envelope, '$.body.items', json('[\"{finished}\",\"{stale}\"]'),
+                                    '$.body.note', NULL)
+          WHERE kind = 'checkpoint.settle' AND id = (SELECT MAX(id) FROM sync_outbox);
+         UPDATE checkpoint_items
+            SET outcome = 'still-current', note = NULL,
+                settled_at = (SELECT MAX(settled_at) FROM checkpoint_items)
+          WHERE kind = 'blocker_finished' OR kind = 'next_step_stale';"
+    ));
+    go_online(mac);
+    let friction = item("friction");
+    older(&["checkpoint", "settle", &friction, "--outcome", "none"]);
     mac.ok(&["sync", "now"]);
 }
 

@@ -122,17 +122,19 @@ impl ItemKind {
 
     /// The outcomes `checkpoint settle` accepts for an item of this kind;
     /// none for the kinds only the write that clears them settles (spec
-    /// FR-035).
+    /// FR-035). A `next_step_stale` item is one of those: confirming the
+    /// step, with a note its entry's history keeps, says it's still right
+    /// (agent-paper-cuts FR-005).
     pub fn outcomes(self) -> &'static [Outcome] {
         match self {
             ItemKind::Overdue
             | ItemKind::Drifting
             | ItemKind::NextStepMissing
             | ItemKind::HumanStepMisplaced
-            | ItemKind::RevisitDue => &[],
+            | ItemKind::RevisitDue
+            | ItemKind::NextStepStale => &[],
             ItemKind::BlockerFinished => &[Outcome::StillCurrent],
             ItemKind::EntryNotUpdated => &[Outcome::NoUpdateNeeded],
-            ItemKind::NextStepStale => &[Outcome::StillCurrent],
             ItemKind::ChecklistOpen => &[Outcome::StillOpen],
             ItemKind::DeadlineNear => &[Outcome::OnTrack],
             ItemKind::DeadlinePassed => &[Outcome::StillNeeded],
@@ -140,6 +142,17 @@ impl ItemKind {
             ItemKind::LogLine => &[Outcome::NoPromise, Outcome::FollowUp],
             ItemKind::Friction => &[Outcome::NoFriction, Outcome::Recorded],
         }
+    }
+
+    /// Whether `checkpoint settle` accepts `outcome` for an item of this
+    /// kind: one of [`ItemKind::outcomes`], and, in a replay, the
+    /// `still-current` that releases to 0.11.0 took for a `next_step_stale`
+    /// item (agent-paper-cuts FR-005).
+    fn accepts(self, outcome: Outcome) -> bool {
+        self.outcomes().contains(&outcome)
+            || (self == ItemKind::NextStepStale
+                && outcome == Outcome::StillCurrent
+                && crate::sync::scope::replaying())
     }
 
     fn parse(text: &str) -> Option<ItemKind> {
@@ -213,11 +226,16 @@ impl Outcome {
         }
     }
 
-    /// Whether settling with it needs a note saying why (spec FR-035).
+    /// Whether settling with it needs a note saying why (spec FR-035,
+    /// agent-paper-cuts FR-006).
     pub fn needs_note(self) -> bool {
         matches!(
             self,
-            Outcome::NoUpdateNeeded | Outcome::StillOpen | Outcome::OnTrack | Outcome::StillNeeded
+            Outcome::NoUpdateNeeded
+                | Outcome::StillCurrent
+                | Outcome::StillOpen
+                | Outcome::OnTrack
+                | Outcome::StillNeeded
         )
     }
 }
@@ -1561,7 +1579,10 @@ impl Ways {
             ),
             ItemKind::NextStepStale => (
                 next_step::next_command(subject, session),
-                vec![outcome("still-current"), park.clone()],
+                vec![
+                    next_step::still_current_command(subject, session),
+                    park.clone(),
+                ],
             ),
             ItemKind::HumanStepMisplaced => (
                 format!(
@@ -1676,7 +1697,7 @@ pub fn ways_text(kind: ItemKind, settle: &str, alternatives: &[String], session:
             alternative(0)
         ),
         ItemKind::NextStepStale => format!(
-            "give it a new next step with `{settle}`, which settles it, or, if its next step is still current, `{}`, or, if you are waiting on something, park it until you can act, `{}`, which settles it too",
+            "give it a new next step with `{settle}`, or, if its next step and owner are still right, confirm them with `{}`, or, if you are waiting on something, park it until you can act, `{}`; any of them settles it",
             alternative(0),
             alternative(1)
         ),
@@ -1895,6 +1916,10 @@ pub fn pending_line(item: &Item, session: &str) -> String {
         item.id, item.kind
     )
 }
+
+/// What the text says of an item whose kind takes no outcome
+/// (agent-paper-cuts FR-007).
+const TAKES_NO_OUTCOME: &str = "takes no --outcome";
 
 /// How many characters of an item's text [`pending_line`] keeps.
 const LINE_TEXT: usize = 60;
@@ -2144,6 +2169,8 @@ struct Named {
     /// Whether it has no row because it was removed (prune-old-work FR-014).
     removed: bool,
     row: Option<i64>,
+    /// The entry it is about, by its number.
+    entry: Option<i64>,
     kind: Option<ItemKind>,
     outcome: Option<Outcome>,
     log_line: Option<i64>,
@@ -2159,8 +2186,9 @@ struct Named {
 /// outcome, or the whole call records nothing: an item that isn't pending
 /// (settled, or no such item) is refused with `CHECKPOINT_ITEM_NOT_PENDING`,
 /// and an outcome an item's kind doesn't take with `INVALID_INPUT`, each
-/// naming every offending item and the outcomes its kind takes. A
-/// `no-update-needed` or `still-open` outcome needs a note; `follow-up`
+/// naming every offending item and the outcomes its kind takes. An outcome
+/// that [`Outcome::needs_note`] needs a note, except in a replay, since
+/// releases to 0.11.0 took `still-current` without one; `follow-up`
 /// settles one log line, creating its follow-ups as `log add` would and
 /// recording them on the line and the item; `recorded` needs a friction
 /// occurrence the session recorded after the checkpoint opened, and records
@@ -2207,7 +2235,7 @@ pub fn settle(
         .iter()
         .filter(|item| {
             item.kind
-                .is_some_and(|kind| item.outcome.is_none() && !kind.outcomes().contains(&outcome))
+                .is_some_and(|kind| item.outcome.is_none() && !kind.accepts(outcome))
         })
         .collect();
     if !not_pending.is_empty() {
@@ -2222,7 +2250,7 @@ pub fn settle(
     if !wrong.is_empty() {
         return Err(wrong_outcome_error(acting, &wrong, outcome));
     }
-    if outcome.needs_note() && settle.note.is_none() {
+    if outcome.needs_note() && settle.note.is_none() && !crate::sync::scope::replaying() {
         return Err(Error::new(
             ErrorCode::InvalidInput,
             format!(
@@ -2346,11 +2374,16 @@ pub fn settle_recording(
         let lines: Vec<String> = others
             .iter()
             .map(|item| {
+                let outcomes = outcome_names(item.kind);
+                let takes = if outcomes.is_empty() {
+                    TAKES_NO_OUTCOME.to_owned()
+                } else {
+                    format!("takes {}", outcomes.join(" or "))
+                };
                 format!(
-                    "{} is a {} item, which takes {}",
+                    "{} is a {} item, which {takes}",
                     item.id,
                     item.kind.map(ItemKind::as_str).unwrap_or_default(),
-                    outcome_names(item.kind).join(" or ")
                 )
             })
             .collect();
@@ -2400,8 +2433,10 @@ pub fn settle_recording(
 fn named(conn: &Connection, acting: &Session, id: ItemId) -> Result<Named> {
     let found = conn
         .query_row(
-            "SELECT i.id, i.kind, i.outcome, i.log_line_id, c.id, c.opened_at, i.details
+            "SELECT i.id, i.kind, i.outcome, i.log_line_id, c.id, c.opened_at, i.details,
+                    e.number
                FROM checkpoints c JOIN checkpoint_items i ON i.checkpoint_id = c.id
+               LEFT JOIN entries e ON e.id = i.entry_id
               WHERE c.session_id = ?1 AND c.number = ?2 AND i.number = ?3",
             params![acting.id, id.checkpoint, id.item],
             |row| {
@@ -2417,6 +2452,7 @@ fn named(conn: &Connection, acting: &Session, id: ItemId) -> Result<Named> {
                     checkpoint: row.get(4)?,
                     opened_at: row.get(5)?,
                     details: row.get(6)?,
+                    entry: row.get(7)?,
                 })
             },
         )
@@ -2437,6 +2473,7 @@ fn named(conn: &Connection, acting: &Session, id: ItemId) -> Result<Named> {
         id,
         removed: had && !whole,
         row: None,
+        entry: None,
         kind: None,
         outcome: None,
         log_line: None,
@@ -2540,6 +2577,34 @@ fn offender_text(item: &Named, outcome: Outcome) -> String {
     }
 }
 
+/// The commands that confirm the next step of each of `items` that takes a
+/// confirmation in place of an outcome, as a refusal's last advice, or
+/// nothing (agent-paper-cuts FR-005, FR-007).
+fn confirmations(acting: &Session, items: &[&Named]) -> String {
+    let commands: Vec<String> = items
+        .iter()
+        .filter(|item| {
+            item.outcome.is_none()
+                && matches!(
+                    item.kind,
+                    Some(ItemKind::NextStepStale | ItemKind::Drifting)
+                )
+        })
+        .filter_map(|item| Some((item.id, item.entry?)))
+        .map(|(id, entry)| {
+            let command = next_step::still_current_command(&entry_id(entry), &acting.name);
+            format!("for {id}, {}", crate::renamed::code_span(&command))
+        })
+        .collect();
+    if commands.is_empty() {
+        return String::new();
+    }
+    format!(
+        ". Where a next step and its owner are still right, confirming them settles the item: {}",
+        commands.join("; ")
+    )
+}
+
 /// `word` after the indefinite article it takes: "an open_fog", "a log_line".
 fn with_article(word: &str) -> String {
     let article = if word.starts_with(['a', 'e', 'i', 'o', 'u']) {
@@ -2590,8 +2655,9 @@ fn not_pending_error(
     Error::new(
         ErrorCode::CheckpointItemNotPending,
         format!(
-            "only pending items can be settled, and {}, so nothing was settled; {way_on}",
-            listed.join(", ")
+            "only pending items can be settled, and {}, so nothing was settled; {way_on}{}",
+            listed.join(", "),
+            confirmations(acting, wrong)
         ),
     )
     .with_details(json!({
@@ -2609,9 +2675,10 @@ fn wrong_outcome_error(acting: &Session, wrong: &[&Named], outcome: Outcome) -> 
     Error::new(
         ErrorCode::InvalidInput,
         format!(
-            "one outcome must suit every item named, and {}, so nothing was settled; settle each with an outcome its kind takes, as `orcnotes checkpoint show --session {}` lists",
+            "one outcome must suit every item named, and {}, so nothing was settled; settle each with an outcome its kind takes, as `orcnotes checkpoint show --session {}` lists{}",
             listed.join(", "),
-            acting.name
+            acting.name,
+            confirmations(acting, wrong)
         ),
     )
     .with_details(json!({
