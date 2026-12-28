@@ -255,7 +255,10 @@ impl RefusalText {
         if repeated == Some(&Value::Bool(true)) && error.code != ErrorCode::ContextCheck {
             // A repeated hold is one line (retro-findings FR-042), but for
             // the context check, whose repeat prints its whole list again.
-            text.last = format!("{last} {}\n", error.message);
+            // The hold's line says "Refused: " for JSON, and `last` says it
+            // here.
+            let line = error.message.strip_prefix("Refused: ");
+            text.last = format!("{last} {}\n", line.unwrap_or(&error.message));
         } else {
             push_line(&mut text.error, &format!("error: {}", error.message));
             if let Some(details) = details

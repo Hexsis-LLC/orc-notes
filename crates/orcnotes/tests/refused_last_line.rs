@@ -3,7 +3,7 @@
 //! changed when that's so, so a filter that keeps the end of the output
 //! can't hide it (agent-paper-cuts FR-010, FR-011, AC-010). Each test here
 //! joins both streams in one file, as `2>&1` does. That every error code
-//! ends so is tested beside `output::Refusal`, which builds the text.
+//! ends so is tested beside `output::RefusalText`, which builds the text.
 
 mod support;
 
@@ -223,6 +223,12 @@ mod given_a_pending_instruction {
                 text.starts_with("REFUSED INSTRUCTIONS_PENDING: nothing was changed. "),
                 "{text}"
             );
+        }
+
+        #[test]
+        fn then_the_line_says_refused_once() {
+            let text = act().text;
+            assert_eq!(text.to_lowercase().matches("refused").count(), 1, "{text}");
         }
 
         #[test]
