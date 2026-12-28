@@ -369,8 +369,9 @@ mod given_old_sessions_in_a_workspace_with_no_rule {
     fn when_a_session_starts_then_the_refusal_lists_each_and_every_way_to_settle_it() {
         let run = setup().run(&START);
 
+        let (message, _) = run.stderr.split_once("REFUSED ").unwrap();
         assert_eq!(
-            run.stderr,
+            message,
             "error: these 3 sessions have been idle longer than 14d, the default, so no session starts or resumes until each is settled:
   api (closed, idle 40d)
   'Release 0.9' (closed, idle 30d)

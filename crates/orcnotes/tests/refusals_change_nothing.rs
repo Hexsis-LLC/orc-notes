@@ -430,9 +430,10 @@ fn assert_refused(run: &Run, code: &str) {
 }
 
 /// Every table of the environment's database, by name, with each row's
-/// values in row order, but the refusal log, whose one row per refusal is
-/// the only change a refused command makes (retro-findings FR-062), and its
-/// counter in `sqlite_sequence`.
+/// values in row order, but the two records a refused command does make: its
+/// row in the refusal log (retro-findings FR-062), with the log's counter in
+/// `sqlite_sequence`, and the session's count of refused writes
+/// (agent-paper-cuts FR-012).
 fn tables(env: &Env) -> BTreeMap<String, Vec<String>> {
     let conn = rusqlite::Connection::open(env.data.join("orcnotes.db")).unwrap();
     let names: Vec<String> = conn
@@ -448,10 +449,10 @@ fn tables(env: &Env) -> BTreeMap<String, Vec<String>> {
     names
         .into_iter()
         .map(|name| {
-            let filter = if name == "sqlite_sequence" {
-                " WHERE name != 'refusals'"
-            } else {
-                ""
+            let filter = match name.as_str() {
+                "sqlite_sequence" => " WHERE name != 'refusals'",
+                "sync_state" => " WHERE key NOT LIKE 'refused_write:%'",
+                _ => "",
             };
             let mut stmt = conn
                 .prepare(&format!("SELECT * FROM \"{name}\"{filter} ORDER BY rowid"))

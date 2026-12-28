@@ -403,6 +403,27 @@ mod given_the_repository_skill {
     }
 
     #[test]
+    fn then_its_strict_section_says_never_to_filter_or_discard_a_writes_output() {
+        assert!(skill_section("## Strict by design").contains(
+            "Never filter or discard a write's output: no `| tail`, `| grep`, `>/dev/null`, or `2>/dev/null`."
+        ));
+    }
+
+    #[test]
+    fn then_its_strict_section_says_to_read_a_writes_exit_code() {
+        assert!(
+            skill_section("## Strict by design").contains("Read its exit code before you go on.")
+        );
+    }
+
+    #[test]
+    fn then_its_strict_section_writes_the_session_flag_as_one_word_in_a_variable() {
+        assert!(skill_section("## Strict by design").contains(
+            "To keep the flag in a shell variable, write it as one word, `--session=<name>`"
+        ));
+    }
+
+    #[test]
     fn then_its_entries_section_says_what_text_searches() {
         let section = skill_section("## Entries");
         assert!(

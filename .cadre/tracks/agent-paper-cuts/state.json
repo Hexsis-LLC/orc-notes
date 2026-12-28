@@ -4,7 +4,7 @@
   "title": "Agent paper cuts",
   "type": "feature",
   "status": "in_progress",
-  "checkpoint": "ready",
+  "checkpoint": "executing",
   "revision": 4,
   "dependencies": [],
   "commits": {
@@ -14,7 +14,33 @@
     "dependencyContext": "op:revise-cbe4824665f610cb1b5bd799b21d6fb5"
   },
   "artifactProgress": [],
-  "operation": null,
+  "operation": {
+    "decisionAuthority": {
+      "policyVersion": 1,
+      "policy": "ask",
+      "originExecutionId": "2026-12-28T20-10-52-535Z",
+      "authorizedAt": "2026-12-28T20:10:52.535Z",
+      "authorization": "Default ask policy",
+      "baseline": "d10f89c2820859dab4b8c41215c4a1fc1f988804849e360324ce9ef54fc4eaa8"
+    },
+    "action": "implement",
+    "checkpoint": "approved",
+    "baseCommit": "2525eec5caf99a67632dba16eda55fbb350896c2",
+    "expectedCommit": "cadre(implement): start agent-paper-cuts",
+    "approvedArtifacts": [
+      "executions/execution-2026-12-28T20-10-52-535Z.json",
+      "state.json"
+    ],
+    "artifactProgress": [],
+    "approvedAt": "2026-12-28T20:10:52.535Z",
+    "executionId": "2026-12-28T20-10-52-535Z",
+    "journal": "executions/execution-2026-12-28T20-10-52-535Z.json",
+    "mode": "sequential",
+    "approvalMode": "track",
+    "approvalPolicyVersion": 2,
+    "graphDigest": "271a8e186081a6d9640f4fe8458ccb9905b913fd57f279f5aa5326cc39088054",
+    "planRevision": 4
+  },
   "lastExecution": {
     "executionId": "2026-12-28T10-24-25-175Z",
     "journal": "executions/execution-2026-12-28T10-24-25-175Z.json",

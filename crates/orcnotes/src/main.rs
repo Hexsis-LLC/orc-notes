@@ -1,7 +1,8 @@
 //! The `orcnotes` CLI: the only way agents use Orc Notes. Every command prints
 //! readable text, or one JSON object with `--json` (ADR 0004).
 
-use orcnotes::{advice, cli, commands, context, misplaced, output, skill};
+use orcnotes::{advice, cli, commands, context, misplaced, only_reads, output, skill};
+use orcnotes_core::refused_write;
 
 use clap::error::ErrorKind;
 use clap::{CommandFactory, FromArgMatches};
@@ -39,12 +40,12 @@ fn main() -> ExitCode {
     // folder is read, so one meant to isolate a run can't fall through to
     // the real data folder (rename track FR-006).
     if let Err(error) = orcnotes_core::renamed::ensure_no_renamed_variables() {
-        return output::emit(Err(error.into()), cli.json, &[], None);
+        return output::refuse(error, cli.json, &[], None);
     }
     // Before anything else, so a build that isn't the installed CLI never
     // reads or writes real data (FR-005). `--help` and `--version` return above.
     if let Err(error) = skill::ensure_installed_cli() {
-        return output::emit(Err(error.into()), cli.json, &[], None);
+        return output::refuse(error, cli.json, &[], None);
     }
     // Only the installed CLI, or a build pointed at other folders, reaches
     // the data folder, so a branch build never moves the real one (rename
@@ -61,7 +62,7 @@ fn main() -> ExitCode {
             (dir, Some(moved), vec![notice])
         }
         Ok((dir, None)) => (dir, None, Vec::new()),
-        Err(error) => return output::emit(Err(error.into()), cli.json, &[], None),
+        Err(error) => return output::refuse(error, cli.json, &[], None),
     };
     let data_moved = data_moved.as_ref();
     // Every refusal from here on is kept in the refusal log (FR-058). A
@@ -69,6 +70,10 @@ fn main() -> ExitCode {
     // the row names no workspace (workspace-delete FR-002).
     let command = cli::command_name(&matches);
     let locate = cli.command.kind() != cli::Kind::Person;
+    // The session a write names, whose refusal here changed nothing, so its
+    // next command says so (agent-paper-cuts FR-012).
+    let writes = cli.command.kind() == cli::Kind::Write;
+    let named = cli.names_session().map(str::to_owned);
     let log = |code: orcnotes_core::ErrorCode| {
         log_refusal(
             &data_dir,
@@ -78,7 +83,16 @@ fn main() -> ExitCode {
             cli.workspace.as_deref(),
             None,
             locate,
-        )
+        );
+        if writes {
+            mark_refused_write(
+                &data_dir,
+                code.as_str(),
+                &command,
+                named.as_deref(),
+                cli.workspace.as_deref(),
+            );
+        }
     };
     // An argument passed and ignored is refused (FR-011).
     if cli.session.is_some()
@@ -89,7 +103,7 @@ fn main() -> ExitCode {
             format!("--session isn't used here: {why}; run the command without --session"),
         );
         log(error.code);
-        return output::emit(Err(error.into()), cli.json, &notices, data_moved);
+        return output::refuse(error, cli.json, &notices, data_moved);
     }
     // `--for` only means something to a session write (FR-052).
     if !cli.carry_out.is_empty()
@@ -105,7 +119,7 @@ fn main() -> ExitCode {
             format!("--for isn't used here: {why}; run the command without --for"),
         );
         log(error.code);
-        return output::emit(Err(error.into()), cli.json, &notices, data_moved);
+        return output::refuse(error, cli.json, &notices, data_moved);
     }
     let session = cli.session.clone();
     let workspace = cli.workspace.clone();
@@ -118,7 +132,16 @@ fn main() -> ExitCode {
             workspace.as_deref(),
             None,
             locate,
-        )
+        );
+        if writes {
+            mark_refused_write(
+                &data_dir,
+                code.as_str(),
+                &command,
+                named.as_deref(),
+                workspace.as_deref(),
+            );
+        }
     };
     let mut cli = cli;
     // `--machine` on `instructions add` and `edit` names the machine the
@@ -164,7 +187,7 @@ fn main() -> ExitCode {
             Ok(orcnotes::holders::Holder::Here) => {}
             Err(error) => {
                 log(error.code);
-                return output::emit(Err(error.into()), cli.json, &notices, data_moved);
+                return output::refuse(error, cli.json, &notices, data_moved);
             }
         }
     }
@@ -177,7 +200,7 @@ fn main() -> ExitCode {
             Ok(prepared) => ctx.record_as(cli.command.clone(), prepared),
             Err(error) => {
                 log(error.code);
-                return output::emit(Err(error.into()), cli.json, &notices, data_moved);
+                return output::refuse(error, cli.json, &notices, data_moved);
             }
         }
     }
@@ -192,7 +215,7 @@ fn main() -> ExitCode {
     {
         // The refusal stands in for the refresh's notice.
         log(error.code);
-        return output::emit(Err(error.into()), cli.json, &notices, data_moved);
+        return output::refuse(error, cli.json, &notices, data_moved);
     }
     // A machine the admin removed from the sync service refuses writes
     // until it disconnects or connects again, which `sync` commands do: they
@@ -202,7 +225,7 @@ fn main() -> ExitCode {
             .and_then(|files| orcnotes_core::sync::settings::ensure_not_removed(&files))
     {
         log(error.code);
-        return output::emit(Err(error.into()), cli.json, &notices, data_moved);
+        return output::refuse(error, cli.json, &notices, data_moved);
     }
     let refreshed = |refresh: &skill::Refresh| matches!(refresh, skill::Refresh::Refreshed(_));
     let acknowledged = refreshes.iter().any(refreshed)
@@ -219,6 +242,12 @@ fn main() -> ExitCode {
             commands::run(&cli.command, &mut ctx)
         }
         Err(error) => Err(error.into()),
+    };
+    // A `sync`, `skills`, or `update` command works in several steps, and
+    // doesn't know what an earlier one left (agent-paper-cuts FR-010).
+    let changed = match kind {
+        cli::Kind::Skills => output::Changed::MaybeSomething,
+        cli::Kind::Read | cli::Kind::Write | cli::Kind::Person => ctx.changed(),
     };
     // A write naming another machine's entry or session says whose it is.
     if let Err(failure) = &mut result
@@ -262,6 +291,21 @@ fn main() -> ExitCode {
             output.held_on = Some((copy.held_on(), copy.line()));
         }
     }
+    // The session's next command that succeeds says which of its writes were
+    // refused since it was last told (agent-paper-cuts FR-012). Another
+    // machine's session has no marker here.
+    let refused = match &named {
+        Some(named)
+            if result.is_ok()
+                && matches!(kind, cli::Kind::Read | cli::Kind::Write)
+                && ctx.reading().is_none() =>
+        {
+            ctx.read(|tx, workspace| refused_write::pending(tx, workspace, named))
+                .unwrap_or_default()
+        }
+        _ => None,
+    };
+    notices.extend(refused.as_ref().map(refused_write::Marker::notice));
     // A workspace only another machine holds is that machine's
     // (sync-service FR-028): a read names `--machine`, a write runs there.
     if let Err(failure) = &mut result
@@ -398,6 +442,15 @@ fn main() -> ExitCode {
             hold.as_ref().map(|hold| hold.fingerprint.as_str()),
             locate,
         );
+        if writes && changed == output::Changed::Nothing {
+            mark_refused_write(
+                &data_dir,
+                failure.error.code.as_str(),
+                &command,
+                named.as_deref(),
+                workspace.as_deref(),
+            );
+        }
         // A write the context check refused printed the session's
         // instructions, which counts as the print `--have-all` needs; like
         // the refusal log's row, it's recorded once the write has rolled
@@ -420,7 +473,14 @@ fn main() -> ExitCode {
             );
         }
     }
-    output::emit(result, cli.json, &notices, data_moved)
+    let code = output::emit(result, cli.json, &notices, data_moved, changed);
+    // Only a notice that was printed is cleared.
+    if code == ExitCode::SUCCESS
+        && let Some(refused) = &refused
+    {
+        refused_write::clear(&data_dir, refused);
+    }
+    code
 }
 
 /// The reads that take `--machine`, as its refusal lists them.
@@ -561,8 +621,38 @@ fn log_refusal_in(
     );
 }
 
-/// Records a usage error in the refusal log, but only where nothing else
-/// could: an environment variable from before the rename, a build that
+/// Counts a write that was refused and changed nothing, for the notice the
+/// next command of `session`, the one it named, prints (agent-paper-cuts
+/// FR-012). It never fails and never changes the refusal.
+fn mark_refused_write(
+    data_dir: &Path,
+    code: &str,
+    command: &str,
+    session: Option<&str>,
+    workspace: Option<&str>,
+) {
+    let Some(session) = session else {
+        return;
+    };
+    let locator = std::env::current_dir()
+        .ok()
+        .and_then(|cwd| orcnotes_core::detect::locate(&cwd, workspace).ok());
+    if let Some(locator) = &locator {
+        refused_write::record(
+            data_dir,
+            &refused_write::RefusedWrite {
+                code,
+                command,
+                locator,
+                session,
+            },
+        );
+    }
+}
+
+/// Records a usage error in the refusal log, and in its session's marker
+/// when it names one and its command doesn't only read, but only where
+/// nothing else could: an environment variable from before the rename, a build that
 /// isn't the installed CLI, or a data folder still to move leaves it
 /// unrecorded, and so does a database that doesn't exist yet (FR-058).
 fn log_usage_error(words: &[String]) {
@@ -584,6 +674,17 @@ fn log_usage_error(words: &[String]) {
         None,
         true,
     );
+    // A mistyped read is no refused write. One whose command isn't certain
+    // may have been a write, so it counts.
+    if !only_reads::only_reads(words) {
+        mark_refused_write(
+            &data_dir,
+            orcnotes_core::ErrorCode::Usage.as_str(),
+            &command,
+            flag_value(words, "--session"),
+            flag_value(words, "--workspace"),
+        );
+    }
 }
 
 /// The words of a command line after the program's name.

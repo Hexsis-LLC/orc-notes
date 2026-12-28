@@ -1,8 +1,8 @@
 //! Every refusal retro-findings added changes no work, and its advice works
 //! (NFR-003, NFR-004, AC-017; the actionable-refusals pattern): each
-//! no-change test snapshots every table but the refusal log, runs the
-//! refused command, and compares; each advice test runs the backticked
-//! command the refusal gives, then the original command.
+//! no-change test snapshots every table but the refusal log and the count of
+//! refused writes, runs the refused command, and compares; each advice test
+//! runs the backticked command the refusal gives, then the original command.
 
 mod support;
 
@@ -357,7 +357,8 @@ fn follow_ok(env: &Env, command: &str, values: &[(&str, &str)]) {
 }
 
 /// Runs `args` as s1, requiring the refusal `code`, and returns the tables
-/// whose contents changed, the refusal log aside (retro-findings FR-062).
+/// whose contents changed, the refusal log (retro-findings FR-062) and the
+/// session's count of refused writes (agent-paper-cuts FR-012) aside.
 fn changed_by(env: &Env, args: &[&str], code: &str) -> Vec<String> {
     let before = tables(env);
     let run = s1(env, args);
@@ -388,10 +389,10 @@ fn tables(env: &Env) -> BTreeMap<String, Vec<String>> {
     names
         .into_iter()
         .map(|name| {
-            let filter = if name == "sqlite_sequence" {
-                " WHERE name != 'refusals'"
-            } else {
-                ""
+            let filter = match name.as_str() {
+                "sqlite_sequence" => " WHERE name != 'refusals'",
+                "sync_state" => " WHERE key NOT LIKE 'refused_write:%'",
+                _ => "",
             };
             let mut stmt = conn
                 .prepare(&format!("SELECT * FROM \"{name}\"{filter} ORDER BY rowid"))

@@ -102,6 +102,14 @@ mod given_an_open_checkpoint {
             );
         }
 
+        // In text the last line's `REFUSED` says it instead.
+        #[test]
+        fn then_the_seconds_message_starts_with_refused() {
+            let run = act().1.json();
+            let message = run["error"]["message"].as_str().unwrap();
+            assert!(message.starts_with("Refused: checkpoint "), "{message}");
+        }
+
         #[test]
         fn then_the_second_keeps_its_code() {
             assert_eq!(act().1.json()["error"]["code"], json!("CHECKPOINT_PENDING"));

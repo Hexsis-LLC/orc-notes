@@ -550,12 +550,14 @@ const REMOVE: &[&str] = &[
     "DELETE FROM transitions WHERE workflow_id IN (SELECT id FROM workflows WHERE workspace_id = ?1)",
     "DELETE FROM statuses WHERE workflow_id IN (SELECT id FROM workflows WHERE workspace_id = ?1)",
     "DELETE FROM workflows WHERE workspace_id = ?1",
-    // What this machine keeps of its sessions' holds and of why each was
-    // kept, by their global IDs (prune-old-work FR-008, FR-009, FR-011).
+    // What this machine keeps of its sessions' holds, of why each was kept
+    // (prune-old-work FR-008, FR-009, FR-011), and of their refused writes
+    // (agent-paper-cuts FR-013), by their global IDs.
     "DELETE FROM sync_state WHERE key IN (
         SELECT prefix || gid FROM sessions,
                (SELECT 'context_left_out:' AS prefix UNION ALL SELECT 'finished_hold:'
-                UNION ALL SELECT 'finished_kept:' UNION ALL SELECT 'session_kept:')
+                UNION ALL SELECT 'finished_kept:' UNION ALL SELECT 'session_kept:'
+                UNION ALL SELECT 'refused_write:')
          WHERE workspace_id = ?1)",
     "DELETE FROM sessions WHERE workspace_id = ?1",
     // SQLite may give a later workspace this one's id.

@@ -280,6 +280,31 @@ impl Command {
     }
 }
 
+impl Cli {
+    /// The one session the command line names: `--session`'s, or the one a
+    /// `session` subcommand acts in or reads. `session start` names a
+    /// session that isn't there yet, and a `session keep` of several names
+    /// no one of them.
+    pub fn names_session(&self) -> Option<&str> {
+        let argument = match &self.command {
+            Command::Session(
+                SessionCommand::Resume { name, .. }
+                | SessionCommand::Show { name }
+                | SessionCommand::Close { name }
+                | SessionCommand::Reopen { name, .. }
+                | SessionCommand::Delete { name, .. }
+                | SessionCommand::Restore { name, .. },
+            ) => Some(name.as_str()),
+            Command::Session(SessionCommand::Keep { names, .. }) => match names.as_slice() {
+                [name] => Some(name.as_str()),
+                _ => None,
+            },
+            _ => None,
+        };
+        argument.or(self.session.as_deref())
+    }
+}
+
 /// Why a command can't take `--session` (spec FR-011).
 const NO_SESSION: &str = "it neither acts in a session nor filters by one";
 const NAMES_ITS_SESSION: &str =
@@ -2383,31 +2408,60 @@ pub fn command_name(matches: &clap::ArgMatches) -> String {
 /// option the command tree has included. It holds no argument
 /// (retro-findings FR-058).
 pub fn command_path_of(words: &[String]) -> String {
-    let mut command = <Cli as clap::CommandFactory>::command();
-    // Global options, such as `--workspace`, are the root's.
-    let global: Vec<clap::Arg> = command.get_arguments().cloned().collect();
-    let mut names = Vec::new();
-    let mut words = words.iter();
-    while let Some(word) = words.next() {
-        if word.starts_with('-') {
-            let named = |arg: &clap::Arg| {
-                arg.get_action().takes_values()
-                    && arg
-                        .get_long()
-                        .is_some_and(|long| *word == format!("--{long}"))
-            };
-            if global.iter().chain(command.get_arguments()).any(named) {
-                words.next();
+    CommandPath::of(words).names.join(" ")
+}
+
+/// The subcommand path a command line's words name.
+pub struct CommandPath {
+    pub names: Vec<String>,
+    /// Whether the words can name no other command. Where a subcommand could
+    /// be, a word that is none may be one misspelt, and an unknown option may
+    /// be meant for one left out.
+    pub certain: bool,
+}
+
+impl CommandPath {
+    /// The path [`command_path_of`] gives.
+    pub fn of(words: &[String]) -> CommandPath {
+        let mut command = <Cli as clap::CommandFactory>::command();
+        // Global options, such as `--workspace`, are the root's.
+        let global: Vec<clap::Arg> = command.get_arguments().cloned().collect();
+        let mut path = CommandPath {
+            names: Vec::new(),
+            certain: true,
+        };
+        let mut words = words.iter();
+        while let Some(word) = words.next() {
+            let group = command.has_subcommands();
+            if word.starts_with('-') {
+                let name = word.split('=').next();
+                let option = global.iter().chain(command.get_arguments()).find(|arg| {
+                    arg.get_long()
+                        .is_some_and(|long| name == Some(&format!("--{long}")))
+                });
+                match option {
+                    Some(arg) if arg.get_action().takes_values() && !word.contains('=') => {
+                        // An option in place of its value may be unknown.
+                        let value = words.next();
+                        path.certain &=
+                            !(group && value.is_some_and(|value| value.starts_with('-')));
+                    }
+                    Some(_) => {}
+                    None => path.certain &= !group,
+                }
+                continue;
             }
-            continue;
+            if !group {
+                break;
+            }
+            match command.find_subcommand(word).cloned() {
+                Some(sub) => {
+                    path.names.push(sub.get_name().to_owned());
+                    command = sub;
+                }
+                None => path.certain = false,
+            }
         }
-        if command.get_subcommands().next().is_none() {
-            break;
-        }
-        if let Some(sub) = command.find_subcommand(word).cloned() {
-            names.push(sub.get_name().to_owned());
-            command = sub;
-        }
+        path
     }
-    names.join(" ")
 }

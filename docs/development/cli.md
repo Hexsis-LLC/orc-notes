@@ -41,6 +41,14 @@ A notice, such as the one after a refresh, prints on standard output as a `notic
 
 Without `ORCNOTES_DATA_DIR`, the database lives in the app-data folder ([ADR 0002](../adr/0002-storage-location-and-schema-shape.md)). `task install` installs the binary for real use into `~/.local/bin`, which must come before any other `orcnotes` on your PATH ([setup.md](setup.md#install-the-cli)), so it is the installed CLI whether you run it as `orcnotes` or by that path.
 
+## End a refusal
+
+`output::RefusalText` builds every refusal's text, and its `print` writes the last line, `REFUSED <CODE>: nothing was changed.` or `REFUSED <CODE>.`, after both streams have everything else ([ADR 0004](../adr/0004-cli-output-contract.md)). `output::usage_error` ends a usage error the same way. Never print after them.
+
+The line says that nothing was changed only when `Context::changed` says so: no write through `Context::store_write` committed. When you add a command that writes any other way, call `Context::writes_elsewhere` before it does, so its refusal claims nothing. The `sync`, `skills`, and `update` commands never claim it, since they work in several steps.
+
+`orcnotes-core`'s `refused_write` module counts the refused writes of a session in the `sync_state` row `refused_write:<global ID>`, for the notice its next command that succeeds prints. A usage error counts too, unless `only_reads` knows that its command only reads. A word or option that a command with subcommands doesn't know leaves that open, since a subcommand may be misspelt or left out, so `retro --bogus` counts. `only_reads` asks `Command::kind` about lines it makes from the command tree, so there's no list of reads to keep; when `tests/only_reads.rs` fails for an argument you added, add a value that parses to `VALUES`. A `sync_state` key that belongs to a session, as this one does, is listed in `removal.rs` and `deletion.rs`, so it goes with the session or its workspace ([ADR 0021](../adr/0021-schema-version-7-checklists-retros-and-refusal-log.md)).
+
 ## Clear old finished entries
 
 `entry delete` with several entries runs in one transaction and records one `entry.delete` operation for each, a child before its parent, so a machine on an earlier release applies them. `Context::delete_entries` does it, starting each operation with `scope::next_operation`.
@@ -160,7 +168,7 @@ A record of deletions Orc Notes can't read stops no command: a checkout of a del
 Other changes an agent meets:
 
 - `every:<N>` instructions count from their acknowledgement in the session, not the session's write count, so one acknowledged late no longer comes due again at once.
-- A hold that refuses again in the same session prints one line, with `details.repeated: true`.
+- A hold that refuses again in the same session prints one line, with `details.repeated: true` in JSON. Since `agent-paper-cuts`, the line starts with `REFUSED <CODE>: nothing was changed.`
 - The migration adds the baseline's reopen transitions (`done` and `dropped` back to the first unfinished status) to each `work`, `question`, and `check` workflow that still matches the 0.3.x baseline, recording each as a workflow change; a workflow you changed is left alone, and `entry reopen` then says which transition to add.
 - Answering `session check` counts as no write and makes no instruction pending; `session resume` still clears the check too. `--have-all` needs a print since your last write: the plain `session check`, or, since `agent-friction`, a `CONTEXT_CHECK` refusal.
 - Every refusal leaves one row in the machine-local refusal log, which `orcnotes retro` reads; it never syncs.

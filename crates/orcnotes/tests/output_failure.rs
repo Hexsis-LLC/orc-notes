@@ -107,6 +107,14 @@ mod given_an_open_session_s1 {
             );
         }
 
+        // The write went through, so it wasn't refused (agent-paper-cuts
+        // FR-010).
+        #[test]
+        fn then_standard_error_doesnt_say_it_was_refused() {
+            let (_, failed) = act();
+            assert!(!failed.stderr.contains("REFUSED"), "{}", failed.stderr);
+        }
+
         #[test]
         fn then_the_committed_entry_is_kept() {
             let (env, _) = act();
@@ -160,9 +168,17 @@ mod given_a_skill_refresh_due {
         #[test]
         fn then_standard_error_then_says_the_output_couldnt_be_written() {
             let stderr = act().stderr;
-            let last = stderr.lines().last().unwrap_or_default();
             assert!(
-                last.starts_with("error: couldn't write the output: "),
+                stderr.contains("\nerror: couldn't write the output: "),
+                "{stderr}"
+            );
+        }
+
+        #[test]
+        fn then_standard_error_ends_by_saying_nothing_was_changed() {
+            let stderr = act().stderr;
+            assert!(
+                stderr.ends_with("\nREFUSED ENTRY_NOT_FOUND: nothing was changed.\n"),
                 "{stderr}"
             );
         }
