@@ -2265,14 +2265,15 @@ const MAP: &[Group] = &[
            AND key NOT LIKE 'located:%' AND key NOT LIKE 'location:%'
            AND key NOT LIKE 'linked_cursor:%' AND key NOT LIKE 'finished_hold:%'
            AND key NOT LIKE 'finished_kept:%' AND key NOT LIKE 'context_left_out:%'
-           AND key NOT LIKE 'session_kept:%'",
+           AND key NOT LIKE 'session_kept:%' AND key NOT LIKE 'refused_write:%'",
     },
     Group {
         table: "sync_state",
         kind: Kind::Owned,
         rows: "key IN (SELECT kept.key || ':' || s.gid FROM sessions s,
                 (SELECT 'finished_hold' AS key UNION ALL SELECT 'finished_kept'
-                 UNION ALL SELECT 'context_left_out' UNION ALL SELECT 'session_kept') kept
+                 UNION ALL SELECT 'context_left_out' UNION ALL SELECT 'session_kept'
+                 UNION ALL SELECT 'refused_write') kept
                 WHERE s.workspace_id = ?1)",
     },
     Group {
@@ -2515,13 +2516,15 @@ fn seed_workspace(tx: &Connection, name: &str) -> orcnotes_core::Result<i64> {
         "INSERT INTO sessions (workspace_id, name, harness, created_at, last_activity_at, closed_at, gid, machine_id) VALUES (?1, 's2', 'codex', ?2, ?2, ?2, ?3, 1)",
         &[&w, &AT, &g("s2")],
     )?;
-    // What this machine keeps of its session's holds and of why it was kept
-    // (prune-old-work FR-008, FR-009, FR-011).
+    // What this machine keeps of its session's holds, of why it was kept
+    // (prune-old-work FR-008, FR-009, FR-011), and of its refused writes
+    // (agent-paper-cuts FR-013).
     for key in [
         "finished_hold",
         "finished_kept",
         "context_left_out",
         "session_kept",
+        "refused_write",
     ] {
         id(
             "INSERT INTO sync_state (key, value) VALUES (?1, '1:1')",

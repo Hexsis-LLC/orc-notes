@@ -280,6 +280,31 @@ impl Command {
     }
 }
 
+impl Cli {
+    /// The one session the command line names: `--session`'s, or the one a
+    /// `session` subcommand acts in or reads. `session start` names a
+    /// session that isn't there yet, and a `session keep` of several names
+    /// no one of them.
+    pub fn names_session(&self) -> Option<&str> {
+        let argument = match &self.command {
+            Command::Session(
+                SessionCommand::Resume { name, .. }
+                | SessionCommand::Show { name }
+                | SessionCommand::Close { name }
+                | SessionCommand::Reopen { name, .. }
+                | SessionCommand::Delete { name, .. }
+                | SessionCommand::Restore { name, .. },
+            ) => Some(name.as_str()),
+            Command::Session(SessionCommand::Keep { names, .. }) => match names.as_slice() {
+                [name] => Some(name.as_str()),
+                _ => None,
+            },
+            _ => None,
+        };
+        argument.or(self.session.as_deref())
+    }
+}
+
 /// Why a command can't take `--session` (spec FR-011).
 const NO_SESSION: &str = "it neither acts in a session nor filters by one";
 const NAMES_ITS_SESSION: &str =

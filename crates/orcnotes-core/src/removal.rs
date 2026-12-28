@@ -332,7 +332,8 @@ const REMOVE: &[&str] = &[
     "DELETE FROM sync_state WHERE key IN (
         SELECT prefix || gid FROM sessions,
                (SELECT 'context_left_out:' AS prefix UNION ALL SELECT 'finished_hold:'
-                UNION ALL SELECT 'finished_kept:' UNION ALL SELECT 'session_kept:')
+                UNION ALL SELECT 'finished_kept:' UNION ALL SELECT 'session_kept:'
+                UNION ALL SELECT 'refused_write:')
          WHERE id IN (SELECT id FROM going_sessions))",
     "DELETE FROM refusals WHERE EXISTS (SELECT 1 FROM sessions s
          WHERE s.id IN (SELECT id FROM going_sessions)

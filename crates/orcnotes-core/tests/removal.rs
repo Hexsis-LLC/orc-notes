@@ -720,6 +720,24 @@ mod given_a_session_deleted_14_days_ago {
         }
     }
 
+    // The marker of its refused writes is this machine's own, and says
+    // nothing once the session is gone (agent-paper-cuts FR-013).
+    #[test]
+    fn when_it_is_removed_then_the_marker_of_its_refused_writes_goes() {
+        let mut work = setup();
+        work.sql(&format!(
+            "INSERT INTO sync_state (key, value)
+             SELECT 'refused_write:' || gid, '{{}}' FROM sessions WHERE name = '{LANE}'"
+        ));
+
+        work.remove();
+
+        assert_eq!(
+            work.count("SELECT COUNT(*) FROM sync_state WHERE key LIKE 'refused_write:%'"),
+            0
+        );
+    }
+
     #[test]
     fn when_two_are_removed_then_a_third_can_be_too() {
         let mut work = setup();
