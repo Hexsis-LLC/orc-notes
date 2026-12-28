@@ -639,6 +639,29 @@ mod given_a_closed_session_that_isnt_stale {
     }
 }
 
+mod given_one_session_named_twice {
+    use super::*;
+
+    fn named() -> orcnotes_core::Result<()> {
+        session::ensure_each_named_once(&["old".to_owned(), "old".to_owned()])
+    }
+
+    #[test]
+    fn when_the_names_are_checked_then_it_is_refused_as_invalid_input() {
+        assert_eq!(named().unwrap_err().code, ErrorCode::InvalidInput);
+    }
+
+    #[test]
+    fn when_the_names_are_checked_in_a_replay_then_it_is_accepted() {
+        let time = clock::now();
+        let recorded = scope::Recorded::default();
+
+        let checked = scope::replay("op".to_owned(), time.clone(), time, None, recorded, named);
+
+        assert!(checked.is_ok(), "{checked:?}");
+    }
+}
+
 /// Three days as a rule.
 fn three_days() -> StalenessRule {
     StalenessRule::from_secs(3 * DAY).unwrap()

@@ -868,6 +868,25 @@ fn deleted_not_found(conn: &Connection, workspace: &Workspace, name: &str) -> Er
     }
 }
 
+/// Refuses one session named twice in `names` with `INVALID_INPUT`, unless
+/// the write is a replay, which its writer judged (agent-paper-cuts FR-023).
+pub fn ensure_each_named_once(names: &[String]) -> Result<()> {
+    crate::sync::scope::judged_by_its_writer(|| {
+        let repeated = names
+            .iter()
+            .enumerate()
+            .find(|(index, name)| names[..*index].contains(name));
+        match repeated {
+            None => Ok(()),
+            Some((_, name)) => Err(Error::new(
+                ErrorCode::InvalidInput,
+                format!("the session '{name}' is named twice; name each session once"),
+            )
+            .with_details(json!({"session": name}))),
+        }
+    })
+}
+
 /// Keeps a stale session on purpose, with why, without counting a write. An
 /// open one's idle time restarts (spec FR-041); a closed one isn't stale
 /// again unless it's reopened (prune-old-work FR-011). It records a `kept`

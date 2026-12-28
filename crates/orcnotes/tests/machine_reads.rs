@@ -269,6 +269,23 @@ mod given_the_macs_workspace_held_on_the_pc {
         assert_eq!(shown["data"]["entry"]["title"], "Ship the parser");
     }
 
+    /// `--machine` after the `--` would be a second name (#407).
+    #[test]
+    fn when_the_refused_read_names_a_session_after_two_dashes_then_its_advice_reads_the_session() {
+        let (_service, _mac, pc) = setup();
+        let refused = json_outside(&pc, &["session", "show", "--workspace", "repo", "--", "s1"]);
+        let message = refused["error"]["message"].as_str().unwrap().to_owned();
+        let advised = support::shell_words(message.split('`').nth(1).unwrap());
+        let words: Vec<&str> = advised.iter().skip(1).map(String::as_str).collect();
+
+        let shown = pc.run_with(&pc.outside(), &words, &[]).json();
+
+        assert_eq!(
+            shown["data"]["session"]["name"], "s1",
+            "{advised:?}: {shown}"
+        );
+    }
+
     #[test]
     fn when_a_write_names_it_then_it_is_refused_as_another_machines() {
         let (_service, _mac, pc) = setup();

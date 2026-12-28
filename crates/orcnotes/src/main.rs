@@ -503,11 +503,15 @@ fn on_other_machine(
     // 2, N2); any other command runs on the machine the workspace is on.
     let way_out = if reads_copies {
         let mut words = words_of(args);
-        if machine.starts_with('-') {
-            words.push(format!("--machine={machine}"));
+        let flag = if machine.starts_with('-') {
+            vec![format!("--machine={machine}")]
         } else {
-            words.extend(["--machine".to_owned(), machine.to_owned()]);
-        }
+            vec!["--machine".to_owned(), machine.to_owned()]
+        };
+        // After a `--` it would be read as a name (#407).
+        let end = words.iter().position(|word| word == "--");
+        let end = end.unwrap_or(words.len());
+        words.splice(end..end, flag);
         format!(
             "this machine holds only its read-only copy; read it with {}",
             code_span(&advice::command(words))

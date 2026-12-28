@@ -880,6 +880,7 @@ impl Context {
         let mut known = None;
         let result = self.store_write(|tx| {
             let workspace = workspace::find(tx, &locator)?;
+            session::ensure_each_named_once(names)?;
             let mut kept = Vec::new();
             for name in names {
                 let found = session::find(tx, &workspace, name)?;
