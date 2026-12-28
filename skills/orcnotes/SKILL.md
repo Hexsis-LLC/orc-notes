@@ -22,7 +22,14 @@ After any compaction or lost context, at most the start of this skill is left. B
 
 ## Strict by design
 
-The CLI is built for agents, so it refuses, requires, or records instead of guessing, warning, or forgiving. Every write names its session, required flags have no defaults, a write that would change nothing is refused (except an exact repeat, below), and every decision that loses information takes a reason. A refusal changes nothing (no version, event, or write count) and its message says what to do next from where you stand: read it, do that, then run the command again. With `--json`, branch on `error.code` and read `error.details`, which lists every entry, session, instruction, item, or key involved. [The order of refusals](#the-order-of-refusals) says which refusal comes first when several apply, and [Error codes](#error-codes) what to do for each. Every flag of a command: `orcnotes <command> --help`.
+The CLI is built for agents, so it refuses, requires, or records instead of guessing, warning, or forgiving. Every write names its session, required flags have no defaults, a write that would change nothing is refused (except an exact repeat, below), and every decision that loses information takes a reason. A refused write changes nothing (no version, event, or write count), except the first `session close` refused over a close instruction, which makes that instruction pending. The refusal's message says what to do next from where you stand: read it, do that, then run the command again. With `--json`, branch on `error.code` and read `error.details`, which lists every entry, session, instruction, item, or key involved. [The order of refusals](#the-order-of-refusals) says which refusal comes first when several apply, and [Error codes](#error-codes) what to do for each. Every flag of a command: `orcnotes <command> --help`.
+
+### Read how every write ended
+
+- Never filter or discard a write's output: no `| tail`, `| grep`, `>/dev/null`, or `2>/dev/null`. Read its exit code before you go on. A pipe gives the exit code of its last command, so a refused write in a pipe looks like one that worked.
+- A refusal's text ends with `REFUSED <CODE>: nothing was changed.`, or with `REFUSED <CODE>.` when the command changed something or can't tell.
+- When writes in your session were refused, its next command that succeeds says so once: `notice: 2 writes in this session were refused and changed nothing, the last of them entry status (CHECKPOINT_PENDING).` If you didn't know, find which writes they were, settle what refused them, and run them again.
+- To keep the flag in a shell variable, write it as one word, `--session=<name>`: `S="--session=<name>"`, then `orcnotes log add <text> "$S"`. `S="--session <name>"` fails, since `"$S"`, or a bare `$S` in zsh, passes both words as one.
 
 ### Re-running a batch
 
@@ -414,7 +421,7 @@ A command meets these checks in order, and the first that fails refuses it, so s
 11. `FINISHED_ENTRIES_PENDING`, while the session holds 200 or more entries that finished more than 7 days ago and you haven't kept them ([Old finished entries](#old-finished-entries)).
 12. The command's own rules, including `NEXT_STEP_REQUIRED` and `ENTRY_DRIFTING`. A park meets `REASON_REQUIRED` first, then its revisit time's `INVALID_INPUT`, then the trigger's `ENTRY_NOT_FOUND`, `LINK_SELF`, `WAKE_ON_FINISHED`, and the link's `LINK_LOOP`.
 
-When the same hold (`CONTEXT_CHECK`, `INSTRUCTIONS_PENDING`, `FRICTION_PENDING`, `CHECKPOINT_PENDING`, `ENTRIES_OVERDUE`, or `FINISHED_ENTRIES_PENDING`) refuses again in the same session, the refusal is one line, `Refused: ... See <command>.`, with `details.repeated: true`, instead of the full advice again: so after the first refusal in a run of commands, stop and settle the hold rather than reading each repeat. `CONTEXT_CHECK` prints the session check every time, a repeat included, since it counts as the print.
+When the same hold (`CONTEXT_CHECK`, `INSTRUCTIONS_PENDING`, `FRICTION_PENDING`, `CHECKPOINT_PENDING`, `ENTRIES_OVERDUE`, or `FINISHED_ENTRIES_PENDING`) refuses again in the same session, the refusal is one line, `REFUSED <CODE>: nothing was changed.` and then the command that lists what holds you, instead of the full advice again (JSON keeps the details, with `repeated: true`): so after the first refusal in a run of commands, stop and settle the hold rather than reading each repeat. `CONTEXT_CHECK` prints the session check every time, a repeat included, since it counts as the print.
 
 A refusal never blocks the only command that clears it:
 
@@ -498,7 +505,9 @@ Add `--json` to any command to get exactly one JSON object on standard output: `
 
 In text, a write's output is followed, in this order, by `Instructions due:`, `Friction due:`, and `Checkpoint c<N> due:`, each with the commands that settle what it lists. Act on each.
 
-A notice, such as the one after the CLI refreshes the skill, prints on standard output as a `notice: <text>` line before the command's output (the `notices` array in JSON). Act on it.
+A refusal prints `error: <message>` and its details on standard error, then any due instructions, and ends, on standard error, with the line `REFUSED <CODE>: nothing was changed.`, or `REFUSED <CODE>.` when the command changed something or can't tell ([Read how every write ended](#read-how-every-write-ended)).
+
+A notice, such as the one after the CLI refreshes the skill or the one after refused writes, prints on standard output as a `notice: <text>` line before the command's output (the `notices` array in JSON). Act on it.
 
 ## Error codes
 
