@@ -39,3 +39,14 @@ Complete. Opening a checkpoint takes as long as before: a median of 26.2 ms, aga
 - A rule that delays a question has to say what happens when another kind takes the question's place at the later checkpoint. `blocker_finished` is the one kind above `entry_not_updated` that can be settled with no change to the entry, so the question has to wait past it.
 - A walk over every order of events only finds what its length and its events reach. Give a case that needs one more event its own test.
 - To benchmark on a busy machine, seed each side's database once and alternate only the timed part from copies of it. A run then takes a minute, and one the load spoils can be left out.
+
+## Phase 2: A refusal can't be missed
+
+Complete.
+
+- `Context::store_write` is the one way a session write commits, so it's where the command learns whether it changed something. A command that writes any other way calls `Context::writes_elsewhere` first, or its refusal would claim too much.
+- A commit that itself fails leaves the command unable to tell. That refusal ends with `REFUSED <CODE>.`, which the list of refusals that commit doesn't name but FR-010's "or can't tell" covers.
+- A `sync_state` key that belongs to a session has to be named in both `removal.rs` and `deletion.rs`. `workspace_delete`'s seeds catch a missing one only when the test's own list has the key.
+- Two suites, `refusals_change_nothing` and `retro_refusals`, compare every table before and after a refusal. Anything new a refusal records has to be left out there by its exact key, never by its table.
+- Any command that succeeds uses up the notice, a `--json` read inside a script included. A hands-on script that reads JSON between steps hides the notice from the step after it.
+- Test a refusal's last line on both streams joined. Each stream looks right by itself even when the instructions due print after the line.
