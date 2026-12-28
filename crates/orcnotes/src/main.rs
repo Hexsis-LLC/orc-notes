@@ -1,7 +1,7 @@
 //! The `orcnotes` CLI: the only way agents use Orc Notes. Every command prints
 //! readable text, or one JSON object with `--json` (ADR 0004).
 
-use orcnotes::{advice, cli, commands, context, misplaced, output, skill};
+use orcnotes::{advice, cli, commands, context, misplaced, only_reads, output, skill};
 use orcnotes_core::refused_write;
 
 use clap::error::ErrorKind;
@@ -651,8 +651,8 @@ fn mark_refused_write(
 }
 
 /// Records a usage error in the refusal log, and in its session's marker
-/// when it names one, but only where nothing else
-/// could: an environment variable from before the rename, a build that
+/// when it names one and its command doesn't only read, but only where
+/// nothing else could: an environment variable from before the rename, a build that
 /// isn't the installed CLI, or a data folder still to move leaves it
 /// unrecorded, and so does a database that doesn't exist yet (FR-058).
 fn log_usage_error(words: &[String]) {
@@ -674,13 +674,17 @@ fn log_usage_error(words: &[String]) {
         None,
         true,
     );
-    mark_refused_write(
-        &data_dir,
-        orcnotes_core::ErrorCode::Usage.as_str(),
-        &command,
-        flag_value(words, "--session"),
-        flag_value(words, "--workspace"),
-    );
+    // A mistyped read is no refused write. One whose command isn't certain
+    // may have been a write, so it counts.
+    if !only_reads::only_reads(words) {
+        mark_refused_write(
+            &data_dir,
+            orcnotes_core::ErrorCode::Usage.as_str(),
+            &command,
+            flag_value(words, "--session"),
+            flag_value(words, "--workspace"),
+        );
+    }
 }
 
 /// The words of a command line after the program's name.

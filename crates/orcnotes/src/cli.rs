@@ -2408,31 +2408,55 @@ pub fn command_name(matches: &clap::ArgMatches) -> String {
 /// option the command tree has included. It holds no argument
 /// (retro-findings FR-058).
 pub fn command_path_of(words: &[String]) -> String {
-    let mut command = <Cli as clap::CommandFactory>::command();
-    // Global options, such as `--workspace`, are the root's.
-    let global: Vec<clap::Arg> = command.get_arguments().cloned().collect();
-    let mut names = Vec::new();
-    let mut words = words.iter();
-    while let Some(word) = words.next() {
-        if word.starts_with('-') {
-            let named = |arg: &clap::Arg| {
-                arg.get_action().takes_values()
-                    && arg
-                        .get_long()
+    CommandPath::of(words).names.join(" ")
+}
+
+/// The subcommand path a command line's words name.
+pub struct CommandPath {
+    pub names: Vec<String>,
+    /// Whether the words can name no other command. A word that is no
+    /// subcommand where one could be may be one misspelt, and a subcommand's
+    /// name after an unknown option may be that option's value.
+    pub certain: bool,
+}
+
+impl CommandPath {
+    /// The path [`command_path_of`] gives.
+    pub fn of(words: &[String]) -> CommandPath {
+        let mut command = <Cli as clap::CommandFactory>::command();
+        // Global options, such as `--workspace`, are the root's.
+        let global: Vec<clap::Arg> = command.get_arguments().cloned().collect();
+        let mut path = CommandPath {
+            names: Vec::new(),
+            certain: true,
+        };
+        let mut after_unknown_option = false;
+        let mut words = words.iter();
+        while let Some(word) = words.next() {
+            if word.starts_with('-') {
+                let option = global.iter().chain(command.get_arguments()).find(|arg| {
+                    arg.get_long()
                         .is_some_and(|long| *word == format!("--{long}"))
-            };
-            if global.iter().chain(command.get_arguments()).any(named) {
-                words.next();
+                });
+                after_unknown_option = option.is_none() && !word.contains('=');
+                if option.is_some_and(|arg| arg.get_action().takes_values()) {
+                    words.next();
+                }
+                continue;
             }
-            continue;
+            if command.get_subcommands().next().is_none() {
+                break;
+            }
+            match command.find_subcommand(word).cloned() {
+                Some(sub) => {
+                    path.certain &= !after_unknown_option;
+                    path.names.push(sub.get_name().to_owned());
+                    command = sub;
+                }
+                None => path.certain = false,
+            }
+            after_unknown_option = false;
         }
-        if command.get_subcommands().next().is_none() {
-            break;
-        }
-        if let Some(sub) = command.find_subcommand(word).cloned() {
-            names.push(sub.get_name().to_owned());
-            command = sub;
-        }
+        path
     }
-    names.join(" ")
 }

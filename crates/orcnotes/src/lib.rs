@@ -19,6 +19,7 @@ pub mod link;
 pub mod linking;
 pub mod merged;
 pub mod misplaced;
+pub mod only_reads;
 pub mod operations;
 pub mod output;
 pub mod render;

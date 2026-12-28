@@ -117,6 +117,38 @@ mod given_a_session {
         );
     }
 
+    // `entry stats` may have been `entry status`, so it's still counted.
+    #[test]
+    fn when_a_subcommand_is_misspelt_then_the_next_command_says_a_write_was_refused() {
+        let env = setup();
+        s1(&env, &["entry", "stats", "e1", "done"]);
+        assert_eq!(
+            notices(&s1(&env, &["entry", "list"])),
+            ["1 write in this session was refused and changed nothing: entry (USAGE)."]
+        );
+    }
+
+    #[test]
+    fn when_a_read_is_a_usage_error_then_the_next_command_says_nothing() {
+        let env = setup();
+        s1(&env, &["entry", "list", "--bogus"]);
+        assert!(!told(&s1(&env, &["entry", "list"])));
+    }
+
+    #[test]
+    fn when_a_write_is_refused_and_then_a_read_is_a_usage_error_then_the_next_command_names_only_the_write()
+     {
+        let env = setup();
+        s1(&env, &REFUSED);
+        s1(&env, &["entry", "list", "--bogus"]);
+        assert_eq!(
+            notices(&s1(&env, &["entry", "list"])),
+            [
+                "1 write in this session was refused and changed nothing: entry touch (ENTRY_NOT_FOUND)."
+            ]
+        );
+    }
+
     #[test]
     fn when_an_unknown_command_is_refused_then_the_next_command_quotes_none_of_it() {
         let env = setup();
