@@ -614,35 +614,35 @@ fn open(
     opened_by: OpenedBy,
     marks: &WriteMarks,
 ) -> Result<Checkpoint> {
-    let previous: Option<(i64, Option<i64>, String, Option<String>)> = conn
+    let previous: Option<(i64, Covers)> = conn
         .query_row(
-            "SELECT c.number, c.opened_log_mark, c.opened_at,
+            "SELECT c.number, IFNULL(c.opened_log_mark, 0), c.id, c.opened_at,
                     (SELECT b.opened_at FROM checkpoints b
                       WHERE b.session_id = c.session_id AND b.number = c.number - 1)
                FROM checkpoints c
               WHERE c.session_id = ?1 ORDER BY c.number DESC LIMIT 1",
             [acting.id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            |row| {
+                let covers = Covers {
+                    after: row.get(1)?,
+                    previous: row.get(2)?,
+                    previous_opened_at: row.get(3)?,
+                    before_previous_opened_at: row.get(4)?,
+                };
+                Ok((row.get(0)?, covers))
+            },
         )
         .optional()?;
-    let (number, covers) = match previous {
-        Some((number, mark, opened_at, before)) => (
-            number + 1,
-            Covers {
-                after: mark.unwrap_or(0),
-                previous_opened_at: Some(opened_at),
-                before_previous_opened_at: before,
-            },
-        ),
-        None => (
-            1,
-            Covers {
-                after: marks.log_line,
-                previous_opened_at: None,
-                before_previous_opened_at: None,
-            },
-        ),
-    };
+    let (latest, covers) = previous.unwrap_or((
+        0,
+        Covers {
+            after: marks.log_line,
+            previous: None,
+            previous_opened_at: None,
+            before_previous_opened_at: None,
+        },
+    ));
+    let number: i64 = latest + 1;
     let items = compute(conn, workspace, acting, &covers)?;
     conn.execute(
         "INSERT INTO checkpoints
@@ -689,6 +689,8 @@ fn open(
 struct Covers {
     /// The session's log lines above this row.
     after: i64,
+    /// The row of the session's previous checkpoint; `None` for its first.
+    previous: Option<i64>,
     /// When the session's previous checkpoint opened; `None` for its first.
     previous_opened_at: Option<String>,
     /// When the one before that opened; `None` when there is none, or it
@@ -697,20 +699,36 @@ struct Covers {
 }
 
 /// SQL for the log line row above which a line naming the entry `e` asks
-/// whether it was updated (agent-paper-cuts FR-003), with `?2`, `?5`, and
-/// `?6` the three fields of [`Covers`]. A next step set or confirmed since
-/// the previous checkpoint opened asks about no line yet. The checkpoint
-/// after that asks about every line past the step's mark, so the lines the
-/// one before left out are asked about once. An older step asks about the
-/// covered lines, as a session's first checkpoint does. When the checkpoint
-/// before the previous one is missing, the step counts as set since it, so
-/// a line may be asked about twice and never not at all. The checkpoint a
-/// write opens takes that write's own time, so a step of the same time was
-/// set before it.
+/// whether it was updated (agent-paper-cuts FR-003), with `?2`, `?5`, `?6`,
+/// and `?7` the `after`, `previous_opened_at`, `before_previous_opened_at`,
+/// and `previous` of [`Covers`]:
+///
+/// - A session's first checkpoint asks about the lines it covers.
+/// - A next step set or confirmed since the previous checkpoint opened asks
+///   about no line yet.
+/// - The checkpoint after one that left the question out asks about every
+///   line past both the step's mark and the last checkpoint that asked, so
+///   no line is lost and none is asked about twice. A checkpoint leaves it
+///   out for such a step, and where it says instead that a blocker
+///   finished. That item can be settled with no change to the entry, unlike
+///   the other kinds that come before the question.
+/// - Any other checkpoint asks about the lines it covers.
+///
+/// When the checkpoint before the previous one is missing, the step counts
+/// as set since it. The checkpoint a write opens takes that write's own
+/// time, so a step of the same time was set before it.
 const ASKS_AFTER_SQL: &str = "CASE
      WHEN ?5 IS NULL THEN ?2
      WHEN e.next_step_changed_at > ?5 THEN 9223372036854775807
-     WHEN e.next_step_changed_at > COALESCE(?6, '') THEN COALESCE(e.next_step_log_mark, 0)
+     WHEN e.next_step_changed_at > COALESCE(?6, '')
+          OR EXISTS (SELECT 1 FROM checkpoint_items bi
+                      WHERE bi.entry_id = e.id AND bi.kind = 'blocker_finished'
+                        AND bi.checkpoint_id = ?7)
+     THEN MAX(COALESCE(e.next_step_log_mark, 0),
+              COALESCE((SELECT MAX(ac.opened_log_mark) FROM checkpoint_items ai
+                          JOIN checkpoints ac ON ac.id = ai.checkpoint_id
+                         WHERE ai.entry_id = e.id AND ai.kind = 'entry_not_updated'
+                           AND ac.session_id = ?1), 0))
      ELSE ?2 END";
 
 /// The items a checkpoint of `session` raises, covering what `covers` says
@@ -768,7 +786,8 @@ fn compute(
         now,
         near_until,
         covers.previous_opened_at,
-        covers.before_previous_opened_at
+        covers.before_previous_opened_at,
+        covers.previous
     ];
     let rows = stmt.query_map(covered, |row| {
         let deadline = if row.get(15)? {
@@ -2265,7 +2284,7 @@ pub fn settle(
         ));
     }
     if !wrong.is_empty() {
-        return Err(wrong_outcome_error(acting, &wrong, outcome));
+        return Err(wrong_outcome_error(acting, &named, &wrong, outcome));
     }
     if outcome.needs_note() && settle.note.is_none() && !crate::sync::scope::replaying() {
         return Err(Error::new(
@@ -2683,8 +2702,22 @@ fn not_pending_error(
 }
 
 /// The `INVALID_INPUT` refusal of an outcome some named items' kinds don't
-/// take, naming each with the outcomes it takes.
-fn wrong_outcome_error(acting: &Session, wrong: &[&Named], outcome: Outcome) -> Error {
+/// take, naming each with the outcomes it takes. Its way on suits every item
+/// of `named`, since none was settled.
+fn wrong_outcome_error(
+    acting: &Session,
+    named: &[Named],
+    wrong: &[&Named],
+    outcome: Outcome,
+) -> Error {
+    let takes_none = |item: &Named| item.kind.is_some_and(|kind| kind.outcomes().is_empty());
+    let way_on = if named.iter().all(takes_none) {
+        "by the write that clears it"
+    } else if named.iter().any(takes_none) {
+        "with an outcome its kind takes, or by the write that clears it where it takes none"
+    } else {
+        "with an outcome its kind takes"
+    };
     let listed: Vec<String> = wrong
         .iter()
         .map(|item| offender_text(item, outcome))
@@ -2692,7 +2725,7 @@ fn wrong_outcome_error(acting: &Session, wrong: &[&Named], outcome: Outcome) -> 
     Error::new(
         ErrorCode::InvalidInput,
         format!(
-            "one outcome must suit every item named, and {}, so nothing was settled; settle each with an outcome its kind takes, as `orcnotes checkpoint show --session {}` lists{}",
+            "one outcome must suit every item named, and {}, so nothing was settled; settle each {way_on}, as `orcnotes checkpoint show --session {}` lists{}",
             listed.join(", "),
             acting.name,
             confirmations(acting, wrong)

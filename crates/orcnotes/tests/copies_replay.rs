@@ -237,8 +237,6 @@ mod given_the_mac_wrote_each_agent_friction_form {
     }
 }
 
-/// A write without the new flag keeps its kind's body version before, which
-/// a machine a version behind still reads.
 /// Releases to 0.11.0 settled a `next_step_stale` item, and a
 /// `blocker_finished` one, as `still-current` with no note, which this
 /// build takes from none of its own agents (agent-paper-cuts AC-006).
@@ -310,6 +308,8 @@ mod given_the_mac_on_0_11_0_settled_both_kinds_as_still_current_without_a_note {
     }
 }
 
+/// A write without the new flag keeps its kind's body version before, which
+/// a machine a version behind still reads.
 mod given_the_mac_wrote_each_kind_without_its_new_flag {
     use super::*;
 

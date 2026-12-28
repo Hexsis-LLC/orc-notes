@@ -67,6 +67,51 @@ mod given_two_entries_whose_next_steps_may_be_stale {
                 json!([])
             );
         }
+
+        #[test]
+        fn then_it_says_the_write_that_clears_each_settles_it() {
+            let message = act().1.json()["error"]["message"].to_string();
+            assert!(
+                message.contains("settle each by the write that clears it"),
+                "{message}"
+            );
+        }
+
+        #[test]
+        fn then_it_doesnt_say_to_give_an_outcome() {
+            let message = act().1.json()["error"]["message"].to_string();
+            assert!(!message.contains("an outcome its kind takes"), "{message}");
+        }
+    }
+
+    mod when_one_is_settled_together_with_the_friction_item {
+        use super::*;
+
+        const WAYS: &str = "settle each with an outcome its kind takes, or by the write that clears it where it takes none";
+
+        /// The refusal of `outcome` for both items.
+        fn act(outcome: &str) -> String {
+            let env = setup();
+            let items = [
+                &ids(&env, "next_step_stale")[..1],
+                &ids(&env, "friction")[..],
+            ]
+            .concat();
+            let refused = settle(&env, &items, outcome, &["--note", "Read it."]);
+            refused.json()["error"]["message"].to_string()
+        }
+
+        #[test]
+        fn then_an_outcome_neither_takes_is_refused_with_the_way_to_settle_each() {
+            let message = act("still-current");
+            assert!(message.contains(WAYS), "{message}");
+        }
+
+        #[test]
+        fn then_an_outcome_only_the_friction_item_takes_is_refused_with_the_way_to_settle_each() {
+            let message = act("none");
+            assert!(message.contains(WAYS), "{message}");
+        }
     }
 
     #[test]

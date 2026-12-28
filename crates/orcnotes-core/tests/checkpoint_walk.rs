@@ -9,6 +9,7 @@ mod support;
 
 use orcnotes_core::checkpoint::{self, Checkpoint, ItemKind, ItemState};
 use orcnotes_core::entry::{self, EntryEdit};
+use orcnotes_core::link::{self, LinkKind};
 use orcnotes_core::next_step::NextStep;
 use orcnotes_core::session::Session;
 use orcnotes_core::session_work::{self, WriteOptions};
@@ -19,7 +20,7 @@ use rusqlite::Connection;
 use std::sync::OnceLock;
 use support::{TestWorkspace, add_entry, reason, session_without_checkpoint};
 
-use Event::{Checklist, Confirm, Deadline, Edit, Name, Open, SetStep, Touch};
+use Event::{BlockerFinishes, Checklist, Confirm, Deadline, Edit, Name, Open, SetStep, Touch};
 
 /// One thing that can happen to the entry or its session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,15 +38,29 @@ enum Event {
     Deadline,
     /// A log line names it.
     Name,
+    /// One of its [`BLOCKERS`] finishes.
+    BlockerFinishes,
     /// A checkpoint opens, once every item of the one before is settled.
     Open,
 }
 
 impl Event {
-    const ALL: [Event; 8] = [
-        SetStep, Confirm, Edit, Touch, Checklist, Deadline, Name, Open,
+    const ALL: [Event; 9] = [
+        SetStep,
+        Confirm,
+        Edit,
+        Touch,
+        Checklist,
+        Deadline,
+        Name,
+        BlockerFinishes,
+        Open,
     ];
 }
+
+/// The unfinished entries that block e1 at the start. The walk leaves out
+/// an order in which more finish.
+const BLOCKERS: [&str; 2] = ["e2", "e3"];
 
 mod given_an_entry_with_a_next_step_and_every_order_of_five_events {
     use super::*;
@@ -79,6 +94,7 @@ mod given_an_entry_with_a_next_step_and_every_order_of_five_events {
         let missing: Vec<Option<ItemKind>> = [
             None,
             Some(ItemKind::Drifting),
+            Some(ItemKind::BlockerFinished),
             Some(ItemKind::EntryNotUpdated),
             Some(ItemKind::NextStepStale),
         ]
@@ -179,6 +195,114 @@ mod given_an_entry_whose_next_step_is_older_than_the_last_checkpoint {
     }
 }
 
+mod given_a_line_whose_question_a_finished_blocker_takes_the_place_of {
+    use super::*;
+
+    #[test]
+    fn when_the_step_was_just_set_then_the_checkpoint_after_the_blockers_asks_whether_it_was_updated()
+     {
+        assert_eq!(
+            raised(&[SetStep, Name, Open, BlockerFinishes, Open, Open, Open]),
+            vec![
+                None,
+                Some(ItemKind::BlockerFinished),
+                Some(ItemKind::EntryNotUpdated),
+                None
+            ]
+        );
+    }
+
+    #[test]
+    fn when_the_step_is_older_then_the_checkpoint_after_the_blockers_asks_whether_it_was_updated() {
+        assert_eq!(
+            raised(&[SetStep, Open, Name, BlockerFinishes, Open, Open, Open]),
+            vec![
+                None,
+                Some(ItemKind::BlockerFinished),
+                Some(ItemKind::EntryNotUpdated),
+                None
+            ]
+        );
+    }
+
+    #[test]
+    fn when_a_second_blocker_finishes_before_the_next_then_the_one_after_both_asks_whether_it_was_updated()
+     {
+        assert_eq!(
+            raised(&[
+                SetStep,
+                Name,
+                Open,
+                BlockerFinishes,
+                Open,
+                BlockerFinishes,
+                Open,
+                Open,
+            ]),
+            vec![
+                None,
+                Some(ItemKind::BlockerFinished),
+                Some(ItemKind::BlockerFinished),
+                Some(ItemKind::EntryNotUpdated)
+            ]
+        );
+    }
+}
+
+mod given_a_line_already_asked_about {
+    use super::*;
+
+    #[test]
+    fn when_a_blocker_finishes_then_the_checkpoint_after_the_blockers_doesnt_ask_again() {
+        assert_eq!(
+            raised(&[SetStep, Name, Open, Open, BlockerFinishes, Open, Open]),
+            vec![
+                None,
+                Some(ItemKind::EntryNotUpdated),
+                Some(ItemKind::BlockerFinished),
+                None
+            ]
+        );
+    }
+}
+
+mod given_a_next_step_set_and_an_edit_in_the_same_moment {
+    use super::*;
+
+    #[test]
+    fn when_a_checkpoint_opens_then_it_asks_about_the_step() {
+        let asked = after_a_first_checkpoint(|run| {
+            run.event(SetStep)?;
+            run.now -= 1;
+            run.event(Edit)?;
+            Ok(run.event(Open)?.map(|opened| asked(&opened)))
+        });
+
+        assert_eq!(asked, Some(Some(ItemKind::NextStepStale)));
+    }
+}
+
+mod given_a_question_that_waits_and_the_checkpoint_before_its_checkpoint_removed {
+    use super::*;
+
+    #[test]
+    fn when_the_next_checkpoint_opens_then_it_asks_whether_the_entry_was_updated() {
+        let asked = after_a_first_checkpoint(|run| {
+            for event in [SetStep, Name, Open] {
+                run.event(event)?;
+            }
+            run.conn.execute_batch(
+                "DELETE FROM checkpoint_items
+                  WHERE checkpoint_id = (SELECT id FROM checkpoints WHERE number = 1);
+                 DELETE FROM checkpoints WHERE number = 1;",
+            )?;
+            Ok(run.event(Open)?.map(|opened| asked(&opened)))
+        });
+
+        assert_eq!(asked, Some(Some(ItemKind::EntryNotUpdated)));
+    }
+}
+
 mod given_a_next_step_stale_item_an_older_release_raised_over_a_line {
     use super::*;
 
@@ -226,6 +350,9 @@ struct Model {
     unasked: Vec<usize>,
     /// Whether the step was set or confirmed since the last checkpoint.
     step_is_fresh: bool,
+    /// Whether a blocker finished since the step last changed, with no
+    /// checkpoint having said so.
+    blocker_finished: bool,
     has_checkpoint: bool,
 }
 
@@ -244,7 +371,7 @@ impl Model {
     /// Whether `event` is refused over the entry's drift: every write to it
     /// but the ones that look at its step.
     fn refuses(&self, event: Event) -> bool {
-        self.drifts() && !matches!(event, SetStep | Confirm | Open)
+        self.drifts() && !matches!(event, SetStep | Confirm | BlockerFinishes | Open)
     }
 
     /// Whether a confirmation has anything to confirm: a line, or a change
@@ -264,6 +391,8 @@ impl Model {
                     now: self.now,
                     updated: self.now,
                     step_is_fresh: true,
+                    // A confirmation leaves the step as it was.
+                    blocker_finished: self.blocker_finished && event == Confirm,
                     has_checkpoint: self.has_checkpoint,
                     ..Model::default()
                 };
@@ -285,15 +414,18 @@ impl Model {
                 self.lines_since_step += 1;
                 self.unasked.push(self.now);
             }
+            BlockerFinishes => self.blocker_finished = true,
             Open => return self.open(),
         }
         None
     }
 
     fn open(&mut self) -> Option<ItemKind> {
-        // A fresh step, or a first checkpoint, leaves the question whether
-        // the entry was updated to the next one (FR-003).
-        let covered = if self.step_is_fresh || !self.has_checkpoint {
+        let says_blocker_finished = self.blocker_finished && !self.drifts();
+        // A fresh step, a first checkpoint, or one that says a blocker
+        // finished leaves the question whether the entry was updated to the
+        // next one (FR-003).
+        let covered = if self.step_is_fresh || !self.has_checkpoint || says_blocker_finished {
             Vec::new()
         } else {
             std::mem::take(&mut self.unasked)
@@ -302,6 +434,9 @@ impl Model {
         self.has_checkpoint = true;
         if self.drifts() {
             Some(ItemKind::Drifting)
+        } else if says_blocker_finished {
+            self.blocker_finished = false;
+            Some(ItemKind::BlockerFinished)
         } else if covered.iter().any(|line| *line > self.updated) {
             Some(ItemKind::EntryNotUpdated)
         } else if self.edited_since_step
@@ -321,6 +456,8 @@ struct Run<'a> {
     session: &'a Session,
     started: String,
     now: usize,
+    /// How many of e1's blockers finished.
+    finished: usize,
 }
 
 impl<'a> Run<'a> {
@@ -331,6 +468,7 @@ impl<'a> Run<'a> {
             session,
             started: clock::system_now(),
             now: 0,
+            finished: 0,
         }
     }
 
@@ -379,6 +517,11 @@ impl<'a> Run<'a> {
                 deadline::set(conn, workspace, session, "e1", &when, given).map(|_| None)
             }
             Name => log::add(conn, workspace, session, "Named", &["e1".to_owned()]).map(|_| None),
+            BlockerFinishes => {
+                let blocker = BLOCKERS[self.finished];
+                self.finished += 1;
+                entry::set_status(conn, workspace, session, blocker, "done").map(|_| None)
+            }
             Open => {
                 settle_pending(conn, &at)?;
                 checkpoint::run(conn, workspace, session).map(Some)
@@ -416,12 +559,12 @@ struct Walk {
 }
 
 impl Walk {
-    /// Walks every order, in four threads with a database each, split by
+    /// Walks every order, in three threads with a database each, split by
     /// the first event.
     fn of_every_order() -> Walk {
         let parts: Vec<Walk> = std::thread::scope(|threads| {
             let started: Vec<_> = Event::ALL
-                .chunks(2)
+                .chunks(3)
                 .map(|firsts| {
                     threads.spawn(move || {
                         let mut walk = Walk::default();
@@ -481,8 +624,11 @@ impl Walk {
             if depth == 1 && event != Open {
                 continue;
             }
+            if event == BlockerFinishes && run.finished == BLOCKERS.len() {
+                continue;
+            }
             path.push(event);
-            let started = run.now;
+            let started = (run.now, run.finished);
             run.conn.execute_batch(&format!("SAVEPOINT walk{depth}"))?;
             let mut after = model.clone();
             let refused = model.refuses(event);
@@ -506,7 +652,7 @@ impl Walk {
             }
             run.conn
                 .execute_batch(&format!("ROLLBACK TO walk{depth}; RELEASE walk{depth}"))?;
-            run.now = started;
+            (run.now, run.finished) = started;
             path.pop();
         }
         Ok(())
@@ -548,11 +694,7 @@ impl Walk {
 /// What each checkpoint among `events` asks about the entry, after a first
 /// checkpoint that opened before them.
 fn raised(events: &[Event]) -> Vec<Option<ItemKind>> {
-    let (mut test, session) = entry_without_checkpoint();
-    let workspace = test.workspace.clone();
-    test.write(|tx| {
-        let mut run = Run::new(tx, &workspace, &session);
-        run.event(Open)?;
+    after_a_first_checkpoint(|run| {
         let mut raised = Vec::new();
         for event in events {
             if let Some(opened) = run.event(*event)? {
@@ -560,6 +702,17 @@ fn raised(events: &[Event]) -> Vec<Option<ItemKind>> {
             }
         }
         Ok(raised)
+    })
+}
+
+/// What `act` returns, run after a first checkpoint opened.
+fn after_a_first_checkpoint<T>(act: impl FnOnce(&mut Run<'_>) -> Result<T>) -> T {
+    let (mut test, session) = entry_without_checkpoint();
+    let workspace = test.workspace.clone();
+    test.write(|tx| {
+        let mut run = Run::new(tx, &workspace, &session);
+        run.event(Open)?;
+        act(&mut run)
     })
 }
 
@@ -590,18 +743,38 @@ fn step_items(checkpoint: &Checkpoint) -> Vec<ItemState> {
         .collect()
 }
 
-/// A session with no checkpoint yet, holding e1.
+/// A session with no checkpoint yet, holding e1 and its [`BLOCKERS`]. Its
+/// next step was set a second after they were linked, so the links aren't
+/// changes since.
 fn entry_without_checkpoint() -> (TestWorkspace, Session) {
     let (mut test, session) = session_without_checkpoint("s1");
     add_entry(&mut test, &session, "ship", "work", "todo");
+    for blocker in BLOCKERS {
+        add_entry(&mut test, &session, blocker, "work", "doing");
+    }
+    let workspace = test.workspace.clone();
+    test.write(|tx| {
+        for blocker in BLOCKERS {
+            link::link(tx, &workspace, &session, "e1", LinkKind::BlockedBy, blocker)?;
+        }
+        let at = clock::later(&clock::system_now(), 1).unwrap();
+        let next = NextStep::new("Start.", "agent")?;
+        scope::record(at, None, || {
+            entry::set_next_step(tx, &workspace, &session, "e1", &next)
+        })
+        .0
+    });
     (test, session)
 }
 
-/// Settles what is pending in every checkpoint at `at`, whatever it asks,
-/// leaving the entry as it is.
+/// Settles what is pending in every checkpoint at `at`, leaving the entry
+/// as it is: a finished blocker as `still-current`, and the rest whatever
+/// they ask.
 fn settle_pending(conn: &Connection, at: &str) -> Result<()> {
     conn.execute(
-        "UPDATE checkpoint_items SET outcome = 'none', settled_at = ?1 WHERE outcome IS NULL",
+        "UPDATE checkpoint_items SET settled_at = ?1,
+                outcome = CASE kind WHEN 'blocker_finished' THEN 'still-current' ELSE 'none' END
+          WHERE outcome IS NULL",
         [at],
     )?;
     conn.execute(
