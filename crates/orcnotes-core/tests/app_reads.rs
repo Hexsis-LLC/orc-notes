@@ -206,6 +206,7 @@ mod given_a_session_with_a_settled_checkpoint_and_an_open_one {
                     "kind",
                     "note",
                     "outcome",
+                    "outcomes",
                     "settle",
                     "settled_at",
                     "settled_by",

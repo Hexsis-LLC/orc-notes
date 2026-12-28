@@ -965,6 +965,66 @@ mod given_a_connected_machine {
         );
     }
 
+    // What releases to 0.11.0 read, so none of their copies stops at it
+    // (agent-paper-cuts AC-006).
+    #[test]
+    fn when_a_finished_blocker_is_settled_as_still_current_then_its_operation_keeps_the_form_0_11_0_reads()
+     {
+        let connected = connected();
+        connected.run(&[
+            S1,
+            "s1",
+            "entry",
+            "link",
+            "{build}",
+            "--blocked-by",
+            "{ask}",
+        ]);
+        connected.run(&[
+            S1, "s1", "entry", "status", "{ask}", "answered", "--reason", "Yes.",
+        ]);
+        connected.run(&[S1, "s1", "checkpoint", "run"]);
+        let raised = &last(&connected.env)["body"]["effects"]["checkpoints"][0]["items"];
+        let finished = raised.as_array().unwrap().iter();
+        let number = finished
+            .filter(|item| item["kind"] == "blocker_finished")
+            .map(|item| item["number"].to_string())
+            .next()
+            .unwrap();
+        connected.run(&[
+            S1,
+            "s1",
+            "checkpoint",
+            "settle",
+            &format!("c2.{number}"),
+            "--outcome",
+            "still-current",
+            "--note",
+            "Held.",
+        ]);
+        let mut body = last(&connected.env)["body"].clone();
+        for shared in ["session", "carry_out", "new", "writer", "expect", "effects"] {
+            body.as_object_mut().unwrap().remove(shared);
+        }
+        assert_eq!(
+            body,
+            serde_json::json!({
+                "v": 1,
+                "items": [format!("c2.{number}")],
+                "outcome": "still-current",
+                "note": "Held.",
+                "follow_ups": {
+                    "titles": [],
+                    "next_steps": [],
+                    "next_bys": [],
+                    "runs_on": [],
+                    "workflow": null,
+                    "status": null
+                }
+            })
+        );
+    }
+
     #[test]
     fn when_a_next_step_is_changed_then_its_operation_stays_body_version_2_without_still_current() {
         let connected = connected();

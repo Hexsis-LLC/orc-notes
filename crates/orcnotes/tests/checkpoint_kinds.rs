@@ -60,7 +60,8 @@ fn pending(env: &Env, item: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// Settles every pending item of the open checkpoint that `outcome` suits.
+/// Settles every pending item of the open checkpoint that an outcome, or
+/// confirming its entry's next step, settles.
 fn settle_rest(env: &Env) {
     let shown = env.json(&["--session", "s1", "checkpoint", "show"]);
     for item in shown["data"]["checkpoint"]["items"].as_array().unwrap() {
@@ -68,9 +69,14 @@ fn settle_rest(env: &Env) {
             continue;
         }
         let id = item["id"].as_str().unwrap();
+        if item["kind"] == json!("next_step_stale") {
+            let entry = item["subject"].as_str().unwrap();
+            let confirm = ["entry", "next", entry, "--still-current"];
+            env.write(&[&confirm[..], &["--note", "Still right."]].concat());
+            continue;
+        }
         let outcome: &[&str] = match item["kind"].as_str().unwrap() {
             "friction" => &["--outcome", "none"],
-            "next_step_stale" => &["--outcome", "still-current"],
             "log_line" => &["--outcome", "no-promise"],
             _ => continue,
         };

@@ -1,8 +1,8 @@
 # Plan: Agent paper cuts
 
 - Track: `agent-paper-cuts`
-- Spec revision: 3
-- Plan revision: 3
+- Spec revision: 4
+- Plan revision: 4
 - Status: proposed
 
 Six pull requests against `main`, one per phase, each merged with a merge commit so the commits Cadre records stay reachable. Phases 1, 2, and 3 run in that order, since they share `checkpoint.rs` and `main.rs`. Phases 4 and 5 may run beside them. Phase 6 follows phase 2. Every phase edits the skill, so a phase that runs beside another merges `main` again before its last push. `main` can be released after any phase. Execution uses `approvalMode: track`, as `harness-agent-skills` did.
@@ -29,23 +29,23 @@ A checkpoint asks about a step only when its entry changed, and about a line onl
 
 Docs: the skill's Next steps, Session log, Checkpoints, and Retros sections; notes on ADR 0004, 0010, 0021, and 0029; `docs/product/overview.md`, "Checkpoints and friction".
 
-- [ ] T1.1 Test first, in the core: a model test over every order of up to five events (AC-002, AC-003), checklist and deadline changes after a line included, its expected items written from the spec's table. Then split the stale rule in two and add the delay for `entry_not_updated` (FR-001 to FR-003, FR-008).
+- [x] T1.1 Test first, in the core: a model test over every order of up to five events (AC-002, AC-003), checklist and deadline changes after a line included, its expected items written from the spec's table. Then split the stale rule in two and add the delay for `entry_not_updated` (FR-001 to FR-003, FR-008). <!-- commit: 029fb9bb003fd4f4056a85512c840568bb53ccb3 -->
   - Task dependencies: none
   - Commit group: raise-less
-- [ ] T1.2 Test first: every mix of named entries and marks in AC-004. Then skip the tracked lines (FR-004).
+- [x] T1.2 Test first: every mix of named entries and marks in AC-004. Then skip the tracked lines (FR-004). <!-- commit: 029fb9bb003fd4f4056a85512c840568bb53ccb3 -->
   - Task dependencies: T1.1
   - Commit group: raise-less
-- [ ] T1.3 Test first: the refusals of FR-005 and FR-006, each advised command run as printed, and both answers from older releases in a replay (AC-005, AC-006). Then change the outcomes, the item's `settle` and `alternatives`, and the skill's text.
+- [x] T1.3 Test first: the refusals of FR-005 and FR-006, each advised command run as printed, and both answers from older releases in a replay (AC-005, AC-006). Then change the outcomes, the item's `settle` and `alternatives`, and the skill's text. <!-- commit: 387750bb651e7f53212a78a3d4d112e44d31bdaa -->
   - Task dependencies: T1.1
   - Commit group: remember
-- [ ] T1.4 Test first: `outcomes` in every JSON form of an item and in the text (AC-007). Then add it, with the app's types, fixtures, and contract tests (FR-007).
+- [x] T1.4 Test first: `outcomes` in every JSON form of an item and in the text (AC-007). Then add it, with the app's types, fixtures, and contract tests (FR-007). <!-- commit: 15e17a2c21c7aebb92c894f91b57ed809cf7e1f5 -->
   - Task dependencies: T1.3
   - Commit group: outcomes
-- [ ] T1.5 Amend the ADRs, the overview, and the register's notes for answers 1 and 2; run `task bench` on `main` and on the branch (NFR-006).
+- [x] T1.5 Amend the ADRs, the overview, and the register's notes for answers 1 and 2; run `task bench` on `main` and on the branch (NFR-006). <!-- commit: 62d96496c6810e063f69a4a2cf56898c0969170c -->
   - Task dependencies: T1.2, T1.4
   - Commit group: checkpoint-docs
-- [ ] T1.6 User Manual Verification
-- Phase completion commit: pending
+- [x] T1.6 User Manual Verification <!-- commit: 0758c56a9156de1b96500ae87565ccbe4b546875 -->
+- Phase completion commit: `0758c56a9156de1b96500ae87565ccbe4b546875`
 
 ## Phase 2: A refusal can't be missed
 

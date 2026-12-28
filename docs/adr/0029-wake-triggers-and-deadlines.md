@@ -4,6 +4,8 @@ status: accepted
 
 # Store wake triggers, park reasons, and deadlines in schema version 13, and derive the park
 
+> Amended on 2026-12-28: a version whose only change is to `deadline_at` still never counts toward `next_step_stale`, but one whose only change is to the checklist now does when a log line has named the entry since its next step was set or confirmed, so the comparison under [Columns](#columns) holds only without such a line ([decision](../product-decisions.md#take-the-recommended-options-for-agent-paper-cuts), `agent-paper-cuts` FR-001).
+
 > Amended on 2026-12-25: the first build of shared workspaces, which no release had, is deleted ([decision](../product-decisions.md#rebuild-shared-workspaces-from-parts-each-written-by-one-machine), [ADR 0031](0031-shared-workspaces-from-parts.md)). No operation is replayed into another machine's own database, so there's no undo log, no rewind, and no sync conflict. An operation applies only in a read-only copy, and one that can't be applied stops that copy instead of becoming a conflict. The columns, the body versions, `wake_since`, and how a park is decided stand.
 
 The owner chose a wake trigger, a deadline separate from the revisit time, and a waiting view ([decision](../product-decisions.md#park-entries-until-another-entry-finishes-and-give-them-deadlines)), and the Cadre track `wake-triggers-deadlines` builds them ([spec](../../.cadre/archive/wake-triggers-deadlines/spec.md)). This records the schema step, how an entry's park is decided, how the new writes sync, and what replay checks again: choices that are hard to reverse once machines sync them.

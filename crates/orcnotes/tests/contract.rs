@@ -951,7 +951,7 @@ mod given_a_new_session_with_no_checkpoint {
 
         assert_eq!(
             shape(&envelope["checkpoint"]),
-            "{id:_,items:[{alternatives:[_],id:_,kind:_,settle:_,subject:_,text:_}],opened_reason:_}"
+            "{id:_,items:[{alternatives:[_],id:_,kind:_,outcomes:[_],settle:_,subject:_,text:_}],opened_reason:_}"
         );
     }
 }
@@ -1205,7 +1205,7 @@ mod given_an_open_checkpoint_and_a_pending_friction_key {
         fn then_its_checkpoint_has_exactly_the_contract_fields() {
             assert_eq!(
                 shape(&act()["data"]["checkpoint"]),
-                "{id:_,items:[{alternatives:[_],id:_,kind:_,note:_,outcome:_,settle:_,settled_at:_,settled_by:_,state:_,subject:_,text:_}],opened_at:_,opened_reason:_,session:_,settled_at:_}"
+                "{id:_,items:[{alternatives:[_],id:_,kind:_,note:_,outcome:_,outcomes:[_],settle:_,settled_at:_,settled_by:_,state:_,subject:_,text:_}],opened_at:_,opened_reason:_,session:_,settled_at:_}"
             );
         }
 
@@ -1274,7 +1274,7 @@ mod given_an_open_checkpoint_and_a_pending_friction_key {
 
         assert_eq!(
             shape(&envelope["error"]["details"]),
-            "{checkpoint:_,items:[{alternatives:[_],id:_,kind:_,settle:_,subject:_,text:_}],repeated:_,session:_}"
+            "{checkpoint:_,items:[{alternatives:[_],id:_,kind:_,outcomes:[_],settle:_,subject:_,text:_}],repeated:_,session:_}"
         );
     }
 }
@@ -1933,7 +1933,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "changes",
-        "{changes:[{changed:[_],deleted:_,drifting:_,final:_,has_human_note:_,id:_,next_by:_,next_step:_,next_step_changed_at:_,reasons:[{reason:_,version:_}],session:_,status:_,title:_,version:_,written_at:_}],checkpoints:{opened:[{id:_,items:_,opened_at:_,opened_reason:_,pending:_,session:_,settled_at:_}],settled:[{alternatives:[],id:_,kind:_,note:_,outcome:_,session:_,settle:_,settled_at:_,settled_by:_,state:_,subject:_,text:_}]},fog_events:[{at:_,details:{entry:_,session:_,title:_},fog:_,kind:_,reason:_,session:_,title:_}],friction:{occurrences:[],policy_events:[],settlements:[]},removed_entries:_,retros:[],session_events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],since:_,workspace_renames:[]}",
+        "{changes:[{changed:[_],deleted:_,drifting:_,final:_,has_human_note:_,id:_,next_by:_,next_step:_,next_step_changed_at:_,reasons:[{reason:_,version:_}],session:_,status:_,title:_,version:_,written_at:_}],checkpoints:{opened:[{id:_,items:_,opened_at:_,opened_reason:_,pending:_,session:_,settled_at:_}],settled:[{alternatives:[],id:_,kind:_,note:_,outcome:_,outcomes:[_],session:_,settle:_,settled_at:_,settled_by:_,state:_,subject:_,text:_}]},fog_events:[{at:_,details:{entry:_,session:_,title:_},fog:_,kind:_,reason:_,session:_,title:_}],friction:{occurrences:[],policy_events:[],settlements:[]},removed_entries:_,retros:[],session_events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],since:_,workspace_renames:[]}",
     ),
     (
         "waiting",
@@ -2129,19 +2129,19 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "changes (friction)",
-        "{changes:[],checkpoints:{opened:[{id:_,items:_,opened_at:_,opened_reason:_,pending:_,session:_,settled_at:_}],settled:[{alternatives:[],id:_,kind:_,note:_,outcome:_,session:_,settle:_,settled_at:_,settled_by:_,state:_,subject:_,text:_}]},fog_events:[],friction:{occurrences:[{key:_,kind:_,note:_,recorded_at:_,session:_}],policy_events:[{at:_,kind:_,new_mode:_,old_mode:_,scope:_,session:_,user_said:_,workspace:_}],settlements:[{count:_,instruction:_,key:_,kind:_,link:_,note:_,outcome:_,reason:_,session:_,settled_at:_}]},removed_entries:_,retros:[],session_events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],since:_,workspace_renames:[]}",
+        "{changes:[],checkpoints:{opened:[{id:_,items:_,opened_at:_,opened_reason:_,pending:_,session:_,settled_at:_}],settled:[{alternatives:[],id:_,kind:_,note:_,outcome:_,outcomes:[_],session:_,settle:_,settled_at:_,settled_by:_,state:_,subject:_,text:_}]},fog_events:[],friction:{occurrences:[{key:_,kind:_,note:_,recorded_at:_,session:_}],policy_events:[{at:_,kind:_,new_mode:_,old_mode:_,scope:_,session:_,user_said:_,workspace:_}],settlements:[{count:_,instruction:_,key:_,kind:_,link:_,note:_,outcome:_,reason:_,session:_,settled_at:_}]},removed_entries:_,retros:[],session_events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],since:_,workspace_renames:[]}",
     ),
     (
         "checkpoint run",
-        "{checkpoint:{id:_,items:[{alternatives:[_],id:_,kind:_,note:_,outcome:_,settle:_,settled_at:_,settled_by:_,state:_,subject:_,text:_}],opened_at:_,opened_reason:_,session:_,settled_at:_}}",
+        "{checkpoint:{id:_,items:[{alternatives:[_],id:_,kind:_,note:_,outcome:_,outcomes:[_],settle:_,settled_at:_,settled_by:_,state:_,subject:_,text:_}],opened_at:_,opened_reason:_,session:_,settled_at:_}}",
     ),
     (
         "checkpoint show",
-        "{checkpoint:{id:_,items:[{alternatives:[_],id:_,kind:_,note:_,outcome:_,settle:_,settled_at:_,settled_by:_,state:_,subject:_,text:_}],opened_at:_,opened_reason:_,session:_,settled_at:_}}",
+        "{checkpoint:{id:_,items:[{alternatives:[_],id:_,kind:_,note:_,outcome:_,outcomes:[_],settle:_,settled_at:_,settled_by:_,state:_,subject:_,text:_}],opened_at:_,opened_reason:_,session:_,settled_at:_}}",
     ),
     (
         "checkpoint settle",
-        "{checkpoint:{id:_,items:[{alternatives:[],id:_,kind:_,note:_,outcome:_,settle:_,settled_at:_,settled_by:_,state:_,subject:_,text:_}],opened_at:_,opened_reason:_,session:_,settled_at:_},follow_ups:[],settled:[{alternatives:[],id:_,kind:_,note:_,outcome:_,settle:_,settled_at:_,settled_by:_,state:_,subject:_,text:_}]}",
+        "{checkpoint:{id:_,items:[{alternatives:[],id:_,kind:_,note:_,outcome:_,outcomes:[_],settle:_,settled_at:_,settled_by:_,state:_,subject:_,text:_}],opened_at:_,opened_reason:_,session:_,settled_at:_},follow_ups:[],settled:[{alternatives:[],id:_,kind:_,note:_,outcome:_,outcomes:[_],settle:_,settled_at:_,settled_by:_,state:_,subject:_,text:_}]}",
     ),
     (
         "checkpoint list",
@@ -2149,7 +2149,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "changes (checkpoints)",
-        "{changes:[],checkpoints:{opened:[{id:_,items:_,opened_at:_,opened_reason:_,pending:_,session:_,settled_at:_}],settled:[{alternatives:[],id:_,kind:_,note:_,outcome:_,session:_,settle:_,settled_at:_,settled_by:_,state:_,subject:_,text:_}]},fog_events:[],friction:{occurrences:[{key:_,kind:_,note:_,recorded_at:_,session:_}],policy_events:[{at:_,kind:_,new_mode:_,old_mode:_,scope:_,session:_,user_said:_,workspace:_}],settlements:[{count:_,instruction:_,key:_,kind:_,link:_,note:_,outcome:_,reason:_,session:_,settled_at:_}]},removed_entries:_,retros:[],session_events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],since:_,workspace_renames:[]}",
+        "{changes:[],checkpoints:{opened:[{id:_,items:_,opened_at:_,opened_reason:_,pending:_,session:_,settled_at:_}],settled:[{alternatives:[],id:_,kind:_,note:_,outcome:_,outcomes:[_],session:_,settle:_,settled_at:_,settled_by:_,state:_,subject:_,text:_}]},fog_events:[],friction:{occurrences:[{key:_,kind:_,note:_,recorded_at:_,session:_}],policy_events:[{at:_,kind:_,new_mode:_,old_mode:_,scope:_,session:_,user_said:_,workspace:_}],settlements:[{count:_,instruction:_,key:_,kind:_,link:_,note:_,outcome:_,reason:_,session:_,settled_at:_}]},removed_entries:_,retros:[],session_events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],since:_,workspace_renames:[]}",
     ),
     (
         "retro",
@@ -2169,7 +2169,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "changes (retros)",
-        "{changes:[],checkpoints:{opened:[{id:_,items:_,opened_at:_,opened_reason:_,pending:_,session:_,settled_at:_}],settled:[{alternatives:[],id:_,kind:_,note:_,outcome:_,session:_,settle:_,settled_at:_,settled_by:_,state:_,subject:_,text:_}]},fog_events:[],friction:{occurrences:[{key:_,kind:_,note:_,recorded_at:_,session:_}],policy_events:[{at:_,kind:_,new_mode:_,old_mode:_,scope:_,session:_,user_said:_,workspace:_}],settlements:[{count:_,instruction:_,key:_,kind:_,link:_,note:_,outcome:_,reason:_,session:_,settled_at:_}]},removed_entries:_,retros:[{id:_,links:{entries:[],instructions:[_],issues:[_]},recorded_at:_,session:_,since:_,summary:_}],session_events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],since:_,workspace_renames:[]}",
+        "{changes:[],checkpoints:{opened:[{id:_,items:_,opened_at:_,opened_reason:_,pending:_,session:_,settled_at:_}],settled:[{alternatives:[],id:_,kind:_,note:_,outcome:_,outcomes:[_],session:_,settle:_,settled_at:_,settled_by:_,state:_,subject:_,text:_}]},fog_events:[],friction:{occurrences:[{key:_,kind:_,note:_,recorded_at:_,session:_}],policy_events:[{at:_,kind:_,new_mode:_,old_mode:_,scope:_,session:_,user_said:_,workspace:_}],settlements:[{count:_,instruction:_,key:_,kind:_,link:_,note:_,outcome:_,reason:_,session:_,settled_at:_}]},removed_entries:_,retros:[{id:_,links:{entries:[],instructions:[_],issues:[_]},recorded_at:_,session:_,since:_,summary:_}],session_events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],since:_,workspace_renames:[]}",
     ),
     (
         "entry reopen",

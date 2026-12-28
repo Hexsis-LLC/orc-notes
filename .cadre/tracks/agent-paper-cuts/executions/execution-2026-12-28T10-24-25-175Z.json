@@ -1,0 +1,896 @@
+{
+  "decisionAuthority": {
+    "policyVersion": 1,
+    "policy": "ask",
+    "originExecutionId": "2026-12-28T10-24-25-175Z",
+    "authorizedAt": "2026-12-28T10:24:25.175Z",
+    "authorization": "Default ask policy",
+    "baseline": "c35c7498d8646ea7278ddd7a72ba34766e48a1ade89817370509ed6ec08dd077"
+  },
+  "decisions": [],
+  "executionContract": "cohesive-v1",
+  "schemaVersion": 1,
+  "executionId": "2026-12-28T10-24-25-175Z",
+  "trackId": "agent-paper-cuts",
+  "status": "superseded",
+  "checkpoint": "superseded-by-revision",
+  "requestedMode": "sequential",
+  "effectiveMode": "sequential",
+  "approvalMode": "track",
+  "approvalPolicyVersion": 2,
+  "maxWorkers": 3,
+  "planRevision": 3,
+  "planCommit": "8f095a36994bcb44df049db9bf806a2a758b3dd5",
+  "planSource": ".cadre/tracks/agent-paper-cuts/plan.md",
+  "graphDigest": "bd63898ef96b3cde33979b0607d7edef3123903cd6d91a9053f56de409492f70",
+  "baseCommit": "a41b9ac50e8e80ca26d9169fca221b1210835f5f",
+  "startedAt": "2026-12-28T10:24:25.175Z",
+  "completedAt": null,
+  "headCommit": null,
+  "nodes": {
+    "P1": {
+      "id": "P1",
+      "kind": "phase",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "0758c56a9156de1b96500ae87565ccbe4b546875",
+      "mergeCommit": "0758c56a9156de1b96500ae87565ccbe4b546875",
+      "verification": "Every task of the phase is complete. The affected suites, Clippy, the format checks and the names check pass, the pull request's review has no open High or Medium finding, and NFR-006's benchmark shows no measurable slowdown.",
+      "approval": "Persisted track approval mode of this execution, started on the orchestrator's instruction to build phase 1.",
+      "blocker": null
+    },
+    "T1.1": {
+      "commitGroup": "raise-less",
+      "id": "T1.1",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "029fb9bb003fd4f4056a85512c840568bb53ccb3",
+      "mergeCommit": null,
+      "verification": "checkpoint_walk: 16 passed on the phase's combined code, over every order of up to five events; on the code before the change, 7 of the 16 failed. drift: 30 passed. This commit wasn't built on its own.",
+      "approval": "Persisted track approval mode of this execution, started on the orchestrator's instruction to build phase 1.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "A step set at the same time as the previous checkpoint opened counts as set before it, since the write that opens a checkpoint shares its time.",
+          "STALE_SQL stays wide for confirming and resolving; only STALE_RAISED_SQL decides what a checkpoint raises."
+        ],
+        "failedApproaches": [
+          "Test setups that expected entry_not_updated right after the entry was added: the step now has to be older than the previous checkpoint."
+        ],
+        "openQuestions": [],
+        "nextAction": "T1.2, the lines an entry tracks.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/tests/checkpoint_walk.rs",
+            "sha256": "23319984c3203f9316d02b78d4aa19e7a1504c53fd6facbe1192d9a9ff8a4d30"
+          }
+        ]
+      }
+    },
+    "T1.2": {
+      "commitGroup": "raise-less",
+      "id": "T1.2",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "029fb9bb003fd4f4056a85512c840568bb53ccb3",
+      "mergeCommit": null,
+      "verification": "checkpoint_tracked_lines: 3 passed on the phase's combined code, over all 256 mixes of named entries; with the rule taken out, all 3 fail. This commit wasn't built on its own.",
+      "approval": "Persisted track approval mode of this execution, started on the orchestrator's instruction to build phase 1.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Log line rows are compared with next_step_log_mark, never times."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.3, the confirmation in place of still-current.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/tests/checkpoint_tracked_lines.rs",
+            "sha256": "d2968dfa6f4f881b1a917a85aaef33dfdef5b150c9dcf03bf04e39865578bd92"
+          }
+        ]
+      }
+    },
+    "T1.3": {
+      "commitGroup": "remember",
+      "id": "T1.3",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "387750bb651e7f53212a78a3d4d112e44d31bdaa",
+      "mergeCommit": null,
+      "verification": "On the phase's combined code: settle_still_current 12 passed (each advised command run as printed, in a session whose name needs quotes), copies_replay 55, replay 44, operations 109, checkpoint_kinds 29, checkpoint_settle 38, skill_text 56. The older releases' operations were edited into the form 0.11.0 records; no real 0.11.0 build was run. This commit wasn't built on its own.",
+      "approval": "Persisted track approval mode of this execution, started on the orchestrator's instruction to build phase 1.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "A refusal gives the confirmation for drifting items too, also when the refusal is CHECKPOINT_ITEM_NOT_PENDING."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.4, the outcomes of each item.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/tests/settle_still_current.rs",
+            "sha256": "71bd3dc2d6cbf7a53e93a974c41289dfa41a2edff7eb10428726499f4b6ac843"
+          },
+          {
+            "path": "crates/orcnotes/tests/copies_replay.rs",
+            "sha256": "5af2bd9339983b862dbd86f46a4e9fd0d52c040ee8df9fec12d3623bfd776183"
+          },
+          {
+            "path": "crates/orcnotes/tests/replay/pages.rs",
+            "sha256": "070a9cdbbd7c14179d3e4011f07abb069b1eab1c3ce3c393a5d1177b905c8852"
+          }
+        ]
+      }
+    },
+    "T1.4": {
+      "commitGroup": "outcomes",
+      "id": "T1.4",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "15e17a2c21c7aebb92c894f91b57ed809cf7e1f5",
+      "mergeCommit": null,
+      "verification": "On the phase's combined code: contract 40 passed, app_reads 15, app_read_names 6, session_show 19, the desktop crate's tests 615. The front end has no checkpoint item types or fixtures, so nothing changed there. This commit wasn't built on its own.",
+      "approval": "Persisted track approval mode of this execution, started on the orchestrator's instruction to build phase 1.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "outcomes lists what the item's kind takes, also once the item is settled.",
+          "The operations' checkpoint items carry no outcomes field."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.5, the docs and the bench.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/tests/contract.rs",
+            "sha256": "35c8e4c5b80f6f9b1c34c230da88e715bc3774a012270dad8fbda1388169d447"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/app_reads.rs",
+            "sha256": "8c3cf47a83e3729dcfc0e635f878671a422b37030067438a0f1ad6288bf205f3"
+          }
+        ]
+      }
+    },
+    "T1.5": {
+      "commitGroup": "checkpoint-docs",
+      "id": "T1.5",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.2",
+        "T1.4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "62d96496c6810e063f69a4a2cf56898c0969170c",
+      "mergeCommit": null,
+      "verification": "The docs of this commit: Prettier and the names check pass. ADR 0010's note gained the displaced question in 08ac4efb. Benchmark, main at a41b9ac5 against the branch at 0758c56a, the timed part of scripts/bench-cli.sh run in alternation from one seeded database per side, counting only runs whose one-minute load stayed at 15 or below: a log add that opens a checkpoint has a median of 25.7 ms on main (6 runs, 23.7 to 26.9) and 26.2 ms on the branch (5 runs, 23.7 to 27.6), raising 102 items on both; the other timings overlap too. The desktop reads match over 3 runs each, the slowest at 9.9 ms on main and 9.2 ms on the branch. NFR-006 is met.",
+      "approval": "Persisted track approval mode of this execution, started on the orchestrator's instruction to build phase 1.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The bench seeds its settled history from open fog items, since log lines naming an entry no longer raise next_step_stale.",
+          "Runs are compared from a database seeded once per side, since seeding takes most of a run and isn't timed."
+        ],
+        "failedApproaches": [
+          "Whole runs of the bench on a busy machine: the load rose during four of six, so none of those were used."
+        ],
+        "openQuestions": [],
+        "nextAction": "T1.6, the phase's verification.",
+        "sources": [
+          {
+            "path": "scripts/bench-cli.sh",
+            "sha256": "67d22996f47efeb1b859612ec9e75d4ad2e1f1a50d45e4e161f48b0fdbda1bed"
+          },
+          {
+            "path": "docs/product/overview.md",
+            "sha256": "7f89b990f41901de5734f2143e8f9fbb6cc5de30bb0480f9d66a540af5cfef32"
+          },
+          {
+            "path": "docs/product-decisions.md",
+            "sha256": "e249226fd502c049c03ee7479a18d8d392a9d20422e5ce3ec3fcfd7bff311197"
+          }
+        ]
+      }
+    },
+    "T1.6": {
+      "id": "T1.6",
+      "kind": "manual-verification",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1",
+        "T1.2",
+        "T1.3",
+        "T1.4",
+        "T1.5"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "0758c56a9156de1b96500ae87565ccbe4b546875",
+      "mergeCommit": null,
+      "verification": "By an agent, headless, on temporary data. At 851a56ab, one session through seven checkpoints behaved as the spec asks. After the review's fixes, with a release build of 08ac4efb's code, a second session showed the changed part: a line after a fresh step raised no question at the next checkpoint, blocker_finished at the one after, entry_not_updated at the next, and nothing about the entry once answered. An edit then raised next_step_stale, and refusing an outcome for it alone and together with the friction item gave the right way to settle each. CI was green at 08ac4efb, 12 of 12; 0758c56a adds one test, whose file passes, 23 of 23.",
+      "approval": "Persisted track approval mode of this execution, started on the orchestrator's instruction to build phase 1.",
+      "blocker": null
+    },
+    "P2": {
+      "id": "P2",
+      "kind": "phase",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T2.1": {
+      "commitGroup": "last-line",
+      "id": "T2.1",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T2.2": {
+      "commitGroup": "refused-notice",
+      "id": "T2.2",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T2.3": {
+      "commitGroup": "refusal-docs",
+      "id": "T2.3",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T2.4": {
+      "id": "T2.4",
+      "kind": "manual-verification",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1",
+        "T2.2",
+        "T2.3"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P3": {
+      "id": "P3",
+      "kind": "phase",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.1": {
+      "commitGroup": "quoting",
+      "id": "T3.1",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.2": {
+      "commitGroup": "advice-order",
+      "id": "T3.2",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.3": {
+      "commitGroup": "delete-elsewhere",
+      "id": "T3.3",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.4": {
+      "commitGroup": "advice-docs",
+      "id": "T3.4",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.2",
+        "T3.3"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.5": {
+      "id": "T3.5",
+      "kind": "manual-verification",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.1",
+        "T3.2",
+        "T3.3",
+        "T3.4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P4": {
+      "id": "P4",
+      "kind": "phase",
+      "phaseId": "P4",
+      "dependencies": [],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T4.1": {
+      "commitGroup": "refuse-copies",
+      "id": "T4.1",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T4.2": {
+      "commitGroup": "mark-copies",
+      "id": "T4.2",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "T4.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T4.3": {
+      "commitGroup": "applies-where",
+      "id": "T4.3",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T4.4": {
+      "id": "T4.4",
+      "kind": "manual-verification",
+      "phaseId": "P4",
+      "dependencies": [
+        "T4.1",
+        "T4.2",
+        "T4.3"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P5": {
+      "id": "P5",
+      "kind": "phase",
+      "phaseId": "P5",
+      "dependencies": [],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T5.1": {
+      "commitGroup": "map-blockers",
+      "id": "T5.1",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T5.2": {
+      "commitGroup": "check-names",
+      "id": "T5.2",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T5.3": {
+      "commitGroup": "retro-text",
+      "id": "T5.3",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T5.4": {
+      "commitGroup": "note-template",
+      "id": "T5.4",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T5.5": {
+      "commitGroup": "friction-keys",
+      "id": "T5.5",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T5.6": {
+      "commitGroup": "unlinked-trigger",
+      "id": "T5.6",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "T5.3"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T5.7": {
+      "id": "T5.7",
+      "kind": "manual-verification",
+      "phaseId": "P5",
+      "dependencies": [
+        "T5.1",
+        "T5.2",
+        "T5.3",
+        "T5.4",
+        "T5.5",
+        "T5.6"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P6": {
+      "id": "P6",
+      "kind": "phase",
+      "phaseId": "P6",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T6.1": {
+      "commitGroup": "read-session",
+      "id": "T6.1",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T6.2": {
+      "commitGroup": "proof",
+      "id": "T6.2",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T6.3": {
+      "commitGroup": "proof",
+      "id": "T6.3",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P2",
+        "T6.2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T6.4": {
+      "commitGroup": "missing-rules",
+      "id": "T6.4",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T6.5": {
+      "commitGroup": "context-docs",
+      "id": "T6.5",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P2",
+        "T6.1",
+        "T6.3",
+        "T6.4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T6.6": {
+      "id": "T6.6",
+      "kind": "manual-verification",
+      "phaseId": "P6",
+      "dependencies": [
+        "P2",
+        "T6.1",
+        "T6.2",
+        "T6.3",
+        "T6.4",
+        "T6.5"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P7": {
+      "id": "P7",
+      "kind": "phase",
+      "phaseId": "P7",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T7.1": {
+      "id": "T7.1",
+      "kind": "manual-verification",
+      "phaseId": "P7",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    }
+  }
+}

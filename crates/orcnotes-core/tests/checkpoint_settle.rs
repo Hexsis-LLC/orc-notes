@@ -878,8 +878,9 @@ fn settle(
 /// Settles every pending item of s1's checkpoint: each by an outcome its
 /// kind takes, or by the write that clears it.
 fn settle_everything(test: &mut TestWorkspace, session: &Session) {
-    next(test, session, "e2");
-    next(test, session, "e3");
+    for id in ["e2", "e3", "e4"] {
+        next(test, session, id);
+    }
     for item in open(test, session).unwrap().items {
         if item.state == ItemState::Settled {
             continue;

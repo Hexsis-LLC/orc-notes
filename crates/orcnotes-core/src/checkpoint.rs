@@ -54,10 +54,12 @@ pub enum ItemKind {
     /// revisit time (retro-findings FR-036).
     RevisitDue,
     /// A live unfinished entry named by a covered log line, with no
-    /// entry-level change since the latest such line.
+    /// entry-level change since the latest such line. One whose next step
+    /// was set or confirmed since the previous checkpoint is asked about at
+    /// the next one instead (agent-paper-cuts FR-003).
     EntryNotUpdated,
-    /// A live unfinished entry with a version written or a log line naming
-    /// it since its next step last changed or was confirmed.
+    /// A live unfinished entry that changed since its next step last changed
+    /// or was confirmed, a log line alone aside (agent-paper-cuts FR-001).
     NextStepStale,
     /// A live unfinished entry with open checklist items, raised beside any
     /// other item about the entry (retro-findings FR-017).
@@ -71,8 +73,10 @@ pub enum ItemKind {
     DeadlinePassed,
     /// An open fog item of the session.
     OpenFog,
-    /// A covered log line of the session that created no follow-up and
-    /// didn't declare that it promises nothing (agent-friction FR-018).
+    /// A covered log line of the session that created no follow-up, didn't
+    /// declare that it promises nothing (agent-friction FR-018), and names
+    /// no unfinished entry whose next step was set or confirmed at or after
+    /// it (agent-paper-cuts FR-004).
     LogLine,
     /// The question "any friction since the last check?".
     Friction,
@@ -118,17 +122,19 @@ impl ItemKind {
 
     /// The outcomes `checkpoint settle` accepts for an item of this kind;
     /// none for the kinds only the write that clears them settles (spec
-    /// FR-035).
+    /// FR-035). A `next_step_stale` item is one of those: confirming the
+    /// step, with a note its entry's history keeps, says it's still right
+    /// (agent-paper-cuts FR-005).
     pub fn outcomes(self) -> &'static [Outcome] {
         match self {
             ItemKind::Overdue
             | ItemKind::Drifting
             | ItemKind::NextStepMissing
             | ItemKind::HumanStepMisplaced
-            | ItemKind::RevisitDue => &[],
+            | ItemKind::RevisitDue
+            | ItemKind::NextStepStale => &[],
             ItemKind::BlockerFinished => &[Outcome::StillCurrent],
             ItemKind::EntryNotUpdated => &[Outcome::NoUpdateNeeded],
-            ItemKind::NextStepStale => &[Outcome::StillCurrent],
             ItemKind::ChecklistOpen => &[Outcome::StillOpen],
             ItemKind::DeadlineNear => &[Outcome::OnTrack],
             ItemKind::DeadlinePassed => &[Outcome::StillNeeded],
@@ -136,6 +142,17 @@ impl ItemKind {
             ItemKind::LogLine => &[Outcome::NoPromise, Outcome::FollowUp],
             ItemKind::Friction => &[Outcome::NoFriction, Outcome::Recorded],
         }
+    }
+
+    /// Whether `checkpoint settle` accepts `outcome` for an item of this
+    /// kind: one of [`ItemKind::outcomes`], and, in a replay, the
+    /// `still-current` that releases to 0.11.0 took for a `next_step_stale`
+    /// item (agent-paper-cuts FR-005).
+    fn accepts(self, outcome: Outcome) -> bool {
+        self.outcomes().contains(&outcome)
+            || (self == ItemKind::NextStepStale
+                && outcome == Outcome::StillCurrent
+                && crate::sync::scope::replaying())
     }
 
     fn parse(text: &str) -> Option<ItemKind> {
@@ -209,11 +226,16 @@ impl Outcome {
         }
     }
 
-    /// Whether settling with it needs a note saying why (spec FR-035).
+    /// Whether settling with it needs a note saying why (spec FR-035,
+    /// agent-paper-cuts FR-006).
     pub fn needs_note(self) -> bool {
         matches!(
             self,
-            Outcome::NoUpdateNeeded | Outcome::StillOpen | Outcome::OnTrack | Outcome::StillNeeded
+            Outcome::NoUpdateNeeded
+                | Outcome::StillCurrent
+                | Outcome::StillOpen
+                | Outcome::OnTrack
+                | Outcome::StillNeeded
         )
     }
 }
@@ -330,6 +352,10 @@ pub struct Item {
     /// such as the outcome that says no action was needed; empty once it is
     /// settled.
     pub alternatives: Vec<String>,
+    /// The outcomes `checkpoint settle` takes for its kind, pending or
+    /// settled; empty for a kind only a write settles (agent-paper-cuts
+    /// FR-007).
+    pub outcomes: &'static [Outcome],
 }
 
 /// A checkpoint with its items, as reads give it.
@@ -412,6 +438,8 @@ pub struct DueItem {
     pub text: String,
     pub settle: String,
     pub alternatives: Vec<String>,
+    /// As [`Item::outcomes`].
+    pub outcomes: &'static [Outcome],
 }
 
 /// The checkpoint a command opened: the envelope's `checkpoint`, and the
@@ -437,6 +465,7 @@ impl From<&Checkpoint> for CheckpointDue {
                     text: item.text.clone(),
                     settle: item.settle.clone().unwrap_or_default(),
                     alternatives: item.alternatives.clone(),
+                    outcomes: item.outcomes,
                 })
                 .collect(),
         }
@@ -585,19 +614,36 @@ fn open(
     opened_by: OpenedBy,
     marks: &WriteMarks,
 ) -> Result<Checkpoint> {
-    let previous: Option<(i64, Option<i64>)> = conn
+    let previous: Option<(i64, Covers)> = conn
         .query_row(
-            "SELECT number, opened_log_mark FROM checkpoints
-              WHERE session_id = ?1 ORDER BY number DESC LIMIT 1",
+            "SELECT c.number, IFNULL(c.opened_log_mark, 0), c.id, c.opened_at,
+                    (SELECT b.opened_at FROM checkpoints b
+                      WHERE b.session_id = c.session_id AND b.number = c.number - 1)
+               FROM checkpoints c
+              WHERE c.session_id = ?1 ORDER BY c.number DESC LIMIT 1",
             [acting.id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| {
+                let covers = Covers {
+                    after: row.get(1)?,
+                    previous: row.get(2)?,
+                    previous_opened_at: row.get(3)?,
+                    before_previous_opened_at: row.get(4)?,
+                };
+                Ok((row.get(0)?, covers))
+            },
         )
         .optional()?;
-    let (number, covered_after) = match previous {
-        Some((number, mark)) => (number + 1, mark.unwrap_or(0)),
-        None => (1, marks.log_line),
-    };
-    let items = compute(conn, workspace, acting, covered_after)?;
+    let (latest, covers) = previous.unwrap_or((
+        0,
+        Covers {
+            after: marks.log_line,
+            previous: None,
+            previous_opened_at: None,
+            before_previous_opened_at: None,
+        },
+    ));
+    let number: i64 = latest + 1;
+    let items = compute(conn, workspace, acting, &covers)?;
     conn.execute(
         "INSERT INTO checkpoints
              (session_id, number, opened_at, opened_by, opened_write_count, opened_log_mark)
@@ -639,25 +685,73 @@ fn open(
     load(conn, row)
 }
 
-/// The items a checkpoint of `session` raises, covering its log lines above
-/// `covered_after` (spec FR-034): one per live unfinished entry of the
+/// What a checkpoint about to open covers.
+struct Covers {
+    /// The session's log lines above this row.
+    after: i64,
+    /// The row of the session's previous checkpoint; `None` for its first.
+    previous: Option<i64>,
+    /// When the session's previous checkpoint opened; `None` for its first.
+    previous_opened_at: Option<String>,
+    /// When the one before that opened; `None` when there is none, or it
+    /// was removed.
+    before_previous_opened_at: Option<String>,
+}
+
+/// SQL for the log line row above which a line naming the entry `e` asks
+/// whether it was updated (agent-paper-cuts FR-003), with `?2`, `?5`, `?6`,
+/// and `?7` the `after`, `previous_opened_at`, `before_previous_opened_at`,
+/// and `previous` of [`Covers`]:
+///
+/// - A session's first checkpoint asks about the lines it covers.
+/// - A next step set or confirmed since the previous checkpoint opened asks
+///   about no line yet.
+/// - The checkpoint after one that left the question out asks about every
+///   line past both the step's mark and the last checkpoint that asked, so
+///   no line is lost and none is asked about twice. A checkpoint leaves it
+///   out for such a step, and where it says instead that a blocker
+///   finished. That item can be settled with no change to the entry, unlike
+///   the other kinds that come before the question.
+/// - Any other checkpoint asks about the lines it covers.
+///
+/// When the checkpoint before the previous one is missing, the step counts
+/// as set since it. The checkpoint a write opens takes that write's own
+/// time, so a step of the same time was set before it.
+const ASKS_AFTER_SQL: &str = "CASE
+     WHEN ?5 IS NULL THEN ?2
+     WHEN e.next_step_changed_at > ?5 THEN 9223372036854775807
+     WHEN e.next_step_changed_at > COALESCE(?6, '')
+          OR EXISTS (SELECT 1 FROM checkpoint_items bi
+                      WHERE bi.entry_id = e.id AND bi.kind = 'blocker_finished'
+                        AND bi.checkpoint_id = ?7)
+     THEN MAX(COALESCE(e.next_step_log_mark, 0),
+              COALESCE((SELECT MAX(ac.opened_log_mark) FROM checkpoint_items ai
+                          JOIN checkpoints ac ON ac.id = ai.checkpoint_id
+                         WHERE ai.entry_id = e.id AND ai.kind = 'entry_not_updated'
+                           AND ac.session_id = ?1), 0))
+     ELSE ?2 END";
+
+/// The items a checkpoint of `session` raises, covering what `covers` says
+/// (spec FR-034): one per live unfinished entry of the
 /// session, of the first kind that applies; one per open fog item; one per
-/// covered line that created no follow-up and didn't declare that it
-/// promises nothing (agent-friction FR-018); and the friction question. A
+/// covered line that created no follow-up, didn't declare that it promises
+/// nothing (agent-friction FR-018), and is tracked by no entry it names
+/// (agent-paper-cuts FR-004); and the friction question. A
 /// few grouped queries, so a session of a thousand entries and thousands of
 /// lines stays within the CLI's speed targets (NFR-001).
 fn compute(
     conn: &Connection,
     _workspace: &Workspace,
     session: &Session,
-    covered_after: i64,
+    covers: &Covers,
 ) -> Result<Vec<NewItem>> {
     let mut items = Vec::new();
     let sql = format!(
         "SELECT e.id, e.next_step IS NULL, st.check_within_secs, e.checked_at, {},
                 (SELECT MAX(l.written_at) FROM log_line_entries le
                    JOIN log_lines l ON l.id = le.log_line_id
-                  WHERE le.entry_id = e.id AND le.log_line_id > ?2 AND l.session_id = ?1),
+                  WHERE le.entry_id = e.id AND le.log_line_id > {ASKS_AFTER_SQL}
+                    AND l.session_id = ?1),
                 {}, e.revisit_at,
                 (IFNULL(e.next_by, '') = 'human' AND st.needs_human = 0),
                 {},
@@ -670,7 +764,7 @@ fn compute(
           WHERE e.session_id = ?1 AND e.deleted_at IS NULL AND st.status_group != 'done'
           ORDER BY e.number",
         *drift::COLUMNS,
-        *STALE_SQL,
+        *STALE_RAISED_SQL,
         BLOCKER_FINISHED_UNRAISED_SQL,
         REVISIT_DUE_SQL,
         crate::park::WAKE_ENDED_AT_SQL,
@@ -686,7 +780,16 @@ fn compute(
         crate::deadline::warning_secs(conn, session.workspace_id)?,
     );
     let mut stmt = conn.prepare_cached(&sql)?;
-    let rows = stmt.query_map(params![session.id, covered_after, now, near_until], |row| {
+    let covered = params![
+        session.id,
+        covers.after,
+        now,
+        near_until,
+        covers.previous_opened_at,
+        covers.before_previous_opened_at,
+        covers.previous
+    ];
+    let rows = stmt.query_map(covered, |row| {
         let deadline = if row.get(15)? {
             Some(ItemKind::DeadlineNear)
         } else if row.get(16)? {
@@ -754,13 +857,22 @@ fn compute(
             log_line: None,
         });
     }
+    // An unfinished entry whose next step was set or confirmed at or after a
+    // line naming it tracks what the line says (agent-paper-cuts FR-004).
+    // Rows are compared, not times, which can tie.
     let mut stmt = conn.prepare_cached(
         "SELECT l.id FROM log_lines l
           WHERE l.session_id = ?1 AND l.id > ?2 AND l.no_promise = 0
             AND NOT EXISTS (SELECT 1 FROM log_line_follow_ups f WHERE f.log_line_id = l.id)
+            AND NOT EXISTS (SELECT 1 FROM log_line_entries le
+                              JOIN entries e ON e.id = le.entry_id
+                              JOIN statuses st ON st.id = e.status_id
+                             WHERE le.log_line_id = l.id AND e.deleted_at IS NULL
+                               AND st.status_group != 'done' AND e.next_step IS NOT NULL
+                               AND e.next_step_log_mark >= l.id)
           ORDER BY l.id",
     )?;
-    for line in stmt.query_map(params![session.id, covered_after], |row| {
+    for line in stmt.query_map(params![session.id, covers.after], |row| {
         row.get::<_, i64>(0)
     })? {
         items.push(NewItem {
@@ -779,11 +891,43 @@ fn compute(
     Ok(items)
 }
 
-/// SQL for whether the entry `e`'s next step is stale: it has a next step,
-/// and a version was written or a counted log line names it since the next
-/// step last changed or was confirmed. The version that recorded the change
-/// or confirmation is written at or after it in the same command, so a
-/// second version at or after it is one written since.
+/// SQL for whether a checkpoint asks if the entry `e`'s next step is still
+/// right: the entry changed after the version that recorded the step being
+/// set or confirmed (agent-paper-cuts FR-001). That version is the first
+/// written at or after the step's time that isn't about the checklist or
+/// the deadline alone, which none that sets or confirms a step is, so a tie
+/// asks. A later version that only touched the entry or moved its deadline
+/// doesn't count, and one that changed only its checklist counts only beside
+/// a counted log line, since it also settles whether the entry was updated
+/// after that line.
+///
+/// Whatever this raises, [`STALE_SQL`] holds for, so a confirmation always
+/// has it to confirm.
+static STALE_RAISED_SQL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    format!(
+        "EXISTS (SELECT 1 FROM entry_versions v
+           WHERE e.next_step IS NOT NULL AND v.entry_id = e.id
+             AND v.version > (SELECT MIN(r.version) FROM entry_versions r
+                               WHERE r.entry_id = e.id
+                                 AND r.written_at >= e.next_step_changed_at
+                                 AND r.changed NOT IN ('[\"checklist\"]', '[\"deadline_at\"]'))
+             AND v.changed NOT IN ('[\"touched\"]', '[\"deadline_at\"]')
+             AND (v.changed != '[\"checklist\"]'
+                  OR EXISTS (SELECT 1 FROM log_line_entries le WHERE {})))",
+        drift::COUNTED
+    )
+});
+
+/// SQL for whether the entry `e`'s next step has anything to confirm: it has
+/// a next step, and a version was written or a counted log line names it
+/// since the next step last changed or was confirmed. The version that
+/// recorded the change or confirmation is written at or after it in the same
+/// command, so a second version at or after it is one written since. It also
+/// decides whether a pending `next_step_stale` item still holds. It stays
+/// wider than [`STALE_RAISED_SQL`], as releases to 0.11.0 have it: a
+/// confirmation has to clear drift, and an item one of them raised over a
+/// log line has to settle here by the write that settles it there
+/// (agent-paper-cuts FR-002).
 static STALE_SQL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
     format!(
         "e.next_step IS NOT NULL AND (
@@ -1369,6 +1513,7 @@ fn load(conn: &Connection, row: i64) -> Result<Checkpoint> {
             settled_at: r.get(10)?,
             settle,
             alternatives,
+            outcomes: kind.outcomes(),
         })
     })?;
     let items = items.collect::<rusqlite::Result<Vec<Item>>>()?;
@@ -1461,7 +1606,10 @@ impl Ways {
             ),
             ItemKind::NextStepStale => (
                 next_step::next_command(subject, session),
-                vec![outcome("still-current"), park.clone()],
+                vec![
+                    next_step::still_current_command(subject, session),
+                    park.clone(),
+                ],
             ),
             ItemKind::HumanStepMisplaced => (
                 format!(
@@ -1542,8 +1690,9 @@ impl Ways {
 }
 
 /// Every way to settle a pending item, as prose with each command in
-/// backticks, the action first: what `Checkpoint c<N> due:`,
-/// `CHECKPOINT_PENDING`, `checkpoint show`, and `session resume` print.
+/// backticks, the action first, and that it takes no outcome when its kind
+/// takes none: what `Checkpoint c<N> due:`, `checkpoint show`, and `session
+/// resume` print.
 pub fn ways_text(kind: ItemKind, settle: &str, alternatives: &[String], session: &str) -> String {
     let alternative = |index: usize| {
         alternatives
@@ -1551,7 +1700,7 @@ pub fn ways_text(kind: ItemKind, settle: &str, alternatives: &[String], session:
             .map(String::as_str)
             .unwrap_or_default()
     };
-    match kind {
+    let ways = match kind {
         ItemKind::Overdue if settle.starts_with("orcnotes entry next ") => format!(
             "give it a next step, which also restarts its clock, with `{settle}`, finish it, `{}`, or, if you are waiting on something, give it a next step and park it until you can act, `{}`; any of them settles it",
             alternative(0),
@@ -1576,7 +1725,7 @@ pub fn ways_text(kind: ItemKind, settle: &str, alternatives: &[String], session:
             alternative(0)
         ),
         ItemKind::NextStepStale => format!(
-            "give it a new next step with `{settle}`, which settles it, or, if its next step is still current, `{}`, or, if you are waiting on something, park it until you can act, `{}`, which settles it too",
+            "give it a new next step with `{settle}`, or, if its next step and owner are still right, confirm them with `{}`, or, if you are waiting on something, park it until you can act, `{}`; any of them settles it",
             alternative(0),
             alternative(1)
         ),
@@ -1625,6 +1774,11 @@ pub fn ways_text(kind: ItemKind, settle: &str, alternatives: &[String], session:
             alternative(0),
             alternative(1)
         ),
+    };
+    if kind.outcomes().is_empty() {
+        format!("{ways}; it {TAKES_NO_OUTCOME}")
+    } else {
+        ways
     }
 }
 
@@ -1733,6 +1887,7 @@ pub(crate) fn pending_error(
                 "text": item.text,
                 "settle": item.settle,
                 "alternatives": item.alternatives,
+                "outcomes": item.outcomes,
             })
         })
         .collect();
@@ -1771,7 +1926,8 @@ pub(crate) fn pending_error(
 /// One pending item as a refusal lists it: `<id> [<kind>] <subject> <text>:
 /// `<first way>``, the text cut to its first line and at most
 /// [`LINE_TEXT`] characters. The friction item also gives `recorded`, with
-/// the friction in the same command or after recording each (spec FR-005).
+/// the friction in the same command or after recording each (spec FR-005),
+/// and an item whose kind takes no outcome says so.
 pub fn pending_line(item: &Item, session: &str) -> String {
     let subject = item
         .subject
@@ -1788,6 +1944,7 @@ pub fn pending_line(item: &Item, session: &str) -> String {
         (ItemKind::Friction, [one, recorded, ..]) => format!(
             ", or record each friction and settle it in one command, `{one}`, or record each with `orcnotes friction add <kind> --key <key> --session {session}` and then `{recorded}`"
         ),
+        _ if item.outcomes.is_empty() => format!(" ({TAKES_NO_OUTCOME})"),
         _ => String::new(),
     };
     format!(
@@ -1795,6 +1952,10 @@ pub fn pending_line(item: &Item, session: &str) -> String {
         item.id, item.kind
     )
 }
+
+/// What the text says of an item whose kind takes no outcome
+/// (agent-paper-cuts FR-007).
+const TAKES_NO_OUTCOME: &str = "takes no --outcome";
 
 /// How many characters of an item's text [`pending_line`] keeps.
 const LINE_TEXT: usize = 60;
@@ -2044,6 +2205,8 @@ struct Named {
     /// Whether it has no row because it was removed (prune-old-work FR-014).
     removed: bool,
     row: Option<i64>,
+    /// The entry it is about, by its number.
+    entry: Option<i64>,
     kind: Option<ItemKind>,
     outcome: Option<Outcome>,
     log_line: Option<i64>,
@@ -2059,8 +2222,9 @@ struct Named {
 /// outcome, or the whole call records nothing: an item that isn't pending
 /// (settled, or no such item) is refused with `CHECKPOINT_ITEM_NOT_PENDING`,
 /// and an outcome an item's kind doesn't take with `INVALID_INPUT`, each
-/// naming every offending item and the outcomes its kind takes. A
-/// `no-update-needed` or `still-open` outcome needs a note; `follow-up`
+/// naming every offending item and the outcomes its kind takes. An outcome
+/// that [`Outcome::needs_note`] needs a note, except in a replay, since
+/// releases to 0.11.0 took `still-current` without one; `follow-up`
 /// settles one log line, creating its follow-ups as `log add` would and
 /// recording them on the line and the item; `recorded` needs a friction
 /// occurrence the session recorded after the checkpoint opened, and records
@@ -2107,7 +2271,7 @@ pub fn settle(
         .iter()
         .filter(|item| {
             item.kind
-                .is_some_and(|kind| item.outcome.is_none() && !kind.outcomes().contains(&outcome))
+                .is_some_and(|kind| item.outcome.is_none() && !kind.accepts(outcome))
         })
         .collect();
     if !not_pending.is_empty() {
@@ -2120,9 +2284,9 @@ pub fn settle(
         ));
     }
     if !wrong.is_empty() {
-        return Err(wrong_outcome_error(acting, &wrong, outcome));
+        return Err(wrong_outcome_error(acting, &named, &wrong, outcome));
     }
-    if outcome.needs_note() && settle.note.is_none() {
+    if outcome.needs_note() && settle.note.is_none() && !crate::sync::scope::replaying() {
         return Err(Error::new(
             ErrorCode::InvalidInput,
             format!(
@@ -2246,11 +2410,16 @@ pub fn settle_recording(
         let lines: Vec<String> = others
             .iter()
             .map(|item| {
+                let outcomes = outcome_names(item.kind);
+                let takes = if outcomes.is_empty() {
+                    TAKES_NO_OUTCOME.to_owned()
+                } else {
+                    format!("takes {}", outcomes.join(" or "))
+                };
                 format!(
-                    "{} is a {} item, which takes {}",
+                    "{} is a {} item, which {takes}",
                     item.id,
                     item.kind.map(ItemKind::as_str).unwrap_or_default(),
-                    outcome_names(item.kind).join(" or ")
                 )
             })
             .collect();
@@ -2300,8 +2469,10 @@ pub fn settle_recording(
 fn named(conn: &Connection, acting: &Session, id: ItemId) -> Result<Named> {
     let found = conn
         .query_row(
-            "SELECT i.id, i.kind, i.outcome, i.log_line_id, c.id, c.opened_at, i.details
+            "SELECT i.id, i.kind, i.outcome, i.log_line_id, c.id, c.opened_at, i.details,
+                    e.number
                FROM checkpoints c JOIN checkpoint_items i ON i.checkpoint_id = c.id
+               LEFT JOIN entries e ON e.id = i.entry_id
               WHERE c.session_id = ?1 AND c.number = ?2 AND i.number = ?3",
             params![acting.id, id.checkpoint, id.item],
             |row| {
@@ -2317,6 +2488,7 @@ fn named(conn: &Connection, acting: &Session, id: ItemId) -> Result<Named> {
                     checkpoint: row.get(4)?,
                     opened_at: row.get(5)?,
                     details: row.get(6)?,
+                    entry: row.get(7)?,
                 })
             },
         )
@@ -2337,6 +2509,7 @@ fn named(conn: &Connection, acting: &Session, id: ItemId) -> Result<Named> {
         id,
         removed: had && !whole,
         row: None,
+        entry: None,
         kind: None,
         outcome: None,
         log_line: None,
@@ -2440,6 +2613,34 @@ fn offender_text(item: &Named, outcome: Outcome) -> String {
     }
 }
 
+/// The commands that confirm the next step of each of `items` that takes a
+/// confirmation in place of an outcome, as a refusal's last advice, or
+/// nothing (agent-paper-cuts FR-005, FR-007).
+fn confirmations(acting: &Session, items: &[&Named]) -> String {
+    let commands: Vec<String> = items
+        .iter()
+        .filter(|item| {
+            item.outcome.is_none()
+                && matches!(
+                    item.kind,
+                    Some(ItemKind::NextStepStale | ItemKind::Drifting)
+                )
+        })
+        .filter_map(|item| Some((item.id, item.entry?)))
+        .map(|(id, entry)| {
+            let command = next_step::still_current_command(&entry_id(entry), &acting.name);
+            format!("for {id}, {}", crate::renamed::code_span(&command))
+        })
+        .collect();
+    if commands.is_empty() {
+        return String::new();
+    }
+    format!(
+        ". Where a next step and its owner are still right, confirming them settles the item: {}",
+        commands.join("; ")
+    )
+}
+
 /// `word` after the indefinite article it takes: "an open_fog", "a log_line".
 fn with_article(word: &str) -> String {
     let article = if word.starts_with(['a', 'e', 'i', 'o', 'u']) {
@@ -2490,8 +2691,9 @@ fn not_pending_error(
     Error::new(
         ErrorCode::CheckpointItemNotPending,
         format!(
-            "only pending items can be settled, and {}, so nothing was settled; {way_on}",
-            listed.join(", ")
+            "only pending items can be settled, and {}, so nothing was settled; {way_on}{}",
+            listed.join(", "),
+            confirmations(acting, wrong)
         ),
     )
     .with_details(json!({
@@ -2500,8 +2702,22 @@ fn not_pending_error(
 }
 
 /// The `INVALID_INPUT` refusal of an outcome some named items' kinds don't
-/// take, naming each with the outcomes it takes.
-fn wrong_outcome_error(acting: &Session, wrong: &[&Named], outcome: Outcome) -> Error {
+/// take, naming each with the outcomes it takes. Its way on suits every item
+/// of `named`, since none was settled.
+fn wrong_outcome_error(
+    acting: &Session,
+    named: &[Named],
+    wrong: &[&Named],
+    outcome: Outcome,
+) -> Error {
+    let takes_none = |item: &Named| item.kind.is_some_and(|kind| kind.outcomes().is_empty());
+    let way_on = if named.iter().all(takes_none) {
+        "by the write that clears it"
+    } else if named.iter().any(takes_none) {
+        "with an outcome its kind takes, or by the write that clears it where it takes none"
+    } else {
+        "with an outcome its kind takes"
+    };
     let listed: Vec<String> = wrong
         .iter()
         .map(|item| offender_text(item, outcome))
@@ -2509,9 +2725,10 @@ fn wrong_outcome_error(acting: &Session, wrong: &[&Named], outcome: Outcome) -> 
     Error::new(
         ErrorCode::InvalidInput,
         format!(
-            "one outcome must suit every item named, and {}, so nothing was settled; settle each with an outcome its kind takes, as `orcnotes checkpoint show --session {}` lists",
+            "one outcome must suit every item named, and {}, so nothing was settled; settle each {way_on}, as `orcnotes checkpoint show --session {}` lists{}",
             listed.join(", "),
-            acting.name
+            acting.name,
+            confirmations(acting, wrong)
         ),
     )
     .with_details(json!({

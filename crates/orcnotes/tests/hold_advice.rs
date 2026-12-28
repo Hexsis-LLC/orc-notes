@@ -267,7 +267,8 @@ fn add_every_write_instruction(env: &Env) {
     assert_eq!(added["data"]["instruction"]["id"], "i3", "{added}");
 }
 
-/// The reviewer's state: s1 with e1 named by a line since it last changed
+/// The reviewer's state: s1 with e1, its next step older than the settled
+/// first checkpoint, named by a line since it last changed
 /// and i3 every:1, then `checkpoint run` opens c2 (c2.1 entry_not_updated
 /// for e1, c2.2 the line, c2.3 the friction question), and `entry edit` on
 /// e1, which the checkpoint lets through, settles c2.1 and makes i3 pending.
@@ -291,7 +292,8 @@ fn open_c2_with_pending_instruction() -> Env {
     ]);
     add_every_write_instruction(&env);
     env.sql(&format!(
-        "UPDATE entries SET checked_at = '{0}', updated_at = '{0}' WHERE number = 1",
+        "UPDATE entries SET checked_at = '{0}', updated_at = '{0}', next_step_changed_at = '{0}'
+          WHERE number = 1",
         orcnotes_core::clock::seconds_ago(60)
     ));
     env.ok(&[

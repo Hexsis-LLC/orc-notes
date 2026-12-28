@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "operationId": "revise-cbe4824665f610cb1b5bd799b21d6fb5",
+  "kind": "revise",
+  "status": "completed",
+  "approvalDigest": "fcb0af90a2c01e3d4cd24ece9c85f5fa305bea2363523181a448ac306bf4caf1",
+  "baseCommit": "9f9711c01dcd5a954b8cf7199c27e9f8553aad94",
+  "artifacts": [
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "1d237c0b7bcef183b05311ccf8b54648abcb3c4d196ccadf4312d62213df9c79"
+    },
+    {
+      "path": ".cadre/tracks/agent-paper-cuts/dependency-context.json",
+      "sha256": "1f9ff27ee9fd63f705782951a36d0c3dc0122b04b7913bb66a09ca13c759f6d4"
+    },
+    {
+      "path": ".cadre/tracks/agent-paper-cuts/design.md",
+      "sha256": "2a752ce80647951f559429652e3c1482dd0d4dade7fa9e951136cca5b4d1b175"
+    },
+    {
+      "path": ".cadre/tracks/agent-paper-cuts/executions/execution-2026-12-28T10-24-25-175Z.json",
+      "sha256": "9013bf3b460fb8ff7d3eb5f812b3bdb94d4ced29ab86845aefcb42877e254bd0"
+    },
+    {
+      "path": ".cadre/tracks/agent-paper-cuts/learning.md",
+      "sha256": "dc3f626478cff480720819bd5de3861f26f55e6c3cf6688c19e45fa693122678"
+    },
+    {
+      "path": ".cadre/tracks/agent-paper-cuts/plan.md",
+      "sha256": "8d4fc20e8a0224e378b1b9fc845739f640542aa323f9003da72bc5454b820720"
+    },
+    {
+      "path": ".cadre/tracks/agent-paper-cuts/revisions/revision-4.md",
+      "sha256": "76f2e2d6e6daede5e3ad56bd4b0864d002db6f730caa779658e387561ca002a4"
+    },
+    {
+      "path": ".cadre/tracks/agent-paper-cuts/spec.md",
+      "sha256": "ec7a34385e662ff42ec6a31ee7248a22c68112df13b1850f785ce386e12a5b9a"
+    },
+    {
+      "path": ".cadre/tracks/agent-paper-cuts/state.json",
+      "sha256": "920f45c140886c82fb1bf5176d83c638bc33628e0cab51c292e08208128ea9b1"
+    }
+  ]
+}

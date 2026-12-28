@@ -237,6 +237,77 @@ mod given_the_mac_wrote_each_agent_friction_form {
     }
 }
 
+/// Releases to 0.11.0 settled a `next_step_stale` item, and a
+/// `blocker_finished` one, as `still-current` with no note, which this
+/// build takes from none of its own agents (agent-paper-cuts AC-006).
+mod given_the_mac_on_0_11_0_settled_both_kinds_as_still_current_without_a_note {
+    use super::*;
+
+    /// The mac's c2 asks about e1's step, since e1 was edited, and says that
+    /// "Test the parser"'s blocker finished. Its settle of both goes out as
+    /// 0.11.0 recorded it, then a line, and the box receives them.
+    fn setup() -> Machines {
+        let machines = Machines::synced();
+        let blocked = machines.add("Test the parser");
+        let blocker = machines.add("Write the grammar");
+        machines.write(&["entry", "link", &blocked, "--blocked-by", &blocker]);
+        let why = ["--reason", "Written elsewhere."];
+        machines.write(&[&["entry", "status", &blocker, "dropped"], &why[..]].concat());
+        machines.write(&["entry", "edit", "e1", "--append", "More."]);
+        let opened = machines.write(&["checkpoint", "run"]);
+        let item = |kind: &str| {
+            let items = opened["checkpoint"]["items"].as_array().unwrap();
+            let found = items.iter().find(|item| item["kind"] == kind);
+            found.unwrap()["id"].as_str().unwrap().to_owned()
+        };
+        let (stale, finished) = (item("next_step_stale"), item("blocker_finished"));
+        go_offline(&machines.mac);
+        let settle = ["checkpoint", "settle", &finished, "--outcome"];
+        machines.write(&[&settle[..], &["still-current", "--note", "Held."]].concat());
+        machines.mac.sql(&format!(
+            "UPDATE sync_outbox
+                SET envelope = json_set(envelope, '$.body.items', json('[\"{stale}\",\"{finished}\"]'),
+                                        '$.body.note', NULL)
+              WHERE kind = 'checkpoint.settle' AND id = (SELECT MAX(id) FROM sync_outbox)"
+        ));
+        let line = ["log", "add", "After the settle.", "--no-promise"];
+        machines.write(&line);
+        go_online(&machines.mac);
+        machines.sync();
+        machines
+    }
+
+    #[test]
+    fn when_the_box_receives_it_then_its_copy_holds_both_as_settled_so() {
+        let machines = setup();
+
+        let shown = machines.on_the_box(&["checkpoint", "show", "c2", "--session", "s1"]);
+
+        let items = shown["checkpoint"]["items"].as_array().unwrap();
+        let settled: Vec<(&Value, &Value)> = items
+            .iter()
+            .filter(|item| item["outcome"] == "still-current")
+            .map(|item| (&item["kind"], &item["note"]))
+            .collect();
+        assert_eq!(
+            settled,
+            vec![
+                (&json!("next_step_stale"), &Value::Null),
+                (&json!("blocker_finished"), &Value::Null)
+            ]
+        );
+    }
+
+    #[test]
+    fn when_the_box_receives_it_then_its_copy_goes_on_after_it() {
+        let machines = setup();
+
+        let log = machines.on_the_box(&["log"]);
+
+        assert!(log.to_string().contains("After the settle."), "{log}");
+    }
+}
+
 /// A write without the new flag keeps its kind's body version before, which
 /// a machine a version behind still reads.
 mod given_the_mac_wrote_each_kind_without_its_new_flag {
