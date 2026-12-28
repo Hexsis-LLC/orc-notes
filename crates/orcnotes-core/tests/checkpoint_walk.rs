@@ -264,6 +264,20 @@ mod given_a_line_already_asked_about {
             ]
         );
     }
+
+    #[test]
+    fn when_a_new_line_names_it_and_a_blocker_finishes_then_the_checkpoint_after_the_blockers_asks_about_the_new_line()
+     {
+        assert_eq!(
+            raised(&[SetStep, Open, Name, Open, Name, BlockerFinishes, Open, Open]),
+            vec![
+                None,
+                Some(ItemKind::EntryNotUpdated),
+                Some(ItemKind::BlockerFinished),
+                Some(ItemKind::EntryNotUpdated)
+            ]
+        );
+    }
 }
 
 mod given_a_next_step_set_and_an_edit_in_the_same_moment {
