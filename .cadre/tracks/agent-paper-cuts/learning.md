@@ -154,3 +154,11 @@ Built in `832df2dc` to `e5e807ea`. The journal's T8.8 has the evidence of the ch
 - What a write brings due is built inside the write, so a change of place belongs there too, and has to go back when the write doesn't commit.
 - Read the flags of a printed command as the shell splits them. Counting quotes in a word fails at the first `'` that a value holds.
 - A message and a mark set apart can still disagree. The data folder's move had words of its own, and `as_unchanged` added its own after them.
+
+## Phase 9: Track-level User Manual Verification
+
+Complete. A separate agent checked `main` at `c05d6e48`, headless and with temporary data, beside a machine on 0.11.0. AC-060 to AC-067 all hold, with no regression against 0.11.0. The journal's T9.1 has the evidence and what wasn't checked.
+
+- A test that runs what is printed is only as good as its list of failures. `lost` in `advised_commands.rs` counts `USAGE` and `…_NOT_FOUND`, so an advised write without `--session`, refused with `SESSION_REQUIRED`, passed. List the refusals that are expected instead, and let every other one fail.
+- One command given for several names must fit each of them. `--session <name>` can't be filled with a name that starts with `-`; `flag_for_listed` writes `--session=<name>` when one does.
+- A test that is right on the machine it was written on can fail on another system. Ask what each new test does on Linux and on Windows before the push, from the constant the code itself uses.
