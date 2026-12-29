@@ -21,7 +21,9 @@ pub fn quoted(text: &str) -> String {
 
 /// What a usage error says in place of `error` when that would repeat an
 /// argument that came after the flag in `words`, the command's: a value in no
-/// quotes, or one an apostrophe ended, leaves its words as arguments.
+/// quotes, or one an apostrophe ended, leaves its words as arguments. An
+/// argument is repeated only when a word before the flag starts with it and
+/// none after it does.
 pub fn unread(error: &Error, words: &[String]) -> Option<String> {
     let at = words.iter().position(|word| is_flag(word))?;
     let kinds = [
@@ -38,8 +40,9 @@ pub fn unread(error: &Error, words: &[String]) -> Option<String> {
         error.kind(),
         ErrorKind::ArgumentConflict | ErrorKind::MissingRequiredArgument
     );
-    let before = words[..at].iter().any(|word| word.starts_with(named));
-    if own || before || is_flag(named) || named.starts_with(&format!("{FLAG} ")) {
+    let among = |words: &[String]| words.iter().any(|word| word.starts_with(named));
+    let only_before = among(&words[..at]) && !among(&words[at + 1..]);
+    if own || only_before || is_flag(named) || named.starts_with(&format!("{FLAG} ")) {
         return None;
     }
     Some(format!(

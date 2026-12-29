@@ -598,6 +598,14 @@ mod given_a_session_whose_instructions_the_list_prints_whole {
     }
 
     #[test]
+    fn when_a_proof_is_given_then_the_refusal_explains_no_quotes() {
+        let env = setup();
+        s1(&env, &["session", "check"]);
+        let run = answer(&env, &[("i1", "it down")]);
+        assert!(!run.stderr.contains("single quotes"), "{}", run.stderr);
+    }
+
+    #[test]
     fn when_a_proof_is_given_then_it_is_refused_with_invalid_input() {
         let env = setup();
         s1(&env, &["session", "check"]);
@@ -733,6 +741,50 @@ mod given_words_no_command_may_repeat {
         );
     }
 
+    #[test]
+    fn when_a_connected_machine_answers_wrong_and_then_right_then_no_operation_holds_either() {
+        let service = SyncService::start();
+        let env = linked::working(&service, "mac", None);
+        let asked = asked(&env);
+        // Right, and unlike the instruction's own text, which is stored.
+        let right: Vec<String> = asked
+            .iter()
+            .map(|id| env.last_words(id).to_uppercase().replace(' ', "~"))
+            .collect();
+        let secret = SECRET.join(" ");
+        let wrong: Vec<(&str, &str)> = asked.iter().map(|id| (&**id, &*secret)).collect();
+        let given: Vec<(&str, &str)> = asked
+            .iter()
+            .zip(&right)
+            .map(|(id, words)| (&**id, &**words))
+            .collect();
+
+        let answers = [answer(&env, &wrong).code, answer(&env, &given).code];
+        env.ok(&["sync", "now"]);
+
+        assert_eq!(answers, [1, 0]);
+        let held = operations(&service);
+        assert!(held.iter().any(|(kind, _)| kind == "session.check"));
+        for (kind, envelope) in held {
+            assert_eq!(secrets_in(&envelope), [""; 0], "{kind}: {envelope}");
+            for words in &right {
+                assert!(!envelope.contains(words), "{words} in {kind}: {envelope}");
+            }
+        }
+    }
+
+    /// The kind and the envelope of every operation the service holds.
+    fn operations(service: &SyncService) -> Vec<(String, String)> {
+        let held = rusqlite::Connection::open(service.database()).unwrap();
+        let mut read = held
+            .prepare("SELECT kind, envelope FROM operations")
+            .unwrap();
+        read.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    }
+
     fn fields(object: &Value) -> Vec<&str> {
         let mut fields: Vec<&str> = object
             .as_object()
@@ -770,6 +822,56 @@ mod given_words_no_command_may_repeat {
             }
         }
         found
+    }
+}
+
+/// A value in no quotes leaves its later words as arguments, and one of them
+/// may be the command's own too, or start one of its.
+mod given_a_word_that_stands_before_the_flag {
+    use super::*;
+
+    const QUOTES: &str = "Give each value in single quotes, --last-words '<id>=<words>'";
+
+    /// What `args` print, a usage error.
+    fn refused(env: &Env, args: &[&str]) -> String {
+        let run = env.run(args);
+        assert_eq!(run.code, 2, "{run:?}");
+        format!("{}{}", run.stdout, run.stderr)
+    }
+
+    #[test]
+    fn when_the_commands_own_name_comes_after_the_flag_too_then_only_the_quotes_are_explained() {
+        let check = ["--session", "s1", "session", "check", "--have-all"];
+        let given = ["--last-words", "i3=task", "check"];
+        let printed = refused(&Env::with_session(), &[&check[..], &given].concat());
+        assert!(
+            printed.contains(QUOTES) && !printed.contains("unexpected argument"),
+            "{printed}"
+        );
+    }
+
+    #[test]
+    fn when_the_sessions_name_comes_after_the_flag_too_then_only_the_quotes_are_explained() {
+        let env = Env::with_session();
+        env.ok(&["session", "start", "quokka", "--harness", "codex"]);
+        let check = ["--session", "quokka", "session", "check", "--have-all"];
+        let given = ["--last-words", "i1=x", "quokka"];
+        let printed = refused(&env, &[&check[..], &given].concat());
+        assert!(
+            printed.contains(QUOTES) && !printed.contains("quokka"),
+            "{printed}"
+        );
+    }
+
+    #[test]
+    fn when_a_wrong_argument_comes_only_before_the_flag_then_it_is_named() {
+        let check = ["--session", "s1", "session", "check", "--bogus"];
+        let given = ["--have-all", "--last-words", "i1=x"];
+        let printed = refused(&Env::with_session(), &[&check[..], &given].concat());
+        assert!(
+            printed.contains("unexpected argument '--bogus'"),
+            "{printed}"
+        );
     }
 }
 

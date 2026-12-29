@@ -56,7 +56,9 @@ pub fn pick<'a>(session: &str, event: i64, listed: &[Candidate<'a>]) -> Vec<&'a 
 /// whatever their case, are the end of the instruction's, and at least as
 /// long as those of its last five words (FR-054). Spaces, punctuation, and
 /// every other character are ignored, so a quote or a backtick that a shell
-/// dropped doesn't matter.
+/// dropped doesn't matter. A letter in another Unicode encoding (`é` as one
+/// character or as two), or one whose cases don't pair one to one (`ß`, a
+/// final `ς`), counts as different, so words copied as printed always pass.
 pub fn proves(text: &str, given: &str) -> bool {
     let asked: String = last_words(text).map(|(_, word)| letters(word)).collect();
     let given = letters(given);

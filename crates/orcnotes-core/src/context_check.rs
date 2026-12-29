@@ -726,7 +726,8 @@ fn ensure_proved(
 }
 
 /// The ID and the words of each of `given`, which `asked` must name, once
-/// each. A refusal repeats an ID it could read, and nothing else.
+/// each. A refusal repeats an ID it could read, and nothing else, and says
+/// why the quotes are single only when its command has any.
 fn proofs<'a>(
     asked: &[String],
     given: &'a [String],
@@ -734,11 +735,12 @@ fn proofs<'a>(
 ) -> Result<Vec<(String, &'a str)>> {
     let refused = |why: String| {
         let have_all = code_span(&have_all_command(session, asked));
-        Error::new(
-            ErrorCode::InvalidInput,
-            format!("{why}; answer with {have_all}. {WHY_QUOTED}"),
-        )
-        .with_details(json!({"prove": asked, "prove_words": PROVE_WORDS}))
+        let mut message = format!("{why}; answer with {have_all}.");
+        if !asked.is_empty() {
+            message.push_str(&format!(" {WHY_QUOTED}"));
+        }
+        Error::new(ErrorCode::InvalidInput, message)
+            .with_details(json!({"prove": asked, "prove_words": PROVE_WORDS}))
     };
     let mut proofs: Vec<(String, &str)> = Vec::new();
     for value in given {
