@@ -2183,7 +2183,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "session check",
-        "{cleared:_,instructions:[{cadence:_,cue:_,id:_,layer:_,text:_}],session:_,state:{checkpoint:_,needs_human:_,unfinished:_}}",
+        "{cleared:_,instructions:[{cadence:_,cue:_,id:_,layer:_,text:_}],prove:[],prove_words:_,session:_,state:{checkpoint:_,needs_human:_,unfinished:_}}",
     ),
     (
         "workspace rename",
@@ -2462,7 +2462,7 @@ mod given_the_agent_friction_fields {
 
         assert_eq!(
             shape(&envelope["error"]["details"]),
-            "{active_secs:_,after:_,every:_,instructions:[{cadence:_,cue:_,id:_,layer:_}],repeated:_,session:_,writes:_}"
+            "{active_secs:_,after:_,every:_,instructions:[{cadence:_,cue:_,id:_,layer:_}],prove:[_],prove_words:_,repeated:_,session:_,writes:_}"
         );
     }
 

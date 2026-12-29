@@ -215,6 +215,9 @@ fn what_only_the_mac_may_do(mac: &Env, pc: &Env) {
         after(&[&retro[..], &["--instruction", id]].concat());
     };
     after(&["checkpoint", "settle", "c1.1", "--outcome", "none"]);
+    // The proof it needs here is in no operation, so a copy asks for none
+    // (agent-paper-cuts FR-056).
+    mac.have_all("after");
     act_on(&add(mac, &["--layer", "machine", "--machine", "mac"]));
     let claude = ["--layer", "harness", "--harness", "claude-code"];
     act_on(&add(mac, &[&claude[..], &["--machine", "mac"]].concat()));

@@ -581,6 +581,44 @@ mod given_its_first_16000_bytes {
     }
 }
 
+/// The proof `--have-all` needs (agent-paper-cuts FR-051, FR-058).
+mod given_what_the_skill_says_of_last_words {
+    use super::*;
+
+    // Inside double quotes a shell would run an instruction's words.
+    #[test]
+    fn then_its_value_is_always_in_single_quotes() {
+        let bare: Vec<&str> = SKILL
+            .split("--last-words")
+            .skip(1)
+            .filter(|rest| !rest.starts_with('`') && !rest.starts_with(" '<id>=<words>'"))
+            .map(|rest| rest.lines().next().unwrap())
+            .collect();
+        assert_eq!(bare, Vec::<&str>::new());
+    }
+
+    #[test]
+    fn then_it_says_why_and_to_leave_an_apostrophe_out() {
+        let section = skill_section("## After compaction");
+        assert!(
+            section
+                .contains("Inside double quotes a shell runs what is in backticks and expands `$`")
+                && section.contains("Leave an apostrophe out"),
+            "{section}"
+        );
+    }
+
+    #[test]
+    fn then_it_says_to_reload_when_the_words_arent_in_context() {
+        let section = skill_section("## After compaction");
+        assert!(
+            section.contains("Give the words from your context. If you can't")
+                && section.contains("run `--reload`. Never guess"),
+            "{section}"
+        );
+    }
+}
+
 const SKILL: &str = include_str!("../../../skills/orcnotes/SKILL.md");
 
 /// The subcommands of existing and new top-level commands that 0.3.0 added

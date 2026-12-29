@@ -170,9 +170,10 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
         }
         SessionCommand::Check {
             have_all,
+            last_words,
             missing,
             reload,
-        } => check(*have_all, missing, *reload, ctx),
+        } => check(*have_all, last_words, missing, *reload, ctx),
         SessionCommand::Restore {
             name,
             deleted_at,
@@ -274,13 +275,19 @@ fn close(name: &str, ctx: &mut Context) -> CommandResult {
 /// `session check`: the session's state and a cue for each instruction that
 /// applies to it; with an answer, it prints the instructions asked for in
 /// full and clears the context check (retro-findings FR-122 to FR-124).
-fn check(have_all: bool, missing: &[String], reload: bool, ctx: &mut Context) -> CommandResult {
+fn check(
+    have_all: bool,
+    last_words: &[String],
+    missing: &[String],
+    reload: bool,
+    ctx: &mut Context,
+) -> CommandResult {
     let answer = if have_all {
-        Some(CheckAnswer::HaveAll)
+        Some((CheckAnswer::HaveAll, last_words))
     } else if reload {
-        Some(CheckAnswer::Reload)
+        Some((CheckAnswer::Reload, &[][..]))
     } else if !missing.is_empty() {
-        Some(CheckAnswer::Missing)
+        Some((CheckAnswer::Missing, missing))
     } else {
         None
     };
@@ -291,7 +298,7 @@ fn check(have_all: bool, missing: &[String], reload: bool, ctx: &mut Context) ->
     let mut harness = String::new();
     let checked = ctx.session_check(|tx, workspace, acting| {
         harness = acting.harness.clone();
-        context_check::check(tx, workspace, acting, answer.map(|kind| (kind, missing)))
+        context_check::check(tx, workspace, acting, answer)
     })?;
     let text = check_text(&checked, &harness);
     Ok(Output::new(to_value(&checked), text))
@@ -308,7 +315,7 @@ fn check_text(checked: &SessionCheck, harness: &str) -> String {
             advised_span("orcnotes session resume {} --harness {}", &[&name, &harness]),
         ));
     } else {
-        lines.extend(context_check::answer_lines(name, harness));
+        lines.extend(context_check::answer_lines(checked, harness));
     }
     lines.join("\n")
 }

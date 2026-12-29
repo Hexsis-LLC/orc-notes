@@ -12,7 +12,7 @@ mod support;
 
 use orcnotes_core::clock;
 use serde_json::{Value, json};
-use support::{Env, Run};
+use support::{Env, Run, strs};
 
 /// The instruction every test here adds: a global `every:1000` one, long
 /// enough to be cut to a cue, that applies to every session.
@@ -91,8 +91,14 @@ fn due_with_long_instruction() -> (Env, String) {
 /// Answers s1's context check as an agent must: prints the instructions with
 /// a plain `session check`, then answers `--have-all`.
 fn have_all(env: &Env) {
-    env.ok(&["--session", "s1", "session", "check"]);
-    env.ok(&["--session", "s1", "session", "check", "--have-all"]);
+    env.have_all("s1");
+}
+
+/// The `--have-all` that answers a refusal with nothing printed between: what
+/// it asks for comes from a write refused again.
+fn straight_after(env: &Env) -> Vec<String> {
+    let refused = s1_json(env, &["log", "add", "Line."]);
+    env.have_all_args("s1", &refused["error"]["details"]["prove"])
 }
 
 fn pending_count(env: &Env) -> usize {
@@ -139,6 +145,8 @@ mod given_a_session_started_25_writes_ago {
         let details_map = details.as_object_mut().unwrap();
         details_map.remove("repeated");
         details_map.remove("instructions");
+        details_map.remove("prove");
+        details_map.remove("prove_words");
         assert_eq!(
             details,
             json!({"session": "s1", "writes": 25, "active_secs": 0, "every": 25, "after": 3600})
@@ -300,7 +308,9 @@ mod given_a_due_session_with_a_long_global_instruction {
         let run = env.ok(&["--session", "s1", "session", "check"]);
         assert!(
             run.stdout.contains(
-                "If every one is in your context in full, not only these first words, run `orcnotes session check --session s1 --have-all`; if your context was compacted since you last read them, run `orcnotes session check --session s1 --reload`."
+                "If every one is in your context in full, not only these first words, prove it with the last 5 words of "
+            ) && run.stdout.contains(
+                "If your context was compacted since you last read them, run `orcnotes session check --session s1 --reload`."
             ),
             "{}",
             run.stdout
@@ -449,7 +459,7 @@ mod given_a_due_session_with_a_long_global_instruction_refused_a_write {
         let (_, _, refused) = setup();
         let stderr = &refused.stderr;
         assert!(
-            stderr.contains("`orcnotes session check --session s1 --have-all`")
+            stderr.contains("`orcnotes session check --session s1 --have-all --last-words ")
                 && stderr.contains("`orcnotes session check --session s1 --missing <ids>`")
                 && stderr.contains("`orcnotes session check --session s1 --reload`"),
             "{stderr}"
@@ -494,14 +504,14 @@ mod given_a_due_session_with_a_long_global_instruction_refused_a_write {
     #[test]
     fn when_it_answers_have_all_straight_after_then_the_answer_succeeds() {
         let (env, _, _) = setup();
-        let answered = env.run(&["--session", "s1", "session", "check", "--have-all"]);
+        let answered = env.run(&strs(&straight_after(&env)));
         assert_eq!(answered.code, 0, "{}", answered.stderr);
     }
 
     #[test]
     fn when_it_answers_have_all_straight_after_then_its_next_write_goes_through() {
         let (env, _, _) = setup();
-        env.ok(&["--session", "s1", "session", "check", "--have-all"]);
+        env.ok(&strs(&straight_after(&env)));
         assert_eq!(log(&env, "Line.").code, 0);
     }
 
@@ -610,8 +620,8 @@ mod given_a_due_session_held_by_another_hold_too {
     /// Runs `session check`, then `session check --have-all`, in s1, and
     /// returns the second.
     fn check(env: &Env) -> Run {
-        env.ok(&["--session", "s1", "session", "check"]);
-        env.run(&["--session", "s1", "session", "check", "--have-all"])
+        let printed = s1_json(env, &["session", "check"]);
+        env.run(&strs(&env.have_all_args("s1", &printed["data"]["prove"])))
     }
 
     #[test]
@@ -740,7 +750,7 @@ mod given_a_session_with_an_open_checkpoint_and_one_unfinished_entry {
                     "text": LONG
                 }),
                 json!(true),
-                4
+                6
             )
         );
     }
@@ -1011,8 +1021,7 @@ mod given_a_due_session_whose_instructions_werent_printed {
     #[test]
     fn when_it_prints_them_and_then_answers_have_all_then_its_next_write_goes_through() {
         let env = setup();
-        env.ok(&["--session", "s1", "session", "check"]);
-        env.ok(&["--session", "s1", "session", "check", "--have-all"]);
+        have_all(&env);
         assert_eq!(log(&env, "Line.").code, 0);
     }
 

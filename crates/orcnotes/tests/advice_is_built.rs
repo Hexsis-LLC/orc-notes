@@ -21,7 +21,7 @@ use support::source::{Literal, literals, sources};
 /// text around the gap: only words Orc Notes fixes fill it, or a helper builds
 /// what does. Give enough of the text that no other string in the file, now
 /// or later, has it by chance.
-const NO_NAME: [(&str, &str); 23] = [
+const NO_NAME: [(&str, &str); 24] = [
     // The verb: install or remove.
     ("orcnotes/src/commands/skills.rs", "{CLI} skills {verb}"),
     // The subcommand path the misplaced flag belongs to, and its flags.
@@ -77,6 +77,12 @@ const NO_NAME: [(&str, &str); 23] = [
     ("orcnotes-core/src/friction.rs", "its policy is `{}`, from"),
     ("orcnotes-core/src/friction.rs", "policy `{}` from"),
     ("orcnotes-core/src/friction.rs", "is already `{mode}`"),
+    // The placeholder `'<id>=<words>'`, in the quotes the agent types: only
+    // the agent has an instruction's last words (agent-paper-cuts FR-058).
+    (
+        "orcnotes-core/src/context_check.rs",
+        "--last-words {LAST_WORDS_FORM}",
+    ),
     // The transition keyword.
     ("orcnotes-core/src/workflow.rs", "`{ANY}` is the transition"),
 ];

@@ -281,9 +281,15 @@ mod advice {
         assert_refused(&refused, "CONTEXT_CHECK");
         // The refusal prints the instructions itself, so its `--have-all`
         // answers it straight away (agent-friction FR-009).
-        let have_all = advised_starting(&refused, "orcnotes session check --session s1 --have-all");
-        let words: Vec<&str> = have_all.split_whitespace().skip(1).collect();
-        env.ok(&words);
+        let mut have_all =
+            advised_starting(&refused, "orcnotes session check --session s1 --have-all");
+        let prove = refused.json()["error"]["details"]["prove"].clone();
+        for id in prove.as_array().unwrap() {
+            let id = id.as_str().unwrap();
+            let words = format!("{id}={}", env.last_words(id));
+            have_all = have_all.replace(&format!("{id}=<words>"), &words);
+        }
+        env.ok(&support::strs(&support::shell_words(&have_all)[1..]));
         let run = s1(&env, &["log", "add", "A line."]);
         assert_eq!(run.code, 0, "{}", run.stdout);
     }

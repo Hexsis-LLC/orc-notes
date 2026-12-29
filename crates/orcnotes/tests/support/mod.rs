@@ -450,11 +450,63 @@ impl Env {
         );
     }
 
+    /// Answers `session`'s context check as an agent that holds every
+    /// instruction does: prints them, then answers `--have-all` with the last
+    /// words of those it names.
+    pub fn have_all(&self, session: &str) -> Run {
+        let printed = self.json(&["--session", session, "session", "check"]);
+        self.ok(&strs(
+            &self.have_all_args(session, &printed["data"]["prove"]),
+        ))
+    }
+
+    /// `session check --have-all` in `session`, with the last words of each
+    /// instruction that `prove`, an array of IDs, names.
+    pub fn have_all_args(&self, session: &str, prove: &Value) -> Vec<String> {
+        let mut args: Vec<String> = ["--session", session, "session", "check", "--have-all"]
+            .map(str::to_owned)
+            .to_vec();
+        for id in prove.as_array().into_iter().flatten() {
+            let id = id.as_str().unwrap();
+            args.push("--last-words".to_owned());
+            args.push(format!("{id}={}", self.last_words(id)));
+        }
+        args
+    }
+
+    /// The last five words of the instruction `id` here.
+    pub fn last_words(&self, id: &str) -> String {
+        let listed = self.json(&["instructions", "list"]);
+        let text = text_of(&listed["data"], id).unwrap_or_else(|| panic!("no {id} in {listed}"));
+        let words: Vec<&str> = text
+            .split_whitespace()
+            .filter(|word| word.contains(char::is_alphanumeric))
+            .collect();
+        words[words.len().saturating_sub(5)..].join(" ")
+    }
+
     /// A folder outside any repository.
     pub fn outside(&self) -> PathBuf {
         let dir = self.root.path().join("outside");
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+}
+
+/// `args` as [`Env::run`] takes them.
+pub fn strs(args: &[String]) -> Vec<&str> {
+    args.iter().map(String::as_str).collect()
+}
+
+/// The text of the instruction `id`, wherever `listed` has it.
+fn text_of(listed: &Value, id: &str) -> Option<String> {
+    match listed {
+        Value::Object(fields) if fields.get("id").is_some_and(|it| it == id) => {
+            fields.get("text")?.as_str().map(str::to_owned)
+        }
+        Value::Object(fields) => fields.values().find_map(|it| text_of(it, id)),
+        Value::Array(items) => items.iter().find_map(|it| text_of(it, id)),
+        _ => None,
     }
 }
 

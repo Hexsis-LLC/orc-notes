@@ -590,8 +590,7 @@ mod given_a_batch_the_context_check_refused_partway {
         );
         let refused = s1(&env, BATCH[2]);
         assert_eq!(code(&refused), "CONTEXT_CHECK", "{}", refused.stdout);
-        env.ok(&["--session", "s1", "session", "check"]);
-        env.ok(&["--session", "s1", "session", "check", "--have-all"]);
+        env.have_all("s1");
         let versions = ["e1", "e2", "e3"].map(|id| version(&env, id)).to_vec();
         (env, versions)
     }

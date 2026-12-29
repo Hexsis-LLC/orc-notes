@@ -13,6 +13,7 @@ pub mod checklist;
 pub mod checkpoint;
 pub mod clock;
 pub mod context_check;
+pub mod context_proof;
 pub mod data_move;
 pub mod deadline;
 pub mod deletion;

@@ -1,6 +1,7 @@
 //! The `orcnotes` command tree. Its commands, flags, and JSON output are a
 //! contract with agents (ADR 0004), pinned by the contract tests.
 
+use crate::proof;
 use clap::{Args, Parser, Subcommand};
 use orcnotes_core::checkpoint::Outcome as CheckpointOutcome;
 use orcnotes_core::friction::{Mode, OutcomeKind, Scope};
@@ -154,6 +155,7 @@ impl Command {
                     have_all,
                     missing,
                     reload,
+                    ..
                 } => {
                     if *have_all || *reload || !missing.is_empty() {
                         Kind::Write
@@ -1056,9 +1058,17 @@ pub enum SessionCommand {
             .args(["have_all", "missing", "reload"])
     ))]
     Check {
-        /// Every instruction listed is in your context.
+        /// Every instruction listed is in your context, in full. It needs
+        /// --last-words for each instruction the check names.
         #[arg(long)]
         have_all: bool,
+        /// With --have-all: the last five words of an instruction the check
+        /// names, as --last-words '<id>=<words>', once for each. Only letters
+        /// and digits are compared, in any case. Keep the single quotes:
+        /// inside double quotes a shell runs what is in backticks and expands
+        /// `$`. Leave an apostrophe out, which would end them.
+        #[arg(long, value_name = proof::VALUE_NAME, requires = "have_all", conflicts_with_all = ["missing", "reload"])]
+        last_words: Vec<String>,
         /// These instructions aren't in your context: print them in full,
         /// then clear the check. Comma-separated IDs, such as i4,i21.
         #[arg(long, value_name = "IDS", value_delimiter = ',')]

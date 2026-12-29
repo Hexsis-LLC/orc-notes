@@ -258,7 +258,8 @@ mod given_every_hold_on_one_session {
             match code.as_str() {
                 // The refusal counts as the print the answer needs.
                 "CONTEXT_CHECK" => {
-                    follow(&env, "orcnotes session check --session s1 --have-all", &[]);
+                    let prove = &refused["details"]["prove"];
+                    env.ok(&support::strs(&env.have_all_args("s1", prove)));
                 }
                 "INSTRUCTIONS_PENDING" => env.ack_pending("s1"),
                 "FRICTION_PENDING" => {
