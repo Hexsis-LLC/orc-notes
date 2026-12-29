@@ -459,6 +459,21 @@ pub fn add(
     key: &FrictionKey,
     note: Option<&Reason>,
 ) -> Result<Recorded> {
+    add_for(conn, workspace, acting, kind, key, note, &[])
+}
+
+/// [`add`] for a write that carries out the instructions `for_ids` names
+/// with `--for`, which the command a `FRICTION_KEY_EXISTS` gives names too:
+/// without them, an instruction still pending refuses it.
+pub fn add_for(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    kind: FrictionKind,
+    key: &FrictionKey,
+    note: Option<&Reason>,
+    for_ids: &[&str],
+) -> Result<Recorded> {
     let now = clock::now();
     let stored: Option<(i64, String, Option<String>)> = conn
         .query_row(
@@ -501,12 +516,14 @@ pub fn add(
                 let note = note
                     .map(|note| flag("note", note.as_str()))
                     .unwrap_or_default();
+                let carried: Vec<_> = for_ids.iter().map(|id| flag("for", id)).collect();
+                let carried = carried.join(" ");
                 let existing: Vec<_> = repeated
                     .into_iter()
                     .map(|(stored, kind)| {
                         let command = advised(
-                            "orcnotes friction add {} --key {} {+} --session {}",
-                            &[&kind, &stored.as_str(), &note, &acting.name],
+                            "orcnotes friction add {} --key {} {+} {+} --session {}",
+                            &[&kind, &stored.as_str(), &note, &carried, &acting.name],
                         );
                         (stored, kind, command)
                     })

@@ -222,6 +222,7 @@ fn given(template: &str, value: &str, name: &str) -> String {
         "WHY" => "'<why>'",
         "given" => "--name \"Pi Agent\"",
         "copy" | "note" | "reason" => "",
+        "carried" => "--for i1",
         "command" => "list",
         "subject" | "entry" => "e1",
         "id" if template.contains("status {+}") || template.contains("checklist") => "e1",

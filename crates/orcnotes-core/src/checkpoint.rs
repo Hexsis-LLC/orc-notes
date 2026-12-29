@@ -2518,7 +2518,8 @@ pub fn settle_recording(
 /// gives a key that repeats one of the workspace's. Nothing of the settle is
 /// recorded, so the command it gives is the whole settle again, with each
 /// key that would be refused, that one and any after it, given as the one it
-/// repeats (agent-paper-cuts FR-045).
+/// repeats, and each of those the workspace has with the kind it keeps
+/// (agent-paper-cuts FR-045).
 fn repeated_key(
     conn: &Connection,
     workspace: &Workspace,
@@ -2537,9 +2538,9 @@ fn repeated_key(
         known.extend(stored.iter().cloned());
         let mut given = friction[..at].to_vec();
         for one in &friction[at..] {
-            let has = known.iter().any(|(key, _)| *key == one.key);
-            let repeated = known.iter().find(|(key, _)| !has && one.key.repeats(key));
-            let (key, kind) = repeated.cloned().unwrap_or((one.key.clone(), one.kind));
+            let has = known.iter().find(|(key, _)| *key == one.key);
+            let instead = has.or_else(|| known.iter().find(|(key, _)| one.key.repeats(key)));
+            let (key, kind) = instead.cloned().unwrap_or((one.key.clone(), one.kind));
             known.push((key.clone(), kind));
             given.push(GivenFriction {
                 kind,

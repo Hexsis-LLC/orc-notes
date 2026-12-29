@@ -159,6 +159,92 @@ mod given_the_friction_question_open_and_two_keys_recorded {
     }
 }
 
+mod given_a_prefixed_key_and_two_instructions_pending {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = Env::with_session();
+        env.ok(&[
+            "--session",
+            "s1",
+            "friction",
+            "add",
+            "shell",
+            "--key",
+            "a:x",
+        ]);
+        let add = ["instructions", "add", "Read the map."];
+        env.ok(&[&add[..], &["--layer", "global", "--cadence", "start"]].concat());
+        env.ok(&["session", "start", "s2", "--harness", "claude-code"]);
+        env
+    }
+
+    /// Records the bare key, carrying both instructions out.
+    fn repeat(env: &Env) -> Run {
+        let add = ["--session", "s2", "friction", "add", "shell", "--key", "x"];
+        let [one, other] = &pending(env)[..] else {
+            panic!("two instructions are pending");
+        };
+        env.run(&[&add[..], &["--for", one, "--for", other]].concat())
+    }
+
+    #[test]
+    fn when_the_command_the_refusal_advises_runs_then_the_first_key_counts_it() {
+        let env = setup();
+        let refused = repeat(&env);
+
+        run_advised(&env, &refused);
+
+        assert_eq!(notes(&env, "a:x").len(), 2);
+    }
+
+    #[test]
+    fn when_the_command_the_refusal_advises_runs_then_both_instructions_are_acknowledged() {
+        let env = setup();
+        let refused = repeat(&env);
+
+        run_advised(&env, &refused);
+
+        assert!(pending(&env).is_empty());
+    }
+
+    /// The IDs of the instructions pending in s2.
+    fn pending(env: &Env) -> Vec<String> {
+        let listed = env.json(&["--session", "s2", "instructions", "pending"]);
+        listed["data"]["pending_instructions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|one| one["id"].as_str().unwrap().to_owned())
+            .collect()
+    }
+}
+
+mod given_the_friction_question_open_and_a_key_of_another_kind {
+    use super::*;
+
+    #[test]
+    fn when_a_settle_gives_that_key_the_wrong_kind_after_a_repeat_then_the_command_it_advises_records_both()
+     {
+        let env = Env::with_session();
+        for (kind, key) in [("shell", "a:x"), ("tool-gap", "b:y")] {
+            env.ok(&["--session", "s1", "friction", "add", kind, "--key", key]);
+        }
+        env.ok(&["--session", "s1", "checkpoint", "run"]);
+        let mut settle = vec!["--session", "s1", "checkpoint", "settle", "c2.1"];
+        settle.extend(["--outcome", "recorded"]);
+        for key in ["x", "b:y"] {
+            settle.extend(["--friction-kind", "shell", "--friction-key", key]);
+        }
+        let refused = env.run(&settle);
+
+        run_advised(&env, &refused);
+
+        let counts = ["a:x", "b:y"].map(|key| notes(&env, key).len());
+        assert_eq!(counts, [2, 2]);
+    }
+}
+
 /// Runs the first command `refused` gives in its text, as a shell splits it.
 fn run_advised(env: &Env, refused: &Run) {
     let command = spans(&refused.stderr)
