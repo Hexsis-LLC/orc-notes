@@ -57,15 +57,21 @@ impl Repo {
     }
 
     fn check(&self) -> (i32, String) {
-        let output = Command::new("bash")
-            .arg(SCRIPT)
-            .arg(self.path())
-            .output()
-            .unwrap();
+        self.check_with(&mut Command::new("bash"))
+    }
+
+    /// Runs the script with `bash`, a command that may have its own
+    /// environment.
+    fn check_with(&self, bash: &mut Command) -> (i32, String) {
+        let output = bash.arg(SCRIPT).arg(self.path()).output().unwrap();
         (
             output.status.code().unwrap_or(-1),
             String::from_utf8_lossy(&output.stdout).into_owned(),
         )
+    }
+
+    fn read(&self, path: &str) -> String {
+        std::fs::read_to_string(self.path().join(path)).unwrap()
     }
 }
 
@@ -354,6 +360,167 @@ mod given_an_untracked_file {
         let repo = Repo::new("docs/new.md # a dated record\n");
         repo.write_untracked("docs/new.md", "Run `ornotes init`.\n");
         assert_eq!(repo.check().0, 0);
+    }
+}
+
+// With `submodule.recurse`, `git grep` recurses into submodules by default,
+// which it can't do for untracked files (review round 1 of #425, B-M3).
+mod given_a_repository_whose_git_recurses_into_submodules {
+    use super::*;
+
+    #[test]
+    fn when_an_old_name_wraps_in_an_untracked_file_then_it_fails() {
+        let repo = Repo::new("");
+        repo.git(&["config", "submodule.recurse", "true"]);
+        repo.write_untracked("src/new.rs", "// The OR\n// Notes core.\n");
+        assert_eq!(repo.check().0, 1);
+    }
+}
+
+mod given_a_git_whose_search_fails {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    /// The script's exit code when each `git` given `argument` fails.
+    fn code_without(argument: &str) -> i32 {
+        let repo = Repo::new("");
+        repo.write("README.md", "Run `orcnotes init`.\n");
+        let bin = tempfile::tempdir().unwrap();
+        let git = bin.path().join("git");
+        let path = std::env::var("PATH").unwrap();
+        let shim = format!(
+            "#!/bin/sh\nfor given in \"$@\"; do [ \"$given\" = '{argument}' ] && exit 128; done\n\
+             PATH='{path}' exec git \"$@\"\n"
+        );
+        std::fs::write(&git, shim).unwrap();
+        std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path = format!("{}:{path}", bin.path().display());
+        repo.check_with(Command::new("bash").env("PATH", path)).0
+    }
+
+    // Both searches, tracked and untracked, are `git grep`.
+    #[test]
+    fn when_no_search_works_then_the_check_fails() {
+        assert_eq!(code_without("grep"), 2);
+    }
+
+    #[test]
+    fn when_only_the_search_of_untracked_files_fails_then_the_check_fails() {
+        assert_eq!(code_without("--untracked"), 2);
+    }
+
+    // Each search the hits come from runs beside the others.
+    #[test]
+    fn when_only_the_search_for_names_in_any_case_fails_then_the_check_fails() {
+        assert_eq!(code_without("-nIiE"), 2);
+    }
+
+    #[test]
+    fn when_only_the_search_for_camel_case_names_fails_then_the_check_fails() {
+        assert_eq!(code_without("-nIE"), 2);
+    }
+
+    #[test]
+    fn when_the_files_cant_be_listed_then_the_check_fails() {
+        assert_eq!(code_without("ls-files"), 2);
+    }
+}
+
+// Perl once took these names from its command line, where they are switches,
+// modes, and commands (review round 1 of #425, B-M4). Only ever in this
+// test's own repository: `-i` empties the files it's given.
+mod given_an_untracked_file_whose_name_perl_reads_as_something_else {
+    use super::*;
+
+    const WRAPPED: &str = "// The OR\n// Notes core.\n";
+    const FINE: &str = "Run `orcnotes init`.\n";
+
+    #[test]
+    fn when_another_files_old_name_wraps_then_that_file_is_named() {
+        for name in ["-foo", "-i", "-n", "--", ">x", "a|", "|a", "-"] {
+            let repo = Repo::new("");
+            repo.write_untracked(name, FINE);
+            repo.write("src/lib.rs", WRAPPED);
+            assert_eq!(
+                repo.check(),
+                (1, "src/lib.rs:1:// The OR Notes core.\n".to_owned()),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_an_old_name_wraps_in_it_then_it_is_named() {
+        for name in ["-foo", "-i", ">x", "a|", "|a", "-"] {
+            let repo = Repo::new("");
+            repo.write_untracked(name, WRAPPED);
+            assert_eq!(
+                repo.check(),
+                (1, format!("{name}:1:// The OR Notes core.\n")),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_it_is_named_dash_i_then_the_other_files_keep_their_text() {
+        let repo = Repo::new("");
+        repo.write_untracked("-i", FINE);
+        repo.write("README.md", FINE);
+        repo.check();
+        assert_eq!(repo.read("README.md"), FINE);
+    }
+
+    #[test]
+    fn when_it_is_named_as_a_write_to_another_file_then_that_file_keeps_its_text() {
+        let repo = Repo::new("");
+        repo.write_untracked(">README.md", FINE);
+        repo.write("README.md", FINE);
+        repo.check();
+        assert_eq!(repo.read("README.md"), FINE);
+    }
+
+    #[test]
+    fn when_it_is_named_as_a_command_then_the_command_doesnt_run() {
+        let repo = Repo::new("");
+        repo.write_untracked("touch ran|", FINE);
+        repo.check();
+        assert!(!repo.path().join("ran").exists());
+    }
+}
+
+// Git writes such a name in quotes unless told to write each as it is
+// (review round 1 of #425, B-L2).
+mod given_a_file_whose_name_git_quotes {
+    use super::*;
+
+    const NAMES: [&str; 3] = ["a\"b.icns", "a\\b.icns", "a\nb.icns"];
+
+    #[test]
+    fn when_it_is_a_binary_file_with_an_old_name_then_it_fails() {
+        for name in NAMES {
+            let repo = Repo::new("");
+            repo.write_untracked(name, b"\x00\x01OR Notes\x00\xff");
+            assert_eq!(repo.check().0, 1, "{name:?}");
+        }
+    }
+
+    #[test]
+    fn when_an_old_name_wraps_in_it_then_it_fails() {
+        for name in NAMES {
+            let repo = Repo::new("");
+            repo.write_untracked(name, "// The OR\n// Notes core.\n");
+            assert_eq!(repo.check().0, 1, "{name:?}");
+        }
+    }
+
+    #[test]
+    fn when_it_holds_only_new_names_then_it_passes() {
+        for name in NAMES {
+            let repo = Repo::new("");
+            repo.write_untracked(name, "Run `orcnotes init`.\n");
+            assert_eq!(repo.check(), (0, String::new()), "{name:?}");
+        }
     }
 }
 
