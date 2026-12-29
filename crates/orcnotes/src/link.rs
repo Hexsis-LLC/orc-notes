@@ -3,6 +3,7 @@
 
 use crate::group::{Groups, Part};
 use crate::holders::{Copy, Holder, Holdings};
+use orcnotes_core::place;
 use orcnotes_core::renamed::advised_span;
 use orcnotes_core::{Error, ErrorCode};
 use serde_json::json;
@@ -49,10 +50,11 @@ pub fn not_linked(held: &Holdings, root: &Path) -> Option<Error> {
                 "the repository at {} has no workspace here, but {}'s workspace '{name}' is for the same Git remote; join it with {}, or make a separate workspace for this checkout with `orcnotes init`",
                 root.display(),
                 copy.machine.name,
-                advised_span(
+                // For this checkout, whichever workspace was named.
+                place::elsewhere(|| advised_span(
                     "orcnotes workspace link {} --machine {} --reason {+}",
                     &[&name, &copy.machine.name, &WHY],
-                ),
+                )),
             ),
         )
         .with_details(json!({

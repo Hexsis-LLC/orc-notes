@@ -302,8 +302,9 @@ fn loop_error(
     Ok(Error::new(
         ErrorCode::LinkLoop,
         format!(
-            "linking {id} as {} {target} would make a loop ({described}): a child finishes before its parent and a blocker before what it blocks, so these entries could never finish; link them another way, or unlink one with `orcnotes entry unlink` first",
-            kind.label()
+            "linking {id} as {} {target} would make a loop ({described}): a child finishes before its parent and a blocker before what it blocks, so these entries could never finish; link them another way, or unlink one with {} first",
+            kind.label(),
+            advised_span("orcnotes entry unlink", &[])
         ),
     )
     .with_details(json!({

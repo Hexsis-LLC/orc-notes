@@ -5,12 +5,15 @@ use crate::context::Context;
 use crate::output::{CommandResult, Output, to_value};
 use orcnotes_core::clock;
 use orcnotes_core::deletion::RecordFailure;
+use orcnotes_core::place;
 use orcnotes_core::renamed::{advised_span, code_span, flag};
+use orcnotes_core::session::Session;
 use orcnotes_core::staleness::IdleAfter;
 use orcnotes_core::types::{StalenessRule, UserSaid};
 use orcnotes_core::workspace::{
     self, InitSource, SettingsChange, Threshold, ThresholdChange, ThresholdView, Workspace,
 };
+use rusqlite::Connection;
 use serde_json::json;
 
 pub fn init(args: &InitArgs, ctx: &mut Context) -> CommandResult {
@@ -37,13 +40,14 @@ pub fn init(args: &InitArgs, ctx: &mut Context) -> CommandResult {
         InitSource::CopyFrom(name) => format!("the workspace {name}"),
     };
     let text = format!(
-        "Created the workspace {} from {from}{}.\nNext: start a session with `orcnotes session start <name> --harness <harness>`.",
+        "Created the workspace {} from {from}{}.\nNext: start a session with {}.",
         created.name,
         created
             .repo_root
             .as_deref()
             .map(|root| format!(" for {root}"))
-            .unwrap_or_default()
+            .unwrap_or_default(),
+        advised_span("orcnotes session start <name> --harness <harness>", &[])
     );
     let mut output = Output::new(json!({"workspace": to_value(&created)}), text);
     // Another machine's workspace for the same repository stays separate
@@ -134,7 +138,7 @@ pub fn run(command: &WorkspaceCommand, ctx: &mut Context) -> CommandResult {
             if !replaying {
                 refuse_linked(ctx, None, "rename")?;
             }
-            let (renamed, due) = ctx.session_write(|tx, workspace, acting| {
+            let write = |tx: &Connection, workspace: &Workspace, acting: &Session| {
                 // Only the writing machine checks whose workspace it is: a
                 // replay marks every workspace it applies as received.
                 if !replaying {
@@ -147,11 +151,16 @@ pub fn run(command: &WorkspaceCommand, ctx: &mut Context) -> CommandResult {
                     )?;
                 }
                 let renamed = workspace::rename(tx, workspace, acting, new_name, &reason)?;
+                // What the write brings due, and all this command prints
+                // from here on, runs after the rename.
+                if !replaying {
+                    place::renamed_to(&renamed.to);
+                }
                 let mut now = workspace.clone();
                 now.name = renamed.to.clone();
                 Ok((renamed, now))
-            })?;
-            let (renamed, now) = renamed;
+            };
+            let ((renamed, now), due) = place::back_if_refused(|| ctx.session_write(write))?;
             let text = format!(
                 "Renamed the workspace '{}' to '{}'.\nFrom now on, references and --workspace that name '{}' are refused with WORKSPACE_RENAMED, naming '{}'.",
                 renamed.from, renamed.to, renamed.from, renamed.to
@@ -172,7 +181,10 @@ pub fn run(command: &WorkspaceCommand, ctx: &mut Context) -> CommandResult {
                 crate::linking::link(ctx, name, machine.as_deref(), reason, user_said.as_deref())?;
             let mut text = linked.text();
             if linked.created {
-                text.push_str("\nNext: start a session with `orcnotes session start <name> --harness <harness>`.");
+                text.push_str(&format!(
+                    "\nNext: start a session with {}.",
+                    advised_span("orcnotes session start <name> --harness <harness>", &[])
+                ));
             }
             let mut output = Output::new(linked.data(), text);
             output.notices.extend(linked.notices);
@@ -458,7 +470,9 @@ fn delete(name: &str, ctx: &mut Context) -> CommandResult {
     if ctx.json || !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
         return Err(human_only(name).into());
     }
-    refuse_linked(ctx, Some(name), "delete")?;
+    // The unlink is for the workspace named, whichever this command was
+    // given.
+    place::elsewhere(|| refuse_linked(ctx, Some(name), "delete"))?;
     let held = crate::holders::Holdings::read(&ctx.store()?.data_dir())?;
     crate::group::refuse_unread(&held, name)?;
     // What deleting a shared workspace would refuse comes before the name

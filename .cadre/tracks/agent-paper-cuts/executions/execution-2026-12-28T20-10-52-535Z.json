@@ -13,8 +13,8 @@
   "schemaVersion": 1,
   "executionId": "2026-12-28T20-10-52-535Z",
   "trackId": "agent-paper-cuts",
-  "status": "in_progress",
-  "checkpoint": "P6:completed",
+  "status": "superseded",
+  "checkpoint": "superseded-by-revision",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -1352,15 +1352,15 @@
         "P5",
         "P6"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "5aad25ee4d8a7efda9da7fcf71925c673dbd02ef",
+      "mergeCommit": "5aad25ee4d8a7efda9da7fcf71925c673dbd02ef",
+      "verification": "T7.1 is complete at 5aad25ee: all 19 acceptance criteria hold, and no regression against 0.11.0. FR-020's first clause stays open outside a repository and for a read with --machine, so the track goes on in a revision and isn't completed.",
+      "approval": "The orchestrator, under the owner's standing rules, on 2026-12-29: 'T7.1 passed and is to be recorded with the report's evidence. The track mustn't be completed while FR-020 is open.'",
       "blocker": null
     },
     "T7.1": {
@@ -1375,15 +1375,15 @@
         "P5",
         "P6"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "5aad25ee4d8a7efda9da7fcf71925c673dbd02ef",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "A separate agent checked main at 5aad25ee headless, with temporary data: two machines on a local service, one on this build and one on 0.11.0, then the CLI by hand through checkpoints, filtered refusals and context checks. All 19 acceptance criteria hold and no regression against 0.11.0 was found; data.stopped and data.stopped_workspaces stayed [] on both machines. Some criteria rest on tests the agent read and CI ran, not on a run by hand: AC-002, AC-003, AC-004 and the whole walks of AC-050 and AC-051. Five faults remain, all in 0.11.0 too. Two leave FR-020's first clause open: outside a repository no printed command carries --workspace, and a refused read of another machine's copy advises commands that read this machine. Faults 4 and 5 and texts 5 and 7 to 10 are issue #432. Not checked: the desktop app on screen, 0.7.0 to 0.10.0 beside this build, the new tests against 47cc1c9e, FR-046 and FR-023's STALE_SESSIONS with a dashed name by hand, the benchmark, and Linux and Windows by hand.",
+      "approval": "The orchestrator, under the owner's standing rules, on 2026-12-29: 'T7.1 passed and is to be recorded with the report's evidence. The track mustn't be completed while FR-020 is open.'",
       "blocker": null
     }
   }

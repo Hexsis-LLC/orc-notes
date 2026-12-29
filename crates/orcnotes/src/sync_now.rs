@@ -149,7 +149,8 @@ pub fn sync_now(files: &Files, timeouts: Timeouts) -> Result<Synced> {
             format!(
                 "{why}; connect it with `orcnotes sync connect <url> --token <connect-token>`, using the connect token your sync service's web UI shows for it"
             ),
-        ));
+        )
+        .as_unchanged());
     };
     if connection.removed_at.is_some() {
         return Err(settings::machine_removed(&connection));

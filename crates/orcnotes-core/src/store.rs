@@ -48,6 +48,7 @@ pub fn data_dir_resolving_move() -> Result<(PathBuf, Option<crate::data_move::Da
             ErrorCode::Io,
             format!("couldn't find the app-data folder; set {DATA_DIR_ENV} to choose one"),
         )
+        .as_unchanged()
     })?;
     let moved = crate::data_move::resolve(&base)?;
     Ok((base.join(APP_IDENTIFIER), moved))

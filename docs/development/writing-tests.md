@@ -24,6 +24,10 @@ Some lists must fail on any addition, because an addition needs a person to revi
 - the fields an export returns;
 - the network origins Orc Notes may reach, which the offline-only decision limits to update checks and downloads, and the sync service a machine is connected to.
 
+## Don't depend on how fast the machine is
+
+A slow CI runner takes seconds over what takes your machine none. Have the setup make the state a test needs certain, and never race for it, such as by ending a process and hoping it was partway through. A test that compares what two runs print takes the ages and times out of both first, since they move on between the runs.
+
 ## Delete the tests of a removed feature
 
 When you remove a feature, delete its tests. A new test that the removed thing stays gone guards nothing. The exception is an absence that protects privacy, access, or an owner decision in [product-decisions.md](../product-decisions.md): that check belongs with the rule, named for the rule.

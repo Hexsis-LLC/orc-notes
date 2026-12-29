@@ -86,7 +86,8 @@ fn not_found(name: &str) -> Error {
     Error::new(
         ErrorCode::SessionNotFound,
         format!(
-            "no session is named '{name}' in this workspace; run `orcnotes session list --all`"
+            "no session is named '{name}' in this workspace; run {}",
+            advised_span("orcnotes session list --all", &[])
         ),
     )
 }

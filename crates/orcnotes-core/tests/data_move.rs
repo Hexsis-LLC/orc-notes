@@ -355,6 +355,12 @@ mod given_both_folders_hold_a_database {
     }
 
     #[test]
+    fn then_the_refusal_says_nothing_was_changed() {
+        let error = act().error;
+        assert!(says_nothing_was_changed(&error), "{}", error.message);
+    }
+
+    #[test]
     fn then_neither_folder_changed() {
         let refused = act();
         assert_eq!(snapshot(&refused.base.old()), refused.old_before);
@@ -415,7 +421,7 @@ mod given_a_move_that_fails_before_its_commit {
     fn then_each_refusal_says_nothing_changed() {
         for step in STEPS {
             let failed = act(step);
-            assert!(failed.error.message.contains("nothing changed"), "{step:?}");
+            assert!(says_nothing_was_changed(&failed.error), "{step:?}");
         }
     }
 
@@ -883,6 +889,21 @@ mod given_the_old_database_changing_during_the_move {
     }
 
     #[test]
+    fn when_it_changes_after_the_copy_then_the_refusal_says_nothing_was_changed() {
+        let (_base, error, _conn) = act(Change::AfterCopy);
+        assert!(says_nothing_was_changed(&error), "{}", error.message);
+    }
+
+    #[test]
+    #[cfg_attr(windows, ignore = "the move fails on Windows (#345)")]
+    fn when_it_changes_after_the_commit_then_the_refusal_doesnt_say_nothing_was_changed() {
+        for change in [Change::AfterCommit, Change::AfterBackup] {
+            let (_base, error, _conn) = act(change);
+            assert!(!says_nothing_was_changed(&error), "{}", error.message);
+        }
+    }
+
+    #[test]
     #[cfg_attr(windows, ignore = "the move fails on Windows (#345)")]
     fn when_it_changes_after_the_commit_then_both_databases_stay() {
         let (base, _, _conn) = act(Change::AfterCommit);
@@ -941,11 +962,7 @@ mod given_a_changed_backup_that_cant_be_put_back {
     #[cfg_attr(windows, ignore = "the move fails on Windows (#345)")]
     fn then_the_refusal_never_says_nothing_changed() {
         let (_, error, _conn) = act();
-        assert!(
-            !error.message.contains("nothing changed"),
-            "{}",
-            error.message
-        );
+        assert!(!says_nothing_was_changed(&error), "{}", error.message);
     }
 
     #[test]
@@ -1396,4 +1413,12 @@ mod given_an_old_folder_with_parts_the_user_cant_read {
         follow(&refused(&base));
         assert!(data_move::resolve(base.path()).unwrap().is_some());
     }
+}
+
+/// Whether a refusal claims it, which its message and its mark, for the
+/// CLI's last line, do together or not at all (agent-paper-cuts FR-010).
+fn says_nothing_was_changed(error: &orcnotes_core::Error) -> bool {
+    let says = error.message.contains("nothing was changed");
+    assert_eq!(says, error.unchanged, "{}", error.message);
+    says
 }

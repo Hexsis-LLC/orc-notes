@@ -465,6 +465,11 @@ pub struct Error {
     /// rolled its transaction back, so it writes, counts, settles, and
     /// acknowledges nothing (issue #141). Never part of the output itself.
     pub repeat: bool,
+    /// For a command of several steps, on skills, sync, or updates, whether
+    /// it knows that none of them changed anything, which its message then
+    /// says and its last line repeats (agent-paper-cuts FR-010). Never part
+    /// of the output itself.
+    pub unchanged: bool,
 }
 
 /// The hold a refusal is about: its fingerprint, the same for every
@@ -484,6 +489,7 @@ impl Error {
             details: None,
             hold: None,
             repeat: false,
+            unchanged: false,
         }
     }
 
@@ -506,6 +512,22 @@ impl Error {
     /// exactly the state its subject is already in (issue #141).
     pub fn as_repeat(mut self) -> Self {
         self.repeat = true;
+        self
+    }
+
+    /// Marks the refusal of a command of several steps, on skills, sync, or
+    /// updates, as one that came before any step changed something, and says
+    /// so at the message's end unless the message does already
+    /// (agent-paper-cuts FR-010). A refusal without the mark claims nothing.
+    pub fn as_unchanged(mut self) -> Self {
+        self.unchanged = true;
+        if !self.message.to_lowercase().contains("nothing was changed") {
+            self.message.push_str(if self.message.ends_with('.') {
+                " Nothing was changed."
+            } else {
+                "; nothing was changed"
+            });
+        }
         self
     }
 }

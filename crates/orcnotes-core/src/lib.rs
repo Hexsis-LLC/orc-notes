@@ -37,6 +37,7 @@ pub mod note_shape;
 pub mod numbering;
 pub mod overview;
 pub mod park;
+pub mod place;
 pub mod read_only;
 pub mod schema;
 pub mod semver;

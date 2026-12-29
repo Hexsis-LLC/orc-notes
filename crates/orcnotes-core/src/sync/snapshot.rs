@@ -1229,7 +1229,7 @@ fn ensure_backed_up(
     if !renumbered.is_empty() && backup.is_none() {
         return Err(Error::new(
             ErrorCode::DatabaseBusy,
-            "an instruction was added while connecting, so there's now something to renumber that wasn't backed up first; nothing was changed, so connect again",
+            "an instruction was added while connecting, so there's now something to renumber that wasn't backed up first, so connect again",
         ));
     }
     Ok(())
@@ -1351,7 +1351,7 @@ fn refuse_unsent_deletes(
     Err(Error::new(
         ErrorCode::SyncDeleteUnsent,
         format!(
-            "the user deleted the workspaces {} here, but their deletes haven't reached the service this machine was on, and this connect would drop them, leaving them on that service for good; nothing was shared or changed. Only the user can go ahead anyway: don't do it yourself, ask the user whether to run the connect again with `--abandon-deletes` in their own terminal",
+            "the user deleted the workspaces {} here, but their deletes haven't reached the service this machine was on, and this connect would drop them, leaving them on that service for good. Only the user can go ahead anyway: don't do it yourself, ask the user whether to run the connect again with `--abandon-deletes` in their own terminal",
             names.iter().map(|name| format!("'{name}'")).collect::<Vec<_>>().join(", ")
         ),
     )
@@ -1487,7 +1487,7 @@ pub fn share_all_with(
                 return Err(Error::new(
                     ErrorCode::SyncShareUnconfirmed,
                     format!(
-                        "connecting would also share or renumber what wasn't shown first: {}; nothing was changed on this machine",
+                        "connecting would also share or renumber what wasn't shown first: {}",
                         unshown.join(", ")
                     ),
                 ));
@@ -1508,8 +1508,8 @@ pub fn share_all_with(
         // Its own registered harnesses go with them, and are reason enough
         // to share on their own (ADR 0026), though the confirmation doesn't
         // list them: they name only harnesses.
-        let registered = !machine_shared(tx, Some(service))?
-            && !crate::harness::own_for_others(tx)?.is_empty();
+        let registered =
+            !machine_shared(tx, Some(service))? && !crate::harness::own_for_others(tx)?.is_empty();
         if !machine.is_empty() || registered {
             let body = Body {
                 scrubbed: None,

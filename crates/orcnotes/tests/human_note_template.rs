@@ -3,7 +3,7 @@
 
 mod support;
 
-use orcnotes_core::note_shape::HEADINGS;
+use orcnotes_core::note_shape::{self, HEADINGS};
 use serde_json::json;
 use support::{Env, Run};
 
@@ -104,6 +104,46 @@ mod given_a_session_with_an_entry {
             set(&env, &under).json()["error"]["code"],
             "HUMAN_NOTE_INVALID"
         );
+    }
+
+    /// The refusal, as text, of the template with text under each comment and
+    /// `without` left out.
+    fn text_under_each_comment(without: &str) -> String {
+        let env = setup();
+        let note = env
+            .ok(&TEMPLATE)
+            .stdout
+            .replace("-->\n", "-->\n\nWhat the person reads.\n")
+            .replace(without, "");
+        let set = ["entry", "human-note", "set", "e1", "--text", &note];
+        env.run(&[&["--session", "s1"], &set[..]].concat()).stderr
+    }
+
+    mod when_only_its_comments_are_left {
+        use super::*;
+
+        #[test]
+        fn then_the_refusal_names_each_once() {
+            let stderr = text_under_each_comment("\u{0}");
+            let counts: Vec<usize> = note_shape::TEMPLATE
+                .lines()
+                .filter(|line| line.starts_with("<!--"))
+                .map(|comment| stderr.matches(comment).count())
+                .collect();
+            assert_eq!(counts, [1; 7], "{stderr}");
+        }
+
+        #[test]
+        fn then_the_refusal_doesnt_print_the_template() {
+            let stderr = text_under_each_comment("\u{0}");
+            assert!(!stderr.contains("## Options"), "{stderr}");
+        }
+    }
+
+    #[test]
+    fn when_a_heading_is_missing_too_then_the_refusal_prints_the_template() {
+        let stderr = text_under_each_comment("## Options\n");
+        assert!(stderr.contains(note_shape::TEMPLATE), "{stderr}");
     }
 
     /// Each argument the command takes elsewhere, and each global one that

@@ -549,9 +549,9 @@ fn session_help(path: &str) -> Option<&'static str> {
 const NOT_A_SESSION_WRITE: &str =
     "only a session write carries out instructions, and this command isn't one";
 const ACKS_BY_ITSELF: &str = "`instructions ack` acknowledges the instructions it names itself";
-const RUN_ISNT_COUNTED: &str = "`checkpoint run` isn't counted as a write, so it can't carry out an instruction; acknowledge it with `orcnotes instructions ack <id> --session <name>`";
-const SETTLE_ISNT_COUNTED: &str = "`checkpoint settle` isn't counted as a write, so it can't carry out an instruction; acknowledge it with `orcnotes instructions ack <id> --session <name>`";
-const SETTLES_BY_ITSELF: &str = "`friction settle` isn't counted as a write, so it can't carry out an instruction; acknowledge it with `orcnotes instructions ack <id> --session <name>`";
+const RUN_ISNT_COUNTED: &str = "`checkpoint run` isn't counted as a write, so it can't carry out an instruction; acknowledge it with {ack}";
+const SETTLE_ISNT_COUNTED: &str = "`checkpoint settle` isn't counted as a write, so it can't carry out an instruction; acknowledge it with {ack}";
+const SETTLES_BY_ITSELF: &str = "`friction settle` isn't counted as a write, so it can't carry out an instruction; acknowledge it with {ack}";
 
 impl Command {
     /// Why the command refuses the global `--for` flag, or `None` when it

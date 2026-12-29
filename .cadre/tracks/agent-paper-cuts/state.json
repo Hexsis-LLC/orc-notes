@@ -4,58 +4,32 @@
   "title": "Agent paper cuts",
   "type": "feature",
   "status": "in_progress",
-  "checkpoint": "executing",
-  "revision": 4,
+  "checkpoint": "ready",
+  "revision": 6,
   "dependencies": [],
   "commits": {
-    "spec": "op:revise-cbe4824665f610cb1b5bd799b21d6fb5",
-    "plan": "op:revise-cbe4824665f610cb1b5bd799b21d6fb5",
-    "design": "op:revise-cbe4824665f610cb1b5bd799b21d6fb5",
-    "dependencyContext": "op:revise-cbe4824665f610cb1b5bd799b21d6fb5"
+    "spec": "op:revise-0f489994f58ef1be3af7e7116302fb01",
+    "plan": "op:revise-0f489994f58ef1be3af7e7116302fb01",
+    "design": "op:revise-0f489994f58ef1be3af7e7116302fb01",
+    "dependencyContext": "op:revise-0f489994f58ef1be3af7e7116302fb01"
   },
   "artifactProgress": [],
-  "operation": {
-    "decisionAuthority": {
-      "policyVersion": 1,
-      "policy": "ask",
-      "originExecutionId": "2026-12-28T20-10-52-535Z",
-      "authorizedAt": "2026-12-28T20:10:52.535Z",
-      "authorization": "Default ask policy",
-      "baseline": "d10f89c2820859dab4b8c41215c4a1fc1f988804849e360324ce9ef54fc4eaa8"
-    },
-    "action": "implement",
-    "checkpoint": "approved",
-    "baseCommit": "2525eec5caf99a67632dba16eda55fbb350896c2",
-    "expectedCommit": "cadre(implement): start agent-paper-cuts",
-    "approvedArtifacts": [
-      "executions/execution-2026-12-28T20-10-52-535Z.json",
-      "state.json"
-    ],
-    "artifactProgress": [],
-    "approvedAt": "2026-12-28T20:10:52.535Z",
-    "executionId": "2026-12-28T20-10-52-535Z",
-    "journal": "executions/execution-2026-12-28T20-10-52-535Z.json",
-    "mode": "sequential",
-    "approvalMode": "track",
-    "approvalPolicyVersion": 2,
-    "graphDigest": "271a8e186081a6d9640f4fe8458ccb9905b913fd57f279f5aa5326cc39088054",
-    "planRevision": 4
-  },
+  "operation": null,
   "lastExecution": {
-    "executionId": "2026-12-28T10-24-25-175Z",
-    "journal": "executions/execution-2026-12-28T10-24-25-175Z.json",
+    "executionId": "2026-12-29T12-31-18-230Z",
+    "journal": "executions/execution-2026-12-29T12-31-18-230Z.json",
     "decisionAuthority": {
       "policyVersion": 1,
       "policy": "ask",
-      "originExecutionId": "2026-12-28T10-24-25-175Z",
-      "authorizedAt": "2026-12-28T10:24:25.175Z",
+      "originExecutionId": "2026-12-29T12-31-18-230Z",
+      "authorizedAt": "2026-12-29T12:31:18.230Z",
       "authorization": "Default ask policy",
-      "baseline": "c35c7498d8646ea7278ddd7a72ba34766e48a1ade89817370509ed6ec08dd077"
+      "baseline": "028ebe07aa16adba1daf6f92f52766debac830212915fd7b4021c20f01aaee42"
     },
     "approvalMode": "track",
     "approvalPolicyVersion": 2,
-    "planRevision": 3,
-    "graphDigest": "bd63898ef96b3cde33979b0607d7edef3123903cd6d91a9053f56de409492f70"
+    "planRevision": 5,
+    "graphDigest": "cf045cfa46192343a80a23daba5809ae95b2b4c45a6284b5a0c311f545c562c4"
   },
   "reviewCycles": [],
   "history": [
@@ -101,11 +75,105 @@
         "graphDigest": "bd63898ef96b3cde33979b0607d7edef3123903cd6d91a9053f56de409492f70",
         "planRevision": 3
       }
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-26c9ea095d60e2c682f5e32adab420f1",
+      "previousExecution": {
+        "decisionAuthority": {
+          "policyVersion": 1,
+          "policy": "ask",
+          "originExecutionId": "2026-12-28T20-10-52-535Z",
+          "authorizedAt": "2026-12-28T20:10:52.535Z",
+          "authorization": "Default ask policy",
+          "baseline": "d10f89c2820859dab4b8c41215c4a1fc1f988804849e360324ce9ef54fc4eaa8"
+        },
+        "action": "implement",
+        "checkpoint": "approved",
+        "baseCommit": "2525eec5caf99a67632dba16eda55fbb350896c2",
+        "expectedCommit": "cadre(implement): start agent-paper-cuts",
+        "approvedArtifacts": [
+          "executions/execution-2026-12-28T20-10-52-535Z.json",
+          "state.json"
+        ],
+        "artifactProgress": [],
+        "approvedAt": "2026-12-28T20:10:52.535Z",
+        "executionId": "2026-12-28T20-10-52-535Z",
+        "journal": "executions/execution-2026-12-28T20-10-52-535Z.json",
+        "mode": "sequential",
+        "approvalMode": "track",
+        "approvalPolicyVersion": 2,
+        "graphDigest": "271a8e186081a6d9640f4fe8458ccb9905b913fd57f279f5aa5326cc39088054",
+        "planRevision": 4
+      },
+      "previousLastExecution": {
+        "executionId": "2026-12-28T10-24-25-175Z",
+        "journal": "executions/execution-2026-12-28T10-24-25-175Z.json",
+        "decisionAuthority": {
+          "policyVersion": 1,
+          "policy": "ask",
+          "originExecutionId": "2026-12-28T10-24-25-175Z",
+          "authorizedAt": "2026-12-28T10:24:25.175Z",
+          "authorization": "Default ask policy",
+          "baseline": "c35c7498d8646ea7278ddd7a72ba34766e48a1ade89817370509ed6ec08dd077"
+        },
+        "approvalMode": "track",
+        "approvalPolicyVersion": 2,
+        "planRevision": 3,
+        "graphDigest": "bd63898ef96b3cde33979b0607d7edef3123903cd6d91a9053f56de409492f70"
+      }
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-0f489994f58ef1be3af7e7116302fb01",
+      "previousExecution": {
+        "decisionAuthority": {
+          "policyVersion": 1,
+          "policy": "ask",
+          "originExecutionId": "2026-12-29T12-31-18-230Z",
+          "authorizedAt": "2026-12-29T12:31:18.230Z",
+          "authorization": "Default ask policy",
+          "baseline": "028ebe07aa16adba1daf6f92f52766debac830212915fd7b4021c20f01aaee42"
+        },
+        "action": "implement",
+        "checkpoint": "approved",
+        "baseCommit": "84bebb251bebf4b398373a37eec5990f41a65a61",
+        "expectedCommit": "cadre(implement): start agent-paper-cuts",
+        "approvedArtifacts": [
+          "executions/execution-2026-12-29T12-31-18-230Z.json",
+          "state.json"
+        ],
+        "artifactProgress": [],
+        "approvedAt": "2026-12-29T12:31:18.230Z",
+        "executionId": "2026-12-29T12-31-18-230Z",
+        "journal": "executions/execution-2026-12-29T12-31-18-230Z.json",
+        "mode": "sequential",
+        "approvalMode": "track",
+        "approvalPolicyVersion": 2,
+        "graphDigest": "cf045cfa46192343a80a23daba5809ae95b2b4c45a6284b5a0c311f545c562c4",
+        "planRevision": 5
+      },
+      "previousLastExecution": {
+        "executionId": "2026-12-28T20-10-52-535Z",
+        "journal": "executions/execution-2026-12-28T20-10-52-535Z.json",
+        "decisionAuthority": {
+          "policyVersion": 1,
+          "policy": "ask",
+          "originExecutionId": "2026-12-28T20-10-52-535Z",
+          "authorizedAt": "2026-12-28T20:10:52.535Z",
+          "authorization": "Default ask policy",
+          "baseline": "d10f89c2820859dab4b8c41215c4a1fc1f988804849e360324ce9ef54fc4eaa8"
+        },
+        "approvalMode": "track",
+        "approvalPolicyVersion": 2,
+        "planRevision": 4,
+        "graphDigest": "271a8e186081a6d9640f4fe8458ccb9905b913fd57f279f5aa5326cc39088054"
+      }
     }
   ],
   "design": {
     "required": true,
     "rationale": "Changes what the CLI prints and accepts for agents, and must keep applying other releases' operations.",
-    "revision": 3
+    "revision": 5
   }
 }

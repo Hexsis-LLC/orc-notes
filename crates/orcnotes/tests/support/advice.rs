@@ -144,7 +144,7 @@ pub fn placeholder(name: &str) -> String {
 
 /// What is wrong with `command`, or nothing when a shell splits it into
 /// arguments the CLI takes. The name of a command alone, such as `orcnotes
-/// entry move`, only mentions it.
+/// entry move`, only mentions it, with the place it runs in or without.
 #[cfg(unix)]
 pub fn parse_error(command: &str, dir: &Path) -> Option<String> {
     use clap::Parser;
@@ -162,12 +162,36 @@ pub fn parse_error(command: &str, dir: &Path) -> Option<String> {
         })
 }
 
-/// Whether `command` is only a command's name, which text mentions.
+/// Whether `command` is only a command's name, which text mentions, whatever
+/// workspace and machine it names.
 pub fn mentions(command: &str) -> bool {
+    let command = without_place(command);
     command
         .chars()
         .all(|c| c.is_ascii_lowercase() || "- ".contains(c))
         && !command.contains(" -")
+}
+
+/// `command` without its `--workspace` and `--machine`.
+pub fn without_place(command: &str) -> String {
+    let mut command = command.to_owned();
+    for flag in [" --workspace", " --machine"] {
+        let Some(at) = command.find(flag) else {
+            continue;
+        };
+        let value = at + flag.len();
+        if !command[value..].starts_with([' ', '=']) {
+            continue;
+        }
+        let mut quoted = false;
+        let end = command[value + 1..].find(|c| {
+            quoted ^= c == '\'';
+            c == ' ' && !quoted
+        });
+        let end = end.map_or(command.len(), |end| value + 1 + end);
+        command.replace_range(at..end, "");
+    }
+    command
 }
 
 /// Every command the runs of a walk print and return.

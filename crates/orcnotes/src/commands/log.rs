@@ -3,13 +3,13 @@
 use crate::cli::{FollowUpFlags, LogArgs, LogCommand};
 use crate::context::Context;
 use crate::joined;
-use crate::output::{CommandResult, Output, to_value};
+use crate::output::{self, CommandResult, Output, to_value};
 use crate::render::{lines_removed, log_line};
 use orcnotes_core::drift;
 use orcnotes_core::entry;
 use orcnotes_core::log::{self, FollowUp, FollowUps, Line, LogFilter};
 use orcnotes_core::next_step::NextStep;
-use orcnotes_core::renamed::{Arg, command, flag};
+use orcnotes_core::renamed::{Arg, advised_span, command, flag};
 use orcnotes_core::session_work::WriteOptions;
 use orcnotes_core::{Error, ErrorCode, removal};
 use serde_json::{Value, json};
@@ -145,7 +145,14 @@ pub fn run(args: &LogArgs, ctx: &mut Context) -> CommandResult {
                 .unzip();
             lines.extend(rendered);
             if log_lines.is_empty() {
-                lines.push("No log lines; write one with `orcnotes log add <text>`.".to_owned());
+                lines.push(output::none_yet(
+                    "No log lines",
+                    &format!(
+                        "write one with {}",
+                        advised_span("orcnotes log add <text>", &[])
+                    ),
+                    ctx.reading().is_some(),
+                ));
             }
             let mut text = lines.join("\n");
             let mut data = json!({"log_lines": log_lines, "omitted": omitted});

@@ -9,7 +9,9 @@
 # (docs/development/setup.md#continuous-integration).
 set -euo pipefail
 
-cargo_test=(cargo test --locked --workspace --exclude orcnotes-desktop)
+# A suite that fails doesn't keep the suites after it from running, so one run
+# reports every failing test.
+cargo_test=(cargo test --locked --no-fail-fast --workspace --exclude orcnotes-desktop)
 
 if [[ $# -eq 0 ]]; then
   exec "${cargo_test[@]}"

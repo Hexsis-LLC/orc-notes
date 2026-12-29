@@ -6,13 +6,13 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":4,"planRevision":4,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"002a562644a33f64852e9eb28c9bb6a99a474d0fbd223967ba462d6244f8d4c3"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
+{"schemaVersion":1,"specRevision":6,"planRevision":6,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"002a562644a33f64852e9eb28c9bb6a99a474d0fbd223967ba462d6244f8d4c3"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
-- Spec revision: 4
-- Plan revision: 4
+- Spec revision: 6
+- Plan revision: 6
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
@@ -24,6 +24,10 @@ Reassessed in revision 2: all three patterns apply as the table says, at the sam
 Reassessed in revision 3: unchanged.
 
 Reassessed in revision 4: unchanged.
+
+Reassessed in revision 5: all three apply at the same hashes. `actionable-refusals` now also covers the place a command is run from: run each printed command where it was printed, outside a repository too. `scope-guards-to-the-change`: with neither flag given, no printed command changes.
+
+Reassessed in revision 6: all three apply at the same hashes. `actionable-refusals`: a command printed for another machine, another workspace, or several workspaces has no place of its own.
 <!-- cadre:pattern-seed:end -->
 
 ## Phase 1: Checkpoints ask less and remember
@@ -128,3 +132,25 @@ Complete. T6.1 is `b8711476`, T6.2 and T6.3 `03796bb5`, T6.4 `9e9a307c`, T6.5 `f
 - Windows won't read a file that another handle has locked. A test that reads every file goes through `machines::held_in`.
 - When comparing a list of suites to run with the tests a change affects, check both crates: core and the CLI each have a `waiting` suite.
 - When a comparison made by hand says two outputs differ, check the script before the product. This time the script had changed one side.
+
+## Phase 7: Track-level User Manual Verification
+
+Complete. A separate agent checked `main` at `5aad25ee`, headless and with temporary data, beside a machine on 0.11.0. All 19 acceptance criteria hold, with no regression against 0.11.0. The journal's T7.1 has the evidence and what wasn't checked.
+
+- A criterion narrower than its requirement lets a gap through. FR-020 says that every printed command runs as printed, while AC-020 asks only about names. So every walk ran inside a repository, and none saw that the advice drops `--workspace` and `--machine`.
+- A hands-on run finds what a walk of refusals can't: a write that settles an item without saying so, and a message that contradicts the line under it.
+
+## Phase 8: What the final check found
+
+Built in `832df2dc` to `e5e807ea`. The journal's T8.8 has the evidence of the check by hand. The fixes of review round 1 are in `ebf10107` and `8878fbb2`; they changed FR-010 and AC-065 on usage errors and on the data folder's move (revision 6).
+
+- One builder for every printed command made the place a change in one spot. The fixed commands were the work: texts that wrote a command out by themselves. `advice_is_built` now finds those.
+- A table that says which command takes which flag drifts from the parser unless a test compares the two. The test found `workspace link` and `unlink` missing.
+- A claim said in two places needs one source. `Error::as_unchanged` sets the mark and writes the words together.
+- Text added at a message's end reaches whoever reads the message's end: one test took the last piece between backticks, and another used `ends_with`.
+- The test helper that splits a command into words knows single quotes only, so fill in `"<their words>"` first.
+- Try each example of a pull request by hand: the first one written for this one was a command that gives no advice.
+- One rule for every printed command is wrong for the ones meant for somewhere else. For each, ask where the reader runs it: on another machine, in another workspace, in several, or after this command renamed the workspace.
+- What a write brings due is built inside the write, so a change of place belongs there too, and has to go back when the write doesn't commit.
+- Read the flags of a printed command as the shell splits them. Counting quotes in a word fails at the first `'` that a value holds.
+- A message and a mark set apart can still disagree. The data folder's move had words of its own, and `as_unchanged` added its own after them.

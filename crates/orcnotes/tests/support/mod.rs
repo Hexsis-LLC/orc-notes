@@ -4,6 +4,7 @@
 #![allow(dead_code)]
 
 pub mod advice;
+pub mod checkpoint;
 pub mod full_copy;
 pub mod linked;
 pub mod machines;

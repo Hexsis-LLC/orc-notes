@@ -2,7 +2,7 @@
 //! summary an agent reads when it resumes one (spec FR-008), which is where it
 //! stands after compaction or in a new agent conversation.
 
-use crate::checkpoint::{self, CheckpointDue};
+use crate::checkpoint::{self, CheckpointDue, SettledByWrite};
 use crate::entry::{self, EntrySummary, ListFilter};
 use crate::error::{Error, ErrorCode, Result};
 use crate::fog::{self, FogItem};
@@ -270,13 +270,15 @@ impl<'a> WriteOptions<'a> {
 }
 
 /// What a session write returns: the work's value, the `every:<N>`
-/// instructions the write made pending, and the checkpoint it opened, if
-/// the write brought one due.
+/// instructions the write made pending, the checkpoint it opened, if the
+/// write brought one due, and the checkpoint items it settled.
 #[derive(Debug)]
 pub struct Written<T> {
     pub value: T,
     pub due: Vec<Instruction>,
     pub checkpoint: Option<CheckpointDue>,
+    /// The checkpoint items it settled by what it did, if any.
+    pub settled: Option<SettledByWrite>,
 }
 
 impl<T> Written<T> {
@@ -327,7 +329,7 @@ pub fn session_write<T>(
     }
     if options.place != Place::Alone {
         session::record_write(conn, acting.id)?;
-        checkpoint::resolve_by_write(conn, &marks)?;
+        let settled = checkpoint::resolve_by_write(conn, acting, &marks)?;
         if options.place.is_later() {
             crate::context_check::leave_out_write(conn, workspace, acting)?;
         }
@@ -335,15 +337,17 @@ pub fn session_write<T>(
             value,
             due: Vec::new(),
             checkpoint: None,
+            settled,
         });
     }
     let due = instruction::count_write(conn, workspace, acting)?;
-    checkpoint::resolve_by_write(conn, &marks)?;
+    let settled = checkpoint::resolve_by_write(conn, acting, &marks)?;
     let checkpoint = checkpoint::open_if_due(conn, workspace, acting, &marks)?;
     Ok(Written {
         value,
         due,
         checkpoint,
+        settled,
     })
 }
 
@@ -557,9 +561,15 @@ pub fn close_as(
         return Err(Error::new(
             ErrorCode::SessionNotEmpty,
             format!(
-                "the session '{}' still holds {}; move each unfinished entry to another session or to a done status, and promote each fog item (`orcnotes fog promote <fog> --workflow <workflow> --status <status> --next-step <text> --next-by <owner>`), move it (`orcnotes fog move <fog> --to-session <session> --reason <text>`), or dismiss it (`orcnotes fog dismiss <fog> --reason <text>`)",
+                "the session '{}' still holds {}; move each unfinished entry to another session or to a done status, and promote each fog item ({}), move it ({}), or dismiss it ({})",
                 found.name,
-                parts.join(" and ")
+                parts.join(" and "),
+                advised_span(
+                    "orcnotes fog promote <fog> --workflow <workflow> --status <status> --next-step <text> --next-by <owner>",
+                    &[]
+                ),
+                advised_span("orcnotes fog move <fog> --to-session <session> --reason <text>", &[]),
+                advised_span("orcnotes fog dismiss <fog> --reason <text>", &[]),
             ),
         )
         .with_details(json!({"unfinished": unfinished, "fog": fog})));

@@ -4,7 +4,7 @@
 use crate::cli::{Cli, Command, EntryCommand};
 use crate::output::Changed;
 use orcnotes_core::carry_out::{self, CarryOut};
-use orcnotes_core::checkpoint::{self, CheckpointDue};
+use orcnotes_core::checkpoint::{self, CheckpointDue, SettledByWrite};
 use orcnotes_core::detect::{self, Locator};
 use orcnotes_core::instruction::{Instruction, Moment};
 use orcnotes_core::renamed::advised_span;
@@ -40,6 +40,9 @@ pub struct Context {
     /// envelope's `checkpoint` field and the text's `Checkpoint c<N> due:`
     /// block.
     checkpoint: Option<CheckpointDue>,
+    /// The checkpoint items the command's writes settled by what they did:
+    /// the envelope's `settled` field, and the lines after the write's text.
+    settled: Option<SettledByWrite>,
     /// The operation the command records in its first write that commits,
     /// on a connected machine (sync-service FR-015).
     recording: Option<(crate::cli::Command, crate::operations::Prepared)>,
@@ -128,6 +131,7 @@ impl Context {
             store: None,
             acting: None,
             checkpoint: None,
+            settled: None,
             recording: None,
             replaying: None,
             committed: false,
@@ -190,6 +194,7 @@ impl Context {
             store: Some(store),
             acting: None,
             checkpoint: None,
+            settled: None,
             recording: None,
             replaying: Some(replaying),
             committed: false,
@@ -506,6 +511,12 @@ impl Context {
         self.checkpoint.take()
     }
 
+    /// The checkpoint items the command's writes settled by what they did,
+    /// if any.
+    pub fn settled_items(&mut self) -> Option<SettledByWrite> {
+        self.settled.take()
+    }
+
     /// Runs a read against the database: this machine's, or, with
     /// `--machine`, the other machine's read-only copy.
     pub fn read_db<T>(&mut self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
@@ -542,7 +553,8 @@ impl Context {
             // a reference to it is (workspace-delete FR-008).
             return match read {
                 Err(error) if error.code == ErrorCode::WorkspaceNotFound => {
-                    Err(crate::holders::deleted_in(copy, &name).unwrap_or(error))
+                    Err(crate::holders::deleted_in(copy, &name)
+                        .unwrap_or_else(|| crate::holders::not_in_copy(copy, &name)))
                 }
                 read => read,
             };
@@ -695,6 +707,7 @@ impl Context {
             })
         })?;
         self.checkpoint = written.checkpoint;
+        self.settled = written.settled;
         Ok((written.value, written.due))
     }
 
@@ -713,7 +726,8 @@ impl Context {
         let session = self.session_flag.clone();
         let carry_out = self.carry_out.clone();
         let name = self.command.clone();
-        self.in_acting_session(|tx, workspace, acting| {
+        let mut settled: Option<SettledByWrite> = None;
+        let deleted = self.in_acting_session(|tx, workspace, acting| {
             let mut order: Vec<String> = Vec::new();
             let mut deleted = Vec::new();
             for index in 0..ids.len() {
@@ -759,10 +773,16 @@ impl Context {
                 if let Some(drafted) = drafted {
                     crate::operations::record(tx, drafted)?;
                 }
+                settled = match (settled.take(), written.settled) {
+                    (Some(before), Some(now)) => Some(before.and(now)),
+                    (before, now) => before.or(now),
+                };
                 deleted.push(written.value);
             }
             Ok(deleted)
-        })
+        })?;
+        self.settled = settled;
+        Ok(deleted)
     }
 
     /// Runs `instructions ack` in the acting session, in one transaction:

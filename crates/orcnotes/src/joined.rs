@@ -479,8 +479,9 @@ pub fn elsewhere(error: &Error, command: &Command, ctx: &mut Context) -> Option<
         Target::Session(name) => (
             ErrorCode::SessionOnOtherMachine,
             format!(
-                "the session '{name}' is {machine}'s, which alone writes in it, so nothing was changed; read it with {}, and work here in a session of your own: `orcnotes session start <name> --harness <harness>`",
-                advised_span("orcnotes show {}", &[&reference])
+                "the session '{name}' is {machine}'s, which alone writes in it, so nothing was changed; read it with {}, and work here in a session of your own: {}",
+                advised_span("orcnotes show {}", &[&reference]),
+                advised_span("orcnotes session start <name> --harness <harness>", &[])
             ),
         ),
         _ => return None,

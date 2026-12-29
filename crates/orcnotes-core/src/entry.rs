@@ -434,7 +434,8 @@ fn validate_body_text(text: &str, what: &str) -> Result<()> {
         return Err(Error::new(
             ErrorCode::InvalidInput,
             format!(
-                "{what} is empty or only whitespace; give the text, or to empty an entry's body run `orcnotes entry edit <entry> --clear-body`"
+                "{what} is empty or only whitespace; give the text, or to empty an entry's body run {}",
+                advised_span("orcnotes entry edit <entry> --clear-body", &[])
             ),
         ));
     }
@@ -487,9 +488,10 @@ pub(crate) fn refuse_done_target(
     Err(Error::new(
         ErrorCode::StatusDoneNotAllowed,
         format!(
-            "'{}' is a done-group status of '{}', and an entry finishes only along a transition with `orcnotes entry status`; {}",
+            "'{}' is a done-group status of '{}', and an entry finishes only along a transition with {}; {}",
             status.name,
             workflow.name,
+            advised_span("orcnotes entry status", &[]),
             advice(&unfinished.join(", "))
         ),
     )
@@ -1571,9 +1573,38 @@ pub(crate) fn ensure_closed_session_stays_done(conn: &Connection, row: i64) -> R
     Ok(())
 }
 
+/// The command that takes a blocker off an entry.
+fn unlink_blocker() -> String {
+    advised_span(
+        "orcnotes entry unlink <entry> --blocked-by <blocker> --reason <text>",
+        &[],
+    )
+}
+
+/// The command that takes a child from its parent.
+fn unlink_child() -> String {
+    advised_span(
+        "orcnotes entry unlink <child> --part-of <entry> --reason <text>",
+        &[],
+    )
+}
+
 /// What to do with an open fog item that blocks a change: each way it can
 /// end or leave.
-pub(crate) const FOG_RESOLUTION_ADVICE: &str = "promote each fog item (`orcnotes fog promote <fog> --workflow <workflow> --status <status> --next-step <text> --next-by <owner>`), move it (`orcnotes fog move <fog> --to-session <session> [--entry <entry>] --reason <text>`), or dismiss it (`orcnotes fog dismiss <fog> --reason <text>`) first";
+pub(crate) fn fog_resolution_advice() -> String {
+    format!(
+        "promote each fog item ({}), move it ({}, with --entry <entry> to attach it to one), or dismiss it ({}) first",
+        advised_span(
+            "orcnotes fog promote <fog> --workflow <workflow> --status <status> --next-step <text> --next-by <owner>",
+            &[]
+        ),
+        advised_span(
+            "orcnotes fog move <fog> --to-session <session> --reason <text>",
+            &[]
+        ),
+        advised_span("orcnotes fog dismiss <fog> --reason <text>", &[]),
+    )
+}
 
 /// Refuses a change that leaves any of `rows` in the done group while it
 /// holds open fog items: an entry can't be finished while it holds fog.
@@ -1617,7 +1648,7 @@ pub(crate) fn ensure_finished_entries_hold_no_fog(conn: &Connection, rows: &[i64
         }
         fog.push(json!({"id": fog_id, "title": fog_title, "entry": entry}));
     }
-    let resolve = FOG_RESOLUTION_ADVICE;
+    let resolve = fog_resolution_advice();
     let message = match blocked.as_slice() {
         [(entry, items)] => format!(
             "{entry} holds the open fog {} {}, and an entry can't be finished while it holds fog; {resolve}",
@@ -1697,7 +1728,8 @@ pub(crate) fn ensure_finish_checks_all(conn: &Connection, rows: &[i64]) -> Resul
             Error::new(
                 ErrorCode::EntryBlocked,
                 format!(
-                    "this change would finish {entries}, which are blocked by entries that aren't finished ({held}); finish each blocker first, or remove each link with `orcnotes entry unlink <entry> --blocked-by <blocker> --reason <text>`"
+                    "this change would finish {entries}, which are blocked by entries that aren't finished ({held}); finish each blocker first, or remove each link with {}",
+                    unlink_blocker()
                 ),
             )
         },
@@ -1712,7 +1744,8 @@ pub(crate) fn ensure_finish_checks_all(conn: &Connection, rows: &[i64]) -> Resul
             Error::new(
                 ErrorCode::EntryHasUnfinishedChildren,
                 format!(
-                    "this change would finish {entries}, which have unfinished children ({held}); finish or drop each child first, or remove each from its parent with `orcnotes entry unlink <child> --part-of <entry> --reason <text>`"
+                    "this change would finish {entries}, which have unfinished children ({held}); finish or drop each child first, or remove each from its parent with {}",
+                    unlink_child()
                 ),
             )
         },
@@ -2079,8 +2112,9 @@ pub(crate) fn ensure_reopened_not_under_finished(
         },
         |held, pairs| {
             format!(
-                "this change would reopen {held}, which are children of finished entries ({pairs}), and a finished entry can't have an unfinished child; reopen each finished entry first with {}, or remove each child from it with `orcnotes entry unlink <child> --part-of <entry> --reason <text>`",
-                reopen_advice("<entry>")
+                "this change would reopen {held}, which are children of finished entries ({pairs}), and a finished entry can't have an unfinished child; reopen each finished entry first with {}, or remove each child from it with {}",
+                reopen_advice("<entry>"),
+                unlink_child()
             )
         },
     ) {
@@ -2133,8 +2167,9 @@ pub(crate) fn ensure_reopened_not_under_finished(
         },
         |held, pairs| {
             format!(
-                "this change would reopen {held}, which block finished entries ({pairs}), and a finished entry can't be blocked by an entry that isn't finished; reopen each finished entry first with {}, or remove each link with `orcnotes entry unlink <entry> --blocked-by <blocker> --reason <text>`",
-                reopen_advice("<entry>")
+                "this change would reopen {held}, which block finished entries ({pairs}), and a finished entry can't be blocked by an entry that isn't finished; reopen each finished entry first with {}, or remove each link with {}",
+                reopen_advice("<entry>"),
+                unlink_blocker()
             )
         },
     ) {
@@ -2802,8 +2837,9 @@ pub fn set_workflow_with(
         return Err(Error::new(
             ErrorCode::InvalidInput,
             format!(
-                "{id} is already in the workflow '{}', and `orcnotes entry workflow` moves an entry only to another workflow; to move it within '{}', run {}, which follows the workflow's transitions",
+                "{id} is already in the workflow '{}', and {} moves an entry only to another workflow; to move it within '{}', run {}, which follows the workflow's transitions",
                 entry.workflow,
+                advised_span("orcnotes entry workflow", &[]),
                 entry.workflow,
                 advised_span(
                     "orcnotes entry status {} {} {+}",
@@ -4125,9 +4161,10 @@ fn ensure_deletable(
         return Err(Error::new(
             ErrorCode::EntryHoldsFog,
             format!(
-                "{id} holds the open fog {} {}, and an entry can't be deleted while it holds fog; {FOG_RESOLUTION_ADVICE}",
+                "{id} holds the open fog {} {}, and an entry can't be deleted while it holds fog; {}",
                 if ids.len() == 1 { "item" } else { "items" },
-                ids.join(", ")
+                ids.join(", "),
+                fog_resolution_advice()
             ),
         )
         .with_details(json!({"entry": id, "fog": listed})));

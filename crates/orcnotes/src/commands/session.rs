@@ -4,7 +4,7 @@ use crate::cli::SessionCommand;
 use crate::commands::instructions::pending_lines;
 use crate::context::Context;
 use crate::joined;
-use crate::output::{CommandResult, Failure, Output, to_value};
+use crate::output::{self, CommandResult, Failure, Output, to_value};
 use crate::render::{
     EntryState, describe_changes, entry_with_next_step, fog_line, lines_removed, log_line, section,
     session_event_line, session_line,
@@ -114,8 +114,14 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
                 .map(|(_, line, value)| (line, value))
                 .unzip();
             let mut text = if sessions.is_empty() {
-                "No sessions; start one with `orcnotes session start <name> --harness <harness>`."
-                    .to_owned()
+                output::none_yet(
+                    "No sessions",
+                    &format!(
+                        "start one with {}",
+                        advised_span("orcnotes session start <name> --harness <harness>", &[])
+                    ),
+                    copy,
+                )
             } else {
                 lines.join("\n")
             };
@@ -205,8 +211,9 @@ fn no_workspace_yet(error: Error, ctx: &Context) -> Error {
     };
     Error {
         message: format!(
-            "the repository at {} has no Orc Notes workspace yet, so there are no sessions to resume; run `orcnotes init` to create it, then `orcnotes session start <name> --harness <harness>`",
-            root.display()
+            "the repository at {} has no Orc Notes workspace yet, so there are no sessions to resume; run `orcnotes init` to create it, then {}",
+            root.display(),
+            advised_span("orcnotes session start <name> --harness <harness>", &[])
         ),
         ..error
     }

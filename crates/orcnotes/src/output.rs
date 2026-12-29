@@ -6,11 +6,14 @@
 //! error. A refusal's text ends with one line on standard error that names
 //! its code, and says that nothing was changed when that's known.
 
-use orcnotes_core::checkpoint::{CheckpointDue, ItemKind, ways_text};
+use orcnotes_core::checkpoint::{
+    Checkpoint, CheckpointDue, ItemKind, SettledByWrite, pending_line, ways_text,
+};
 use orcnotes_core::clock;
 use orcnotes_core::data_move::DataMoved;
 use orcnotes_core::friction::{self, FrictionDue};
 use orcnotes_core::instruction::{Instruction, Layer, once_acknowledged};
+use orcnotes_core::place;
 use orcnotes_core::renamed::{advised_span, code_span};
 use orcnotes_core::{Error, ErrorCode};
 use serde_json::{Value, json};
@@ -29,6 +32,9 @@ pub struct Output {
     /// The checkpoint the command's write opened: the envelope's
     /// `checkpoint` field, and the text's `Checkpoint c<N> due:` block.
     pub checkpoint: Option<CheckpointDue>,
+    /// The checkpoint items its write settled by what it did: the envelope's
+    /// `settled` field, and the lines right after the write's own text.
+    pub settled: Option<SettledByWrite>,
     /// The session the command acted in: the envelope's `session` field, and
     /// the text's last line, `Session: <name>.`.
     pub session: Option<String>,
@@ -53,6 +59,7 @@ impl Output {
             instructions: Vec::new(),
             friction_due: Vec::new(),
             checkpoint: None,
+            settled: None,
             session: None,
             sync: None,
             held_on: None,
@@ -165,6 +172,7 @@ fn print_result(
                     "instructions": output.instructions,
                     "friction_due": output.friction_due,
                     "checkpoint": output.checkpoint,
+                    "settled": output.settled,
                     "notices": notices,
                     "session": output.session,
                     "data_moved": data_moved,
@@ -179,6 +187,9 @@ fn print_result(
                 }
                 if !output.text.is_empty() {
                     push_line(&mut out, output.text.trim_end());
+                }
+                if let Some(settled) = &output.settled {
+                    push_settled(&mut out, settled);
                 }
                 push_instructions(
                     &mut out,
@@ -372,10 +383,56 @@ pub fn error_envelope(
         "instructions": instructions,
         "friction_due": [],
         "checkpoint": null,
+        "settled": null,
         "notices": notices,
         "session": session,
         "data_moved": data_moved,
     })
+}
+
+/// What a write settled by what it did, in the lines `checkpoint settle`
+/// prints: each item, then what the writing session's checkpoint has left
+/// (agent-paper-cuts FR-061). An item of another session's names it, since
+/// its ID is that session's.
+fn push_settled(out: &mut String, settled: &SettledByWrite) {
+    let own = settled.checkpoint.as_ref().map(|own| own.session.as_str());
+    for item in &settled.items {
+        let of = if own == Some(item.session.as_str()) {
+            String::new()
+        } else {
+            format!(" of the session {}", item.session)
+        };
+        push_line(
+            out,
+            &format!("Settled {}{of} as {}.", item.id, item.outcome),
+        );
+    }
+    if let Some(checkpoint) = &settled.checkpoint {
+        push_line(out, &remaining(checkpoint));
+    }
+}
+
+/// What is still pending in a checkpoint after a settle: one line, the
+/// count and the first pending item's line as `CHECKPOINT_PENDING` gives
+/// it, pointing at `checkpoint show` for the rest (spec FR-001).
+pub fn remaining(checkpoint: &Checkpoint) -> String {
+    let pending: Vec<_> = checkpoint.pending().collect();
+    let Some(first) = pending.first() else {
+        return format!("The checkpoint {} is fully settled.", checkpoint.id);
+    };
+    let count = match pending.len() {
+        1 => "1 pending item".to_owned(),
+        n => format!("{n} pending items"),
+    };
+    format!(
+        "{} has {count}; next: {}. All of them: {}.",
+        checkpoint.id,
+        pending_line(first, &checkpoint.session),
+        advised_span(
+            "orcnotes checkpoint show --session {}",
+            &[&checkpoint.session]
+        )
+    )
 }
 
 /// The line that ends the text of a command that acted in a session.
@@ -488,6 +545,17 @@ pub fn friction_due_line(due: &FrictionDue) -> String {
     )
 }
 
+/// What a list with nothing in it says: `how` to write the first one, but
+/// not in a read of another machine's `copy`, which no command here writes
+/// to.
+pub fn none_yet(nothing: &str, how: &str, copy: bool) -> String {
+    if copy {
+        format!("{nothing}.")
+    } else {
+        format!("{nothing}; {how}.")
+    }
+}
+
 /// How to acknowledge each due or pending instruction in `session`.
 pub fn ack_hint(session: Option<&str>) -> String {
     format!(
@@ -495,7 +563,7 @@ pub fn ack_hint(session: Option<&str>) -> String {
         match session {
             Some(session) =>
                 advised_span("orcnotes instructions ack <id> --session {}", &[&session]),
-            None => "`orcnotes instructions ack <id> --session <name>`".to_owned(),
+            None => advised_span("orcnotes instructions ack <id> --session <name>", &[]),
         }
     )
 }
@@ -508,7 +576,7 @@ fn close_first_hint(session: Option<&str>) -> String {
         "Do what each says. A close instruction can be acknowledged only once {} is refused over it, so settle the refusal above, then close again.",
         match session {
             Some(session) => advised_span("orcnotes session close {}", &[&session]),
-            None => "`orcnotes session close <name>`".to_owned(),
+            None => advised_span("orcnotes session close <name>", &[]),
         }
     )
 }
@@ -534,7 +602,9 @@ pub fn copy_mark(instruction: &Instruction, read_from: Option<&str>) -> String {
         return String::new();
     };
     let spare = &same.spare;
-    let remove = match spare.layer {
+    let owner = spare.owner.as_ref().map(|owner| owner.name.as_str());
+    let there = owner.or(read_from).map(|name| format!(" on {name}"));
+    let remove = || match spare.layer {
         Layer::Workspace => advised_span(
             "orcnotes instructions remove {} --reason <text> --session <name>",
             &[&spare.id],
@@ -544,12 +614,15 @@ pub fn copy_mark(instruction: &Instruction, read_from: Option<&str>) -> String {
             &[&spare.id],
         ),
     };
+    let remove = if there.is_some() {
+        place::elsewhere(remove)
+    } else {
+        remove()
+    };
     let from = same
         .owner
         .as_ref()
         .map(|owner| format!(" from {}", owner.name));
-    let owner = spare.owner.as_ref().map(|owner| owner.name.as_str());
-    let there = owner.or(read_from).map(|name| format!(" on {name}"));
     let once = if spare.pending {
         format!("{}, ", once_acknowledged(&spare.id))
     } else {
@@ -572,8 +645,8 @@ pub fn copy_mark(instruction: &Instruction, read_from: Option<&str>) -> String {
 /// `FINISHED_ENTRIES_PENDING` the commands that clear it, and
 /// `INSTRUCTION_EXISTS` the instruction and its machine, and
 /// `FRICTION_KEY_EXISTS` each key the new one repeats, and
-/// `STALE_SESSIONS` a line per session. `--json`
-/// keeps the details whole.
+/// `STALE_SESSIONS` a line per session, and `HUMAN_NOTE_INVALID` each
+/// problem of each note. `--json` keeps the details whole.
 fn message_lists_details(code: ErrorCode) -> bool {
     matches!(
         code,
@@ -584,6 +657,7 @@ fn message_lists_details(code: ErrorCode) -> bool {
             | ErrorCode::EntriesNotDeletable
             | ErrorCode::EntryRemoved
             | ErrorCode::FinishedEntriesPending
+            | ErrorCode::HumanNoteInvalid
             | ErrorCode::InstructionExists
             | ErrorCode::FrictionKeyExists
             | ErrorCode::StaleSessions

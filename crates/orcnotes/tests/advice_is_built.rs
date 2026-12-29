@@ -21,7 +21,7 @@ use support::source::{Literal, literals, sources};
 /// text around the gap: only words Orc Notes fixes fill it, or a helper builds
 /// what does. Give enough of the text that no other string in the file, now
 /// or later, has it by chance.
-const NO_NAME: [(&str, &str); 24] = [
+const NO_NAME: [(&str, &str); 26] = [
     // The verb: install or remove.
     ("orcnotes/src/commands/skills.rs", "{CLI} skills {verb}"),
     // The subcommand path the misplaced flag belongs to, and its flags.
@@ -67,6 +67,13 @@ const NO_NAME: [(&str, &str); 24] = [
         "orcnotes-core/src/workspace.rs",
         "--name '{requested}' differs from --workspace '{named}'",
     ),
+    // What a built command is compared with.
+    ("orcnotes-core/src/checkpoint.rs", "orcnotes entry next "),
+    // The usage of `workspace set`, for its help.
+    (
+        "orcnotes/src/cli.rs",
+        "orcnotes workspace set [--idle-after",
+    ),
     // One word of the command `advice::command` quotes.
     ("orcnotes/src/main.rs", "--workspace={now}"),
     ("orcnotes/src/main.rs", "--from={now}"),
@@ -104,6 +111,14 @@ const NO_NAMES_IN: [&str; 11] = [
     "orcnotes/src/skill.rs",
 ];
 
+/// The files whose commands no running command prints, each as the end of its
+/// path: the app's, which is given no place, and the setup prompt, which says
+/// to add `--workspace` itself.
+const NO_PLACE_IN: [&str; 2] = [
+    "desktop/src-tauri/src/joined.rs",
+    "orcnotes-core/src/setup_prompt.rs",
+];
+
 /// Names a shell or the CLI would read as something else.
 #[cfg(unix)]
 const NAMES: [&str; 6] = [
@@ -122,6 +137,23 @@ mod given_the_source_of_what_advises_commands {
     fn then_no_text_holds_a_command_with_a_bare_name() {
         let bare = found(|text| commands(text).any(has_gap));
         assert!(bare.is_empty(), "{}", bare.join("\n"));
+    }
+
+    // The helpers add the workspace the running command was given, which a
+    // command written out lacks.
+    #[test]
+    fn then_no_text_holds_a_command_that_uses_a_workspace() {
+        let written: Vec<String> = all()
+            .filter(|literal| !NO_PLACE_IN.iter().any(|file| literal.file.ends_with(file)))
+            .filter(|literal| {
+                commands(&without_known(literal)).any(|command| {
+                    let words: Vec<&str> = command.split(' ').skip(1).collect();
+                    orcnotes::place::takes(&words).workspace
+                })
+            })
+            .map(|literal| literal.to_string())
+            .collect();
+        assert!(written.is_empty(), "{}", written.join("\n"));
     }
 
     #[test]

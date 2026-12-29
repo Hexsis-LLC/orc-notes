@@ -121,6 +121,19 @@ impl ShapeProblems {
         clauses.join("; ")
     }
 
+    /// Whether a required heading is missing, empty, or wrong, beside any
+    /// comment of the template left.
+    pub fn with_headings(&self) -> bool {
+        [
+            &self.missing,
+            &self.out_of_order,
+            &self.repeated,
+            &self.empty,
+        ]
+        .iter()
+        .any(|headings| !headings.is_empty())
+    }
+
     /// The problems as refusal details: each non-empty list under its name.
     pub fn details(&self) -> Map<String, Value> {
         let mut details = Map::new();
@@ -141,15 +154,19 @@ impl ShapeProblems {
 
 /// The `HUMAN_NOTE_INVALID` refusal for a note whose problems `describe`
 /// says, such as "the human note doesn't follow the required shape: it
-/// lacks `## Options`". The message ends with the rule and [`TEMPLATE`].
-pub fn refusal(describe: String, details: Value) -> Error {
-    Error::new(
-        ErrorCode::HumanNoteInvalid,
+/// lacks `## Options`". With `headings`, a heading is missing, empty, or
+/// wrong, and the message ends with the rule and [`TEMPLATE`]; without it,
+/// only the template's comments are left, which `describe` names
+/// (agent-paper-cuts FR-062).
+pub fn refusal(describe: String, headings: bool, details: Value) -> Error {
+    let way_on = if headings {
         format!(
-            "{describe}. Write the note as Markdown with these level-2 headings, in this order, each with text under it (other headings and Markdown may go between them), then run the command again:\n\n{TEMPLATE}"
-        ),
-    )
-    .with_details(details)
+            "Write the note as Markdown with these level-2 headings, in this order, each with text under it (other headings and Markdown may go between them), then run the command again:\n\n{TEMPLATE}"
+        )
+    } else {
+        "Then run the command again".to_owned()
+    };
+    Error::new(ErrorCode::HumanNoteInvalid, format!("{describe}. {way_on}")).with_details(details)
 }
 
 /// Checks `text` against the shape, returning what is wrong, or `None` when

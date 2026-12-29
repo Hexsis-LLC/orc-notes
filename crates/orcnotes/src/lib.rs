@@ -22,6 +22,7 @@ pub mod misplaced;
 pub mod only_reads;
 pub mod operations;
 pub mod output;
+pub mod place;
 pub mod proof;
 pub mod render;
 pub mod skill;

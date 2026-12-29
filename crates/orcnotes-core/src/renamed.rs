@@ -4,6 +4,7 @@
 
 use crate::error::{Error, ErrorCode, Result};
 use crate::names::{self, legacy};
+use crate::place;
 use std::ffi::OsString;
 use std::fmt::Display;
 
@@ -187,10 +188,12 @@ pub fn command_with(head: &str, args: &[Arg<'_>], flags: &str, dashed: bool) -> 
             Arg::Placeholder(text) => (*text).to_owned(),
         })
         .collect();
+    let words = words.join(" ");
+    let place = place::flags_for(&format!("{head} {words}"), flags);
     if dashed {
-        format!("{head}{flags} -- {}", words.join(" "))
+        format!("{head}{flags}{place} -- {words}")
     } else {
-        format!("{head} {}{flags}", words.join(" "))
+        format!("{head} {words}{flags}{place}")
     }
 }
 
@@ -207,7 +210,8 @@ pub fn command_with(head: &str, args: &[Arg<'_>], flags: &str, dashed: bool) -> 
 ///   placeholder. An empty one leaves no space behind.
 ///
 /// A command whose values need no quoting is the template with its gaps
-/// filled.
+/// filled. Like every command built here, it carries the place the running
+/// command was given ([`crate::place`]).
 pub fn advised(template: &str, values: &[&dyn Display]) -> String {
     build(template, values, None)
 }
@@ -248,9 +252,14 @@ fn build(template: &str, values: &[&dyn Display], dashed_placeholder: Option<&st
     let mut next = || values.next().expect("a value for each gap of the template");
     let (mut head, mut positional, mut flags) = (Vec::new(), Vec::new(), Vec::new());
     let (mut in_flags, mut dashed) = (false, false);
+    // Where the shell puts what it prints, which stays last.
+    let mut redirect = Vec::new();
     let mut words = template.split(' ').peekable();
     while let Some(word) = words.next() {
-        if let Some(name) = word.strip_prefix("--") {
+        if word == ">" {
+            redirect.push(word.to_owned());
+            redirect.extend(words.by_ref().map(str::to_owned));
+        } else if let Some(name) = word.strip_prefix("--") {
             in_flags = true;
             let mut value = |wanted: &dyn Fn(&str) -> bool| words.next_if(|value| wanted(value));
             flags.push(if let Some(value) = value(&|value| value.contains("{}")) {
@@ -285,11 +294,18 @@ fn build(template: &str, values: &[&dyn Display], dashed_placeholder: Option<&st
         }
     }
     debug_assert!(values.next().is_none(), "a value with no gap: {template}");
+    // The place goes before a `--`, since after it a flag is a name.
+    let command = [&head[..], &positional, &flags].concat().join(" ");
+    let given = [&head[..], &flags].concat().join(" ");
+    let place = place::flags_for(&command, &given).trim_start().to_owned();
+    if !place.is_empty() {
+        flags.push(place);
+    }
     if dashed {
         flags.push("--".to_owned());
-        [head, flags, positional].concat().join(" ")
+        [head, flags, positional, redirect].concat().join(" ")
     } else {
-        [head, positional, flags].concat().join(" ")
+        [head, positional, flags, redirect].concat().join(" ")
     }
 }
 

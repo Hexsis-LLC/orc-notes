@@ -11,7 +11,7 @@ use crate::clock;
 use crate::entry::{self, Entry, NewEntry, Since};
 use crate::error::{Error, ErrorCode, Result};
 use crate::next_step::{self, NextStep};
-use crate::renamed::flag;
+use crate::renamed::{advised_span, flag};
 use crate::session::{self, Session};
 use crate::types::{HumanNote, Reason, StatusGroup};
 use crate::version::entry_id;
@@ -130,9 +130,10 @@ pub fn get_open(conn: &Connection, workspace: &Workspace, id: &str) -> Result<Fo
     let message = match fog.resolution {
         None => return Ok(fog),
         Some(Resolution::Dismissed) => format!(
-            "{} was dismissed ({}), so it can't change; if the question is back, add a new fog item with `orcnotes fog add`",
+            "{} was dismissed ({}), so it can't change; if the question is back, add a new fog item with {}",
             fog.id,
-            fog.reason.as_deref().unwrap_or("no reason recorded")
+            fog.reason.as_deref().unwrap_or("no reason recorded"),
+            advised_span("orcnotes fog add", &[])
         ),
         Some(Resolution::Promoted) => {
             let promoted: Option<i64> = conn.query_row(

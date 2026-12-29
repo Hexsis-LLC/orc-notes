@@ -844,7 +844,7 @@ mod given_a_build_whose_home_may_be_the_accounts {
             .split('`')
             .find(|quoted| quoted.contains("CLAUDE_CONFIG_DIR"))
             .unwrap_or_else(|| panic!("no command sets the folders: {message}"));
-        let build = message.split('`').rfind(|quoted| !quoted.is_empty());
+        let build = message.split('`').skip(1).step_by(2).last();
         let install = format!(
             "{} --json skills install --harness claude-code",
             build.unwrap()

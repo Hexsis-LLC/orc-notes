@@ -27,6 +27,42 @@ mod given_two_entries_whose_next_steps_may_be_stale {
         env
     }
 
+    mod when_one_is_settled_as_still_current {
+        use super::*;
+
+        fn act() -> String {
+            let env = setup();
+            let items = ids(&env, "next_step_stale");
+            message(&settle(&env, &items[..1], "still-current", &[]))
+        }
+
+        #[test]
+        fn then_the_refusal_starts_with_the_command_that_confirms_its_step() {
+            let message = act();
+            assert!(
+                message.starts_with("run `orcnotes entry next e1 --still-current --note <why> "),
+                "{message}"
+            );
+        }
+
+        #[test]
+        fn then_the_refusal_says_nothing_of_several_items() {
+            let message = act();
+            assert!(!message.contains("one outcome"), "{message}");
+        }
+    }
+
+    #[test]
+    fn when_the_friction_item_is_settled_as_still_current_then_the_refusal_starts_with_a_command() {
+        let env = setup();
+        let refused = settle(&env, &ids(&env, "friction"), "still-current", &[]);
+        let message = message(&refused);
+        assert!(
+            message.starts_with("run `orcnotes checkpoint show "),
+            "{message}"
+        );
+    }
+
     mod when_both_are_settled_as_still_current {
         use super::*;
 
@@ -69,25 +105,31 @@ mod given_two_entries_whose_next_steps_may_be_stale {
         }
 
         #[test]
-        fn then_it_says_the_write_that_clears_each_settles_it() {
-            let message = act().1.json()["error"]["message"].to_string();
+        fn then_it_says_one_outcome_must_suit_every_item() {
+            let message = message(&act().1);
             assert!(
-                message.contains("settle each by the write that clears it"),
+                message.contains("one outcome must suit every item named"),
                 "{message}"
             );
         }
 
         #[test]
-        fn then_it_doesnt_say_to_give_an_outcome() {
-            let message = act().1.json()["error"]["message"].to_string();
-            assert!(!message.contains("an outcome its kind takes"), "{message}");
+        fn then_it_says_only_the_write_that_clears_each_settles_it() {
+            let message = message(&act().1);
+            assert_eq!(
+                message
+                    .matches("which only the write that clears it settles")
+                    .count(),
+                2,
+                "{message}"
+            );
         }
     }
 
     mod when_one_is_settled_together_with_the_friction_item {
         use super::*;
 
-        const WAYS: &str = "settle each with an outcome its kind takes, or by the write that clears it where it takes none";
+        const WAYS: &str = "`orcnotes checkpoint show --session 'Release '\\''x'\\'' day'` gives every way to settle each";
 
         /// The refusal of `outcome` for both items.
         fn act(outcome: &str) -> String {
@@ -97,8 +139,7 @@ mod given_two_entries_whose_next_steps_may_be_stale {
                 &ids(&env, "friction")[..],
             ]
             .concat();
-            let refused = settle(&env, &items, outcome, &["--note", "Read it."]);
-            refused.json()["error"]["message"].to_string()
+            message(&settle(&env, &items, outcome, &["--note", "Read it."]))
         }
 
         #[test]
@@ -248,6 +289,12 @@ fn settle(env: &Env, items: &[String], outcome: &str, extra: &[&str]) -> Run {
     args.extend(["--outcome", outcome]);
     args.extend(extra);
     env.run(&args)
+}
+
+/// A refusal's message.
+fn message(refused: &Run) -> String {
+    let refused = refused.json();
+    refused["error"]["message"].as_str().unwrap().to_owned()
 }
 
 /// The items of `kind` of the session's latest checkpoint.

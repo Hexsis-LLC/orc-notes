@@ -34,7 +34,7 @@ pub fn acknowledge(conn: &Connection, version: &str, content_hash: &str) -> Resu
         return Err(Error::new(
             ErrorCode::NoChange,
             format!(
-                "the Orc Notes skill {version} (content {content_hash}) was already acknowledged at {at}; nothing to do"
+                "the Orc Notes skill {version} (content {content_hash}) was already acknowledged at {at}, so there's nothing to do"
             ),
         ));
     }

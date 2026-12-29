@@ -466,18 +466,40 @@ fn connect(service: &SyncService, env: &Env, name: &str) {
     env.ok(&["sync", "now"]);
 }
 
-/// Whether `args` print the same with `--session name` as without, and
-/// succeed. An age in the text may move on between two runs, so it's run
-/// without before and after.
+/// Whether `args` print the same with `--session name` as without, their ages
+/// aside, and succeed.
 fn same_with_session(env: &Env, dir: &Path, args: &[&str], name: &str) -> bool {
     let run = |args: &[&str]| {
         let run = env.run_with(dir, args, &[]);
-        (run.code, run.stdout, run.stderr)
+        (
+            run.code,
+            without_ages(&run.stdout),
+            without_ages(&run.stderr),
+        )
     };
-    let before = run(args);
+    let without = run(args);
     let with = run(&[args, &["--session", name]].concat());
-    let after = run(args);
-    with.0 == 0 && (with == before || with == after)
+    with.0 == 0 && with == without
+}
+
+/// `text` with each age in it, such as `3m ago`, written `<age> ago`: each
+/// moves on by itself between two runs.
+fn without_ages(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some((before, after)) = rest.split_once(" ago") {
+        let number = before.strip_suffix(['s', 'm', 'h', 'd']).unwrap_or(before);
+        let start = number.trim_end_matches(|c: char| c.is_ascii_digit());
+        if number.len() < before.len() && start.len() < number.len() {
+            out.push_str(start);
+            out.push_str("<age>");
+        } else {
+            out.push_str(before);
+        }
+        out.push_str(" ago");
+        rest = after;
+    }
+    out + rest
 }
 
 fn refused_with(run: &Run, code: &str) -> bool {

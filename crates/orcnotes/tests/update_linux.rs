@@ -234,7 +234,7 @@ mod given_almalinux_which_is_like_rhel_when_update_runs {
         let (_env, envelope) = act();
         let message = envelope["error"]["message"].as_str().unwrap();
         assert!(
-            message.ends_with(updates::RHEL_REPOSITORIES_NOTE),
+            message.contains(updates::RHEL_REPOSITORIES_NOTE),
             "{message}"
         );
     }

@@ -10,6 +10,7 @@
 use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
 use crate::machine::MachineRef;
+use crate::place;
 use crate::renamed::{advised, advised_span, code_span, flag};
 use crate::session::{self, Session};
 use crate::sync::scope::judged_by_its_writer;
@@ -869,7 +870,10 @@ pub fn parse_id(text: &str) -> Result<i64> {
 fn not_found(id: &str) -> Error {
     Error::new(
         ErrorCode::InstructionNotFound,
-        format!("no instruction is {id} here; run `orcnotes instructions list`"),
+        format!(
+            "no instruction is {id} here; run {}",
+            advised_span("orcnotes instructions list", &[])
+        ),
     )
 }
 
@@ -894,8 +898,9 @@ pub fn get_number(
         return Err(Error::new(
             ErrorCode::InstructionNotFound,
             format!(
-                "{id} was removed ({}), so it can't change; run `orcnotes instructions list --removed` to see removed instructions, or add a new one",
-                removal.removed_reason
+                "{id} was removed ({}), so it can't change; run {} to see removed instructions, or add a new one",
+                removal.removed_reason,
+                advised_span("orcnotes instructions list --removed", &[])
             ),
         ));
     }
@@ -1132,12 +1137,17 @@ fn ensure_no_copy(
         Some(_) => (" from this machine".to_owned(), String::new()),
         None => Default::default(),
     };
-    let edit = match copy.layer {
+    let edit = || match copy.layer {
         Layer::Workspace => advised_span(
             "orcnotes instructions edit {} --text <text> --session <name>",
             &[&copy.id],
         ),
         _ => advised_span("orcnotes instructions edit {} --text <text>", &[&copy.id]),
+    };
+    let edit = if there.is_empty() {
+        edit()
+    } else {
+        crate::place::elsewhere(edit)
     };
     // Its edit is refused until then. What it waits for on another machine
     // isn't known here, and the refusal there says it.
@@ -1194,7 +1204,10 @@ fn ensure_owned_here(instruction: &Instruction, verb: &str, flags: &str) -> Resu
         format!(
             "{} is {machine}'s instruction, kept here from its copy, so it changes only on {machine}; run {} there",
             instruction.id,
-            advised_span("orcnotes instructions {+} {} {+}", &[&verb, &instruction.id, &flags]),
+            place::elsewhere(|| advised_span(
+                "orcnotes instructions {+} {} {+}",
+                &[&verb, &instruction.id, &flags]
+            )),
         ),
     )
     .with_details(serde_json::json!({
@@ -1404,13 +1417,17 @@ fn ensure_not_pending_in_open_sessions(
         .map(|(name, workspace)| format!("{name} (workspace '{workspace}')"))
         .collect();
     let id = &instruction.id;
+    // One command for every session listed, so it names no workspace.
+    let ack = crate::place::elsewhere(|| {
+        advised_span("orcnotes instructions ack {} --session <name>", &[&id])
+    });
     Err(Error::new(
         ErrorCode::InstructionsPending,
         format!(
             "{id} is pending in the open {} {}, and an instruction that is due is acknowledged, not changed; do what it says and run {} in each session's workspace first, then {verb} it",
             if sessions.len() == 1 { "session" } else { "sessions" },
             listed.join(", "),
-            advised_span("orcnotes instructions ack {} --session <name>", &[&id]),
+            ack,
         ),
     )
     .with_details(serde_json::json!({

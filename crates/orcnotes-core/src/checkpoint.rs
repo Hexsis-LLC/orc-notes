@@ -2120,9 +2120,14 @@ static RESOLVED_FOG_ITEMS: std::sync::LazyLock<String> = std::sync::LazyLock::ne
 /// session. Finishing an entry, or moving it out of the checkpoint's
 /// session, clears every entry kind, since the checkpoint covers only the
 /// entries of its session. A checkpoint whose
-/// last item this settles is fully settled. Called by the session write
-/// after its work, in its transaction.
-pub(crate) fn resolve_by_write(conn: &Connection, marks: &WriteMarks) -> Result<()> {
+/// last item this settles is fully settled. Called by the session write in
+/// `acting` after its work, in its transaction. It returns what it settled,
+/// or `None` when that's nothing, and in a replay, which prints nothing.
+pub(crate) fn resolve_by_write(
+    conn: &Connection,
+    acting: &Session,
+    marks: &WriteMarks,
+) -> Result<Option<SettledByWrite>> {
     let now = clock::now();
     let mut resolved: Vec<(i64, i64, Option<i64>, Option<i64>)> = Vec::new();
     {
@@ -2188,7 +2193,7 @@ pub(crate) fn resolve_by_write(conn: &Connection, marks: &WriteMarks) -> Result<
         }
     }
     let mut checkpoints = Vec::new();
-    for (item, checkpoint, version, fog_event) in resolved {
+    for &(item, checkpoint, version, fog_event) in &resolved {
         conn.execute(
             "UPDATE checkpoint_items SET outcome = 'resolved', settled_version_id = ?2,
                     settled_fog_event_id = ?3, settled_at = ?4
@@ -2202,7 +2207,71 @@ pub(crate) fn resolve_by_write(conn: &Connection, marks: &WriteMarks) -> Result<
     for checkpoint in checkpoints {
         settle_if_done(conn, checkpoint, &now)?;
     }
-    Ok(())
+    if resolved.is_empty() || crate::sync::scope::replaying() {
+        return Ok(None);
+    }
+    let mut settled = SettledByWrite::default();
+    let mut own = None;
+    resolved.sort_unstable();
+    for (item, checkpoint, ..) in resolved {
+        let (item, session) = conn.query_row(
+            "SELECT c.number, i.number, i.kind, s.name, s.id FROM checkpoint_items i
+               JOIN checkpoints c ON c.id = i.checkpoint_id
+               JOIN sessions s ON s.id = c.session_id
+              WHERE i.id = ?1",
+            [item],
+            |row| {
+                let id = ItemId {
+                    checkpoint: row.get(0)?,
+                    item: row.get(1)?,
+                };
+                let item = ItemSettled {
+                    id: id.to_string(),
+                    session: row.get(3)?,
+                    kind: row.get(2)?,
+                    outcome: Outcome::Resolved,
+                };
+                Ok((item, row.get::<_, i64>(4)?))
+            },
+        )?;
+        if session == acting.id {
+            own = Some(checkpoint);
+        }
+        settled.items.push(item);
+    }
+    settled.checkpoint = own.map(|row| load(conn, row)).transpose()?;
+    Ok(Some(settled))
+}
+
+/// The checkpoint items a session write settled by what it did: the
+/// envelope's `settled` field (agent-paper-cuts FR-061).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct SettledByWrite {
+    /// In the order they were raised.
+    pub items: Vec<ItemSettled>,
+    /// The writing session's checkpoint as it now stands, when one of its
+    /// items is among them.
+    pub checkpoint: Option<Checkpoint>,
+}
+
+impl SettledByWrite {
+    /// These with what the command's next write settled, `later`.
+    pub fn and(mut self, later: SettledByWrite) -> SettledByWrite {
+        self.items.extend(later.items);
+        self.checkpoint = later.checkpoint.or(self.checkpoint);
+        self
+    }
+}
+
+/// One item a write settled.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ItemSettled {
+    /// Its ID in its session, such as `c3.2`.
+    pub id: String,
+    /// The session whose checkpoint it's of.
+    pub session: String,
+    pub kind: String,
+    pub outcome: Outcome,
 }
 
 /// Marks the checkpoint of row `row` fully settled at `now` once none of
@@ -2739,11 +2808,11 @@ fn offender_text(item: &Named, outcome: Outcome) -> String {
     }
 }
 
-/// The commands that confirm the next step of each of `items` that takes a
-/// confirmation in place of an outcome, as a refusal's last advice, or
-/// nothing (agent-paper-cuts FR-005, FR-007).
-fn confirmations(acting: &Session, items: &[&Named]) -> String {
-    let commands: Vec<String> = items
+/// The command that confirms the next step of each of `items` that takes a
+/// confirmation in place of an outcome, by item (agent-paper-cuts FR-005,
+/// FR-007).
+fn confirmations(acting: &Session, items: &[&Named]) -> Vec<(ItemId, String)> {
+    items
         .iter()
         .filter(|item| {
             item.outcome.is_none()
@@ -2755,16 +2824,9 @@ fn confirmations(acting: &Session, items: &[&Named]) -> String {
         .filter_map(|item| Some((item.id, item.entry?)))
         .map(|(id, entry)| {
             let command = next_step::still_current_command(&entry_id(entry), &acting.name);
-            format!("for {id}, {}", crate::renamed::code_span(&command))
+            (id, crate::renamed::code_span(&command))
         })
-        .collect();
-    if commands.is_empty() {
-        return String::new();
-    }
-    format!(
-        ". Where a next step and its owner are still right, confirming them settles the item: {}",
-        commands.join("; ")
-    )
+        .collect()
 }
 
 /// `word` after the indefinite article it takes: "an open_fog", "a log_line".
@@ -2816,12 +2878,23 @@ fn not_pending_error(
             )
         )
     };
+    let confirming: Vec<String> = confirmations(acting, wrong)
+        .into_iter()
+        .map(|(id, command)| format!("for {id}, {command}"))
+        .collect();
+    let confirming = if confirming.is_empty() {
+        String::new()
+    } else {
+        format!(
+            ". Where a next step and its owner are still right, confirming them settles the item: {}",
+            confirming.join("; ")
+        )
+    };
     Error::new(
         ErrorCode::CheckpointItemNotPending,
         format!(
-            "only pending items can be settled, and {}, so nothing was settled; {way_on}{}",
-            listed.join(", "),
-            confirmations(acting, wrong)
+            "only pending items can be settled, and {}, so nothing was settled; {way_on}{confirming}",
+            listed.join(", ")
         ),
     )
     .with_details(json!({
@@ -2830,21 +2903,37 @@ fn not_pending_error(
 }
 
 /// The `INVALID_INPUT` refusal of an outcome some named items' kinds don't
-/// take, naming each with the outcomes it takes. Its way on suits every item
-/// of `named`, since none was settled.
+/// take: first the command that settles each instead, then why, naming each
+/// with the outcomes it takes (agent-paper-cuts FR-005).
 fn wrong_outcome_error(
     acting: &Session,
     named: &[Named],
     wrong: &[&Named],
     outcome: Outcome,
 ) -> Error {
-    let takes_none = |item: &Named| item.kind.is_some_and(|kind| kind.outcomes().is_empty());
-    let way_on = if named.iter().all(takes_none) {
-        "by the write that clears it"
-    } else if named.iter().any(takes_none) {
-        "with an outcome its kind takes, or by the write that clears it where it takes none"
+    let several = named.len() > 1;
+    let show = advised_span("orcnotes checkpoint show --session {}", &[&acting.name]);
+    let confirming = confirmations(acting, wrong);
+    let ways = match confirming.as_slice() {
+        [] => format!("run {show}, which gives"),
+        [(_, command)] if !several => {
+            format!("run {command} if the next step and its owner are still right; {show} gives")
+        }
+        commands => {
+            let commands: Vec<String> = commands
+                .iter()
+                .map(|(id, command)| format!("{command} for {id}"))
+                .collect();
+            format!(
+                "run {}, where the next step and its owner are still right; {show} gives",
+                commands.join(", ")
+            )
+        }
+    };
+    let (each, rule) = if several {
+        ("each", "one outcome must suit every item named, and ")
     } else {
-        "with an outcome its kind takes"
+        ("it", "")
     };
     let listed: Vec<String> = wrong
         .iter()
@@ -2853,10 +2942,8 @@ fn wrong_outcome_error(
     Error::new(
         ErrorCode::InvalidInput,
         format!(
-            "one outcome must suit every item named, and {}, so nothing was settled; settle each {way_on}, as {} lists{}",
-            listed.join(", "),
-            advised_span("orcnotes checkpoint show --session {}", &[&acting.name]),
-            confirmations(acting, wrong),
+            "{ways} every way to settle {each}: {rule}{}, so nothing was settled",
+            listed.join(", ")
         ),
     )
     .with_details(json!({

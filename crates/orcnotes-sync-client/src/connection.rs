@@ -198,7 +198,7 @@ fn deletes_unsent(unsent: &Unsent, leaving: Leaving<'_>) -> Error {
     Error::new(
         ErrorCode::SyncDeleteUnsent,
         format!(
-            "the user deleted the workspaces {names} here, but their deletes haven't reached {} yet, and {step} would leave them on it and its other machines for good; nothing was changed. {advice} Only the user can go ahead anyway: don't do it yourself, ask the user whether to run {} in their own terminal",
+            "the user deleted the workspaces {names} here, but their deletes haven't reached {} yet, and {step} would leave them on it and its other machines for good. {advice} Only the user can go ahead anyway: don't do it yourself, ask the user whether to run {} in their own terminal",
             unsent.service_url,
             code_span(&again)
         ),
@@ -302,66 +302,19 @@ pub fn connect_with(
     unsent: UnsentDeletes,
     timeouts: Timeouts,
 ) -> Result<Connected> {
-    let url = ServiceUrl::parse(url).map_err(|why| {
-        Error::new(
-            ErrorCode::SyncUrlNotHttps,
-            format!("{why}; nothing was changed"),
-        )
-    })?;
-    let current = files.read()?;
-    if let Some(connected) = current
-        .connection
-        .as_ref()
-        .filter(|connected| connected.removed_at.is_none())
-    {
-        return Err(Error::new(
-            ErrorCode::SyncAlreadyConnected,
-            format!(
-                "this machine is already connected to {} as {}; to connect it again, run `orcnotes sync disconnect --reason <text>` first, then connect",
-                connected.service.url, connected.machine.name
-            ),
-        ));
-    }
-    let connect_token = connect_token.trim();
-    if !connect_token.starts_with(CONNECT_PREFIX) {
-        return Err(token_invalid(
-            &url,
-            &format!(
-                "that isn't a connect token, which starts with {CONNECT_PREFIX}; copy the one the web UI showed when you added this machine"
-            ),
-        ));
-    }
-    let waiting = unsent_deletes(files)?.and_then(|waiting| waiting.unconfirmed(&unsent));
-    // Only a removed connection gets this far: connecting again, the service
-    // takes this machine back as a new one, or it's another service.
-    if let Some(waiting) = &waiting
-        && let Some(removed) = &current.connection
-    {
-        let leaving = if removed.service.url == url.as_str() {
-            Leaving::NewIdentity
-        } else {
-            Leaving::Switch {
-                url: url.as_str(),
-                back: false,
-            }
-        };
-        return Err(deletes_unsent(waiting, leaving));
-    }
-    let database = files.dir().join(orcnotes_core::store::DATABASE_FILE);
-    let planned = preview(files)?;
-    let nothing = planned.workspaces.is_empty()
-        && planned.machine.is_empty()
-        && planned.renumbered.is_empty();
+    let Ready {
+        url,
+        current,
+        waiting,
+    } = ready(files, url, connect_token, &share, &unsent).map_err(Error::as_unchanged)?;
     let shown = match &share {
-        Share::Everything => None,
-        Share::Unconfirmed if nothing => None,
-        Share::Unconfirmed => return Err(unconfirmed(&url, &planned, None)),
-        Share::Shown(shown) if *shown == planned => Some(shown),
-        Share::Shown(shown) => return Err(unconfirmed(&url, &planned, Some(shown))),
+        Share::Shown(shown) => Some(shown),
+        Share::Unconfirmed | Share::Everything => None,
     };
+    let database = files.dir().join(orcnotes_core::store::DATABASE_FILE);
     let client = Client::new(&url, timeouts);
     let connected = client
-        .connect(connect_token)
+        .connect(connect_token.trim())
         .map_err(|failure| connect_failed(&url, failure))?;
     let connection = Connection {
         service: Service {
@@ -463,6 +416,80 @@ pub fn connect_with(
     })
 }
 
+/// What a connect goes on with once nothing refuses it.
+struct Ready {
+    url: ServiceUrl,
+    current: settings::Settings,
+    /// The deletes still unsent that `unsent` doesn't abandon.
+    waiting: Option<Unsent>,
+}
+
+/// Whether connecting may go ahead, before the service takes the connect
+/// token, so none of its refusals changed anything.
+fn ready(
+    files: &Files,
+    url: &str,
+    connect_token: &str,
+    share: &Share,
+    unsent: &UnsentDeletes,
+) -> Result<Ready> {
+    let url = ServiceUrl::parse(url).map_err(|why| Error::new(ErrorCode::SyncUrlNotHttps, why))?;
+    let current = files.read()?;
+    if let Some(connected) = current
+        .connection
+        .as_ref()
+        .filter(|connected| connected.removed_at.is_none())
+    {
+        return Err(Error::new(
+            ErrorCode::SyncAlreadyConnected,
+            format!(
+                "this machine is already connected to {} as {}; to connect it again, run `orcnotes sync disconnect --reason <text>` first, then connect",
+                connected.service.url, connected.machine.name
+            ),
+        ));
+    }
+    if !connect_token.trim().starts_with(CONNECT_PREFIX) {
+        return Err(token_invalid(
+            &url,
+            &format!(
+                "that isn't a connect token, which starts with {CONNECT_PREFIX}; copy the one the web UI showed when you added this machine"
+            ),
+        ));
+    }
+    let waiting = unsent_deletes(files)?.and_then(|waiting| waiting.unconfirmed(unsent));
+    // Only a removed connection gets this far: connecting again, the service
+    // takes this machine back as a new one, or it's another service.
+    if let Some(waiting) = &waiting
+        && let Some(removed) = &current.connection
+    {
+        let leaving = if removed.service.url == url.as_str() {
+            Leaving::NewIdentity
+        } else {
+            Leaving::Switch {
+                url: url.as_str(),
+                back: false,
+            }
+        };
+        return Err(deletes_unsent(waiting, leaving));
+    }
+    let planned = preview(files)?;
+    let nothing = planned.workspaces.is_empty()
+        && planned.machine.is_empty()
+        && planned.renumbered.is_empty();
+    match share {
+        Share::Everything => {}
+        Share::Unconfirmed if nothing => {}
+        Share::Unconfirmed => return Err(unconfirmed(&url, &planned, None)),
+        Share::Shown(shown) if *shown == planned => {}
+        Share::Shown(shown) => return Err(unconfirmed(&url, &planned, Some(shown))),
+    }
+    Ok(Ready {
+        url,
+        current,
+        waiting,
+    })
+}
+
 /// What becomes of the operations this machine recorded since it was last
 /// connected (owner decision "Disconnecting is a pause"): the same machine
 /// on the same service keeps them to send. Anything else is a fresh first
@@ -548,10 +575,10 @@ fn unconfirmed(url: &ServiceUrl, planned: &Preview, shown: Option<&Preview>) -> 
     let what = parts.join("; it ");
     let message = match shown {
         Some(_) => format!(
-            "what connecting would do has changed since it was shown: it {what}; look at it again, then connect; nothing was changed"
+            "what connecting would do has changed since it was shown: it {what}; look at it again, then connect"
         ),
         None => format!(
-            "connecting {what}; show the user all of it, and only with their say run {}; nothing was changed",
+            "connecting {what}; show the user all of it, and only with their say run {}",
             advised_span(
                 "orcnotes sync connect {} --token <connect-token> --share-workspaces",
                 &[&url.as_str()]
@@ -569,7 +596,7 @@ fn token_invalid(url: &ServiceUrl, why: &str) -> Error {
     Error::new(
         ErrorCode::SyncTokenInvalid,
         format!(
-            "{why}. Make a new connect token for this machine on the service's Machines page ({}/machines) and run {} with it; nothing was changed",
+            "{why}. Make a new connect token for this machine on the service's Machines page ({}/machines) and run {} with it",
             url.as_str(),
             advised_span(
                 "orcnotes sync connect {} --token <connect-token>",
@@ -582,12 +609,18 @@ fn token_invalid(url: &ServiceUrl, why: &str) -> Error {
 fn connect_failed(url: &ServiceUrl, failure: Failure) -> Error {
     match failure {
         Failure::Refused { code, retried, .. } if code == "CONNECT_TOKEN_INVALID" => {
-            let why = if retried {
-                "the service refused the connect token after a proxy dropped the first try, which may have used it up"
+            if retried {
+                token_invalid(
+                    url,
+                    "the service refused the connect token after a proxy dropped the first try, which may have used it up",
+                )
             } else {
-                "the service refused the connect token: it was already used, replaced by a newer one, more than an hour old, or its machine was removed"
-            };
-            token_invalid(url, why)
+                token_invalid(
+                    url,
+                    "the service refused the connect token: it was already used, replaced by a newer one, more than an hour old, or its machine was removed",
+                )
+                .as_unchanged()
+            }
         }
         Failure::Unreachable(why) => unreachable(url, &why),
         other => unreachable(url, &other.to_string()),
@@ -598,7 +631,7 @@ fn unreachable(url: &ServiceUrl, why: &str) -> Error {
     Error::new(
         ErrorCode::SyncServiceUnreachable,
         format!(
-            "couldn't connect to the sync service at {}: {why}. Check the address, and that {}/healthz answers ok; nothing was changed or queued",
+            "couldn't connect to the sync service at {}: {why}. Check the address, and that {}/healthz answers ok; this machine is still not connected",
             url.as_str(),
             url.as_str()
         ),
@@ -721,7 +754,7 @@ pub fn status(files: &Files) -> Result<Status> {
 
 /// [`status`] with other time limits.
 pub fn status_with(files: &Files, timeouts: Timeouts) -> Result<Status> {
-    let current = files.read()?;
+    let current = files.read().map_err(Error::as_unchanged)?;
     let Some(mut connection) = current.connection.clone() else {
         return Ok(Status::NotConnected(current.last_disconnect));
     };
@@ -787,21 +820,28 @@ pub fn mark_removed(files: &Files) -> Result<()> {
 /// waits it's refused with `SYNC_DELETE_UNSENT`, unless `unsent` abandons
 /// them (workspace-delete FR-015).
 pub fn disconnect(files: &Files, reason: &str, unsent: UnsentDeletes) -> Result<Disconnect> {
-    let reason = Reason::new(reason, "reason")?;
-    let current = files.read()?;
+    let reason = Reason::new(reason, "reason").map_err(Error::as_unchanged)?;
+    let current = files.read().map_err(Error::as_unchanged)?;
     let Some(connection) = current.connection else {
+        let why =
+            "this machine isn't connected to a sync service, so there's nothing to disconnect";
         // A token left by a connect that couldn't finish goes too.
-        files.remove_token()?;
-        return Err(Error::new(
-            ErrorCode::NoChange,
-            "this machine isn't connected to a sync service, so there's nothing to disconnect",
-        ));
+        return Err(if files.token_path().exists() {
+            files.remove_token()?;
+            Error::new(
+                ErrorCode::NoChange,
+                format!("{why}; it removed the token a connect that didn't finish had left"),
+            )
+        } else {
+            Error::new(ErrorCode::NoChange, why).as_unchanged()
+        });
     };
     if connection.removed_at.is_some()
-        && let Some(waiting) =
-            unsent_deletes(files)?.and_then(|waiting| waiting.unconfirmed(&unsent))
+        && let Some(waiting) = unsent_deletes(files)
+            .map_err(Error::as_unchanged)?
+            .and_then(|waiting| waiting.unconfirmed(&unsent))
     {
-        return Err(deletes_unsent(&waiting, Leaving::Leave));
+        return Err(deletes_unsent(&waiting, Leaving::Leave).as_unchanged());
     }
     let disconnect = Disconnect {
         at: clock::now(),
