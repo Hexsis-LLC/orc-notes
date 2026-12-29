@@ -169,7 +169,7 @@ A **Machine**'s record of each refusal the CLI made: its code, the command's nam
 _Avoid_: Error log, audit log
 
 **Context check**:
-A forced acknowledgement that holds a **Session**'s writes after a set number of writes or a set **Active time** since its last start, resume, reopen, or check, until the agent confirms that its standing **Instructions** are still in its context, or reloads the ones that aren't, so an agent whose context a **Harness** compacted gets its rules back before it writes again.
+A forced acknowledgement that holds a **Session**'s writes after a set number of writes or a set **Active time** since its last start, resume, reopen, or check, until the agent proves that its standing **Instructions** are still in its context, by giving the last words of up to two that Orc Notes names, or reloads the ones that aren't, so an agent whose context a **Harness** compacted gets its rules back before it writes again.
 _Avoid_: Heartbeat, timeout, session expiry, forced resume
 
 **Active time**:
