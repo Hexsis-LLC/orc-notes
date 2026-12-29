@@ -338,6 +338,28 @@ mod given_the_repository_skill {
         ));
     }
 
+    // agent-paper-cuts FR-057: a status without a rule never makes an entry
+    // overdue, and no rule has a default, so the skill says which to set.
+    #[test]
+    fn then_its_staleness_section_names_the_list_of_statuses_without_a_rule() {
+        assert!(skill_section("## Staleness rules").contains("JSON `no_check_within`"));
+    }
+
+    #[test]
+    fn then_its_staleness_section_recommends_a_time_for_each_kind_of_status() {
+        let section = skill_section("## Staleness rules");
+        let advice = [
+            "`3h` for one you work in",
+            "`6h` for one that waits",
+            "`12h` for one that needs the user",
+        ];
+        let missing: Vec<&str> = advice
+            .into_iter()
+            .filter(|it| !section.contains(it))
+            .collect();
+        assert!(missing.is_empty(), "the section doesn't say {missing:?}");
+    }
+
     #[test]
     fn then_its_checkpoints_section_says_a_stale_next_step_counts_changes_and_not_log_lines() {
         assert!(skill_section("## Checkpoints").contains(
