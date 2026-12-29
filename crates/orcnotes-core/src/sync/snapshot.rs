@@ -1502,8 +1502,9 @@ pub fn share_all_with(
                 slot: machine.slot,
             })
             .collect();
-        // This machine's own instructions and policies, once, for other
-        // machines to show read-only; numbered as the renumbering left them.
+        // This machine's own instructions and policies, once, with the other
+        // machines, where its instructions apply as each one's scope says and
+        // its policies don't; numbered as the renumbering left them.
         // Its own registered harnesses go with them, and are reason enough
         // to share on their own (ADR 0026), though the confirmation doesn't
         // list them: they name only harnesses.

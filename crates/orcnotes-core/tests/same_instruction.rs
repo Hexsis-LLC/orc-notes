@@ -669,7 +669,7 @@ fn marked(setup: &mut Setup) -> Vec<Instruction> {
     let workspace = setup.test.workspace.clone();
     setup.test.read(|tx| {
         let mut listed = instruction::list(tx, Some(&workspace), None, None, false)?;
-        instruction::mark_copies(tx, &mut listed)?;
+        instruction::mark_copies(tx, &mut listed, None)?;
         Ok(listed)
     })
 }

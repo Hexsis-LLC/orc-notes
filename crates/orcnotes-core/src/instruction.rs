@@ -359,6 +359,10 @@ pub struct Spare {
     /// The machine that owns it, the only one where it can be removed, when
     /// this one doesn't.
     pub owner: Option<MachineRef>,
+    /// Whether it's pending in an open session of the machine that owns it,
+    /// which refuses its removal until it's acknowledged there. False for
+    /// another machine's kept here, since that isn't known here.
+    pub pending: bool,
 }
 
 /// Where the instructions a machine shares apply, as every text that shows
@@ -1066,6 +1070,14 @@ pub fn add_scoped(
     Ok(added)
 }
 
+/// What an `INSTRUCTION_EXISTS` refusal says to do comes after this, so
+/// `friction settle` puts there what has to come before it.
+pub(crate) const DONT_ADD: &str = "so don't add it again: ";
+
+/// When an instruction pending in an open session can be edited or removed
+/// ([`ensure_not_pending_in_open_sessions`]).
+pub const ONCE_ACKNOWLEDGED: &str = "once each open session it's pending in has acknowledged it";
+
 /// Refuses to add the instruction these six parts make when a live one that
 /// applies here has all six, with `INSTRUCTION_EXISTS` naming it and its
 /// machine (agent-paper-cuts FR-030). `place` holds its stored layer, its
@@ -1118,11 +1130,18 @@ fn ensure_no_copy(
         ),
         _ => advised_span("orcnotes instructions edit {} --text <text>", &[&copy.id]),
     };
+    // Its edit is refused until then. What it waits for on another machine
+    // isn't known here, and the refusal there says it.
+    let once = if copy.owned_here && !open_sessions_pending(conn, copy)?.is_empty() {
+        format!(", {ONCE_ACKNOWLEDGED},")
+    } else {
+        String::new()
+    };
     let id = &copy.id;
     Err(Error::new(
         ErrorCode::InstructionExists,
         format!(
-            "{id}{from} is this instruction already, with the same layer, harness, machine, workspace, cadence, and text, and it applies here, so don't add it again: follow {id}, or change what it says with {edit}{there}"
+            "{id}{from} is this instruction already, with the same layer, harness, machine, workspace, cadence, and text, and it applies here, {DONT_ADD}follow {id}, or{once} change what it says with {edit}{there}"
         ),
     )
     .with_details(serde_json::json!({"instruction": id, "machine": copy.owner})))
@@ -1367,17 +1386,7 @@ fn ensure_not_pending_in_open_sessions(
     instruction: &Instruction,
     verb: &str,
 ) -> Result<()> {
-    let sessions: Vec<(String, String)> = {
-        let mut stmt = conn.prepare(
-            "SELECT s.name, w.name FROM pending_instructions p
-               JOIN sessions s ON s.id = p.session_id
-               JOIN workspaces w ON w.id = s.workspace_id
-              WHERE p.instruction_id = ?1 AND s.closed_at IS NULL AND s.deleted_at IS NULL
-              ORDER BY w.name, s.name",
-        )?;
-        stmt.query_map([instruction.row_id], |row| Ok((row.get(0)?, row.get(1)?)))?
-            .collect::<rusqlite::Result<_>>()?
-    };
+    let sessions = open_sessions_pending(conn, instruction)?;
     if sessions.is_empty() {
         return Ok(());
     }
@@ -1402,6 +1411,23 @@ fn ensure_not_pending_in_open_sessions(
             .map(|(name, workspace)| serde_json::json!({"name": name, "workspace": workspace}))
             .collect::<Vec<_>>(),
     })))
+}
+
+/// The open, non-deleted sessions `instruction` is pending in, each with its
+/// workspace.
+fn open_sessions_pending(
+    conn: &Connection,
+    instruction: &Instruction,
+) -> Result<Vec<(String, String)>> {
+    let mut stmt = conn.prepare(
+        "SELECT s.name, w.name FROM pending_instructions p
+           JOIN sessions s ON s.id = p.session_id
+           JOIN workspaces w ON w.id = s.workspace_id
+          WHERE p.instruction_id = ?1 AND s.closed_at IS NULL AND s.deleted_at IS NULL
+          ORDER BY w.name, s.name",
+    )?;
+    let sessions = stmt.query_map([instruction.row_id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    Ok(sessions.collect::<rusqlite::Result<_>>()?)
 }
 
 /// The key, in the details of the `added` or `edited` event that gave an
@@ -1563,15 +1589,25 @@ fn listed(
 /// names the next. The mark only advises: both stay due, pending, and
 /// acknowledged each on its own.
 ///
-/// In another machine's read-only copy, only that machine's own are compared.
+/// In the read-only copy of the machine `copy_of`, a global ID, only that
+/// machine's own are compared, those with no machine and those kept to it.
 /// What it kept from others is there as it was when a session last acted
 /// under it, even one removed since, and the advice would then remove the only
 /// one left.
-pub fn mark_copies(conn: &Connection, listed: &mut [Instruction]) -> Result<()> {
-    let mut here = query(conn, &format!("{APPLIES_HERE} AND removed_at IS NULL"), &[])?;
-    if crate::instruction_read::is_copy(conn)? {
-        here.retain(|it| it.owned_here);
-    }
+pub fn mark_copies(
+    conn: &Connection,
+    listed: &mut [Instruction],
+    copy_of: Option<&str>,
+) -> Result<()> {
+    let mut here = match copy_of {
+        None => query(conn, &format!("{APPLIES_HERE} AND removed_at IS NULL"), &[])?,
+        Some(machine) => query(
+            conn,
+            "(scope_machine IS NULL OR scope_machine = ?1)
+             AND owner_machine IS NULL AND removed_at IS NULL",
+            &[&machine],
+        )?,
+    };
     here.sort_by_key(|it| parse_id(&it.id).unwrap_or(i64::MAX));
     let mut copies: BTreeMap<_, Vec<&Instruction>> = BTreeMap::new();
     for instruction in &here {
@@ -1589,17 +1625,21 @@ pub fn mark_copies(conn: &Connection, listed: &mut [Instruction]) -> Result<()> 
         // may be.
         let at = same.iter().position(|it| it.row_id == instruction.row_id);
         let other = at.and_then(|at| same.get(usize::from(at == 0)));
-        instruction.same_as = Some(other.map(|other| {
-            let spare = if at == Some(0) { *other } else { &*instruction };
-            SameAs {
-                id: other.id.clone(),
-                owner: theirs(other),
-                spare: Spare {
-                    id: spare.id.clone(),
-                    layer: spare.layer,
-                    owner: theirs(spare),
-                },
-            }
+        let Some(other) = other else {
+            instruction.same_as = Some(None);
+            continue;
+        };
+        let spare = if at == Some(0) { *other } else { &*instruction };
+        let pending = spare.owned_here && !open_sessions_pending(conn, spare)?.is_empty();
+        instruction.same_as = Some(Some(SameAs {
+            id: other.id.clone(),
+            owner: theirs(other),
+            spare: Spare {
+                id: spare.id.clone(),
+                layer: spare.layer,
+                owner: theirs(spare),
+                pending,
+            },
         }));
     }
     Ok(())
@@ -1743,7 +1783,7 @@ pub fn view(
         &mut view.workspace,
         &mut view.not_applied,
     ] {
-        mark_copies(conn, list)?;
+        mark_copies(conn, list, None)?;
     }
     Ok(view)
 }

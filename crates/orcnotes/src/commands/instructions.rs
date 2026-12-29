@@ -124,7 +124,8 @@ pub fn run(args: &InstructionsArgs, ctx: &mut Context) -> CommandResult {
             all_machines,
         }) => {
             let locator = ctx.locator();
-            let in_copy = ctx.reading().is_some();
+            let copy_of = ctx.reading().map(|copy| copy.machine.id.clone());
+            let in_copy = copy_of.is_some();
             // Another machine's copy holds only its own registrations, so
             // the harness is checked against this machine first (review
             // round 1 of #205).
@@ -140,7 +141,7 @@ pub fn run(args: &InstructionsArgs, ctx: &mut Context) -> CommandResult {
                 };
                 let mut listed =
                     list(tx, workspace.as_ref(), *layer, harness.as_deref(), *removed)?;
-                instruction::mark_copies(tx, &mut listed)?;
+                instruction::mark_copies(tx, &mut listed, copy_of.as_deref())?;
                 Ok(listed)
             })?;
             let read_from = ctx.reading().map(|copy| copy.machine.name.as_str());
@@ -454,14 +455,13 @@ fn view(harness: Option<&str>, ctx: &mut Context) -> CommandResult {
         };
         instruction::view(tx, workspace, harness.as_deref())
     })?;
-    let read_from = ctx.reading().map(|copy| copy.machine.name.as_str());
-    Ok(Output::new(to_value(&view), view_text(&view, read_from)))
+    Ok(Output::new(to_value(&view), view_text(&view)))
 }
 
-fn view_text(view: &InstructionsView, read_from: Option<&str>) -> String {
+fn view_text(view: &InstructionsView) -> String {
     let lines = |list: &[Instruction]| {
         list.iter()
-            .map(|it| instruction_line(it) + &copy_mark(it, read_from))
+            .map(|it| instruction_line(it) + &copy_mark(it, None))
             .map(|line| line[2..].to_owned())
             .collect::<Vec<_>>()
     };

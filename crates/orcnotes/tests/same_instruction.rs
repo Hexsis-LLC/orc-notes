@@ -112,6 +112,167 @@ mod given_a_workspace_instruction {
     }
 }
 
+mod given_two_workspace_instructions_an_edit_made_the_same {
+    use super::*;
+
+    fn setup() -> (Env, String, String) {
+        let env = Env::with_session();
+        let place = ["--layer", "workspace", "--cadence", "start"];
+        let place = [&place[..], &["--session", "s1"]].concat();
+        let first = add(&env, RULE, &place);
+        let second = add(&env, "Say it.", &place);
+        let edit = ["instructions", "edit", &second, "--text", RULE];
+        env.ok(&[&edit[..], &["--session", "s1"]].concat());
+        (env, first, second)
+    }
+
+    #[test]
+    fn when_they_are_listed_then_each_line_names_the_other_and_the_command_with_its_session() {
+        let (env, first, second) = setup();
+
+        let listed = env.ok(&["instructions", "list"]).stdout;
+
+        let remove =
+            format!("`orcnotes instructions remove {second} --reason <text> --session <name>`");
+        assert_eq!(
+            lines_with(&listed, RULE),
+            [
+                format!(
+                    "- [workspace, start] {RULE} ({first})  same as {second}; remove one with {remove}"
+                ),
+                format!(
+                    "- [workspace, start] {RULE} ({second})  same as {first}; remove one with {remove}"
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn when_the_advised_command_is_run_then_only_the_first_is_left() {
+        let (env, first, _) = setup();
+        let listed = env.ok(&["instructions", "list"]).stdout;
+        let command = advised(&lines_with(&listed, RULE)[0]);
+
+        env.ok(&words(
+            &command,
+            &[("<text>", "Said twice."), ("<name>", "s1")],
+        ));
+
+        let left = env.ok(&["instructions", "list"]).stdout;
+        assert_eq!(
+            lines_with(&left, RULE),
+            [format!("- [workspace, start] {RULE} ({first})")]
+        );
+    }
+}
+
+mod given_a_pending_friction_key_an_instruction_covers {
+    use super::*;
+
+    const LAYERS: [&[&str]; 3] = [
+        &["--layer", "global"],
+        &["--layer", "harness", "--harness", "claude-code"],
+        &["--layer", "workspace"],
+    ];
+
+    #[test]
+    fn when_a_settlement_adds_a_copy_then_the_refusals_commands_work_in_the_order_it_gives() {
+        for layer in LAYERS {
+            let env = Env::with_session();
+            let set = ["workspace", "set", "--friction-after", "1"];
+            let said = ["--user-said", "Add rules.", "--session", "s1"];
+            env.ok(&[&set[..], &said].concat());
+            let policy = ["friction", "policy", "set", "all", "instruct"];
+            env.ok(&[&policy[..], &["--scope", "workspace"], &said].concat());
+            let place = [layer, &["--cadence", "start", "--session", "s1"]].concat();
+            add(&env, RULE, &place);
+            let key = [
+                "friction",
+                "add",
+                "shell",
+                "--key",
+                "why",
+                "--session",
+                "s1",
+            ];
+            env.ok(&key);
+            let settle = ["friction", "settle", "why", "--outcome", "instruction"];
+            let copy = ["--add-instruction", RULE];
+            let refused = env.json(&[&settle[..], &copy, &place].concat());
+            let message = refused["error"]["message"].as_str().unwrap();
+
+            let ran = all_advised(message)
+                .iter()
+                .map(|command| {
+                    let filled = [("<text>", "Say why, briefly."), ("<name>", "s1")];
+                    let mut words = words(command, &filled);
+                    // An agent may name its session on any of them.
+                    if !words.contains(&"--session") {
+                        words.extend(["--session", "s1"]);
+                    }
+                    let answer = env.json(&words);
+                    let code = answer["error"]["code"].clone();
+                    (words[..2].join(" "), code)
+                })
+                .collect::<Vec<_>>();
+
+            assert_eq!(
+                ran,
+                [
+                    ("friction settle".to_owned(), Value::Null),
+                    ("instructions edit".to_owned(), Value::Null),
+                ],
+                "{layer:?}: {message}"
+            );
+        }
+    }
+}
+
+mod given_an_instruction_pending_in_an_open_session {
+    use super::*;
+
+    /// Its ID, with it pending in `s2`.
+    fn setup() -> (Env, String) {
+        let env = Env::with_session();
+        let id = add(&env, RULE, &GLOBAL);
+        env.ok(&["session", "start", "s2", "--harness", "claude-code"]);
+        (env, id)
+    }
+
+    #[test]
+    fn when_a_copy_is_refused_then_it_says_the_edit_waits_for_the_acknowledgement() {
+        let (env, id) = setup();
+
+        let refused = adding(&env, RULE, &GLOBAL);
+
+        let message = refused["error"]["message"].as_str().unwrap();
+        let ends = format!(
+            "follow {id}, or, once each open session it's pending in has acknowledged it, change what it says with `orcnotes instructions edit {id} --text <text>`"
+        );
+        assert!(message.ends_with(&ends), "{message}");
+    }
+
+    #[test]
+    fn when_an_edit_makes_a_copy_of_it_then_the_mark_says_the_removal_waits_for_the_acknowledgement()
+     {
+        let (env, first) = setup();
+        let second = add(&env, "Say it.", &GLOBAL);
+        env.ok(&["session", "start", "s3", "--harness", "claude-code"]);
+        env.ack_pending("s2");
+        env.ack_pending("s3");
+        env.ok(&["instructions", "edit", &second, "--text", RULE]);
+        env.ok(&["session", "start", "s4", "--harness", "claude-code"]);
+
+        let listed = env.ok(&["instructions", "list"]).stdout;
+
+        let line = lines_with(&listed, RULE).remove(0);
+        let ends = format!(
+            "({first})  same as {second}; once each open session it's pending in has acknowledged it, remove one with `orcnotes instructions remove {second} --reason <text>`"
+        );
+        assert!(line.ends_with(&ends), "{line}");
+    }
+}
+
 mod given_the_same_global_instruction_added_on_both_machines_before_they_met {
     use super::*;
 
@@ -265,6 +426,38 @@ mod given_the_same_global_instruction_added_on_both_machines_before_they_met {
             ]
         );
     }
+
+    #[test]
+    fn when_the_mac_lists_the_copy_of_a_pc_with_two_kept_to_the_pc_then_they_are_marked_as_the_pc_marks_them()
+     {
+        let Pair { mac, pc, .. } = &setup();
+        let place = [
+            "--layer",
+            "machine",
+            "--machine",
+            "pc",
+            "--cadence",
+            "start",
+        ];
+        let first = add(pc, "Keep it.", &place);
+        let second = add(pc, "Keep this.", &place);
+        pc.ok(&["instructions", "edit", &second, "--text", "Keep it."]);
+        sync(&[pc, mac]);
+
+        let read = [
+            mac.json(&["instructions", "list", "--machine", "pc"]),
+            pc.json(&["instructions", "list"]),
+        ];
+
+        let marks = read.map(|listed| {
+            let rows = listed["data"]["instructions"].as_array().unwrap();
+            let kept = rows.iter().filter(|row| row["text"] == "Keep it.");
+            kept.map(|row| (row["id"].clone(), row["same_as"].clone()))
+                .collect::<Vec<_>>()
+        });
+        let each = vec![(json!(first), json!(second)), (json!(second), json!(first))];
+        assert_eq!(marks, [each.clone(), each]);
+    }
 }
 
 const GLOBAL: [&str; 4] = ["--layer", "global", "--cadence", "start"];
@@ -308,10 +501,18 @@ fn lines_with(text: &str, needle: &str) -> Vec<String> {
 
 /// The last command in backticks in `text`, its words split as a shell does.
 fn advised(text: &str) -> Vec<String> {
-    let command = text.split('`').rev().nth(1).unwrap();
-    let mut words = shell_words(command);
-    assert_eq!(words.remove(0), "orcnotes", "{command}");
-    words
+    all_advised(text).pop().unwrap()
+}
+
+/// Every command in backticks in `text`, in order, split as a shell does.
+fn all_advised(text: &str) -> Vec<Vec<String>> {
+    let commands = text.split('`').skip(1).step_by(2);
+    let words = commands.map(|command| {
+        let mut words = shell_words(command);
+        assert_eq!(words.remove(0), "orcnotes", "{command}");
+        words
+    });
+    words.collect()
 }
 
 /// `command` with each placeholder filled as `filled` says.
