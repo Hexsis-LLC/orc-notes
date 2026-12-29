@@ -335,7 +335,7 @@ mod given_a_write_held_by_the_context_check {
     }
 
     // The refusal says to run the command again, whole, so it can't drop the
-    // write's `--for` (#418).
+    // write's `--for` (#428).
     #[test]
     fn when_it_carries_out_an_instruction_then_it_does_so_once_run_again() {
         let env = with_instructions(&LONG);
