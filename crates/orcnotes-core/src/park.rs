@@ -519,7 +519,10 @@ pub(crate) fn clear_trigger(conn: &Connection, row: i64, trigger: i64) -> Result
 /// version `since`: what [`wake_ended_at`] read then, whatever the trigger
 /// did later, such as being restored. It compares the versions' times, since
 /// a removal keeps only the last one, with the time the trigger ended. So with
-/// a clock set back between that end and `at`, it finds no end.
+/// a clock set back between that end and `at`, it finds no end. A trigger that
+/// is reopened or restored after `at`, ends again, and is then removed for
+/// good keeps only the time of its last end, so from then on it finds none
+/// either, and the retro counts from the old last check.
 pub(crate) fn trigger_ended_by(
     conn: &Connection,
     workspace_id: i64,
