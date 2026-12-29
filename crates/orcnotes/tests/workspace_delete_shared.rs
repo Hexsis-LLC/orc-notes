@@ -877,29 +877,20 @@ mod given_a_workspace_only_another_machine_has {
 mod given_other_machines_that_have_or_had_a_workspace_named_repo {
     use super::*;
 
-    /// A machine named `name` with a workspace `repo`, renamed to `now` when
-    /// one is given.
-    fn having_repo(service: &SyncService, name: &str, now: Option<&str>) -> Env {
-        let env = working(service, name, None);
-        if let Some(now) = now {
-            env.write(&["workspace", "rename", now, "--reason", "Clearer."]);
-            env.ok(&["sync", "now"]);
-        }
-        env
-    }
-
     /// What a person's `workspace delete repo` on `box` prints, with
     /// `others` the other machines by name, each with its `repo`'s name now
     /// when it was renamed.
     fn deleted_beside(others: &[(&str, Option<&str>)]) -> String {
         let service = SyncService::start();
         for (name, now) in others {
-            having_repo(&service, name, *now);
+            let other = working(&service, name, None);
+            if let Some(now) = now {
+                rename(&other, now);
+            }
         }
         let env = checkout(&service, "box", None);
         env.ok(&["sync", "now"]);
-        let delete = ["workspace", "delete", "repo"];
-        run_at_terminal(&env, &env.outside(), &delete, b"repo\n", Stdout::Terminal).stderr
+        deleted(&env)
     }
 
     #[test]
@@ -960,31 +951,69 @@ mod given_other_machines_that_have_or_had_a_workspace_named_repo {
 }
 
 /// `box` holds a copy of the mac, and one left from before the mac was
-/// removed from the service and added again.
+/// removed from the service and added again, which still has `repo`.
 mod given_a_copy_left_from_a_machine_that_was_added_again {
     use super::*;
 
-    #[test]
-    fn when_a_person_deletes_a_workspace_both_copies_hold_then_the_refusal_names_the_listed_one() {
+    const LEFT: &str = "0193a1b2-0000-7000-8000-0000000000ee";
+
+    fn setup() -> (SyncService, Env, Env) {
         let service = SyncService::start();
-        working(&service, "mac", None);
+        let mac = working(&service, "mac", None);
         let env = checkout(&service, "box", None);
         env.ok(&["sync", "now"]);
-        let held = orcnotes::holders::Holdings::read(&env.data).unwrap();
-        let left = orcnotes::copies::copy_dir(&env.data, "0193a1b2-0000-7000-8000-0000000000ee");
+        let left = orcnotes::copies::copy_dir(&env.data, LEFT);
         std::fs::create_dir_all(&left).unwrap();
-        for file in std::fs::read_dir(&held.copies[0].dir).unwrap().flatten() {
+        for file in std::fs::read_dir(copy_of(&env, "mac")).unwrap().flatten() {
             std::fs::copy(file.path(), left.join(file.file_name())).unwrap();
         }
+        (service, mac, env)
+    }
 
-        let delete = ["workspace", "delete", "repo"];
-        let run = run_at_terminal(&env, &env.outside(), &delete, b"repo\n", Stdout::Terminal);
+    #[test]
+    fn when_a_person_deletes_a_workspace_both_copies_hold_then_the_refusal_names_the_listed_one() {
+        let (_service, _mac, env) = setup();
+        let refused = deleted(&env);
+        assert!(
+            refused.starts_with("error: the workspace 'repo' belongs to mac; "),
+            "{refused}"
+        );
+    }
+
+    #[test]
+    fn when_the_machine_there_now_renamed_it_then_the_refusal_gives_its_name_there() {
+        let (_service, mac, env) = setup();
+        rename(&mac, "app");
+        env.ok(&["sync", "now"]);
+        assert!(copy_of(&env, LEFT).exists());
+
+        let refused = deleted(&env);
 
         assert!(
-            run.stderr
-                .starts_with("error: the workspace 'repo' belongs to mac; "),
-            "{}",
-            run.stderr
+            refused
+                .starts_with("error: the workspace 'repo' is now named 'app' and belongs to mac; "),
+            "{refused}"
+        );
+    }
+}
+
+/// `box` renamed its own `repo` to `app` (review round 2 of #419).
+mod given_a_machine_whose_own_workspace_had_the_name {
+    use super::*;
+
+    #[test]
+    fn when_a_person_deletes_the_name_another_machine_has_now_then_the_refusal_names_that_machine()
+    {
+        let service = SyncService::start();
+        working(&service, "mac", None);
+        let env = working(&service, "box", None);
+        rename(&env, "app");
+
+        let refused = deleted(&env);
+
+        assert!(
+            refused.starts_with("error: the workspace 'repo' belongs to mac; "),
+            "{refused}"
         );
     }
 }
@@ -994,25 +1023,23 @@ mod given_a_copy_left_from_a_machine_that_was_added_again {
 mod given_another_machines_copy_being_rebuilt {
     use super::*;
 
-    fn setup() -> (SyncService, Env) {
+    /// Also with ana, whose `repo` is named `app` now, when `ana` is set.
+    fn setup(ana: bool) -> (SyncService, Env) {
         let service = SyncService::start();
         working(&service, "mac", None);
+        if ana {
+            rename(&working(&service, "ana", None), "app");
+        }
         let env = checkout(&service, "box", None);
         env.ok(&["sync", "now"]);
-        let held = orcnotes::holders::Holdings::read(&env.data).unwrap();
-        let marker = held.copies[0].dir.join(orcnotes::copies::REBUILDING);
+        let marker = copy_of(&env, "mac").join(orcnotes::copies::REBUILDING);
         std::fs::write(marker, b"").unwrap();
         (service, env)
     }
 
-    fn deleted(env: &Env) -> String {
-        let delete = ["workspace", "delete", "repo"];
-        run_at_terminal(env, &env.outside(), &delete, b"repo\n", Stdout::Terminal).stderr
-    }
-
     #[test]
     fn when_a_person_deletes_a_name_not_found_here_then_it_is_refused_as_busy() {
-        let (_service, env) = setup();
+        let (_service, env) = setup(false);
         let refused = deleted(&env);
         assert!(refused.contains("\nREFUSED DATABASE_BUSY: "), "{refused}");
     }
@@ -1020,7 +1047,7 @@ mod given_another_machines_copy_being_rebuilt {
     #[test]
     fn when_a_person_deletes_a_name_not_found_here_after_disconnecting_then_the_refusal_names_the_copy()
      {
-        let (_service, env) = setup();
+        let (_service, env) = setup(false);
         env.ok(&["sync", "disconnect", "--reason", "Travelling."]);
         let refused = deleted(&env);
         assert!(
@@ -1028,6 +1055,81 @@ mod given_another_machines_copy_being_rebuilt {
             "{refused}"
         );
     }
+
+    #[test]
+    fn when_a_person_deletes_a_name_a_third_machine_had_then_the_refusal_names_the_copy() {
+        let (_service, env) = setup(true);
+        let refused = deleted(&env);
+        assert!(
+            refused.starts_with("error: mac's copy here is being rebuilt; "),
+            "{refused}"
+        );
+    }
+}
+
+/// A newer Orc Notes wrote `box`'s copy of the mac, which has `repo`, and
+/// ana's `repo` is named `app` now (review round 2 of #419).
+mod given_another_machines_copy_that_cant_be_opened {
+    use super::*;
+
+    fn setup() -> (SyncService, Env) {
+        let service = SyncService::start();
+        working(&service, "mac", None);
+        rename(&working(&service, "ana", None), "app");
+        let env = checkout(&service, "box", None);
+        env.ok(&["sync", "now"]);
+        let copy = copy_of(&env, "mac").join("orcnotes.db");
+        rusqlite::Connection::open(copy)
+            .unwrap()
+            .pragma_update(None, "user_version", 999)
+            .unwrap();
+        (service, env)
+    }
+
+    #[test]
+    fn when_a_person_deletes_a_name_a_third_machine_had_then_the_refusal_names_the_copy() {
+        let (_service, env) = setup();
+        let refused = deleted(&env);
+        assert!(
+            refused.contains("; the copy of mac here couldn't be read and may hold it: "),
+            "{refused}"
+        );
+    }
+
+    #[test]
+    fn when_a_person_deletes_a_name_a_third_machine_had_then_the_details_list_the_copys_machine() {
+        let (_service, env) = setup();
+        let dir = copy_of(&env, "mac");
+        let refused = deleted(&env);
+        let id = dir.file_name().unwrap().to_str().unwrap();
+        assert!(
+            refused.contains(&format!("\n  unread: {id}\n")),
+            "{refused}"
+        );
+    }
+}
+
+/// What a person's `workspace delete repo` prints on `env`, outside any
+/// checkout.
+fn deleted(env: &Env) -> String {
+    let delete = ["workspace", "delete", "repo"];
+    run_at_terminal(env, &env.outside(), &delete, b"repo\n", Stdout::Terminal).stderr
+}
+
+/// Renames `env`'s `repo` to `now`, and sends it.
+fn rename(env: &Env, now: &str) {
+    env.write(&["workspace", "rename", now, "--reason", "Clearer."]);
+    env.ok(&["sync", "now"]);
+}
+
+/// The folder of `env`'s copy of the machine `name`.
+fn copy_of(env: &Env, name: &str) -> std::path::PathBuf {
+    let held = orcnotes::holders::Holdings::read(&env.data).unwrap();
+    let copy = held
+        .copies
+        .into_iter()
+        .find(|copy| copy.machine.name == name);
+    copy.unwrap().dir
 }
 
 mod given_a_machine_that_never_connected {

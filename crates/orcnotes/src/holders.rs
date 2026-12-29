@@ -570,41 +570,32 @@ impl Holdings {
         Ok(self.copies_holding(name)?.into_iter().next())
     }
 
-    /// The workspaces a delete of `name` could mean when this machine has
-    /// none by that name: each other machine's by its name now, or, when none
-    /// has it now, each that had it before, with its machine and its name now
-    /// (agent-paper-cuts FR-022). A person reads this and then deletes the
-    /// workspace there, so it names every one, where
-    /// [`Holdings::owner_elsewhere`] picks one for a read.
-    pub fn deletable_elsewhere(&self, name: &str) -> Result<Vec<(Machine, String)>> {
-        if self.here_holds(name)? {
-            return Ok(Vec::new());
-        }
-        let (mut current, mut former) = (Vec::new(), Vec::new());
-        for copy in &self.copies {
-            let Ok(mut store) = copy.open() else {
-                continue;
-            };
-            match store.read(|tx| workspace::find_by_name(tx, name)) {
-                Ok(found) => current.push((copy, found.name)),
-                Err(error) if error.code == ErrorCode::WorkspaceRenamed => {
-                    let details = error.details.unwrap_or_default();
-                    let now = details["now"].as_str().unwrap_or(name).to_owned();
-                    former.push((copy, now));
-                }
-                Err(_) => {}
+    /// Where a person's delete of `name` finds the workspace on other
+    /// machines: what each copy here says of the name, put to
+    /// [`Elsewhere::pick`].
+    pub fn deletable_elsewhere(&self, name: &str) -> Result<Elsewhere> {
+        let here = match read_only::open(&self.data)? {
+            Opened::Ready(mut store) => {
+                Naming::of(store.read(|tx| workspace::find_by_name(tx, name)))
             }
-        }
-        let mut found = if current.is_empty() { former } else { current };
-        // As in [`Holdings::machine`], a machine the service lists comes
-        // before a left-over copy.
-        if found.iter().any(|(copy, _)| copy.listed) {
-            found.retain(|(copy, _)| copy.listed);
-        }
-        let found = found.into_iter();
-        Ok(found
-            .map(|(copy, now)| (copy.machine.clone(), now))
-            .collect())
+            Opened::Unavailable(_) => Naming::Never,
+        };
+        let rebuilding = self
+            .rebuilding
+            .iter()
+            .map(|machine| (machine, Naming::Rebuilding));
+        let copies = self.copies.iter().map(|copy| {
+            let found = copy
+                .open()
+                .and_then(|mut store| store.read(|tx| workspace::find_by_name(tx, name)));
+            (&copy.machine, Naming::of(found))
+        });
+        let others = copies.chain(rebuilding).map(|(machine, naming)| Other {
+            machine: machine.clone(),
+            listed: self.listed(&machine.id),
+            naming,
+        });
+        Ok(Elsewhere::pick(&here, others.collect()))
     }
 
     /// Every other machine's global and harness instructions, by machine,
@@ -633,6 +624,121 @@ impl Holdings {
             all.push((copy.machine.clone(), found));
         }
         Ok(all)
+    }
+}
+
+/// What one machine's database says of a workspace's name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Naming {
+    /// A workspace has the name now.
+    Now,
+    /// A workspace had it, and has this name now.
+    Formerly(String),
+    /// None has or had it.
+    Never,
+    /// The copy is being rebuilt, so it can't say.
+    Rebuilding,
+    /// The copy can't be read, for this reason, so it can't say.
+    Unread(String),
+}
+
+impl Naming {
+    fn of(found: Result<Workspace>) -> Naming {
+        let error = match found {
+            Ok(_) => return Naming::Now,
+            Err(error) => error,
+        };
+        let detail = |key: &str| error.details.as_ref().map(|details| details[key].clone());
+        match error.code {
+            ErrorCode::WorkspaceNotFound => Naming::Never,
+            ErrorCode::WorkspaceRenamed => match detail("now") {
+                Some(serde_json::Value::String(now)) => Naming::Formerly(now),
+                _ => Naming::Unread(error.message),
+            },
+            // A rebuild that began after the holdings were read.
+            _ if detail("rebuilding") == Some(json!(true)) => Naming::Rebuilding,
+            _ => Naming::Unread(error.message),
+        }
+    }
+}
+
+/// Another machine, and what its copy here says of a workspace's name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Other {
+    pub machine: Machine,
+    /// Whether the sync service lists the machine. One it doesn't list has
+    /// only a leftover copy here.
+    pub listed: bool,
+    pub naming: Naming,
+}
+
+/// Where a person's delete of a name finds the workspace on other machines.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Elsewhere {
+    /// Nowhere, or this machine has it itself.
+    Nowhere,
+    /// These machines have the name now.
+    Now(Vec<Machine>),
+    /// None has it now, and these had it, each with its name there now.
+    Formerly(Vec<(Machine, String)>),
+    /// These machines' copies may hold it and can't say.
+    Unknown {
+        rebuilding: Vec<Machine>,
+        /// Each with why its copy can't be read.
+        unread: Vec<(Machine, String)>,
+    },
+}
+
+impl Elsewhere {
+    /// Picks the machines a delete of a name is for (agent-paper-cuts
+    /// FR-022). A person goes and deletes there, so it never names a machine
+    /// while a likelier one can't say, where a read just picks one. The rule:
+    ///
+    /// 1. This machine is out of the question only when it has the name now.
+    ///    A former name here doesn't stop the search.
+    /// 2. The machines the sync service lists are looked at. A leftover copy
+    ///    of a machine it no longer lists counts only when no listed machine
+    ///    has or had the name, which one that can't say leaves open.
+    /// 3. Among those, the ones that have the name now win. Only when there
+    ///    are none do former names count, each with its name now.
+    /// 4. When none that was read has the name now, and a listed machine's
+    ///    copy is being rebuilt or can't be read, that copy may hold it. Then
+    ///    the answer is that copy, and never a former holder.
+    pub fn pick(here: &Naming, others: Vec<Other>) -> Elsewhere {
+        if *here == Naming::Now {
+            return Elsewhere::Nowhere;
+        }
+        let (listed, leftover): (Vec<_>, Vec<_>) = others.into_iter().partition(|one| one.listed);
+        let counted = if listed.iter().all(|one| one.naming == Naming::Never) {
+            leftover
+        } else {
+            listed
+        };
+        let (mut now, mut formerly) = (Vec::new(), Vec::new());
+        let (mut rebuilding, mut unread) = (Vec::new(), Vec::new());
+        for Other {
+            machine,
+            listed,
+            naming,
+        } in counted
+        {
+            match naming {
+                Naming::Now => now.push(machine),
+                Naming::Formerly(name) => formerly.push((machine, name)),
+                Naming::Rebuilding if listed => rebuilding.push(machine),
+                Naming::Unread(why) if listed => unread.push((machine, why)),
+                Naming::Never | Naming::Rebuilding | Naming::Unread(_) => {}
+            }
+        }
+        if !now.is_empty() {
+            Elsewhere::Now(now)
+        } else if !(rebuilding.is_empty() && unread.is_empty()) {
+            Elsewhere::Unknown { rebuilding, unread }
+        } else if !formerly.is_empty() {
+            Elsewhere::Formerly(formerly)
+        } else {
+            Elsewhere::Nowhere
+        }
     }
 }
 

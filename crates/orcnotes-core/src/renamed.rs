@@ -125,8 +125,9 @@ pub fn shell_quote(text: &str) -> String {
 /// of any script and `.`, `_`, `/`, `-`, `:`, `=`, or `@`, as most names,
 /// references, and flags with a value do, or quoted with [`shell_quote`]. A
 /// word that starts with `=` or `@` is quoted, since zsh and PowerShell read
-/// those there. The quotes are for a POSIX shell and PowerShell; `cmd.exe`
-/// keeps them in the word, so a word that needs none gets none.
+/// those there. The quotes are for a POSIX shell, and for PowerShell unless
+/// the word holds a `'` or a smart single quote, which ends the text there;
+/// `cmd.exe` keeps them in the word, so a word that needs none gets none.
 pub fn shell_word(word: &str) -> String {
     let plain = !word.is_empty()
         && !word.starts_with(['=', '@'])

@@ -133,6 +133,30 @@ mod given_two_entries_of_a_session_whose_name_starts_with_a_dash {
         .stderr
     }
 
+    #[test]
+    fn when_both_are_moved_to_done_with_open_items_then_the_tick_advised_parses_with_that_session()
+    {
+        let env = setup();
+        for entry in ["e1", "e2"] {
+            let added = in_session(&env, &["entry", "checklist", "add", entry, "Try it"]);
+            assert_eq!(added.code, 0, "{}", added.stderr);
+        }
+
+        let finish = [
+            "workflow",
+            "move-entries",
+            "--from",
+            "work:todo",
+            "--to",
+            "work:done",
+            "--reason",
+            "x",
+        ];
+        let refused = in_session(&env, &finish);
+
+        assert_parses(&refused.stderr, "checklist tick", ("<session>", SESSION));
+    }
+
     mod when_a_line_names_both_while_they_drift {
         use super::*;
 
