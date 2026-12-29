@@ -217,17 +217,18 @@ Nothing people have installed depends on the key, so it can go at any time. With
    gh repo deploy-key delete <id> --repo Hexsis-LLC/homebrew-tap
    ```
 
-2. List the tap's commits, each with the files it changed, and look through those since the key was last known to be safe:
+2. List the tap's commits, each with the files it changed, and GitHub's own record of every push, and look through the pushes since the key was last known to be safe:
 
    ```sh
    folder=$(mktemp -d)
    gh repo clone Hexsis-LLC/homebrew-tap "$folder/tap"
    git -C "$folder/tap" log --all --stat --format='%n%h %cI %an: %s'
+   gh api --paginate repos/Hexsis-LLC/homebrew-tap/activity --jq '.[] | [.timestamp, .activity_type, .ref, .before, .after] | @tsv'
    ```
 
-   One that the workflow or `update-tap.sh` made is named `orc-notes <version>`, changes only `Casks/orc-notes.rb`, and was made just after that version was published. Don't go by its author, which whoever holds the key can set. Then run `scripts/release/update-tap.sh v0.8.0` for the newest release, from its tag's checkout: it changes nothing, and says there is nothing to do when the tap's cask is that release's own.
+   The record gives each push's time, kind, and branch, and the commits the branch was at before and after it. Go by those times: a commit's date proves as little as its author, since whoever makes the commit sets both. A commit that the workflow or `update-tap.sh` made is named `orc-notes <version>`, changes only `Casks/orc-notes.rb`, and was pushed just after that version was published. A force push, or a branch, that nobody can account for counts as use of the key, even when the commits it brought are gone from the clone. Then run `scripts/release/update-tap.sh v0.8.0` for the newest release, from its tag's checkout: it changes nothing, and says there is nothing to do when the tap's cask is that release's own.
 
-3. Undo a commit nobody can account for with `git revert`, pushed with your own login and never forced, so that it stays on record, and tell the owner at once, since anyone who updated from the tap in between may have installed what it named.
+3. Undo a commit nobody can account for with `git revert`, pushed with your own login and never forced, so that it stays on record. Whenever anything shows that the key was used, tell the owner at once, even when nothing is left to revert, since anyone who updated from the tap in between may have installed what it held.
 4. Only then make the new key, as above.
 
 **To replace it for any other reason,** make the new key first, as above, then delete the old one. Both have the same title, so tell them apart by their dates: the older one goes. On a terminal the plain list shows only how long ago each was added, so ask for the date:
