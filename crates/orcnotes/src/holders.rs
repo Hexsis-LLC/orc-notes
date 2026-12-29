@@ -590,7 +590,14 @@ impl Holdings {
                 .and_then(|mut store| store.read(|tx| workspace::find_by_name(tx, name)));
             (&copy.machine, Naming::of(found))
         });
-        let others = copies.chain(rebuilding).map(|(machine, naming)| Other {
+        let no_copy = self.known.iter().filter(|known| {
+            let mut held = self.copies.iter().map(|copy| &copy.machine);
+            let is = |machine: &Machine| machine.id == known.id;
+            !self.this.as_ref().is_some_and(is) && !held.any(is) && !self.rebuilding.iter().any(is)
+        });
+        let no_copy = no_copy.map(|machine| (machine, Naming::NoCopy));
+        let others = copies.chain(rebuilding).chain(no_copy);
+        let others = others.map(|(machine, naming)| Other {
             machine: machine.clone(),
             listed: self.listed(&machine.id),
             naming,
@@ -640,6 +647,8 @@ pub enum Naming {
     Rebuilding,
     /// The copy can't be read, for this reason, so it can't say.
     Unread(String),
+    /// No copy of the machine's work is here yet, so it can't say.
+    NoCopy,
 }
 
 impl Naming {
@@ -677,33 +686,49 @@ pub struct Other {
 pub enum Elsewhere {
     /// Nowhere, or this machine has it itself.
     Nowhere,
-    /// These machines have the name now.
-    Now(Vec<Machine>),
+    /// These machines have the name now, and those in `unsure` may too.
+    Now { on: Vec<Machine>, unsure: Unsure },
     /// None has it now, and these had it, each with its name there now.
     Formerly(Vec<(Machine, String)>),
-    /// These machines' copies may hold it and can't say.
-    Unknown {
-        rebuilding: Vec<Machine>,
-        /// Each with why its copy can't be read.
-        unread: Vec<(Machine, String)>,
-    },
+    /// None that can say has it now, and these may.
+    Unknown(Unsure),
+}
+
+/// The listed machines that can't say whether they have a name.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Unsure {
+    pub rebuilding: Vec<Machine>,
+    /// Each with why its copy can't be read.
+    pub unread: Vec<(Machine, String)>,
+    /// Those with no copy here yet.
+    pub no_copy: Vec<Machine>,
+}
+
+impl Unsure {
+    fn is_empty(&self) -> bool {
+        self.rebuilding.is_empty() && self.unread.is_empty() && self.no_copy.is_empty()
+    }
 }
 
 impl Elsewhere {
     /// Picks the machines a delete of a name is for (agent-paper-cuts
-    /// FR-022). A person goes and deletes there, so it never names a machine
-    /// while a likelier one can't say, where a read just picks one. The rule:
+    /// FR-022). A person goes and deletes there, so it never leaves out that
+    /// another machine can't say, where a read just picks one. A machine
+    /// can't say while its copy here is being rebuilt, can't be read, or
+    /// isn't here yet. The rule:
     ///
     /// 1. This machine is out of the question only when it has the name now.
     ///    A former name here doesn't stop the search.
     /// 2. The machines the sync service lists are looked at. A leftover copy
     ///    of a machine it no longer lists counts only when no listed machine
     ///    has or had the name, which one that can't say leaves open.
-    /// 3. Among those, the ones that have the name now win. Only when there
-    ///    are none do former names count, each with its name now.
-    /// 4. When none that was read has the name now, and a listed machine's
-    ///    copy is being rebuilt or can't be read, that copy may hold it. Then
-    ///    the answer is that copy, and never a former holder.
+    /// 3. Among those, the ones that have the name now win, and each listed
+    ///    machine that can't say is named beside them, since it may have one
+    ///    too. Only when none has the name now do former names count, each
+    ///    with its name now.
+    /// 4. When none has the name now and a listed machine can't say, it may
+    ///    have the name. Then the answer is that machine, and never a former
+    ///    holder.
     pub fn pick(here: &Naming, others: Vec<Other>) -> Elsewhere {
         if *here == Naming::Now {
             return Elsewhere::Nowhere;
@@ -714,8 +739,8 @@ impl Elsewhere {
         } else {
             listed
         };
-        let (mut now, mut formerly) = (Vec::new(), Vec::new());
-        let (mut rebuilding, mut unread) = (Vec::new(), Vec::new());
+        let (mut on, mut formerly) = (Vec::new(), Vec::new());
+        let mut unsure = Unsure::default();
         for Other {
             machine,
             listed,
@@ -723,17 +748,19 @@ impl Elsewhere {
         } in counted
         {
             match naming {
-                Naming::Now => now.push(machine),
+                Naming::Now => on.push(machine),
                 Naming::Formerly(name) => formerly.push((machine, name)),
-                Naming::Rebuilding if listed => rebuilding.push(machine),
-                Naming::Unread(why) if listed => unread.push((machine, why)),
-                Naming::Never | Naming::Rebuilding | Naming::Unread(_) => {}
+                Naming::Never => {}
+                _ if !listed => {}
+                Naming::Rebuilding => unsure.rebuilding.push(machine),
+                Naming::Unread(why) => unsure.unread.push((machine, why)),
+                Naming::NoCopy => unsure.no_copy.push(machine),
             }
         }
-        if !now.is_empty() {
-            Elsewhere::Now(now)
-        } else if !(rebuilding.is_empty() && unread.is_empty()) {
-            Elsewhere::Unknown { rebuilding, unread }
+        if !on.is_empty() {
+            Elsewhere::Now { on, unsure }
+        } else if !unsure.is_empty() {
+            Elsewhere::Unknown(unsure)
         } else if !formerly.is_empty() {
             Elsewhere::Formerly(formerly)
         } else {

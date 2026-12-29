@@ -997,6 +997,33 @@ mod given_a_copy_left_from_a_machine_that_was_added_again {
     }
 }
 
+/// `box` holds that left copy, and none yet of the mac that was added again
+/// (review round 3 of #419).
+mod given_a_left_copy_and_no_copy_yet_of_the_machine_there_now {
+    use super::*;
+
+    #[test]
+    fn when_a_person_deletes_a_name_the_left_copy_holds_then_the_refusal_names_the_machine_there_now()
+     {
+        let service = SyncService::start();
+        working(&service, "mac", None);
+        let env = checkout(&service, "box", None);
+        env.ok(&["sync", "now"]);
+        let left = "0193a1b2-0000-7000-8000-0000000000ee";
+        let left = orcnotes::copies::copy_dir(&env.data, left);
+        std::fs::rename(copy_of(&env, "mac"), left).unwrap();
+
+        let refused = deleted(&env);
+
+        assert!(
+            refused.contains(
+                "; no copy of mac's work is here yet, and mac may have the workspace 'repo'\n"
+            ),
+            "{refused}"
+        );
+    }
+}
+
 /// `box` renamed its own `repo` to `app` (review round 2 of #419).
 mod given_a_machine_whose_own_workspace_had_the_name {
     use super::*;
@@ -1078,11 +1105,7 @@ mod given_another_machines_copy_that_cant_be_opened {
         rename(&working(&service, "ana", None), "app");
         let env = checkout(&service, "box", None);
         env.ok(&["sync", "now"]);
-        let copy = copy_of(&env, "mac").join("orcnotes.db");
-        rusqlite::Connection::open(copy)
-            .unwrap()
-            .pragma_update(None, "user_version", 999)
-            .unwrap();
+        written_by_a_newer_version(&copy_of(&env, "mac"));
         (service, env)
     }
 
@@ -1091,7 +1114,9 @@ mod given_another_machines_copy_that_cant_be_opened {
         let (_service, env) = setup();
         let refused = deleted(&env);
         assert!(
-            refused.contains("; the copy of mac here couldn't be read and may hold it: "),
+            refused.contains(
+                "; the copy of mac here couldn't be read and may hold the workspace 'repo': "
+            ),
             "{refused}"
         );
     }
@@ -1107,6 +1132,78 @@ mod given_another_machines_copy_that_cant_be_opened {
             "{refused}"
         );
     }
+}
+
+/// Ana and the mac each have `repo`, and `box` is rebuilding its copy of
+/// the mac (review round 3 of #419).
+mod given_a_machine_that_has_the_name_beside_a_copy_being_rebuilt {
+    use super::*;
+
+    fn act() -> String {
+        let service = SyncService::start();
+        working(&service, "mac", None);
+        working(&service, "ana", None);
+        let env = checkout(&service, "box", None);
+        env.ok(&["sync", "now"]);
+        let marker = copy_of(&env, "mac").join(orcnotes::copies::REBUILDING);
+        std::fs::write(marker, b"").unwrap();
+        deleted(&env)
+    }
+
+    #[test]
+    fn when_a_person_deletes_it_then_the_refusal_names_the_machine_that_has_it() {
+        let refused = act();
+        assert!(
+            refused.starts_with("error: the workspace 'repo' belongs to ana; "),
+            "{refused}"
+        );
+    }
+
+    #[test]
+    fn when_a_person_deletes_it_then_the_refusal_says_the_other_may_have_one_too() {
+        let refused = act();
+        assert!(
+            refused.contains(
+                "; the copy of mac here is being rebuilt and may hold a workspace 'repo' too\n"
+            ),
+            "{refused}"
+        );
+    }
+}
+
+/// `box` is rebuilding its copy of the mac, and a newer Orc Notes wrote its
+/// copy of ana (review round 3 of #419).
+mod given_a_copy_being_rebuilt_beside_one_that_cant_be_opened {
+    use super::*;
+
+    #[test]
+    fn when_a_person_deletes_a_name_not_found_here_then_the_refusal_gives_that_name() {
+        let service = SyncService::start();
+        working(&service, "mac", None);
+        working(&service, "ana", None);
+        let env = checkout(&service, "box", None);
+        env.ok(&["sync", "now"]);
+        written_by_a_newer_version(&copy_of(&env, "ana"));
+        let marker = copy_of(&env, "mac").join(orcnotes::copies::REBUILDING);
+        std::fs::write(marker, b"").unwrap();
+
+        let refused = deleted(&env);
+
+        assert!(
+            refused.contains(
+                "; the copy of ana here couldn't be read and may hold the workspace 'repo': "
+            ),
+            "{refused}"
+        );
+    }
+}
+
+/// Makes the copy in `dir` one a newer Orc Notes wrote.
+fn written_by_a_newer_version(dir: &std::path::Path) {
+    rusqlite::Connection::open(dir.join("orcnotes.db"))
+        .unwrap()
+        .pragma_update(None, "user_version", 999)
+        .unwrap();
 }
 
 /// What a person's `workspace delete repo` prints on `env`, outside any

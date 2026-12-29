@@ -557,26 +557,19 @@ fn refuse_delete_elsewhere(
     found: orcnotes::holders::Elsewhere,
     resumable: bool,
 ) {
-    use orcnotes::holders::Elsewhere;
-    let (machines, which, now) = match found {
+    use orcnotes::holders::{Elsewhere, Unsure};
+    let (machines, which, now, unsure) = match found {
         Elsewhere::Nowhere => return,
-        Elsewhere::Unknown { rebuilding, unread } => {
-            refuse_rebuilding(error, &rebuilding.iter().collect::<Vec<_>>(), resumable);
-            for (machine, why) in &unread {
-                error.message.push_str(&format!(
-                    "; the copy of {} here couldn't be read and may hold it: {why}",
-                    machine.name
-                ));
-            }
-            if !unread.is_empty()
-                && let Some(details) = error.details.as_mut()
-            {
-                let machines: Vec<_> = unread.iter().map(|(machine, _)| machine).collect();
-                details["unread"] = serde_json::json!(machines);
-            }
+        Elsewhere::Unknown(unsure) => {
+            refuse_rebuilding(
+                error,
+                &unsure.rebuilding.iter().collect::<Vec<_>>(),
+                resumable,
+            );
+            name_unread(error, &unsure, &format!("the workspace '{name}'"));
             return;
         }
-        Elsewhere::Now(on) => {
+        Elsewhere::Now { on, unsure } => {
             let machines: Vec<String> = on.into_iter().map(|machine| machine.name).collect();
             let which = match machines.as_slice() {
                 [machine] => format!("the workspace '{name}' belongs to {machine}"),
@@ -585,7 +578,7 @@ fn refuse_delete_elsewhere(
                     several.join(" and ")
                 ),
             };
-            (machines, which, None)
+            (machines, which, None, unsure)
         }
         Elsewhere::Formerly(on) => {
             let which = match on.as_slice() {
@@ -605,7 +598,7 @@ fn refuse_delete_elsewhere(
                 .into_iter()
                 .map(|(machine, now)| (machine.name, now))
                 .unzip();
-            (machines, which, names.into_iter().next())
+            (machines, which, names.into_iter().next(), Unsure::default())
         }
     };
     let mut details = serde_json::json!({"workspace": name, "machine": machines[0]});
@@ -628,6 +621,45 @@ fn refuse_delete_elsewhere(
         ),
     )
     .with_details(details);
+    // The person deletes for good there, so they're told of every machine
+    // that may have one too.
+    let too = format!("a workspace '{name}' too");
+    for machine in &unsure.rebuilding {
+        error.message.push_str(&format!(
+            "; the copy of {} here is being rebuilt and may hold {too}",
+            machine.name
+        ));
+    }
+    if !unsure.rebuilding.is_empty()
+        && let Some(details) = error.details.as_mut()
+    {
+        details["rebuilding"] = serde_json::json!(unsure.rebuilding);
+    }
+    name_unread(error, &unsure, &too);
+}
+
+/// Adds to `error` each machine whose copy can't be read or isn't here yet,
+/// which may have `what`, and lists them in `details.unread`.
+fn name_unread(error: &mut orcnotes_core::Error, unsure: &orcnotes::holders::Unsure, what: &str) {
+    for (machine, why) in &unsure.unread {
+        error.message.push_str(&format!(
+            "; the copy of {} here couldn't be read and may hold {what}: {why}",
+            machine.name
+        ));
+    }
+    for machine in &unsure.no_copy {
+        error.message.push_str(&format!(
+            "; no copy of {on}'s work is here yet, and {on} may have {what}",
+            on = machine.name
+        ));
+    }
+    let unread = unsure.unread.iter().map(|(machine, _)| machine);
+    let unread: Vec<_> = unread.chain(&unsure.no_copy).collect();
+    if !unread.is_empty()
+        && let Some(details) = error.details.as_mut()
+    {
+        details["unread"] = serde_json::json!(unread);
+    }
 }
 
 /// Whether the refusal log already holds a refusal in `session` with the
