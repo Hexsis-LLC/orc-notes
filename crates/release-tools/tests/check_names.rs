@@ -88,6 +88,28 @@ mod given_a_repository_with_one_stray_old_name {
     }
 }
 
+// Git then puts colour codes around each path it lists.
+mod given_a_git_that_always_colours_its_output {
+    use super::*;
+
+    fn checked(text: &str) -> i32 {
+        let repo = Repo::new("");
+        repo.git(&["config", "color.ui", "always"]);
+        repo.write("src/lib.rs", text);
+        repo.check().0
+    }
+
+    #[test]
+    fn when_only_new_names_are_there_then_it_passes() {
+        assert_eq!(checked("// Orc Notes core.\n"), 0);
+    }
+
+    #[test]
+    fn when_an_old_name_wraps_then_it_fails() {
+        assert_eq!(checked("// The OR\n// Notes core.\n"), 1);
+    }
+}
+
 mod given_tracked_files_with_only_new_names {
     use super::*;
 

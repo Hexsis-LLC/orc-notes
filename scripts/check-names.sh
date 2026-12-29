@@ -83,7 +83,7 @@ search() {
   shift
   for files in --no-untracked --untracked; do
     status=0
-    git -c core.quotePath=false grep --no-recurse-submodules "$files" "$@" \
+    git -c core.quotePath=false grep --no-color --no-recurse-submodules "$files" "$@" \
       -- "${pathspecs[@]}" >>"$list" || status=$?
     # 1 is no match.
     [ "$status" -le 1 ] || fail "git grep failed (status $status), so not every file was read"
