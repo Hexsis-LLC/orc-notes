@@ -63,6 +63,11 @@ mod given_a_session_workflow_and_machines_whose_names_need_quoting {
         }
 
         #[test]
+        fn then_no_json_field_that_is_a_command_wraps_it_in_backticks() {
+            assert_eq!(act().wrapped, BTreeSet::new());
+        }
+
+        #[test]
         fn then_each_command_that_names_something_finds_it() {
             assert_eq!(act().lost().join("\n"), "");
         }
@@ -159,6 +164,11 @@ mod given_another_machine_whose_name_needs_quoting {
         }
 
         #[test]
+        fn then_no_json_field_that_is_a_command_wraps_it_in_backticks() {
+            assert_eq!(act().wrapped, BTreeSet::new());
+        }
+
+        #[test]
         fn then_each_command_that_names_something_finds_it() {
             assert_eq!(act().lost().join("\n"), "");
         }
@@ -187,6 +197,7 @@ mod given_another_machine_whose_name_needs_quoting {
 struct Walked {
     _env: Env,
     commands: BTreeSet<String>,
+    wrapped: BTreeSet<String>,
     /// Each command run where the walk met it, with the code it was refused
     /// with, or nothing.
     runs: Vec<(String, String)>,
@@ -219,6 +230,7 @@ struct Walk {
     env: Env,
     dir: PathBuf,
     commands: BTreeSet<String>,
+    wrapped: BTreeSet<String>,
     runs: Vec<(String, String)>,
 }
 
@@ -226,6 +238,7 @@ impl Walk {
     fn see(&mut self, args: &[&str]) {
         let mut seen = Seen::default();
         seen.see_in(&self.env, &self.dir, args);
+        self.wrapped.extend(seen.wrapped);
         for command in seen.commands {
             if self.commands.insert(command.clone()) && !mentions(&command) {
                 let code = run_on_a_copy(&self.env, &self.dir, &command);
@@ -239,6 +252,7 @@ impl Walk {
             env,
             dir,
             commands: BTreeSet::new(),
+            wrapped: BTreeSet::new(),
             runs: Vec::new(),
         }
     }
@@ -246,6 +260,7 @@ impl Walk {
     fn done(self) -> Walked {
         Walked {
             commands: self.commands,
+            wrapped: self.wrapped,
             runs: self.runs,
             _env: self.env,
             empty: tempfile::tempdir().unwrap(),
@@ -514,7 +529,7 @@ fn walk() -> Walked {
     settle_everything(&walk.env);
     // Friction that holds the session.
     for _ in 0..3 {
-        walk.act(&["friction", "add", "tool-gap", "--key", KEY]);
+        walk.act(&["friction", "add", "error", "--key", KEY]);
     }
     walk.act(&[
         "friction",

@@ -717,15 +717,17 @@ pub fn settle(
     let allowed = OutcomeKind::allowed_by(policy.mode);
     let kind = outcome.kind();
     if kind != allowed && kind != OutcomeKind::Dismissed {
-        let settle = code_span(&settle_command(&current.key, policy.mode, &acting.name));
-        let dismiss = code_span(&dismiss_command(&current.key, &acting.name));
+        let settle = settle_command(&current.key, policy.mode, &acting.name);
+        let dismiss = dismiss_command(&current.key, &acting.name);
         return Err(Error::new(
             ErrorCode::FrictionOutcomeNotAllowed,
             format!(
-                "the friction key {} can't be settled as {kind}: its policy is `{}`, from {}, which allows {allowed} or dismissed; settle it with {settle}, or dismiss it with {dismiss}; only the user's words change a policy",
+                "the friction key {} can't be settled as {kind}: its policy is `{}`, from {}, which allows {allowed} or dismissed; settle it with {}, or dismiss it with {}; only the user's words change a policy",
                 current.key,
                 policy.mode,
                 policy.source.label(current.kind),
+                code_span(&settle),
+                code_span(&dismiss),
             ),
         )
         .with_details(serde_json::json!({

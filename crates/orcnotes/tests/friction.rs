@@ -477,6 +477,18 @@ mod given_a_shell_key_pending_in_s1 {
                 .to_owned();
             assert!(message.contains("`surface`, from the default"), "{message}");
         }
+
+        #[test]
+        fn then_the_details_give_the_commands_as_a_shell_runs_them() {
+            let details = act().json()["error"]["details"].clone();
+            assert_eq!(
+                [&details["settle"], &details["dismiss"]],
+                [
+                    "orcnotes friction settle shell:quote-in-log-text --outcome surfaced --note <text> --session s1",
+                    "orcnotes friction settle shell:quote-in-log-text --outcome dismissed --reason <text> --session s1",
+                ]
+            );
+        }
     }
 
     #[test]

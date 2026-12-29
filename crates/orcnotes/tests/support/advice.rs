@@ -51,6 +51,22 @@ pub fn commands_of(value: &Value) -> Vec<String> {
     }
 }
 
+/// The strings of `value` that are one command wrapped in backticks. A field
+/// that is a command holds it bare, since a shell runs what backticks hold and
+/// then runs its output; backticks set a command off from the text around it.
+pub fn wrapped_in(value: &Value) -> Vec<String> {
+    match value {
+        Value::String(text) => {
+            let whole = text.starts_with('`') && text.ends_with('`');
+            let one = whole && commands_in(text).len() == 1;
+            one.then(|| text.clone()).into_iter().collect()
+        }
+        Value::Array(items) => items.iter().flat_map(wrapped_in).collect(),
+        Value::Object(fields) => fields.values().flat_map(wrapped_in).collect(),
+        _ => Vec::new(),
+    }
+}
+
 /// `command` with each placeholder outside single quotes filled by `fill`,
 /// as the one who runs it fills them: a shell would read `<` as a redirect.
 /// A placeholder's `...`, for several, goes with it.
@@ -158,6 +174,8 @@ pub fn mentions(command: &str) -> bool {
 #[derive(Default)]
 pub struct Seen {
     pub commands: BTreeSet<String>,
+    /// The `--json` fields [`wrapped_in`] finds.
+    pub wrapped: BTreeSet<String>,
 }
 
 impl Seen {
@@ -175,7 +193,9 @@ impl Seen {
         }
         let json = env.run_with(dir, &[&["--json"], args].concat(), &[]);
         if json.stdout.trim().starts_with('{') {
-            self.commands.extend(commands_of(&json.json()));
+            let value = json.json();
+            self.commands.extend(commands_of(&value));
+            self.wrapped.extend(wrapped_in(&value));
         }
     }
 }
