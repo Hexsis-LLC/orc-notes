@@ -299,6 +299,46 @@ mod given_a_folder_with_no_workspace {
     }
 }
 
+mod given_a_checkout_whose_workspace_was_deleted {
+    use super::*;
+
+    /// [`super::setup`], and the checkout of its other workspace `old`, which
+    /// the user deleted.
+    fn setup() -> (Env, std::path::PathBuf) {
+        let env = super::setup();
+        let old = env.root.path().join("old");
+        std::fs::create_dir_all(old.join(".git")).unwrap();
+        let made = env.run_with(&old, &["init"], &[]);
+        assert_eq!(made.code, 0, "{made:?}");
+        let mut store = orcnotes_core::Store::open(&env.data).unwrap();
+        orcnotes_core::deletion::delete(&mut store, "old").unwrap();
+        (env, old)
+    }
+
+    #[test]
+    fn when_a_reference_is_shown_with_a_session_of_its_workspace_then_it_is_shown() {
+        let (env, old) = setup();
+        let args = ["show", "orcnotes://repo/entry/e1"];
+        assert!(same_with_session(&env, &old, &args, "alpha"));
+    }
+
+    #[test]
+    fn when_a_reference_is_shown_with_a_made_up_session_then_it_is_refused() {
+        let (env, old) = setup();
+        let args = ["show", "orcnotes://repo/entry/e1", "--session", "nobody"];
+        let run = env.run_with(&old, &args, &[]);
+        assert!(refused_with(&run, "SESSION_NOT_FOUND"), "{run:?}");
+    }
+
+    #[test]
+    fn when_a_read_of_that_workspace_names_a_session_then_it_is_refused_as_deleted() {
+        let (env, old) = setup();
+        let args = ["entry", "show", "e1", "--session", "alpha"];
+        let run = env.run_with(&old, &args, &[]);
+        assert!(refused_with(&run, "WORKSPACE_DELETED"), "{run:?}");
+    }
+}
+
 mod given_another_machines_copy {
     use super::*;
 

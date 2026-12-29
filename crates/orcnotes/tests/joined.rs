@@ -297,6 +297,41 @@ fn given_a_macs_copy_that_cannot_be_read_when_the_pc_lists_then_a_notice_says_so
     );
 }
 
+mod given_a_session_only_a_copy_that_cannot_be_read_has {
+    use super::*;
+
+    /// What the pc prints for a read with no use for a session that names
+    /// the mac's `macs`.
+    fn act(json: &[&str]) -> support::Run {
+        let service = SyncService::start();
+        let mac = working(&service, "mac", Some(ORIGIN));
+        mac.ok(&["session", "start", "macs", "--harness", "claude-code"]);
+        mac.ok(&["sync", "now"]);
+        let pc = working(&service, "pc", Some(ORIGIN));
+        linked(&pc);
+        break_copy(&pc);
+        pc.run(&[json, &["entry", "show", "e1", "--session", "macs"]].concat())
+    }
+
+    #[test]
+    fn when_a_read_names_it_then_the_refusal_comes_with_one_notice_that_says_why() {
+        for json in [&[][..], &["--json"]] {
+            let run = act(json);
+            let printed = format!("{}{}", run.stdout, run.stderr);
+            let why = printed.matches("mac's copy here can't be read now").count();
+            assert_eq!((run.code, why), (1, 1), "{printed}");
+        }
+    }
+
+    #[test]
+    fn when_a_read_names_it_then_it_is_refused_with_session_not_found() {
+        assert_eq!(
+            act(&["--json"]).json()["error"]["code"],
+            "SESSION_NOT_FOUND"
+        );
+    }
+}
+
 /// `repo` and `other`, each with an `e1` and a session `s1`, on a machine
 /// that never connected.
 mod given_two_workspaces_on_one_machine {

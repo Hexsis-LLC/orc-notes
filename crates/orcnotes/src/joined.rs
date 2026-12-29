@@ -245,7 +245,9 @@ fn has(part: &Part, target: &Target) -> bool {
 /// takes the flag off, so the read prints what it prints without it
 /// (agent-paper-cuts FR-050). The session may be in the workspace the command
 /// runs in or names, with `--workspace` or a reference, or in another part
-/// of a linked one, as a read that filters by it takes it.
+/// of a linked one, as a read that filters by it takes it. A reference names
+/// its own workspace, so it's read in a checkout with none, or with one that
+/// was deleted, too.
 pub fn check_session(command: &mut Command, ctx: &mut Context) -> Result<()> {
     let Some(name) = ctx.session_flag.take() else {
         return Ok(());
@@ -257,7 +259,9 @@ pub fn check_session(command: &mut Command, ctx: &mut Context) -> Result<()> {
     };
     let nowhere = matches!(
         error.code,
-        ErrorCode::NotInWorkspace | ErrorCode::WorkspaceNotInitialised
+        ErrorCode::NotInWorkspace
+            | ErrorCode::WorkspaceNotInitialised
+            | ErrorCode::WorkspaceDeleted
     );
     if !nowhere && error.code != ErrorCode::SessionNotFound {
         return Err(error);
@@ -284,10 +288,17 @@ pub fn check_session(command: &mut Command, ctx: &mut Context) -> Result<()> {
     if nowhere {
         return Err(error);
     }
-    let elsewhere = ctx
-        .joined()?
-        .is_some_and(|group| group.others().any(|part| part.read(find).is_ok()));
-    if elsewhere { Ok(()) } else { Err(error) }
+    let Some(group) = ctx.joined()? else {
+        return Err(error);
+    };
+    if group.others().any(|part| part.read(find).is_ok()) {
+        return Ok(());
+    }
+    // The session may be in a copy that can't be read now.
+    if let Some(unread) = group.unread_line() {
+        ctx.notice(unread);
+    }
+    Err(error)
 }
 
 /// Points a read of one entry or session at the part of a linked workspace
