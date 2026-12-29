@@ -1,9 +1,14 @@
 #!/usr/bin/env bash
-# Check the tag's draft GitHub Release, and publish it as the latest release,
-# from the terminal with your own `gh` login (docs/operations/release.md).
+# Check the tag's draft GitHub Release, and publish it as the latest release
+# (docs/operations/release.md). The release workflow runs it once an owner
+# approves the release; it also runs from the terminal with your own `gh`
+# login.
 #
-#   scripts/release/publish-release.sh <tag>             check the draft
-#   scripts/release/publish-release.sh <tag> --publish   check it, then publish it
+#   scripts/release/publish-release.sh <tag>                   check the draft
+#   scripts/release/publish-release.sh <tag> --publish         check it, then publish it
+#   scripts/release/publish-release.sh <tag> --before-signing  check that the release can be finished
+#   scripts/release/publish-release.sh <tag> --files <folder>...
+#                                      check built files as a draft's; never publishes
 #
 # It needs no build folder: it downloads the draft's files and checks them.
 # A draft is published only when:
@@ -18,12 +23,30 @@
 # - the Mac's and the Windows update's signatures verify with the key the app
 #   embeds, packaging/updater/update-key.pub, and latest.json names this
 #   version and gives each platform its own file and signature, since an
-#   update with any of them wrong would leave installed apps unable to update.
+#   update with any of them wrong would leave installed apps unable to update;
+# - no newer release is out, since publishing makes this one the latest.
 #
 # The scripts that attach the files already refused a dry run's build, a
 # changed tree, and another commit than the tag's. A release already
 # published is left as it is, so this can be rerun. RELEASE_TOOLS names the
 # release-tools command to run in place of `cargo run -p release-tools`.
+#
+# --before-signing only reads. The workflow runs it before an owner is asked,
+# and again before anything is signed. It refuses a release that couldn't be
+# finished: no draft, a draft without notes or with a foreign file, a newer
+# release already out, or only some of the seven files one signing makes,
+# which can't be signed again without deleting them. On a run's first attempt
+# (GITHUB_RUN_ATTEMPT is 1) it also refuses a draft that holds any of the
+# release's files, because another build made them. It prints what is left to
+# do, one word on standard output:
+#
+#   sign       sign, attach, and publish
+#   publish    the signed files are attached: attach what's missing, and publish
+#   published  the release is published; only the tap may be left
+#
+# --files makes the checks of the files alone, on a build's folders, for the
+# workflow's dry run. It never asks GitHub anything. Only there may
+# RELEASE_PUBLIC_KEY_FILE name another public key, the dry run's throwaway one.
 set -euo pipefail
 
 : "${RELEASE_REPOSITORY:=Hexsis-LLC/orc-notes}"
@@ -34,38 +57,37 @@ fail() {
   exit 1
 }
 
-usage="usage: publish-release.sh <tag> [--publish]"
-[ $# -eq 1 ] || [ $# -eq 2 ] || fail "$usage"
+usage="usage: publish-release.sh <tag> [--publish | --before-signing | --files <folder>...]"
+[ $# -ge 1 ] || fail "$usage"
 tag=$1
-publish=false
+folders=()
 case "${2:-}" in
-  "") ;;
-  --publish) publish=true ;;
+  "") mode=check ;;
+  --publish) mode=publish ;;
+  --before-signing) mode=before-signing ;;
+  --files)
+    mode=files
+    [ $# -ge 3 ] || fail "--files needs the folders that hold the built files; $usage"
+    for folder in "${@:3}"; do
+      folders+=("$(cd "$folder" 2>/dev/null && pwd)") || fail "$folder isn't a folder; $usage"
+    done
+    ;;
   *) fail "unknown option $2; $usage" ;;
 esac
+[ $# -le 2 ] || [ "$mode" = files ] || fail "$usage"
 [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "$tag isn't a release tag, such as v0.8.0; $usage"
 version=${tag#v}
 cd "$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
-
-# --- GitHub: logged in, public, and the tag there. ---
-
-gh auth status >/dev/null 2>&1 \
-  || fail "\`gh\` isn't logged in to GitHub; run \`gh auth login\`, then run this again"
-visibility=$(gh repo view "$RELEASE_REPOSITORY" --json visibility --jq .visibility) \
-  || fail "can't read $RELEASE_REPOSITORY with \`gh\`; check \`gh auth status\` can reach it"
-[ "$visibility" = PUBLIC ] \
-  || fail "$RELEASE_REPOSITORY is private, so installed apps couldn't download the release; it must be made public first (docs/operations/release.md#before-the-first-release)"
-gh api "repos/$RELEASE_REPOSITORY/commits/$tag" --jq .sha >/dev/null 2>&1 \
-  || fail "the tag $tag isn't on GitHub; push it with \`git push origin $tag\`, then run this again"
-
-state=$(gh release view "$tag" --repo "$RELEASE_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null) \
-  || fail "$RELEASE_REPOSITORY has no release $tag; make its draft with \`gh release create $tag --repo $RELEASE_REPOSITORY --draft --verify-tag --title \"Orc Notes $version\" --notes-file <notes>\`, then run the release workflow, \`gh workflow run release.yml --repo $RELEASE_REPOSITORY --ref $tag\`"
-if [ "$state" = false ]; then
-  echo "$tag is already published; nothing to do."
-  exit 0
+# shellcheck source=scripts/release/newer-version.sh
+. scripts/release/newer-version.sh
+public_key=packaging/updater/update-key.pub
+source="the draft for $tag"
+if [ "$mode" = files ]; then
+  public_key=${RELEASE_PUBLIC_KEY_FILE:-$public_key}
+  source="the build of $tag"
 fi
 
-# --- The draft holds every platform's files, and nothing else. ---
+# --- The release's files. ---
 
 archive="Orc.Notes_${version}_universal.app.tar.gz"
 mac_files=("$archive" "$archive.sig" latest.json SHA256SUMS)
@@ -74,24 +96,120 @@ installer=orc-notes_x64-setup.exe
 windows_files=("$installer" "$installer.sig" SHA256SUMS-windows-x86_64)
 files=("${mac_files[@]}" "${linux_files[@]}" "${windows_files[@]}")
 
-names=$(gh release view "$tag" --repo "$RELEASE_REPOSITORY" --json assets --jq '.assets[].name') \
-  || fail "can't list the draft for $tag with \`gh\`; check \`gh auth status\` can reach $RELEASE_REPOSITORY"
-workflow="\`gh workflow run release.yml --repo $RELEASE_REPOSITORY --ref $tag\`"
+# --- GitHub: logged in, public, the tag there, and nothing newer out. ---
+
+state=
+names=
+if [ "$mode" != files ]; then
+  gh auth status >/dev/null 2>&1 \
+    || fail "\`gh\` isn't logged in to GitHub; run \`gh auth login\`, then run this again"
+  visibility=$(gh repo view "$RELEASE_REPOSITORY" --json visibility --jq .visibility) \
+    || fail "can't read $RELEASE_REPOSITORY with \`gh\`; check \`gh auth status\` can reach it"
+  [ "$visibility" = PUBLIC ] \
+    || fail "$RELEASE_REPOSITORY is private, so installed apps couldn't download the release; it must be made public first (docs/operations/release.md#before-the-first-release)"
+  gh api "repos/$RELEASE_REPOSITORY/commits/$tag" --jq .sha >/dev/null 2>&1 \
+    || fail "the tag $tag isn't on GitHub; push it with \`git push origin $tag\`, then run this again"
+  state=$(gh release view "$tag" --repo "$RELEASE_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null) \
+    || fail "$RELEASE_REPOSITORY has no release $tag; make its draft with \`gh release create $tag --repo $RELEASE_REPOSITORY --draft --verify-tag --title \"Orc Notes $version\" --notes-file <notes>\`, then run the release workflow, \`gh workflow run release.yml --repo $RELEASE_REPOSITORY --ref $tag\`"
+fi
+# A run's first attempt has published nothing itself.
+first_attempt=false
+if [ "$mode" = before-signing ] && [ "${GITHUB_RUN_ATTEMPT:-}" = 1 ]; then first_attempt=true; fi
+if [ "$state" = false ]; then
+  if $first_attempt; then
+    fail "$tag is already published, and a published release's files never change, so there is nothing to build or sign; if the Homebrew tap is behind, finish it with \`scripts/release/update-tap.sh $tag --push\`"
+  elif [ "$mode" = before-signing ]; then
+    echo published
+  else
+    echo "$tag is already published; nothing to do."
+  fi
+  exit 0
+fi
+
+if [ "$mode" != files ]; then
+  published=$(gh release list --repo "$RELEASE_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 100 --json tagName --jq '.[].tagName') \
+    || fail "can't list $RELEASE_REPOSITORY's releases with \`gh\`; check \`gh auth status\` can reach it"
+  newest=$version
+  while IFS= read -r name; do
+    [[ $name =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
+    if newer_version "${name#v}" "$newest"; then newest=${name#v}; fi
+  done <<<"$published"
+  [ "$newest" = "$version" ] \
+    || fail "v$newest is already published and is newer than $tag, and publishing $tag would make the older one the latest; release its changes as a version after $newest, and delete this draft with \`gh release delete $tag --repo $RELEASE_REPOSITORY --yes\`"
+  names=$(gh release view "$tag" --repo "$RELEASE_REPOSITORY" --json assets --jq '.assets[].name') \
+    || fail "can't list the draft for $tag with \`gh\`; check \`gh auth status\` can reach $RELEASE_REPOSITORY"
+fi
+
+# --- The draft holds the release's files, and nothing else. ---
+
+# The release's files the draft holds already.
+held=()
+for name in "${files[@]}"; do
+  if grep -qxF "$name" <<<"$names"; then held+=("$name"); fi
+done
+# How to have the workflow finish the draft. Only the run that attached files
+# goes on with them; a new run starts from a draft without any.
+if [ ${#held[@]} -eq 0 ]; then
+  by_workflow="run the release workflow with \`gh workflow run release.yml --repo $RELEASE_REPOSITORY --ref $tag\`"
+else
+  by_workflow="rerun the release run's \`sign and publish\` job with \`gh run rerun <run id> --failed --repo $RELEASE_REPOSITORY\`"
+fi
+# <file>...
+delete_files() {
+  echo "\`for file in $*; do gh release delete-asset $tag \"\$file\" --repo $RELEASE_REPOSITORY --yes; done\`"
+}
 # How to replace the Mac's and the Windows files, always together: one run of
 # sign-updates.sh signs both updates, and latest.json, among the Mac's files,
 # carries both signatures. Signing again for one platform would leave the
 # other's signature in the draft different from the one latest.json gives.
 replace_updates() {
-  local held=() name delete=""
-  for name in "${windows_files[@]}" "${mac_files[@]}"; do
-    if grep -qxF "$name" <<<"$names"; then held+=("$name"); fi
-  done
-  if [ ${#held[@]} -gt 0 ]; then
-    delete="delete those the draft holds with \`for file in ${held[*]}; do gh release delete-asset $tag \"\$file\" --repo $RELEASE_REPOSITORY --yes; done\`, then "
+  local signed=() name delete=""
+  if [ "$mode" = files ]; then
+    echo "build both and sign them together again with \`scripts/release/sign-updates.sh\`"
+    return
   fi
-  echo "the Mac's and the Windows update are signed together, so replace both platforms' files: ${delete}rerun the release run's \`sign and attach\` job, or run the release workflow with $workflow, or, at the tag, build them with \`scripts/release/build-windows.sh\` and \`scripts/release/build-macos.sh\`, sign once with \`scripts/release/sign-updates.sh target/release-bundle target/release-bundle-windows\`, and attach both with \`scripts/release/publish-windows.sh target/release-bundle-windows $tag\` and \`scripts/release/publish-macos.sh target/release-bundle $tag\`; then run this again"
+  for name in "${windows_files[@]}" "${mac_files[@]}"; do
+    if grep -qxF "$name" <<<"$names"; then signed+=("$name"); fi
+  done
+  if [ ${#signed[@]} -gt 0 ]; then
+    delete="delete those the draft holds with $(delete_files "${signed[@]}"), then "
+  fi
+  echo "the Mac's and the Windows update are signed together, so replace both platforms' files: ${delete}$by_workflow, or, at the tag, build them with \`scripts/release/build-windows.sh\` and \`scripts/release/build-macos.sh\`, sign once with \`scripts/release/sign-updates.sh target/release-bundle target/release-bundle-windows\`, and attach both with \`scripts/release/publish-windows.sh target/release-bundle-windows $tag\` and \`scripts/release/publish-macos.sh target/release-bundle $tag\`; then run this again"
 }
-# Stops when the draft lacks one of <file>..., with <how to add them>.
+if [ "$mode" != files ]; then
+  others=$(grep -vxF -f <(printf '%s\n' "${files[@]}") <<<"$names" || true)
+  [ -z "$others" ] \
+    || fail "the draft for $tag holds files beyond the release's own: $(tr '\n' ' ' <<<"$others"). Delete each with \`gh release delete-asset $tag <file> --repo $RELEASE_REPOSITORY --yes\`, then run this again"
+fi
+
+# --- Before signing: can this release be finished? ---
+
+if [ "$mode" = before-signing ]; then
+  notes=$(gh release view "$tag" --repo "$RELEASE_REPOSITORY" --json body --jq .body) \
+    || fail "can't read the draft for $tag's notes with \`gh\`; check \`gh auth status\` can reach $RELEASE_REPOSITORY"
+  [[ $notes =~ [^[:space:]] ]] \
+    || fail "the draft for $tag has no release notes, and approving the release publishes them; add them with \`gh release edit $tag --repo $RELEASE_REPOSITORY --notes-file <notes>\`, then run this again"
+  if $first_attempt && [ ${#held[@]} -gt 0 ]; then
+    fail "the draft for $tag already holds ${held[*]}, which another build made, and a run publishes only the files it built; rerun the run that attached them with \`gh run rerun <run id> --failed --repo $RELEASE_REPOSITORY\`, or publish them from the terminal with \`scripts/release/publish-release.sh $tag --publish\`, or delete them with $(delete_files "${held[@]}") and rerun this run's failed job with \`gh run rerun ${GITHUB_RUN_ID:-<run id>} --failed --repo $RELEASE_REPOSITORY\`"
+  fi
+  attached=0
+  for name in "${mac_files[@]}" "${windows_files[@]}"; do
+    if grep -qxF "$name" <<<"$names"; then attached=$((attached + 1)); fi
+  done
+  case $attached in
+    0) echo sign ;;
+    7) echo publish ;;
+    *) fail "the draft for $tag holds only some of the files one signing makes, and signing again would make others; $(replace_updates)" ;;
+  esac
+  exit 0
+fi
+
+# --- The release has every platform's files. ---
+
+if [ "$mode" = files ]; then
+  names=$(for folder in "${folders[@]}"; do (cd "$folder" && ls); done)
+fi
+# Stops when the release lacks one of <file>..., with <how to add them>.
 require_files() {
   local advice=$1 lacking=() name
   shift
@@ -99,20 +217,23 @@ require_files() {
     grep -qxF "$name" <<<"$names" || lacking+=("$name")
   done
   [ ${#lacking[@]} -eq 0 ] \
-    || fail "the draft for $tag lacks ${lacking[*]}, and every release is published with every platform's files; $advice"
+    || fail "$source lacks ${lacking[*]}, and every release is published with every platform's files; $advice"
 }
 require_files "$(replace_updates)" "${mac_files[@]}" "${windows_files[@]}"
-require_files "run the release workflow with $workflow, or, at the tag, build them with \`scripts/release/build-linux.sh\` and attach them with \`scripts/release/publish-linux.sh target/release-bundle-linux $tag\`, which uploads only what's missing, then run this again" \
+require_files "$by_workflow, or, at the tag, build them with \`scripts/release/build-linux.sh\` and attach them with \`scripts/release/publish-linux.sh target/release-bundle-linux $tag\`, which uploads only what's missing, then run this again" \
   "${linux_files[@]}"
-others=$(grep -vxF -f <(printf '%s\n' "${files[@]}") <<<"$names" || true)
-[ -z "$others" ] \
-  || fail "the draft for $tag holds files beyond the release's own: $(tr '\n' ' ' <<<"$others"). Delete each with \`gh release delete-asset $tag <file> --repo $RELEASE_REPOSITORY --yes\`, then run this again"
 
 # --- Each file is the one its checksum file gives. ---
 
 draft=$(mktemp -d)
 trap 'rm -rf "${draft:?}"' EXIT
 for name in "${files[@]}"; do
+  if [ "$mode" = files ]; then
+    for folder in "${folders[@]}"; do
+      [ ! -f "$folder/$name" ] || cp "$folder/$name" "$draft/$name"
+    done
+    continue
+  fi
   gh release download "$tag" --repo "$RELEASE_REPOSITORY" --pattern "$name" --dir "$draft" >/dev/null 2>&1 \
     || fail "can't download the draft's $name; check the draft for $tag on GitHub, then run this again"
 done
@@ -132,11 +253,11 @@ check_digests() {
     actual=$(sha256_of "$draft/$name")
     [ "$listed" != "$actual" ] || continue
     if [ "$sums" = SHA256SUMS-linux-x86_64 ]; then
-      advice="delete both with \`gh release delete-asset $tag $name --repo $RELEASE_REPOSITORY --yes\` and \`gh release delete-asset $tag $sums --repo $RELEASE_REPOSITORY --yes\`, attach them again with \`scripts/release/publish-linux.sh <release out dir> $tag\` or the release workflow, then run this again"
+      advice="delete both with \`gh release delete-asset $tag $name --repo $RELEASE_REPOSITORY --yes\` and \`gh release delete-asset $tag $sums --repo $RELEASE_REPOSITORY --yes\`, attach them again with \`scripts/release/publish-linux.sh <release out dir> $tag\` or by rerunning the release run's \`sign and publish\` job, then run this again"
     else
       advice=$(replace_updates)
     fi
-    fail "the draft for $tag holds a $name whose digest $actual isn't the one its $sums gives; $advice"
+    fail "$source holds a $name whose digest $actual isn't the one its $sums gives; $advice"
   done
 }
 check_digests SHA256SUMS "${mac_files[@]:0:3}"
@@ -153,9 +274,9 @@ release_tools() {
   fi
 }
 check_signature() {
-  release_tools verify-signature --public-key-file packaging/updater/update-key.pub \
+  release_tools verify-signature --public-key-file "$public_key" \
     --signature-file "$draft/$1.sig" --file "$draft/$1" >/dev/null \
-    || fail "the draft for $tag holds a $1 that isn't signed by the key the app embeds, packaging/updater/update-key.pub, so no installed app could update; make sure the updater's key is the right one (docs/operations/release.md#the-updaters-key); $(replace_updates)"
+    || fail "$source holds a $1 that isn't signed by the key the app embeds, $public_key, so no installed app could update; make sure the updater's key is the right one (docs/operations/release.md#the-updaters-key); $(replace_updates)"
 }
 check_signature "$archive"
 check_signature "$installer"
@@ -181,11 +302,17 @@ wrong=$(node -e '
 ' "$draft" "$version" "https://github.com/$RELEASE_REPOSITORY/releases/download/$tag" "$archive" "$installer" 2>/dev/null) \
   || wrong="its JSON"
 [ -z "$wrong" ] \
-  || fail "the draft for $tag holds a latest.json that is wrong in $wrong: it must name version $version, and give macOS its $archive and Windows its $installer, each with that file's signature, so installed apps couldn't update; $(replace_updates)"
+  || fail "$source holds a latest.json that is wrong in $wrong: it must name version $version, and give macOS its $archive and Windows its $installer, each with that file's signature, so installed apps couldn't update; $(replace_updates)"
 
-if ! $publish; then
-  echo "The draft for $tag holds every platform's files, each as its checksum file gives it. Run this again with --publish to publish it."
-  exit 0
-fi
+case $mode in
+  check)
+    echo "The draft for $tag holds every platform's files, each as its checksum file gives it. Run this again with --publish to publish it."
+    exit 0
+    ;;
+  files)
+    echo "The build of $tag has every platform's files, each as its checksum file gives it and as an installed app would take it. Nothing was published."
+    exit 0
+    ;;
+esac
 gh release edit "$tag" --repo "$RELEASE_REPOSITORY" --draft=false --latest
 echo "Published $tag as the latest release."

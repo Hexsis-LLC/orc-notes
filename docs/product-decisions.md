@@ -613,6 +613,8 @@ Changed on 2026-11-30: "Ignore GitHub CI" now holds for releases only. A workflo
 
 Changed on 2026-12-25: "Ignore GitHub CI... Upload the build from CLI releases" no longer holds for releases. A GitHub Actions workflow, started from the terminal on a release's tag, builds every platform's files and attaches them to the tag's draft release. The updater's key is also a secret of a protected `release` environment, which an owner approves once per release. Publishing, and pushing the cask, still happen from the terminal ([decision](#build-each-release-in-github-actions-approved-by-an-owner)).
 
+Changed on 2026-12-30: "Publishing, and pushing the cask, still happen from the terminal" no longer holds. Once an owner approves the release, the workflow publishes it and pushes the cask too. The terminal stays the fallback ([decision](#build-each-release-in-github-actions-approved-by-an-owner)).
+
 Changed on 2026-12-26: from 0.10.0, `orcnotes update` has the app look for the newest release at once, unless the app looked in the last five minutes and found nothing newer. Until then it said "up to date" from the app's daily check, however old, though a newer release was out. On including it in 0.10.0, asked "Should it also include a small update fix? … The fix makes the app look right away", the owner answered "Add the update fix (Recommended)" ([issue #370](https://github.com/Hexsis-LLC/orc-notes/issues/370)). The rest holds: only the app reaches the network, its automatic check stays at most once a day, and only the person restarts the app.
 
 ## Install GitHub CLI outside asdf
@@ -1269,6 +1271,16 @@ So, from 0.8.0:
 On edge cases the owner said the same day: "don't get held up on the 1% of rare cases where things might break. We can fix that when we need to."
 
 [release.md](operations/release.md) is the runbook, and [ADR 0013](adr/0013-release-pipeline.md) records the design. This replaces "Ignore GitHub CI... Upload the build from CLI releases", of 2026-11-30, in [Release Orc Notes unsigned through our own Homebrew tap](#release-orc-notes-unsigned-through-our-own-homebrew-tap), and "Builds stay local" in [Release Orc Notes for Arch Linux through the AUR](#release-orc-notes-for-arch-linux-through-the-aur). It widens [Run task check in CI on every pull request](#run-task-check-in-ci-on-every-pull-request) beyond `task check`.
+
+Changed on 2026-12-30: the workflow also publishes the release and updates the Homebrew tap, so "It never publishes" no longer holds, nor does "publishing, the cask" in what an agent does from the terminal. The owner asked: "After signing, can't the publishing happen automatically through CI so that you don't have to always publish it manually? Or is it because you are generating the release notes?" The orchestrator offered "publish and update Homebrew automatically", with one new key that can write only to the Homebrew repository, behind the same approval as the signing key. The owner answered: "Go for it."
+
+The owner was told that:
+
+- Their approval makes the release public within minutes. There is still one approval per release, and only a person gives it.
+- They get the finished release notes with the approval link, because the workflow publishes the notes the draft holds.
+- The Arch package keeps its pull request: an agent still updates the PKGBUILD that way.
+
+This holds from the release after 0.12.0. An agent still pushes the tag, makes the draft with its notes, and starts the workflow, and the scripts still publish from the terminal as the fallback ([release.md](operations/release.md#cut-a-release), [ADR 0013](adr/0013-release-pipeline.md)).
 
 ## Update Orc Notes from the app on Windows
 

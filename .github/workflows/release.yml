@@ -1,26 +1,36 @@
-# Builds a release on GitHub's runners and attaches its files to the tag's
-# draft GitHub Release (docs/operations/release.md, ADR 0013). A person or an
-# agent starts it from the terminal, on a tag:
+# Builds a release on GitHub's runners and, once an owner approves it,
+# publishes it and updates the Homebrew tap (docs/operations/release.md, ADR
+# 0013). A person or an agent makes the tag's draft GitHub Release, with its
+# notes, and starts this from the terminal, on the tag:
 #
 #   gh workflow run release.yml --ref v0.8.0
 #
 # - check the tag refuses any ref but a `v*` tag of the workspace's version,
 #   and builds release-tools for the last job;
+# - check the draft refuses, before an owner is asked, a release that couldn't
+#   be finished, such as one whose draft is missing or has no notes;
 # - macOS, Linux, and Windows build side by side, and hand over their files
 #   as workflow artifacts;
-# - sign and attach waits until an owner of the organisation approves it on
-#   GitHub, then signs the Mac's and the Windows update and attaches every
-#   platform's files to the draft. It never publishes: scripts/release/publish-release.sh does,
-#   from the terminal.
+# - sign and publish waits until an owner of the organisation approves it on
+#   GitHub. Then it signs the Mac's and the Windows update, attaches every
+#   platform's files to the draft, publishes it as the latest release, and
+#   pushes its cask to the tap. The approval makes the release public.
 #
-# What holds the updater's key: only `sign and attach`, in the protected
-# `release` environment, after an owner approves it on GitHub. No job that
-# builds code or installs the project's dependencies has a secret, or a token
-# that can write.
+# What holds the secrets, the updater's key and the tap's deploy key: only
+# `sign and publish`, in the protected `release` environment, after an owner
+# approves it on GitHub, and there each secret only in the steps that use it.
+# It is one job because GitHub asks again for each job that names the
+# environment. No job that builds code or installs the project's dependencies
+# has a secret, or a token that can write.
+#
+# Rerun a failed run with `gh run rerun <run id> --failed`, which asks for
+# approval again and goes on where the draft or the release was left:
+# published files are never touched.
 #
 # A dry run, `gh workflow run release.yml --ref <branch> -f dry_run=true`,
-# builds everything unmarked, signs with a throwaway key made in the run, uses
-# no environment, and attaches nothing.
+# builds everything unmarked, signs with a throwaway key made in the run,
+# makes the checks it can without a draft, uses no environment, and attaches,
+# publishes, and pushes nothing.
 #
 # Nothing here restores a cache, so no other run reaches what people install.
 # Each build, signing, and publishing script also runs by hand.
@@ -32,7 +42,7 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: Build and sign with a throwaway key, and attach nothing
+        description: Build and sign with a throwaway key, and attach and publish nothing
         type: boolean
         default: false
 
@@ -96,6 +106,26 @@ jobs:
           name: release-tools
           path: target/debug/release-tools
           if-no-files-found: error
+
+  # Before an owner is asked, and beside the builds, so it fails in seconds and
+  # a rerun after the fix keeps them. GitHub shows a draft only to a token that
+  # can write contents, so this one can, though the script only reads. That is
+  # why the check has a job of its own, which builds and installs nothing.
+  draft:
+    name: check the draft
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - *checkout
+
+      - name: Check that the release can be finished
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: scripts/release/publish-release.sh "$TAG" --before-signing
 
   macos:
     name: macOS
@@ -202,11 +232,11 @@ jobs:
           if-no-files-found: error
 
   sign:
-    name: sign and attach
-    needs: [tag, macos, linux, windows]
+    name: sign and publish
+    needs: [tag, draft, macos, linux, windows]
     if: ${{ !inputs.dry_run }}
     # Protected: an owner approves each run, only `v*` tags can use it, and it
-    # holds the updater's key and its password.
+    # holds the updater's key, its password, and the tap's deploy key.
     environment: release
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -217,10 +247,27 @@ jobs:
       RELEASE_TOOLS: ${{ github.workspace }}/scripts/release/release-tools-in-container.sh
       RELEASE_TOOLS_BINARY: ${{ github.workspace }}/target/tools/release-tools
     steps:
-      # This job holds the key and can write to releases, so it builds
+      # This job holds the keys and can write to releases, so it builds
       # nothing, restores no cache, and installs only Node.js and Tauri's CLI,
       # which signs. release-tools runs in a container that can only read.
       - *checkout
+
+      # Again, since the draft may have changed while the run waited. `next`
+      # is what is left: sign, publish, or published.
+      - name: Check that the release can be finished
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          next=$(scripts/release/publish-release.sh "$TAG" --before-signing)
+          echo "next=$next" >>"$GITHUB_OUTPUT"
+
+      # The first moment anything may read this secret.
+      - name: Check that the tap's key can write to the tap
+        env:
+          HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+        run: scripts/release/update-tap.sh --can-push
 
       - &node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -262,14 +309,31 @@ jobs:
         run: chmod +x target/tools/release-tools
 
       - name: Sign the Mac's and the Windows update
+        if: steps.release.outputs.next == 'sign'
         env:
           ORCNOTES_UPDATER_KEY: ${{ secrets.ORCNOTES_UPDATER_KEY }}
           ORCNOTES_UPDATER_KEY_PASSWORD: ${{ secrets.ORCNOTES_UPDATER_KEY_PASSWORD }}
         run: scripts/release/sign-updates.sh target/release-bundle target/release-bundle-windows
 
-      # The Linux files go first: signing again changes the others, and a
-      # rerun leaves these as they are.
+      # A rerun after an earlier attempt attached the signed files. Signing
+      # again would make others, so it takes the attached signatures, and the
+      # next step compares every file with this run's builds.
+      - name: Take the signatures an earlier attempt attached
+        if: steps.release.outputs.next == 'publish'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --clobber --dir target/release-bundle \
+            --pattern "Orc.Notes_${TAG#v}_universal.app.tar.gz.sig" --pattern latest.json --pattern SHA256SUMS
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --clobber --dir target/release-bundle-windows \
+            --pattern orc-notes_x64-setup.exe.sig --pattern SHA256SUMS-windows-x86_64
+
+      # Each uploads only what the draft lacks, and refuses a file that isn't
+      # this run's build. The Linux files go first: they're the only ones a
+      # rerun can go on from when the upload stops partway.
       - name: Attach every platform's files to the draft
+        if: steps.release.outputs.next != 'published'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
@@ -277,6 +341,29 @@ jobs:
           scripts/release/publish-linux.sh target/release-bundle-linux "$TAG"
           scripts/release/publish-windows.sh target/release-bundle-windows "$TAG"
           scripts/release/publish-macos.sh target/release-bundle "$TAG"
+
+      # It downloads the draft's files and checks them all again, signatures
+      # included. They go under the checkout, all that release-tools' container
+      # sees. It leaves a release that is already published as it is.
+      - &temporary
+        name: Make a temporary folder in the checkout
+        run: mkdir -p target/tmp
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          TMPDIR: ${{ github.workspace }}/target/tmp
+        run: scripts/release/publish-release.sh "$TAG" --publish
+
+      # Last, since the cask names the published archive. If this fails, a rerun
+      # or `update-tap.sh <tag> --push` from the terminal finishes the release.
+      - name: Push the cask to the Homebrew tap
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+          TAG: ${{ github.ref_name }}
+        run: scripts/release/update-tap.sh "$TAG" --push
 
   sign-dry-run:
     name: sign (dry run)
@@ -300,7 +387,7 @@ jobs:
       - *windows-files
       - *executable
 
-      # As `sign and attach` signs, with a key made here that signs nothing
+      # As `sign and publish` signs, with a key made here that signs nothing
       # else.
       - name: Sign the Mac's and the Windows update with a throwaway key
         run: |
@@ -309,7 +396,7 @@ jobs:
             RELEASE_PUBLIC_KEY_FILE=target/throwaway.key.pub \
             scripts/release/sign-updates.sh target/release-bundle target/release-bundle-windows
 
-      # The checks `sign and attach` makes before it uploads, but for those
+      # The checks `sign and publish` makes before it uploads, but for those
       # that need the tag and its draft.
       - name: Check every platform's files as attaching them would
         env:
@@ -319,6 +406,25 @@ jobs:
           scripts/release/publish-linux.sh target/release-bundle-linux "$tag" --check
           scripts/release/publish-windows.sh target/release-bundle-windows "$tag" --check
           scripts/release/publish-macos.sh target/release-bundle "$tag" --check
+
+      - *temporary
+
+      # The checks `sign and publish` makes before it publishes, on the built
+      # files in place of the draft's.
+      - name: Check the files as publishing them would
+        env:
+          RELEASE_PUBLIC_KEY_FILE: target/throwaway.key.pub
+          TMPDIR: ${{ github.workspace }}/target/tmp
+        run: |
+          tag="v$("$RELEASE_TOOLS" version)"
+          scripts/release/publish-release.sh "$tag" --files \
+            target/release-bundle target/release-bundle-linux target/release-bundle-windows
+
+      # It reads the public tap over HTTPS, and has no key to push with.
+      - name: Show what the release would change in the Homebrew tap
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/release/update-tap.sh target/release-bundle/orc-notes.rb --check
 
       - name: List what a release would attach
         run: ls -l target/release-bundle target/release-bundle-linux target/release-bundle-windows && cat target/release-bundle/latest.json

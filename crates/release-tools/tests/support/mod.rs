@@ -1,8 +1,11 @@
 //! Shared by the release scripts' tests: a temporary folder with stand-ins
-//! for `gh` and `brew` first on `PATH`, so no test reaches GitHub or touches
-//! the real Homebrew, and a way to run a script there.
+//! for `gh`, `ssh`, and `brew` first on `PATH`, so no test reaches GitHub,
+//! reads the person's SSH folder, or touches the real Homebrew, and a way to
+//! run a script there.
 
 #![allow(dead_code)]
+
+pub mod workflow;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -81,9 +84,54 @@ impl Sandbox {
             .env_remove("ORCNOTES_UPDATER_KEY")
             .env_remove("ORCNOTES_UPDATER_KEY_PASSWORD")
             .env_remove("RELEASE_DRY_RUN")
+            .env_remove("RELEASE_PUBLIC_KEY_FILE")
+            .env_remove("HOMEBREW_TAP_DEPLOY_KEY")
+            .env_remove("TAP_REMOTE")
+            .env_remove("GIT_SSH_COMMAND")
+            // The tests run in GitHub Actions too.
+            .env_remove("GITHUB_RUN_ATTEMPT")
+            .env_remove("GITHUB_RUN_ID")
             .env_remove("HOMEBREW_CACHE");
         command
     }
+}
+
+/// Fails the test unless `command` would find each of `programs` as the
+/// stand-in in tests/support/stand-ins. A test whose script could change
+/// something with the real program calls this before it runs the script.
+pub fn finds_stand_ins(command: &Command, programs: &[&str]) {
+    let path = command
+        .get_envs()
+        .find_map(|(name, value)| (name == "PATH").then_some(value?))
+        .expect("the command has its own PATH");
+    for program in programs {
+        let found = Command::new("bash")
+            .args(["-c", "command -v \"$1\"", "find", program])
+            .env("PATH", path)
+            .output()
+            .unwrap();
+        let found = String::from_utf8(found.stdout).unwrap();
+        assert_eq!(
+            Path::new(found.trim_end()),
+            Path::new(STAND_INS).join(program),
+            "the script would run another `{program}` than the stand-in"
+        );
+    }
+}
+
+/// Makes `tap.git` in the sandbox, a bare repository that stands in for the
+/// Homebrew tap, holding a README.
+pub fn make_tap(sandbox: &Sandbox) {
+    let seed = sandbox.path().join("seed");
+    std::fs::create_dir_all(&seed).unwrap();
+    git(&seed, &["init", "-q", "-b", "main"]);
+    std::fs::write(seed.join("README.md"), "# Hexsis tap\n").unwrap();
+    git(&seed, &["add", "README.md"]);
+    git(&seed, &["commit", "-q", "-m", "Add a README"]);
+    git(
+        sandbox.path(),
+        &["clone", "-q", "--bare", "seed", "tap.git"],
+    );
 }
 
 /// What a script printed and how it ended.
