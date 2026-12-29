@@ -339,9 +339,7 @@ fn main() -> ExitCode {
         if asked.is_none()
             && let Ok(Some(copy)) = held.owner_elsewhere(&name)
         {
-            let init = matches!(cli.command, cli::Command::Init(_));
-            let reads_copies = cli.command.takes_machine();
-            failure.error = on_other_machine(&args, reads_copies, init, &name, &copy.machine.name);
+            failure.error = on_other_machine(&args, &cli.command, &name, &copy.machine.name);
         } else if let Some(machine) = rebuilding.first() {
             // A copy being rebuilt may hold the name: never say a workspace
             // is missing that an agent might then make anew (review round 3
@@ -494,14 +492,13 @@ const MACHINE_READS: &str = "every read that names a workspace, with --workspace
 /// the same command with `--machine`, a write the machine to run it on.
 fn on_other_machine(
     args: &[std::ffi::OsString],
-    reads_copies: bool,
-    init: bool,
+    command: &cli::Command,
     workspace: &str,
     machine: &str,
 ) -> orcnotes_core::Error {
     // Only a read that takes --machine is advised to add it (review round
     // 2, N2); any other command runs on the machine the workspace is on.
-    let way_out = if reads_copies {
+    let way_out = if command.takes_machine() {
         let mut words = words_of(args);
         let flag = if machine.starts_with('-') {
             vec![format!("--machine={machine}")]
@@ -516,10 +513,20 @@ fn on_other_machine(
             "this machine holds only its read-only copy; read it with {}",
             code_span(&advice::command(words))
         )
-    } else if init {
+    } else if matches!(command, cli::Command::Init(_)) {
         // Run there, `init --from` would make the workspace there (review
         // round 1, L6).
         "this machine holds only its read-only copy, which a new workspace can't be made from yet; make it from one of this machine's workspaces, or from the baseline without --from".to_owned()
+    } else if matches!(
+        command,
+        cli::Command::Workspace(cli::WorkspaceCommand::Delete { .. })
+    ) {
+        // Only a person gets here, after `HUMAN_ONLY`. It gives no command
+        // that deletes, for an agent that finds a terminal (agent-paper-cuts
+        // FR-022).
+        format!(
+            "this machine holds only its read-only copy, so only the user can delete it, on {machine}: in their own terminal there, or in the Orc Notes app there under Settings › Workspaces"
+        )
     } else {
         format!(
             "this machine holds only its read-only copy, so its work changes only on {machine}; run this there, or ask the agent working on {machine}"

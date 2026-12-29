@@ -13,7 +13,7 @@ use orcnotes_core::Store;
 use serde_json::Value;
 use support::Env;
 use support::sync_service::SyncService;
-use support::terminal::{Stdout, run_at_terminal};
+use support::terminal::{Stdout, TerminalRun, run_at_terminal};
 
 /// The friction key the settlement settles, and the user's words for the
 /// policy that makes it pending.
@@ -791,6 +791,83 @@ mod given_a_shared_workspace_on_a_machine_beside_another {
             url = service.url()
         );
         assert!(terminal.contains(&expected), "{terminal}");
+    }
+}
+
+/// `box` holds the mac's workspace `repo` as a read-only copy and has none
+/// of that name itself (agent-paper-cuts FR-022, AC-021; #197).
+mod given_a_workspace_only_another_machine_has {
+    use super::*;
+
+    const DELETE: [&str; 3] = ["workspace", "delete", "repo"];
+
+    fn setup() -> (SyncService, Env) {
+        let service = SyncService::start();
+        let (_, token) = service.add_machine("mac");
+        let (_, box_token) = service.add_machine("box");
+        let mac = Env::new();
+        mac.ok(&["init"]);
+        let share = "--share-workspaces";
+        let url = service.url();
+        mac.ok(&["sync", "connect", &url, "--token", &token, share]);
+        mac.ok(&["sync", "now"]);
+        let env = Env::new();
+        env.ok(&["sync", "connect", &url, "--token", &box_token]);
+        env.ok(&["sync", "now"]);
+        (service, env)
+    }
+
+    /// The codes of the refusals `env` logged, oldest first.
+    fn refused(env: &Env) -> Vec<String> {
+        let store = Store::open(&env.data).unwrap();
+        let mut stmt = store
+            .connection()
+            .prepare("SELECT code FROM refusals ORDER BY id")
+            .unwrap();
+        stmt.query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
+    mod when_a_person_deletes_it_at_a_terminal {
+        use super::*;
+
+        fn act() -> (Env, TerminalRun) {
+            let (_service, env) = setup();
+            let run = run_at_terminal(&env, &env.repo, &DELETE, b"repo\n", Stdout::Terminal);
+            (env, run)
+        }
+
+        #[test]
+        fn then_it_is_refused_as_another_machines() {
+            assert_eq!(refused(&act().0), ["WORKSPACE_ON_OTHER_MACHINE"]);
+        }
+
+        // Pinned: it says where to delete it, and gives no command that does.
+        #[test]
+        fn then_the_refusal_says_the_user_deletes_it_on_that_machine() {
+            assert_eq!(
+                act().1.stderr.lines().next().unwrap(),
+                "error: the workspace 'repo' belongs to mac; this machine holds only its read-only copy, so only the user can delete it, on mac: in their own terminal there, or in the Orc Notes app there under Settings › Workspaces"
+            );
+        }
+
+        #[test]
+        fn then_its_name_isnt_asked_for() {
+            let run = act().1;
+            assert!(
+                !run.terminal.contains("Type the workspace's name"),
+                "{run:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_an_agent_deletes_it_then_it_is_refused_as_human_only() {
+        let (_service, env) = setup();
+        env.run(&DELETE);
+        assert_eq!(refused(&env), ["HUMAN_ONLY"]);
     }
 }
 
