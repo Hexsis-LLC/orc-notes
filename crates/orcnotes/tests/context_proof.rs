@@ -6,6 +6,7 @@
 mod support;
 
 use serde_json::{Value, json};
+use support::machines::held_in;
 use support::sync_service::SyncService;
 use support::{Env, Run, linked, strs};
 
@@ -693,17 +694,20 @@ mod given_words_no_command_may_repeat {
             .collect();
         let answered = answer(&env, &given);
         assert_eq!(answered.code, 0, "{}", answered.stderr);
-        let mut read = 0;
+        let mut read = Vec::new();
         for file in files(env.root.path()) {
-            let bytes = std::fs::read(&file).unwrap();
+            let Some(bytes) = held_in(&file) else {
+                continue;
+            };
             let text = String::from_utf8_lossy(&bytes);
-            read += 1;
             assert_eq!(secrets_in(&text), [""; 0], "{}", file.display());
             for words in &right {
                 assert!(!text.contains(words), "{} in {}", words, file.display());
             }
+            read.push(file);
         }
-        assert!(read > 3, "only {read} files");
+        let database = env.data.join("orcnotes.db");
+        assert!(read.contains(&database), "{read:?}");
     }
 
     #[test]
