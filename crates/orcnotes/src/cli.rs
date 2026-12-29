@@ -506,6 +506,8 @@ impl Command {
             // sessions.
             Command::Show(_) | Command::Session(SessionCommand::Check { .. }) => false,
             Command::Sync(_) => false,
+            // The template is no workspace's.
+            Command::Entry(EntryCommand::HumanNote(args)) if args.template => false,
             Command::Instructions(args) => {
                 matches!(args.command, Some(InstructionsCommand::List { .. }))
             }
@@ -1106,7 +1108,8 @@ pub enum WorkflowCommand {
 pub struct EntryChangeArgs {
     /// A JSON file mapping each entry the change puts into a status that
     /// needs the human to its human note, such as {"e12": "..."}, or `-` for
-    /// standard input.
+    /// standard input. `orcnotes entry human-note --template` prints a note
+    /// to fill in.
     #[arg(long, value_name = "PATH")]
     pub human_notes: Option<String>,
     /// Why the entries move, kept on the workflow change and on each moved
@@ -1121,7 +1124,8 @@ pub struct EntryChangeArgs {
 pub struct HumanNotesArgs {
     /// A JSON file mapping each entry the change puts into a status that
     /// needs the human to its human note, such as {"e12": "..."}, or `-` for
-    /// standard input.
+    /// standard input. `orcnotes entry human-note --template` prints a note
+    /// to fill in.
     #[arg(long, value_name = "PATH")]
     pub human_notes: Option<String>,
 }
@@ -1261,11 +1265,13 @@ pub struct BodyArgs {
 #[derive(Debug, Clone, Args)]
 pub struct HumanNoteFlags {
     /// The entry's human note: Markdown for a person with the six headings
-    /// the skill gives, written in the same command. Prefer
-    /// --human-note-file for anything longer than a sentence.
+    /// `orcnotes entry human-note --template` prints, written in the same
+    /// command. Prefer --human-note-file for anything longer than a
+    /// sentence.
     #[arg(long, conflicts_with = "human_note_file")]
     pub human_note: Option<String>,
     /// Read the human note from a file, or `-` for standard input.
+    /// `orcnotes entry human-note --template` prints one to fill in.
     #[arg(long, value_name = "PATH")]
     pub human_note_file: Option<String>,
 }
@@ -1638,11 +1644,16 @@ pub enum EntryCommand {
 #[command(args_conflicts_with_subcommands = true, subcommand_negates_reqs = true)]
 pub struct HumanNoteArgs {
     /// The entry whose human note to show.
-    #[arg(required = true)]
+    #[arg(required_unless_present = "template")]
     pub entry: Option<String>,
     /// Show the note as of this version.
     #[arg(long)]
     pub version: Option<i64>,
+    /// Print the note to fill in instead: its six headings, each with a
+    /// comment saying what goes under it. It needs no entry, session, or
+    /// workspace, and no other argument goes with it.
+    #[arg(long, conflicts_with_all = ["entry", "version"])]
+    pub template: bool,
     #[command(subcommand)]
     pub command: Option<HumanNoteCommand>,
 }
@@ -1650,7 +1661,7 @@ pub struct HumanNoteArgs {
 #[derive(Debug, Clone, Subcommand)]
 pub enum HumanNoteCommand {
     /// Set an entry's human note: Markdown for a person, with the six
-    /// headings the skill gives.
+    /// headings `orcnotes entry human-note --template` prints.
     #[command(group(clap::ArgGroup::new("note").required(true).args(["text", "file"])))]
     Set {
         entry: String,

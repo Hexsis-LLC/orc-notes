@@ -21,6 +21,7 @@ use orcnotes_core::finished;
 use orcnotes_core::fog::{self, FogItem};
 use orcnotes_core::link::{self, LinkKind};
 use orcnotes_core::next_step::NextStep;
+use orcnotes_core::note_shape;
 use orcnotes_core::park::ParkGiven;
 use orcnotes_core::reference::Target;
 use orcnotes_core::session::Session;
@@ -696,8 +697,9 @@ fn unlink(args: &UnlinkArgs, ctx: &mut Context) -> CommandResult {
     Ok(output.with_instructions(due))
 }
 
-/// `entry human-note <entry> [--version <n>]`, which shows the note, and
-/// `entry human-note set`, which writes it.
+/// `entry human-note <entry> [--version <n>]`, which shows the note, `entry
+/// human-note --template`, which prints one to fill in, and `entry
+/// human-note set`, which writes it.
 fn human_note(args: &HumanNoteArgs, ctx: &mut Context) -> CommandResult {
     match &args.command {
         Some(HumanNoteCommand::Set {
@@ -730,6 +732,18 @@ fn human_note(args: &HumanNoteArgs, ctx: &mut Context) -> CommandResult {
             }
             Ok(output)
         }
+        // `--session`, `--for`, and `--machine` are refused before it runs.
+        None if args.template => match ctx.workspace_flag {
+            Some(_) => Err(Error::new(
+                ErrorCode::InvalidInput,
+                "--workspace isn't used here: the template is the same for every workspace; run the command without --workspace",
+            )
+            .into()),
+            None => Ok(Output::new(
+                json!({"template": note_shape::TEMPLATE.trim_end()}),
+                note_shape::TEMPLATE.trim_end().to_owned(),
+            )),
+        },
         None => {
             let id = args.entry.as_deref().unwrap_or_default();
             let view =

@@ -157,7 +157,7 @@ A human note is Markdown on an entry, beside your body, written for a person who
 
 **Style rule.** Write in ASD-STE100 Simplified Technical English, in the style of Matt Pocock's Wait What skill: give context first, so a person who hasn't followed the work understands the rest. Use the glossary's terms (entry, session, workflow, status, fog item). Short sentences, active voice, one idea per sentence, no jargon or abbreviations. The note must say what you need from the person and why you need it from them.
 
-**Required shape.** A human note is Markdown with these level-2 headings, in this order, each with text under it. Other headings and Markdown can go between them.
+**Required shape.** A human note is Markdown with these level-2 headings, in this order, each with text under it. Other headings and Markdown can go between them. `orcnotes entry human-note --template > <path>` writes them to a file, each with a comment that says what goes under it: write your text in place of each comment. It needs no entry, session, or workspace, and takes no other argument. A comment isn't text, so a section left as it is is refused as empty.
 
 1. `## What this is`: context first. What the entry is, and what the person must know to follow the rest.
 2. `## What I need from you`: the concrete ask. The decision, answer, or action you need.
@@ -557,7 +557,7 @@ What to do for each code the strict CLI and 0.3.0 added:
 | `ENTRY_HAS_CHILDREN` | Delete or unlink each live child first. |
 | `ENTRY_HAS_DEPENDENTS` | Finish the entries blocked by it, or unlink them with a reason. |
 | `REASON_REQUIRED` | Run the command again with `--reason <text>`: a status or transition that requires one, or a park, which records why. |
-| `HUMAN_NOTE_REQUIRED` | Run it again with `--human-note-file`, `--human-note`, or `--human-notes <path>` covering every entry listed, each note in the [required shape](#human-notes). For a body edit that keeps the note, the refusal gives the `entry human-note` command that prints it to a file. |
+| `HUMAN_NOTE_REQUIRED` | Run it again with `--human-note-file`, `--human-note`, or `--human-notes <path>` covering every entry listed, each note in the [required shape](#human-notes), which `orcnotes entry human-note --template` prints to fill in. For a body edit that keeps the note, the refusal gives the `entry human-note` command that prints it to a file. |
 | `HUMAN_NOTE_INVALID` | Nothing was written. Rewrite the note in the [required shape](#human-notes), fixing each heading the message names, then run the command again. |
 | `NO_CHANGE` | It already is that way and nothing was written: check the current state and move on. An exact repeat of an entry or fog write isn't refused; see [Re-running a batch](#re-running-a-batch). For `orcnotes update`, the app looked in the last five minutes and this version is the newest release: carry on. If you expect a release that came out since, run `orcnotes update` again after the time the refusal gives, a few minutes away, and the app looks again. |
 | `REGROUP_CHANGES_DONE` | Move the listed entries with `entry status` first, or add a new status instead. |

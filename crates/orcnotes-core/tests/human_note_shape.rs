@@ -66,12 +66,50 @@ mod given_a_note_in_the_required_shape {
     }
 }
 
-mod given_the_template_a_refusal_shows {
+/// `entry human-note --template` prints it, and a refusal shows it. An agent
+/// that gives it back unfilled has told the person nothing
+/// (`agent-paper-cuts` FR-044).
+mod given_the_template {
     use super::*;
 
+    /// The template with each section `filled` picks written in place of
+    /// its guidance.
+    fn with_filled(filled: impl Fn(usize) -> bool) -> String {
+        let mut note = TEMPLATE.to_owned();
+        for (index, (heading, text)) in SECTIONS.iter().enumerate() {
+            if filled(index) {
+                let start = note.find(&format!("## {heading}\n")).unwrap();
+                let from = start + note[start..].find("<!--").unwrap();
+                let to = from + note[from..].find("-->").unwrap() + "-->".len();
+                note.replace_range(from..to, text);
+            }
+        }
+        note
+    }
+
     #[test]
-    fn when_it_is_made_a_human_note_then_it_is_accepted() {
-        assert!(HumanNote::new(TEMPLATE).is_ok());
+    fn when_every_section_is_filled_in_then_it_is_accepted() {
+        assert!(HumanNote::new(&with_filled(|_| true)).is_ok());
+    }
+
+    #[test]
+    fn when_the_text_goes_under_each_sections_guidance_then_it_is_accepted() {
+        let note = TEMPLATE.replace("-->\n", "-->\nThe text.\n");
+        assert!(HumanNote::new(&note).is_ok(), "{note}");
+    }
+
+    /// Every way to leave out at least one section, none filled in included.
+    #[test]
+    fn when_some_sections_are_left_as_they_are_then_each_is_refused_as_empty() {
+        for filled in 0..(1 << SECTIONS.len()) - 1 {
+            let is_filled = |index: usize| filled & (1 << index) != 0;
+            let left: Vec<String> = (0..SECTIONS.len())
+                .filter(|index| !is_filled(*index))
+                .map(|index| format!("## {}", SECTIONS[index].0))
+                .collect();
+            let refused = HumanNote::new(&with_filled(is_filled)).unwrap_err();
+            assert_eq!(listed(&refused.details, "empty"), left, "{filled:b}");
+        }
     }
 }
 

@@ -1,6 +1,6 @@
 //! Every path that writes a human note refuses one that isn't in the
-//! required shape with `HUMAN_NOTE_INVALID` and changes nothing, and the
-//! template the refusal shows is a note it accepts.
+//! required shape with `HUMAN_NOTE_INVALID` and changes nothing, and shows
+//! the template.
 
 mod support;
 
@@ -345,13 +345,13 @@ mod given_the_template_a_refusal_shows {
     }
 
     #[test]
-    fn when_it_is_written_as_the_note_then_the_command_succeeds() {
+    fn when_it_is_filled_in_and_given_as_the_note_then_the_command_succeeds() {
         let env = setup();
-        let template = template_from_refusal(&env);
+        let filled = template_from_refusal(&env).replace("-->\n", "-->\nWhat the person reads.\n");
 
         let run = attempt(
             &env,
-            &["entry", "human-note", "set", "e1", "--text", &template],
+            &["entry", "human-note", "set", "e1", "--text", &filled],
         );
 
         assert_eq!(run.code, 0, "{}", run.stdout);

@@ -20,44 +20,51 @@ pub const HEADINGS: [&str; 6] = [
     "How to answer",
 ];
 
-/// The template a refusal shows: each required heading with a line that
-/// says what goes under it. It follows the shape itself.
+/// The template [`TEMPLATE_COMMAND`] prints and a refusal shows: each
+/// required heading with a comment that says what goes under it. A comment
+/// isn't text a person sees, so [`check`] refuses the template until each
+/// section is filled in (`agent-paper-cuts` FR-044).
 pub const TEMPLATE: &str = "\
+<!-- Write your text in place of each comment. A comment isn't text, so a section left as it is counts as empty. -->
+
 ## What this is
 
-Context first: what the entry is, and what a person new to the project must know to follow the rest.
+<!-- Context first: what the entry is, and what a person new to the project must know to follow the rest. -->
 
 ## What I need from you
 
-The exact decision, answer, or action you need from the person.
+<!-- The exact decision, answer, or action you need from the person. -->
 
 ## Why it needs you
 
-Why you can't do it yourself.
+<!-- Why you can't do it yourself. -->
 
 ## Options
 
-1. The first option, and what happens if the person picks it.
-2. The second option, and what happens if the person picks it.
+<!-- A numbered list: each option, and what happens if the person picks it. -->
 
 ## My recommendation
 
-The option you recommend, and why.
+<!-- The option you recommend, and why. -->
 
 ## How to answer
 
-The exact commands, links, or words the person uses to answer.
+<!-- The exact commands, links, or words the person uses to answer. -->
 ";
 
+/// The command that prints [`TEMPLATE`]; it works anywhere.
+pub const TEMPLATE_COMMAND: &str = "orcnotes entry human-note --template";
+
 /// The rule as a phrase for refusals: "Markdown with these level-2
-/// headings, in this order, each with text under it: `## What this is`, …".
+/// headings, in this order, each with text under it: `## What this is`, …",
+/// and the command that prints them with their guidance.
 pub fn rule() -> String {
     let headings: Vec<String> = HEADINGS
         .iter()
         .map(|heading| format!("`## {heading}`"))
         .collect();
     format!(
-        "Markdown with these level-2 headings, in this order, each with text under it: {}",
+        "Markdown with these level-2 headings, in this order, each with text under it: {} (`{TEMPLATE_COMMAND}` prints them to fill in, each with what goes under it)",
         headings.join(", ")
     )
 }
