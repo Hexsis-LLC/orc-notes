@@ -488,6 +488,7 @@ fn walk() -> Walked {
         ],
         vec!["friction", "add", "error", "--key", KEY],
         vec!["friction", "add", "tool-gap", "--key", KEY],
+        vec!["friction", "add", "error", "--key", "text"],
         vec!["retro"],
         vec!["fog", "dismiss", "f1", "--reason", "x"],
         vec![
@@ -534,6 +535,20 @@ fn walk() -> Walked {
         "c2.2",
         "--outcome",
         "recorded",
+    ]);
+    let shown = walk.env.json(&[ACTING, "checkpoint", "show"]);
+    let items = shown["data"]["checkpoint"]["items"].as_array().unwrap();
+    let friction = items.iter().find(|item| item["kind"] == "friction");
+    walk.act(&[
+        "checkpoint",
+        "settle",
+        friction.unwrap()["id"].as_str().unwrap(),
+        "--outcome",
+        "recorded",
+        "--friction-kind",
+        "error",
+        "--friction-key",
+        "text",
     ]);
     walk.see(&["session", "resume", "--", SESSION]);
     walk.see(&["session", "close", "--", SESSION]);

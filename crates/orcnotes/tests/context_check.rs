@@ -892,6 +892,40 @@ mod given_a_session_held_by_the_context_check_and_checked {
     }
 }
 
+/// Writes run again while a hold stands are the same hold (#90).
+mod given_a_session_held_twice_with_several_writes_refused_each_time {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = Env::with_session();
+        for refused in [3, 2] {
+            add_writes(&env, 25);
+            for _ in 0..refused {
+                log(&env, "Line.");
+            }
+            have_all(&env);
+        }
+        env
+    }
+
+    #[test]
+    fn when_its_retro_is_read_then_it_counts_two_holds() {
+        let checks = setup().json(&["--session", "s1", "retro"])["data"]["context_checks"].clone();
+        assert_eq!(checks, json!({"held": 2, "cleared_after": 2}));
+    }
+
+    #[test]
+    fn when_its_retro_is_read_as_text_then_it_says_held_2_times() {
+        let run = setup().ok(&["--session", "s1", "retro"]);
+        assert!(
+            run.stdout
+                .contains("Context checks:\n  held 2 times, 2 checks or resumes after"),
+            "{}",
+            run.stdout
+        );
+    }
+}
+
 mod given_an_unacknowledged_every_5_instruction_under_a_context_check_every_4_writes {
     use super::*;
 

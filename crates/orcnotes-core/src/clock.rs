@@ -94,7 +94,7 @@ pub fn ago(duration: Duration) -> Option<String> {
 }
 
 /// How long before `now` the stored time `at` was, as a short relative age:
-/// `45s ago`, `3m ago`, `2h ago`, or `4d ago`. A time after `now` reads as
+/// `45s ago`, `3m ago`, `2h ago`, or `4d ago`, rounded down. A time after `now` reads as
 /// `0s ago`, and text that isn't a stored time comes back unchanged.
 pub fn age_at(at: &str, now: OffsetDateTime) -> String {
     let Ok(then) = OffsetDateTime::parse(at, &Rfc3339) else {
@@ -116,6 +116,32 @@ pub fn span(seconds: i64) -> String {
     format!("{amount}{unit}")
 }
 
+/// A number of seconds still to go as a short span in its largest unit,
+/// rounded to the nearest one, so that what was set to `2d` a second ago
+/// still reads as `2d` (`agent-paper-cuts` FR-043). Halves round up, and an
+/// amount that reaches the next unit is given in that: 23h 30m is `1d`. Only
+/// text is rounded: whether a time has come goes by the time itself.
+pub fn time_left(seconds: i64) -> String {
+    let seconds = seconds.max(0);
+    let nearest = |unit: i64| (seconds + unit / 2) / unit;
+    if seconds < 60 {
+        format!("{seconds}s")
+    } else if nearest(60) < 60 {
+        format!("{}m", nearest(60))
+    } else if nearest(3_600) < 24 {
+        format!("{}h", nearest(3_600))
+    } else {
+        format!("{}d", nearest(86_400))
+    }
+}
+
+/// How long after `now` the stored time `at` is, as [`time_left`] gives it,
+/// or `None` once it has come or when `at` isn't a stored time.
+pub fn until_at(at: &str, now: OffsetDateTime) -> Option<String> {
+    let at = OffsetDateTime::parse(at, &Rfc3339).ok()?;
+    (at > now).then(|| time_left((at - now).whole_seconds()))
+}
+
 /// The whole seconds from the stored time `at` to now, or `None` when `at`
 /// isn't a stored time.
 pub fn seconds_since(at: &str) -> Option<i64> {
@@ -129,6 +155,11 @@ pub fn seconds_since(at: &str) -> Option<i64> {
 pub(crate) fn within(at: Option<&str>, seconds: i64) -> bool {
     at.and_then(seconds_since)
         .is_some_and(|since| (0..seconds).contains(&since))
+}
+
+/// How long the stored time `at` is from now, as [`until_at`] reads it.
+pub fn until(at: &str) -> Option<String> {
+    until_at(at, instant())
 }
 
 /// How long ago the stored time `at` was, as [`age_at`] reads it from now.

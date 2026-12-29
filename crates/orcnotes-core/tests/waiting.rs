@@ -212,6 +212,60 @@ mod given_a_note_with_a_what_i_need_from_you_section {
     }
 }
 
+// A person sees no comment, so none is part of the ask (review round 1 of
+// #425, B-M1).
+mod given_a_note_whose_ask_has_html_comments {
+    use super::*;
+
+    fn ask(under: &str) -> Option<String> {
+        let note = format!("## What I need from you\n\n{under}\n\n## Options\n\nOne.\n");
+        note_shape::section(&note, "What I need from you")
+    }
+
+    #[test]
+    fn when_the_text_is_under_the_templates_guidance_then_only_the_text_is_given() {
+        let note = note_shape::TEMPLATE.replace("-->\n", "-->\n\nPick a channel.\n");
+        assert_eq!(
+            note_shape::section(&note, "What I need from you").as_deref(),
+            Some("Pick a channel.")
+        );
+    }
+
+    #[test]
+    fn when_a_comment_is_beside_the_text_then_only_the_text_is_given() {
+        for (under, text) in [
+            ("<!-- The ask,\n\nin full. -->\n\nPick one.", "Pick one."),
+            ("<!-- The ask. --> Pick one.", "Pick one."),
+            ("<!-- The\nask. --> Pick one.", "Pick one."),
+            ("<!-- One. --><!-- Two. -->Pick one.", "Pick one."),
+            ("Pick<!-- The ask. --> one.", "Pick one."),
+            ("Pick one. <!-- The ask. -->", "Pick one."),
+            ("- <!-- The ask. -->Pick one.", "- Pick one."),
+            ("Pick one.\n<!-- The ask. -->\nSoon.", "Pick one.\n\nSoon."),
+            ("<!--> Pick one.", "Pick one."),
+        ] {
+            assert_eq!(ask(under).as_deref(), Some(text), "{under:?}");
+        }
+    }
+
+    #[test]
+    fn when_code_holds_a_comment_then_the_code_is_given_as_it_is() {
+        for under in [
+            "```html\n<!-- kept -->\n```",
+            "    <!-- kept -->\n\nIs it right?",
+            "Is `<!-- kept -->` right?",
+            "Is \\<!-- kept --> right?",
+        ] {
+            assert_eq!(ask(under).as_deref(), Some(under.trim()), "{under:?}");
+        }
+    }
+
+    #[test]
+    fn when_it_has_nothing_else_then_there_is_none() {
+        assert_eq!(ask("<!-- The ask. -->"), None);
+    }
+}
+
 /// Moves entry `number`'s deadline to the SQLite offset `offset` from now,
 /// such as `+1 day`.
 fn deadline_in(test: &mut TestWorkspace, number: i64, offset: &str) {

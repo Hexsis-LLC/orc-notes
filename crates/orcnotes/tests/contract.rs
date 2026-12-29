@@ -1760,6 +1760,7 @@ mod given_the_error_codes {
                 "INSTRUCTION_RENUMBERED",
                 "INSTRUCTION_ON_OTHER_MACHINE",
                 "INSTRUCTION_EXISTS",
+                "FRICTION_KEY_EXISTS",
                 "REFERENCE_AMBIGUOUS",
                 "CHECKLIST_OPEN",
                 "CHECKLIST_ITEM_NOT_FOUND",
@@ -1926,11 +1927,11 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "map",
-        "{entry:_,scope:_,sessions:[{entries:[{blocked_by:[],children:[{blocked_by:[],children:[],drifting:_,fog:[],has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,rollup:_,session:_,status:_,status_group:_,title:_}],drifting:_,fog:[],has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,rollup:{done:_,open_fog:_,total:_,waiting_on_human:_},session:_,status:_,status_group:_,title:_}],fog:[{entry:_,id:_,reason:_,resolution:_,title:_}],session:_}]}",
+        "{entry:_,scope:_,sessions:[{entries:[{blocked_by:[],blocked_by_open:[],children:[{blocked_by:[],blocked_by_open:[],children:[],drifting:_,fog:[],has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,rollup:_,session:_,status:_,status_group:_,title:_}],drifting:_,fog:[],has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,rollup:{done:_,open_fog:_,total:_,waiting_on_human:_},session:_,status:_,status_group:_,title:_}],fog:[{entry:_,id:_,reason:_,resolution:_,title:_}],session:_}]}",
     ),
     (
         "map --entry",
-        "{entry:{blocked_by:[],children:[{blocked_by:[],children:[],drifting:_,fog:[],has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,rollup:_,session:_,status:_,status_group:_,title:_}],drifting:_,fog:[],has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,rollup:{done:_,open_fog:_,total:_,waiting_on_human:_},session:_,status:_,status_group:_,title:_},scope:_,sessions:[]}",
+        "{entry:{blocked_by:[],blocked_by_open:[],children:[{blocked_by:[],blocked_by_open:[],children:[],drifting:_,fog:[],has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,rollup:_,session:_,status:_,status_group:_,title:_}],drifting:_,fog:[],has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,rollup:{done:_,open_fog:_,total:_,waiting_on_human:_},session:_,status:_,status_group:_,title:_},scope:_,sessions:[]}",
     ),
     (
         "changes",

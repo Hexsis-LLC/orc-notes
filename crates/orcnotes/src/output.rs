@@ -571,6 +571,7 @@ pub fn copy_mark(instruction: &Instruction, read_from: Option<&str>) -> String {
 /// `ENTRY_REMOVED` the entry and its date, and
 /// `FINISHED_ENTRIES_PENDING` the commands that clear it, and
 /// `INSTRUCTION_EXISTS` the instruction and its machine, and
+/// `FRICTION_KEY_EXISTS` each key the new one repeats, and
 /// `STALE_SESSIONS` a line per session. `--json`
 /// keeps the details whole.
 fn message_lists_details(code: ErrorCode) -> bool {
@@ -584,6 +585,7 @@ fn message_lists_details(code: ErrorCode) -> bool {
             | ErrorCode::EntryRemoved
             | ErrorCode::FinishedEntriesPending
             | ErrorCode::InstructionExists
+            | ErrorCode::FrictionKeyExists
             | ErrorCode::StaleSessions
     )
 }

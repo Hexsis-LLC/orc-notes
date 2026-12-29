@@ -497,15 +497,57 @@ pub(crate) fn clear(conn: &Connection, row: i64) -> Result<()> {
 
 /// Clears the trigger of the entry row `row` when it is `trigger`, as
 /// removing the "blocked by" link to it does, and the park's reason with it
-/// when no revisit time is left (FR-007). Returns whether it cleared one.
+/// when no revisit time is left (FR-007). When the trigger has finished or
+/// was deleted, the last check becomes the later of itself and that, so the
+/// staleness clock stays where the end of the park put it (agent-paper-cuts
+/// FR-046, #256). Returns whether it cleared one.
 pub(crate) fn clear_trigger(conn: &Connection, row: i64, trigger: i64) -> Result<bool> {
     let cleared = conn.execute(
-        "UPDATE entries SET wake_on_id = NULL, wake_on_version = NULL,
-                park_reason = CASE WHEN revisit_at IS NULL THEN NULL ELSE park_reason END
-          WHERE id = ?1 AND wake_on_id = ?2",
+        &format!(
+            "UPDATE entries AS e SET wake_on_id = NULL, wake_on_version = NULL,
+                    park_reason = CASE WHEN revisit_at IS NULL THEN NULL ELSE park_reason END,
+                    checked_at = MAX(checked_at, COALESCE({WAKE_ENDED_AT_SQL}, checked_at))
+              WHERE id = ?1 AND wake_on_id = ?2"
+        ),
         params![row, trigger],
     )?;
     Ok(cleared > 0)
+}
+
+/// When the trigger the entry number `number` of the workspace had finished
+/// or been deleted at the past moment `at`, for a park written against its
+/// version `since`: what [`wake_ended_at`] read then, whatever the trigger
+/// did later, such as being restored. It compares the versions' times, since
+/// a removal keeps only the last one, with the time the trigger ended. So with
+/// a clock set back between that end and `at`, it finds no end. A trigger that
+/// is reopened or restored after `at`, ends again, and is then removed for
+/// good keeps only the time of its last end, so from then on it finds none
+/// either, and the retro counts from the old last check.
+pub(crate) fn trigger_ended_by(
+    conn: &Connection,
+    workspace_id: i64,
+    number: i64,
+    since: Option<i64>,
+    at: &str,
+) -> Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT COALESCE(
+                (SELECT MIN(fv.written_at) FROM entry_versions fv
+                  WHERE fv.entry_id = b.id AND fv.version > IFNULL(?3, 0) AND fv.written_at <= ?4
+                    AND json_extract(fv.snapshot, '$.status_group') = 'done'),
+                (SELECT MIN(dv.written_at) FROM entry_versions dv
+                  WHERE dv.entry_id = b.id AND dv.written_at <= ?4
+                    AND dv.version > IFNULL(
+                          (SELECT MAX(lv.version) FROM entry_versions lv
+                            WHERE lv.entry_id = b.id AND lv.written_at <= ?4
+                              AND NOT IFNULL(json_extract(lv.snapshot, '$.deleted'), 0)), 0)))
+               FROM entries b WHERE b.workspace_id = ?1 AND b.number = ?2",
+            params![workspace_id, number, since, at],
+            |r| r.get(0),
+        )
+        .optional()?
+        .flatten())
 }
 
 /// When the trigger the entry number `number` of the workspace finished or

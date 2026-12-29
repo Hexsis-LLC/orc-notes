@@ -1074,7 +1074,7 @@ pub fn confirm_next_step(
         // still a confirmation, so it restarts the staleness clock first,
         // leaving the check's `touched` version the only one since
         // (review round 1 of #239).
-        if crate::staleness::resolves_overdue(conn, workspace, acting, Some(&entry.id))? {
+        if counts_as_check(conn, workspace, acting, &entry)? {
             restart_next_step_clock(conn, entry.row)?;
             if let Some(checked) =
                 check_if_overdue(conn, workspace, acting, &entry, Some(note.as_str()))?
@@ -1195,7 +1195,10 @@ fn notes_leave_as_is(
 /// whose changed field is `touched`, with `reason`, which restarts its
 /// clock and changes no field value. Returns the entry then, or `None` when
 /// it isn't overdue, so the repeat writes nothing (issue #141, review of
-/// PR #146).
+/// PR #146). A repeat that wrote nothing recorded no operation, so a replayed
+/// one was a check where it was written, whatever this machine's times say: a
+/// release to 0.11.0 counts an entry unlinked from its finished trigger as
+/// overdue sooner (agent-paper-cuts FR-046).
 fn check_if_overdue(
     conn: &Connection,
     workspace: &Workspace,
@@ -1203,7 +1206,7 @@ fn check_if_overdue(
     entry: &Entry,
     reason: Option<&str>,
 ) -> Result<Option<Entry>> {
-    if !crate::staleness::resolves_overdue(conn, workspace, acting, Some(&entry.id))? {
+    if !counts_as_check(conn, workspace, acting, entry)? {
         return Ok(None);
     }
     version::write_entry_version(
@@ -1216,6 +1219,20 @@ fn check_if_overdue(
         },
     )?;
     load(conn, entry.row).map(Some)
+}
+
+/// Whether a repeat of a write to `entry` is a check of it, as
+/// [`check_if_overdue`] says.
+fn counts_as_check(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    entry: &Entry,
+) -> Result<bool> {
+    if crate::sync::scope::replaying() {
+        return Ok(true);
+    }
+    crate::staleness::resolves_overdue(conn, workspace, acting, Some(&entry.id))
 }
 
 /// Whether `entry`'s latest version changed nothing but `touched`: a touch,

@@ -79,7 +79,7 @@ Complete. Its execution was recorded at `8dcc3262`. The fixes from reading the s
 
 ## Phase 4: Instructions on several machines
 
-Complete. T4.1 is `8eb14e74`, T4.2 `e9279001`, T4.3 `d9939f7e`. The fixes of review round 1 are in `4538ab33` and change no requirement.
+Complete. T4.1 is `8eb14e74`, T4.2 `e9279001`, T4.3 `d9939f7e`. The fixes of review round 1 are in `4538ab33`, those of round 2 in `56aa9287`, and none changes a requirement.
 
 - `ensure_no_copy` compares the stored columns, so it needs no rule of its own for cadences or spaces: `every:010` is stored as `every:10`, the text is stored without the space around it, and `every:10/30m` and `every:10/1800s` are stored as two cadences.
 - The rule runs inside `judged_by_its_writer`. A copy can still hold an instruction its owner has removed or that 0.11.0 added twice, so without that a replay would refuse what the writer was allowed. The case is in `replay/pages.rs`; a pair of machines that each add one offline doesn't reach it, since each copy then holds one of the two.
@@ -92,3 +92,21 @@ Complete. T4.1 is `8eb14e74`, T4.2 `e9279001`, T4.3 `d9939f7e`. The fixes of rev
 - Advice has to work in the state it's shown in. A refused `friction settle` leaves its key pending, and that holds the edit the refusal advised; an instruction pending in an open session can't be edited or removed at all. Test it by running a message's commands in the order it gives them, with the hold still there, and with `--session` named even where it's optional.
 - Another machine's copy doesn't record which machine it is of, only its name, so `this_machine` is empty there. A rule about "this machine" needs the ID from `ctx.reading()`.
 - `orcnotes instructions` takes no `--machine`; only `instructions list` reads another machine's copy.
+
+## Phase 5: Small faults
+
+Complete. T5.1 is `069dfc5e`, T5.2 `31a750e4`, T5.3 `e9e39af1`, T5.4 `02b2b426`, T5.5 `8a930637`, T5.6 `b6527461`. The fixes of review round 1 are in `5a7494e6`, `58406545`, `b9cb1a43` and `1bd98663`, and none changes a requirement.
+
+- The unfilled template must fail the note's own check. Guidance in HTML comments does that: the check already ignores comments, so each heading still counts as empty.
+- A friction key's area is what comes before the first `:`. Two keys that each have a `:` are two causes, so `a:b:x` doesn't repeat `b:x`.
+- A settle may name several new keys, and each may be refused. Advice that replaces only the first is refused again when it's run, so it gives the whole settle with every refused key replaced.
+- When two machines' clocks can differ, a repeated write that says "already so" on one is a check on the other. A repeat that wrote nothing records no operation, so a replayed repeat was a check where it was written: don't judge it again.
+- An unlink that moves the last check needs no field: each copy derives it from the trigger's versions. A copy on 0.11.0 shows the entry overdue sooner until its next check, and doesn't stop.
+- The retro reads a park as it was at a past moment, so it needs the trigger's versions up to then, not the trigger as it stands now.
+- A new command named in a message can come before the one a test looks for. `human_note_keep` took the first `entry human-note` in the refusal: match the whole command.
+- Guidance in a note's comments is part of the note. Every reader that shows a part of one has to leave comments out: `orcnotes waiting` and the app's list both showed the first comment as the ask.
+- Advice that repeats a write must carry its `--for`: without it, the pending instruction that write named refuses the advised command. Test the advice with an instruction pending.
+- `set -e` doesn't see a failure inside a pipe or a process substitution, and `|| true` hides one. `check-names.sh` writes each list to a file and checks the status of each search.
+- To know what was so at a past version, compare the versions' times. A clock set back puts those out of order, but the rows' order isn't safe either: a removal keeps only an entry's last version, with the time the entry finished, so it comes after everything written before the deletion. A clock set back is much rarer than a removal.
+- Before a pinned delay counts as reproduced, run its test without the change that causes it. The first version of the `entry_not_updated` test passed both ways, because it lacked the earlier checkpoint.
+- No status has a check-within rule by default. A check of overdue entries in a new workspace proves nothing until it sets one and has seen an entry overdue.

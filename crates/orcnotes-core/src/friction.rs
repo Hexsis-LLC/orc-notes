@@ -133,6 +133,17 @@ impl FrictionKey {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    /// Whether `other` is this key but for an `area:` prefix that only one
+    /// of the two has, so both name one cause. Two prefixes are two causes,
+    /// and a key with several is one with its first.
+    pub fn repeats(&self, other: &FrictionKey) -> bool {
+        match (self.0.split_once(':'), other.0.split_once(':')) {
+            (Some((_, cause)), None) => cause == other.0,
+            (None, Some((_, cause))) => cause == self.0,
+            _ => false,
+        }
+    }
 }
 
 /// A friction policy's mode: how a pending key of its kind is settled
@@ -362,11 +373,80 @@ fn key_gid(conn: &Connection, workspace: &Workspace, key: &FrictionKey) -> Resul
     }
 }
 
+/// The keys of `workspace`, each with its kind, ordered by key.
+pub(crate) fn stored_keys(
+    conn: &Connection,
+    workspace: &Workspace,
+) -> Result<Vec<(FrictionKey, FrictionKind)>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT key, kind FROM friction_keys WHERE workspace_id = ?1 ORDER BY key",
+    )?;
+    let keys = stmt
+        .query_map([workspace.id], |row| {
+            Ok((FrictionKey(row.get(0)?), parse_column(row, 1)?))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(keys)
+}
+
+/// The keys of `workspace` that `key`, one it doesn't have, repeats, with
+/// each one's kind, ordered by key. None when the workspace has `key`.
+pub(crate) fn repeated_by(
+    conn: &Connection,
+    workspace: &Workspace,
+    key: &FrictionKey,
+) -> Result<Vec<(FrictionKey, FrictionKind)>> {
+    let keys = stored_keys(conn, workspace)?;
+    if keys.iter().any(|(stored, _)| stored == key) {
+        return Ok(Vec::new());
+    }
+    Ok(keys
+        .into_iter()
+        .filter(|(stored, _)| key.repeats(stored))
+        .collect())
+}
+
+/// The `FRICTION_KEY_EXISTS` refusal of `key`, which repeats each of
+/// `existing`, given with its kind and the command that records the friction
+/// under it instead.
+pub(crate) fn key_exists(
+    key: &FrictionKey,
+    existing: &[(FrictionKey, FrictionKind, String)],
+) -> Error {
+    let key = key.as_str();
+    let listed: Vec<String> = existing
+        .iter()
+        .map(|(stored, kind, command)| {
+            format!("{} ({kind}): {}", stored.as_str(), code_span(command))
+        })
+        .collect();
+    Error::new(
+        ErrorCode::FrictionKeyExists,
+        format!(
+            "{key} would be a new friction key, and this workspace has the same one but for an `area:` prefix that only one of the two has, so one cause would count under two keys; record it under the key the workspace has, {}; or, when this is another cause, name it with a key that differs in more than that prefix",
+            listed.join(", or "),
+        ),
+    )
+    .with_details(serde_json::json!({
+        "key": key,
+        "existing": existing
+            .iter()
+            .map(|(stored, kind, command)| serde_json::json!({
+                "key": stored.as_str(),
+                "kind": kind,
+                "command": command,
+            }))
+            .collect::<Vec<_>>(),
+    }))
+}
+
 /// Records one occurrence of friction of `kind` under `key` in `acting`
 /// (`friction add`, a session write the caller runs through
 /// `session_work::session_write`). A new key takes `kind`; an existing key
 /// recorded with another kind is refused with `INVALID_INPUT`, naming its
-/// stored kind. When the key isn't pending and this occurrence leaves its
+/// stored kind, and a new one that [repeats](FrictionKey::repeats) one of
+/// the workspace's with `FRICTION_KEY_EXISTS`, unless this is a replay, whose
+/// writer recorded it (agent-paper-cuts FR-045). When the key isn't pending and this occurrence leaves its
 /// count at or above the workspace's friction after, the key becomes
 /// pending in `acting` and is returned as due; further occurrences while it
 /// is pending add to its count and raise no second due (spec FR-022,
@@ -378,6 +458,21 @@ pub fn add(
     kind: FrictionKind,
     key: &FrictionKey,
     note: Option<&Reason>,
+) -> Result<Recorded> {
+    add_for(conn, workspace, acting, kind, key, note, &[])
+}
+
+/// [`add`] for a write that carries out the instructions `for_ids` names
+/// with `--for`, which the command a `FRICTION_KEY_EXISTS` gives names too:
+/// without them, an instruction still pending refuses it.
+pub fn add_for(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    kind: FrictionKind,
+    key: &FrictionKey,
+    note: Option<&Reason>,
+    for_ids: &[&str],
 ) -> Result<Recorded> {
     let now = clock::now();
     let stored: Option<(i64, String, Option<String>)> = conn
@@ -413,6 +508,28 @@ pub fn add(
             .with_details(serde_json::json!({"key": key.as_str(), "kind": stored_kind})));
         }
         None => {
+            scope::judged_by_its_writer(|| {
+                let repeated = repeated_by(conn, workspace, key)?;
+                if repeated.is_empty() {
+                    return Ok(());
+                }
+                let note = note
+                    .map(|note| flag("note", note.as_str()))
+                    .unwrap_or_default();
+                let carried: Vec<_> = for_ids.iter().map(|id| flag("for", id)).collect();
+                let carried = carried.join(" ");
+                let existing: Vec<_> = repeated
+                    .into_iter()
+                    .map(|(stored, kind)| {
+                        let command = advised(
+                            "orcnotes friction add {} --key {} {+} {+} --session {}",
+                            &[&kind, &stored.as_str(), &note, &carried, &acting.name],
+                        );
+                        (stored, kind, command)
+                    })
+                    .collect();
+                Err(key_exists(key, &existing))
+            })?;
             let gid = key_gid(conn, workspace, key)?;
             conn.execute(
                 "INSERT INTO friction_keys (workspace_id, key, kind, created_at, gid)

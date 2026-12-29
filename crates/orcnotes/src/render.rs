@@ -104,9 +104,9 @@ pub fn park_marker(
     revisit_at: Option<&str>,
     wake_on: Option<&orcnotes_core::park::WakeOn>,
 ) -> Option<String> {
-    let time = |at: &str| match clock::seconds_since(at) {
-        Some(since) if since < 0 => format!("{at} (in {})", clock::span(-since)),
-        _ => format!("{at} (passed)"),
+    let time = |at: &str| match clock::until(at) {
+        Some(left) => format!("{at} (in {left})"),
+        None => format!("{at} (passed)"),
     };
     if parked {
         return Some(match (wake_on, revisit_at) {

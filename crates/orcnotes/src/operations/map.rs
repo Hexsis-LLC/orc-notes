@@ -1931,6 +1931,7 @@ pub fn command_of(
         Operation::HumanNoteSet(b) => entry(EntryCommand::HumanNote(HumanNoteArgs {
             entry: None,
             version: None,
+            template: false,
             command: Some(HumanNoteCommand::Set {
                 entry: n.entry(&b.args.entry)?,
                 text: Some(b.args.text.clone()),

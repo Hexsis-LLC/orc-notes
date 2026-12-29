@@ -61,7 +61,14 @@ pub fn path_only_reads(names: &[String]) -> Option<bool> {
 /// and whatever else it then requires, each with the first of its values
 /// that parses.
 fn kind(names: &[String], args: &[&Arg], given: &[&Arg]) -> Option<Kind> {
-    let named = |name: &str| args.iter().copied().find(|arg| arg.to_string() == name);
+    // An argument needed only when another isn't given shows as `[ENTRY]`,
+    // and as `<ENTRY>` in the error that misses it.
+    let bare = |name: &str| name.replace(['<', '>', '[', ']'], "");
+    let named = |name: &str| {
+        args.iter()
+            .copied()
+            .find(|arg| bare(&arg.to_string()) == bare(name))
+    };
     // An argument with no flag is known by its place, so it needs those
     // before it.
     let last = given.iter().filter_map(|arg| arg.get_index()).max();

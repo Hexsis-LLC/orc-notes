@@ -242,7 +242,7 @@ pub fn report_text(report: &Report, given_since: bool) -> String {
                 format!(
                     "{} [{}, {}] {}",
                     added.id,
-                    added.layer,
+                    added.label,
                     added.cadence,
                     added.text.trim_end().replace('\n', "\n    ")
                 )

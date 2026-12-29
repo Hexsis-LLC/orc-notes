@@ -51,8 +51,9 @@ pub struct CommandCount {
     pub count: i64,
 }
 
-/// How often the context check held the session, and how many checks or
-/// resumes cleared it after (retro-findings FR-125).
+/// How often the context check held the session, however many writes each
+/// hold refused, and how many checks or resumes cleared it after
+/// (retro-findings FR-125, `agent-paper-cuts` FR-042).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ContextChecks {
     pub held: i64,
@@ -96,6 +97,13 @@ pub struct CheckpointSummary {
 pub struct InstructionAdded {
     pub id: String,
     pub layer: String,
+    /// The harness of a harness instruction (`agent-paper-cuts` FR-042).
+    pub harness: Option<String>,
+    /// Its scope as every list names it ([`Instruction::layer_label`]).
+    ///
+    /// [`Instruction::layer_label`]: crate::instruction::Instruction::layer_label
+    #[serde(skip)]
+    pub label: String,
     pub cadence: String,
     pub text: String,
     pub at: String,
@@ -286,8 +294,9 @@ fn context_checks(
         params![workspace.id, session.name, since],
         |row| row.get(0),
     )?;
+    // Writes refused by one hold share its fingerprint.
     let held: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM refusals
+        "SELECT COUNT(DISTINCT hold) FROM refusals
           WHERE workspace_id = ?1 AND session = ?2 AND code = 'CONTEXT_CHECK'
             AND hold LIKE 'context:%' AND refused_at > ?3",
         params![workspace.id, session.name, since],
@@ -396,8 +405,9 @@ fn versions(conn: &Connection, session: &Session) -> Result<Vec<VersionRow>> {
 }
 
 /// Whether `version` restarted its entry's last check, which the staleness
-/// rule counts from (`entries.checked_at`, restarted only by
-/// [`crate::version::write_entry_version`]). A link write and a deadline
+/// rule counts from (`entries.checked_at`, restarted by
+/// [`crate::version::write_entry_version`]; [`unlinked_trigger_end`] covers
+/// the one other write that moves it). A link write and a deadline
 /// write record a version without a check, and their changed fields tell
 /// them apart (review cycle 2 of wake-triggers-deadlines, BUG-001):
 ///
@@ -596,7 +606,7 @@ fn instructions_added(
     since: &str,
 ) -> Result<Vec<InstructionAdded>> {
     let mut stmt = conn.prepare(
-        "SELECT i.number, i.layer, i.cadence, i.text, ev.at FROM instruction_events ev
+        "SELECT i.id, ev.at FROM instruction_events ev
            JOIN instructions i ON i.id = ev.instruction_id
           WHERE ev.kind = 'added' AND ev.at > ?1
             AND (i.layer = 'global'
@@ -604,18 +614,26 @@ fn instructions_added(
                  OR (i.layer = 'workspace' AND i.workspace_id = ?3))
           ORDER BY ev.id",
     )?;
-    let added = stmt
+    let added: Vec<(i64, String)> = stmt
         .query_map(params![since, session.harness, workspace.id], |row| {
-            Ok(InstructionAdded {
-                id: format!("i{}", row.get::<_, i64>(0)?),
-                layer: row.get(1)?,
-                cadence: row.get(2)?,
-                text: row.get(3)?,
-                at: row.get(4)?,
-            })
+            Ok((row.get(0)?, row.get(1)?))
         })?
         .collect::<rusqlite::Result<_>>()?;
-    Ok(added)
+    added
+        .into_iter()
+        .map(|(row, at)| {
+            let instruction = crate::instruction::of_row(conn, row)?;
+            Ok(InstructionAdded {
+                layer: instruction.layer.as_str().to_owned(),
+                label: instruction.layer_label(),
+                cadence: instruction.cadence.to_string(),
+                id: instruction.id,
+                harness: instruction.harness,
+                text: instruction.text,
+                at,
+            })
+        })
+        .collect()
 }
 
 /// The seconds of `[from, to)` that fall in `[since, until)`.
@@ -665,7 +683,8 @@ fn summarize(spans: BTreeMap<i64, (i64, String, i64, bool)>) -> TimeSummary {
 /// each version until its next version or now, an unfinished entry isn't
 /// overdue while parked, and once its park ends, at the earlier of its
 /// revisit time and its trigger's finish, it is overdue from its rule's time
-/// after the latest of its last check as that version left it ([`checks`])
+/// after the latest of its last check as that version left it ([`checks`]
+/// and [`unlinked_trigger_end`])
 /// and whichever of the two had passed by each moment
 /// (wake-triggers-deadlines FR-008, FR-010).
 fn overdue_time(
@@ -690,16 +709,20 @@ fn overdue_time(
     let mut triggers: BTreeMap<(i64, Option<i64>), Option<String>> = BTreeMap::new();
     // The entry and the time of its last check, carried across the versions
     // that aren't one.
-    let mut last_check: Option<(i64, &str)> = None;
+    let mut last_check: Option<(i64, String)> = None;
     for (index, version) in versions.iter().enumerate() {
         let next = versions
             .get(index + 1)
             .filter(|next| next.entry_row == version.entry_row);
         let checked_at = match last_check {
-            Some((row, at)) if row == version.entry_row && !checks(version) => at,
-            _ => version.written_at.as_str(),
+            Some((row, at)) if row == version.entry_row && !checks(version) => {
+                let before = index.checked_sub(1).and_then(|i| versions.get(i));
+                let ended = unlinked_trigger_end(conn, session.workspace_id, before, version)?;
+                ended.map_or(at.clone(), |ended| ended.max(at))
+            }
+            _ => version.written_at.clone(),
         };
-        last_check = Some((version.entry_row, checked_at));
+        last_check = Some((version.entry_row, checked_at.clone()));
         let snapshot = &version.snapshot;
         if snapshot.deleted || snapshot.status_group == crate::types::StatusGroup::Done {
             continue;
@@ -758,7 +781,7 @@ fn overdue_time(
             if park.is_parked_at(start) {
                 continue;
             }
-            let Some(overdue_from) = plus(&park.counts_from_at(checked_at, start), *rule) else {
+            let Some(overdue_from) = plus(&park.counts_from_at(&checked_at, start), *rule) else {
                 continue;
             };
             let overdue_from = std::cmp::max(overdue_from.as_str(), start);
@@ -777,6 +800,31 @@ fn overdue_time(
         }
     }
     Ok(summarize(spans))
+}
+
+/// When the trigger that `version`, which isn't a check, cleared from the
+/// entry as `before` left it had ended by then, if it did. Removing the link
+/// to such a trigger moves the last check to its end, when that is later, as
+/// [`crate::park`] does (agent-paper-cuts FR-046).
+fn unlinked_trigger_end(
+    conn: &Connection,
+    workspace_id: i64,
+    before: Option<&VersionRow>,
+    version: &VersionRow,
+) -> Result<Option<String>> {
+    let Some(before) = before.filter(|_| version.snapshot.wake_on.is_none()) else {
+        return Ok(None);
+    };
+    let Some(trigger) = &before.snapshot.wake_on else {
+        return Ok(None);
+    };
+    crate::park::trigger_ended_by(
+        conn,
+        workspace_id,
+        crate::entry::parse_id(trigger)?,
+        before.wake_on_version,
+        &version.written_at,
+    )
 }
 
 /// The time next steps the human takes waited in the window: from each

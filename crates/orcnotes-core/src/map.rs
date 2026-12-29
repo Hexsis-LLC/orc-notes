@@ -47,7 +47,11 @@ pub struct MapNode {
     /// Whether the entry is drifting (spec FR-014).
     pub drifting: bool,
     pub session: String,
+    /// Every entry it's blocked by, finished and deleted ones too.
     pub blocked_by: Vec<String>,
+    /// Those of `blocked_by` that still hold it: live and unfinished
+    /// (`agent-paper-cuts` FR-040).
+    pub blocked_by_open: Vec<String>,
     pub fog: Vec<MapFog>,
     pub children: Vec<MapNode>,
     /// What its live descendants add up to, or `None` when it has no
@@ -120,6 +124,13 @@ struct Row {
     parent: Option<i64>,
 }
 
+/// The IDs of an entry's blockers: every one, and those still open.
+#[derive(Clone, Default)]
+struct Blockers {
+    all: Vec<String>,
+    open: Vec<String>,
+}
+
 /// Builds a map.
 pub fn map(conn: &Connection, workspace: &Workspace, scope: MapScope<'_>) -> Result<Map> {
     let mut rows: HashMap<i64, Row> = HashMap::new();
@@ -160,18 +171,29 @@ pub fn map(conn: &Connection, workspace: &Workspace, scope: MapScope<'_>) -> Res
             rows.insert(id, row);
         }
     }
-    let mut blocked: HashMap<i64, Vec<i64>> = HashMap::new();
+    let mut blocked: HashMap<i64, Blockers> = HashMap::new();
     {
+        // The open ones are those `entry::UNFINISHED_BLOCKERS` finds.
         let mut stmt = conn.prepare(
-            "SELECT l.entry_id, t.number FROM links l JOIN entries t ON t.id = l.target_id
-              JOIN entries e ON e.id = l.entry_id
+            "SELECT l.entry_id, t.number, t.deleted_at IS NULL AND st.status_group != 'done'
+               FROM links l JOIN entries t ON t.id = l.target_id
+               JOIN statuses st ON st.id = t.status_id
+               JOIN entries e ON e.id = l.entry_id
               WHERE e.workspace_id = ?1 AND l.kind = 'blocked_by' ORDER BY t.number",
         )?;
         for item in stmt.query_map([workspace.id], |r| {
-            Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, bool>(2)?,
+            ))
         })? {
-            let (entry, target) = item?;
-            blocked.entry(entry).or_default().push(target);
+            let (entry, target, open) = item?;
+            let blockers = blocked.entry(entry).or_default();
+            blockers.all.push(entry_id(target));
+            if open {
+                blockers.open.push(entry_id(target));
+            }
         }
     }
     let mut entry_fog: HashMap<i64, Vec<MapFog>> = HashMap::new();
@@ -298,7 +320,7 @@ fn node(
     id: i64,
     rows: &HashMap<i64, Row>,
     children: &HashMap<i64, Vec<i64>>,
-    blocked: &HashMap<i64, Vec<i64>>,
+    blocked: &HashMap<i64, Blockers>,
     fog: &HashMap<i64, Vec<MapFog>>,
 ) -> MapNode {
     subtree(id, rows, children, blocked, fog).0
@@ -308,7 +330,7 @@ fn subtree(
     id: i64,
     rows: &HashMap<i64, Row>,
     children: &HashMap<i64, Vec<i64>>,
-    blocked: &HashMap<i64, Vec<i64>>,
+    blocked: &HashMap<i64, Blockers>,
     fog: &HashMap<i64, Vec<MapFog>>,
 ) -> (MapNode, Rollup) {
     let row = &rows[&id];
@@ -337,6 +359,7 @@ fn subtree(
         done: below.done + usize::from(finished),
         total: below.total + 1,
     };
+    let blockers = blocked.get(&id).cloned().unwrap_or_default();
     let built = MapNode {
         id: entry_id(row.number),
         title: row.title.clone(),
@@ -349,10 +372,8 @@ fn subtree(
         next_step_changed_at: row.next_step_changed_at.clone(),
         drifting: row.drifting,
         session: row.session.clone(),
-        blocked_by: blocked
-            .get(&id)
-            .map(|list| list.iter().map(|n| entry_id(*n)).collect())
-            .unwrap_or_default(),
+        blocked_by: blockers.all,
+        blocked_by_open: blockers.open,
         fog: own_fog,
         rollup: (!kids.is_empty()).then_some(below),
         children: kids,

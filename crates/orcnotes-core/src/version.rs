@@ -289,7 +289,9 @@ pub fn write_version_with(
 /// changes ([`sweep_workflow_with`], and workflow changes that move entries)
 /// and the versions a link writes, on either entry, use
 /// [`write_version_with`] and leave the clock as it is, so no change made
-/// around an entry can clear it of being overdue (ADR 0005, amended).
+/// around an entry can clear it of being overdue (ADR 0005, amended). A link
+/// write that clears an ended trigger keeps that trigger's end in the clock
+/// ([`crate::park::clear_trigger`]).
 pub fn write_entry_version(
     conn: &Connection,
     entry_row: i64,

@@ -88,6 +88,27 @@ mod given_e2_blocked_by_e1 {
     }
 
     #[test]
+    fn when_e1_is_finished_then_the_map_prints_no_blocker_for_e2() {
+        let env = setup_blocked();
+        env.write(&["entry", "status", "e1", "dropped", "--reason", "not needed"]);
+
+        let text = env.ok(&["map"]).stdout;
+
+        assert!(text.contains("e2 [todo] two\n"), "{text}");
+    }
+
+    #[test]
+    fn when_e2_is_also_blocked_by_the_finished_e3_then_the_map_prints_only_e1() {
+        let env = setup_blocked();
+        env.write(&["entry", "link", "e2", "--blocked-by", "e3"]);
+        env.write(&["entry", "status", "e3", "dropped", "--reason", "not needed"]);
+
+        let text = env.ok(&["map"]).stdout;
+
+        assert!(text.contains("e2 [todo] two  (blocked by e1)\n"), "{text}");
+    }
+
+    #[test]
     fn when_both_are_dropped_and_e1_is_deleted_then_showing_e2_marks_it_as_deleted() {
         let env = setup_blocked();
         env.write(&["entry", "status", "e1", "dropped", "--reason", "not needed"]);

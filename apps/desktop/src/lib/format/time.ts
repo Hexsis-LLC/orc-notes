@@ -75,13 +75,26 @@ export function localDateTime(iso: string): string {
 	}).format(Date.parse(iso));
 }
 
+const count = (n: number, unit: string) => `${n} ${unit}${n === 1 ? '' : 's'}`;
+
 /** A length of time in words, to its largest whole unit: "under a minute", "5 minutes", "1 hour", "2 days". */
 function span(ms: number): string {
-	const count = (n: number, unit: string) => `${n} ${unit}${n === 1 ? '' : 's'}`;
 	if (ms < MINUTE) return 'under a minute';
 	if (ms < HOUR) return count(Math.floor(ms / MINUTE), 'minute');
 	if (ms < DAY) return count(Math.floor(ms / HOUR), 'hour');
 	return count(Math.floor(ms / DAY), 'day');
+}
+
+/**
+ * How long is left, in words, rounded to the nearest unit as the CLI rounds
+ * it (agent-paper-cuts FR-043): a second short of 2 days is "2 days".
+ */
+function left(ms: number): string {
+	if (ms < MINUTE) return 'under a minute';
+	const [minutes, hours] = [Math.round(ms / MINUTE), Math.round(ms / HOUR)];
+	if (minutes < 60) return count(minutes, 'minute');
+	if (hours < 24) return count(hours, 'hour');
+	return count(Math.round(ms / DAY), 'day');
 }
 
 /** How long an entry has waited on the person since `iso`: "Waiting 2 days" (wake-triggers-deadlines FR-027). */
@@ -91,8 +104,8 @@ export function waitedFor(iso: string, now: number): string {
 
 /** A deadline against now: "Due in 5 hours", or "Overdue by 1 day" once it has passed. */
 export function dueText(iso: string, now: number): string {
-	const left = Date.parse(iso) - now;
-	return left > 0 ? `Due in ${span(left)}` : `Overdue by ${span(-left)}`;
+	const ahead = Date.parse(iso) - now;
+	return ahead > 0 ? `Due in ${left(ahead)}` : `Overdue by ${span(-ahead)}`;
 }
 
 /**

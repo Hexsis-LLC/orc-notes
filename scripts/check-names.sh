@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Fail when a name from before the rename to Orc Notes appears in a tracked
-# file, text or binary, or in a tracked file's path, except where
-# scripts/check-names.allow says why it may (rename track FR-012). `task
+# Fail when a name from before the rename to Orc Notes appears in a file, text
+# or binary, or in a file's path, except where scripts/check-names.allow says
+# why it may (rename track FR-012). It reads every file Git tracks, and every
+# new one Git doesn't ignore, so a file needs no `git add` first (#58). `task
 # check` runs it. The old names are com.exaby73 and "or" then "notes" in any
 # case, joined by nothing, a space, `_`, or `-`, where "or" isn't the end of
 # a longer word (ornotes, ORNOTES_, OR Notes, or-notes, or_notes), or where it
@@ -66,6 +67,36 @@ for glob in "${whole[@]}"; do
   pathspecs+=(":(exclude,glob)$glob")
 done
 
+# What each step below lists, in files rather than pipes, so a step that fails
+# stops the script. A list of paths ends each with a NUL byte, so a path is
+# read as it is, whatever characters it holds.
+lists=$(mktemp -d)
+trap 'rm -rf "$lists"' EXIT
+
+# Appends to the file $1 what `git grep` with the rest of $@ finds in the
+# files the check covers. `--untracked` leaves out a tracked file that an
+# ignore rule matches, so the tracked ones are searched by themselves too, and
+# a hit may come twice. Git can't recurse into submodules with it, so a
+# `submodule.recurse` setting is overruled.
+search() {
+  local list=$1 files status
+  shift
+  for files in --no-untracked --untracked; do
+    status=0
+    git -c core.quotePath=false grep --no-color --no-recurse-submodules "$files" "$@" \
+      -- "${pathspecs[@]}" >>"$list" || status=$?
+    # 1 is no match.
+    [ "$status" -le 1 ] || fail "git grep failed (status $status), so not every file was read"
+  done
+}
+
+# The paths of the files the check covers: those Git tracks, and those it
+# doesn't track yet and doesn't ignore.
+git ls-files -z --cached --others --exclude-standard -- "${pathspecs[@]}" >"$lists/covered" ||
+  fail "git ls-files failed, so the files to read aren't known"
+# The ones that Git reads as text.
+search "$lists/text" -zIl ''
+
 # Whether $1 holds an old name.
 has_old_name() {
   local text=$1 status
@@ -77,65 +108,76 @@ has_old_name() {
 }
 
 # Each place an old name is split across a line break, as wrapped markup or
-# a wrapped comment leaves it, as `path:line:` and the two lines joined.
+# a wrapped comment leaves it, as `path:line:` and the two lines joined. Perl
+# gets the paths on standard input and opens each for reading as it is: on the
+# command line, one such as `-i`, `>x`, or `x|` is a switch, a mode, or a
+# command.
 split_names() {
-  local files=()
-  while IFS= read -r file; do
-    files+=("$file")
-  done < <(git -c core.quotePath=false grep -Il '' -- "${pathspecs[@]}")
-  [ "${#files[@]}" -gt 0 ] || return 0
-  perl -0777 -ne '
+  perl -e '
     # Spaces, including non-breaking ones, that may end the first line, and
     # the comment or quote prefixes, nested or not, that may start the next.
     my $space = qr/(?:[ \t]|&nbsp;|\xc2\xa0|&#160;|&#x[aA]0;)/;
     my $prefix = qr/(?:(?:\/\/[\/!]?|#|\*|<!--|--|>)[ \t]*)/;
-    while (/(?:^|[^a-z0-9])(or)$space*\r?\n[ \t]*$prefix*notes/gi) {
-      my $at = $-[1];
-      my $line = 1 + (substr($_, 0, $at) =~ tr/\n//);
-      my $start = rindex($_, "\n", $at) + 1;
-      my $break = index($_, "\n", $at);
-      my $end = index($_, "\n", $break + 1);
-      $end = length($_) if $end < 0;
-      my $first = substr($_, $start, $break - $start);
-      my $second = substr($_, $break + 1, $end - $break - 1);
-      $first =~ s/^\s+//;
-      $first =~ s/(?:\r|$space)+$//i;
-      $second =~ s/^[ \t]*$prefix*//;
-      print "$ARGV:$line:$first $second\n";
+    my @files = do { local $/ = "\0"; <STDIN> };
+    my %seen;
+    for my $file (@files) {
+      $file =~ s/\0\z//;
+      next if $seen{$file}++;
+      open(my $in, "<", $file) or die "$file: $!\n";
+      $_ = do { local $/; <$in> };
+      while (/(?:^|[^a-z0-9])(or)$space*\r?\n[ \t]*$prefix*notes/gi) {
+        my $at = $-[1];
+        my $line = 1 + (substr($_, 0, $at) =~ tr/\n//);
+        my $start = rindex($_, "\n", $at) + 1;
+        my $break = index($_, "\n", $at);
+        my $end = index($_, "\n", $break + 1);
+        $end = length($_) if $end < 0;
+        my $first = substr($_, $start, $break - $start);
+        my $second = substr($_, $break + 1, $end - $break - 1);
+        $first =~ s/^\s+//;
+        $first =~ s/(?:\r|$space)+$//i;
+        $second =~ s/^[ \t]*$prefix*//;
+        print "$file:$line:$first $second\n";
+      }
     }
-  ' "${files[@]}"
+  ' <"$lists/text"
 }
 
-# The tracked binary files the check covers: every file but those Git
-# reads as text.
+# The binary files the check covers: every file but those Git reads as text.
 binary_files() {
-  # Compared in the C locale, as both lists are sorted: comm in another
-  # locale, such as en_US.UTF-8 on Linux, reads them as out of order.
-  LC_ALL=C comm -23 \
-    <(git -c core.quotePath=false ls-files -- "${pathspecs[@]}" | LC_ALL=C sort) \
-    <(git -c core.quotePath=false grep -Il '' -- "${pathspecs[@]}" | LC_ALL=C sort)
+  perl -0 -e '
+    my %text = map { $_ => 1 } do { open(my $in, "<", $ARGV[0]) or die "$!\n"; <$in> };
+    open(my $in, "<", $ARGV[1]) or die "$!\n";
+    print sort grep { !$text{$_} } <$in>;
+  ' "$lists/text" "$lists/covered"
 }
+
+binary_files >"$lists/binary" || fail "the binary files couldn't be listed"
+split_names >"$lists/hits" || fail "a file couldn't be read"
+search "$lists/hits" -nIiE "$pattern"
+search "$lists/hits" -nIE "$camel"
+LC_ALL=C sort -u "$lists/hits" >"$lists/sorted"
 
 found=0
 
 # Git's regex matching stops at a NUL byte, so a binary file's printable
 # runs are searched instead.
-while IFS= read -r path; do
+while IFS= read -r -d '' path; do
   [ -f "$path" ] || continue
   strings=$(LC_ALL=C tr -c '[:print:]' '\n' <"$path")
   if LC_ALL=C grep -qiE "$pattern" <<<"$strings" || LC_ALL=C grep -qE "$camel" <<<"$strings"; then
     echo "$path: a binary file with an old name; allow it whole if it must keep it"
     found=$((found + 1))
   fi
-done < <(binary_files)
+done <"$lists/binary"
 
 # A file whose path holds an old name; a whole-file rule allows it.
-while IFS= read -r path; do
+while IFS= read -r -d '' path; do
   if has_old_name "$path"; then
     echo "$path: a file path with an old name"
     found=$((found + 1))
   fi
-done < <(git -c core.quotePath=false ls-files -- "${pathspecs[@]}")
+done <"$lists/covered"
 
 while IFS= read -r hit; do
   path=${hit%%:*}
@@ -153,13 +195,7 @@ while IFS= read -r hit; do
     echo "$hit"
     found=$((found + 1))
   fi
-done < <(
-  {
-    git grep -nIiE "$pattern" -- "${pathspecs[@]}" || true
-    git grep -nIE "$camel" -- "${pathspecs[@]}" || true
-    split_names
-  } | LC_ALL=C sort -u
-)
+done <"$lists/sorted"
 
 if [ "$found" -gt 0 ]; then
   echo "check-names: $found line(s) above use a name from before the rename to Orc Notes; rename them, or add a line with its reason to $allow_file" >&2
