@@ -5,6 +5,7 @@
 
 mod support;
 
+use orcnotes_core::updates::{self, Delivery};
 use support::sync_service::SyncService;
 use support::{Env, Run};
 
@@ -137,8 +138,15 @@ mod given_a_machine_that_never_connected {
         );
     }
 
+    // Where the package manager updates Orc Notes, it's refused before it
+    // reads the file.
     #[test]
     fn when_the_settings_file_is_damaged_then_update_checks_says_it_in_both() {
+        let code = if updates::DELIVERY == Delivery::PackageManager {
+            "UPDATES_FROM_PACKAGE_MANAGER"
+        } else {
+            "INVALID_INPUT"
+        };
         let env = Env::with_session();
         std::fs::write(env.data.join("settings.json"), "{").unwrap();
         assert_eq!(
@@ -146,7 +154,7 @@ mod given_a_machine_that_never_connected {
                 &env,
                 &[&["update", "checks", "on"], &["update", "checks", "off"]]
             ),
-            [("INVALID_INPUT", Both), ("INVALID_INPUT", Both)].map(owned)
+            [(code, Both), (code, Both)].map(owned)
         );
     }
 
