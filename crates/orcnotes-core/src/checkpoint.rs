@@ -2808,11 +2808,11 @@ fn offender_text(item: &Named, outcome: Outcome) -> String {
     }
 }
 
-/// The commands that confirm the next step of each of `items` that takes a
-/// confirmation in place of an outcome, as a refusal's last advice, or
-/// nothing (agent-paper-cuts FR-005, FR-007).
-fn confirmations(acting: &Session, items: &[&Named]) -> String {
-    let commands: Vec<String> = items
+/// The command that confirms the next step of each of `items` that takes a
+/// confirmation in place of an outcome, by item (agent-paper-cuts FR-005,
+/// FR-007).
+fn confirmations(acting: &Session, items: &[&Named]) -> Vec<(ItemId, String)> {
+    items
         .iter()
         .filter(|item| {
             item.outcome.is_none()
@@ -2824,16 +2824,9 @@ fn confirmations(acting: &Session, items: &[&Named]) -> String {
         .filter_map(|item| Some((item.id, item.entry?)))
         .map(|(id, entry)| {
             let command = next_step::still_current_command(&entry_id(entry), &acting.name);
-            format!("for {id}, {}", crate::renamed::code_span(&command))
+            (id, crate::renamed::code_span(&command))
         })
-        .collect();
-    if commands.is_empty() {
-        return String::new();
-    }
-    format!(
-        ". Where a next step and its owner are still right, confirming them settles the item: {}",
-        commands.join("; ")
-    )
+        .collect()
 }
 
 /// `word` after the indefinite article it takes: "an open_fog", "a log_line".
@@ -2885,12 +2878,23 @@ fn not_pending_error(
             )
         )
     };
+    let confirming: Vec<String> = confirmations(acting, wrong)
+        .into_iter()
+        .map(|(id, command)| format!("for {id}, {command}"))
+        .collect();
+    let confirming = if confirming.is_empty() {
+        String::new()
+    } else {
+        format!(
+            ". Where a next step and its owner are still right, confirming them settles the item: {}",
+            confirming.join("; ")
+        )
+    };
     Error::new(
         ErrorCode::CheckpointItemNotPending,
         format!(
-            "only pending items can be settled, and {}, so nothing was settled; {way_on}{}",
-            listed.join(", "),
-            confirmations(acting, wrong)
+            "only pending items can be settled, and {}, so nothing was settled; {way_on}{confirming}",
+            listed.join(", ")
         ),
     )
     .with_details(json!({
@@ -2899,21 +2903,37 @@ fn not_pending_error(
 }
 
 /// The `INVALID_INPUT` refusal of an outcome some named items' kinds don't
-/// take, naming each with the outcomes it takes. Its way on suits every item
-/// of `named`, since none was settled.
+/// take: first the command that settles each instead, then why, naming each
+/// with the outcomes it takes (agent-paper-cuts FR-005).
 fn wrong_outcome_error(
     acting: &Session,
     named: &[Named],
     wrong: &[&Named],
     outcome: Outcome,
 ) -> Error {
-    let takes_none = |item: &Named| item.kind.is_some_and(|kind| kind.outcomes().is_empty());
-    let way_on = if named.iter().all(takes_none) {
-        "by the write that clears it"
-    } else if named.iter().any(takes_none) {
-        "with an outcome its kind takes, or by the write that clears it where it takes none"
+    let several = named.len() > 1;
+    let show = advised_span("orcnotes checkpoint show --session {}", &[&acting.name]);
+    let confirming = confirmations(acting, wrong);
+    let ways = match confirming.as_slice() {
+        [] => format!("run {show}, which gives"),
+        [(_, command)] if !several => {
+            format!("run {command} if the next step and its owner are still right; {show} gives")
+        }
+        commands => {
+            let commands: Vec<String> = commands
+                .iter()
+                .map(|(id, command)| format!("{command} for {id}"))
+                .collect();
+            format!(
+                "run {}, where the next step and its owner are still right; {show} gives",
+                commands.join(", ")
+            )
+        }
+    };
+    let (each, rule) = if several {
+        ("each", "one outcome must suit every item named, and ")
     } else {
-        "with an outcome its kind takes"
+        ("it", "")
     };
     let listed: Vec<String> = wrong
         .iter()
@@ -2922,10 +2942,8 @@ fn wrong_outcome_error(
     Error::new(
         ErrorCode::InvalidInput,
         format!(
-            "one outcome must suit every item named, and {}, so nothing was settled; settle each {way_on}, as {} lists{}",
-            listed.join(", "),
-            advised_span("orcnotes checkpoint show --session {}", &[&acting.name]),
-            confirmations(acting, wrong),
+            "{ways} every way to settle {each}: {rule}{}, so nothing was settled",
+            listed.join(", ")
         ),
     )
     .with_details(json!({

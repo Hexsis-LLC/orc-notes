@@ -181,6 +181,7 @@ impl HumanNote {
                     "the human note doesn't follow the required shape: {}",
                     problems.describe()
                 ),
+                problems.with_headings(),
                 Value::Object(problems.details()),
             ));
         }

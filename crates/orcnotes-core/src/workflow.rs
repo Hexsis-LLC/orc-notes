@@ -1252,6 +1252,9 @@ fn misshapen_notes_refusal(misshapen: &[(String, note_shape::ShapeProblems)]) ->
             "{subject} follow the required shape: {}",
             problems.join("; ")
         ),
+        misshapen
+            .iter()
+            .any(|(_, problems)| problems.with_headings()),
         json!({ "entries": entries }),
     )
 }

@@ -645,8 +645,8 @@ pub fn copy_mark(instruction: &Instruction, read_from: Option<&str>) -> String {
 /// `FINISHED_ENTRIES_PENDING` the commands that clear it, and
 /// `INSTRUCTION_EXISTS` the instruction and its machine, and
 /// `FRICTION_KEY_EXISTS` each key the new one repeats, and
-/// `STALE_SESSIONS` a line per session. `--json`
-/// keeps the details whole.
+/// `STALE_SESSIONS` a line per session, and `HUMAN_NOTE_INVALID` each
+/// problem of each note. `--json` keeps the details whole.
 fn message_lists_details(code: ErrorCode) -> bool {
     matches!(
         code,
@@ -657,6 +657,7 @@ fn message_lists_details(code: ErrorCode) -> bool {
             | ErrorCode::EntriesNotDeletable
             | ErrorCode::EntryRemoved
             | ErrorCode::FinishedEntriesPending
+            | ErrorCode::HumanNoteInvalid
             | ErrorCode::InstructionExists
             | ErrorCode::FrictionKeyExists
             | ErrorCode::StaleSessions
