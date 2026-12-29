@@ -3,7 +3,7 @@
 use crate::cli::{CheckpointCommand, FrictionFlags};
 use crate::commands::log::follow_ups_from;
 use crate::context::Context;
-use crate::output::{CommandResult, Output, checkpoint_item_line, to_value};
+use crate::output::{CommandResult, Output, checkpoint_item_line, remaining, to_value};
 use orcnotes_core::checkpoint::{
     self, Checkpoint, CheckpointDue, CheckpointSummary, GivenFriction, Item, ItemId, ItemState,
     Settle, ways_text,
@@ -296,27 +296,4 @@ pub fn settled_text(item: &Item) -> String {
         .map(|at| format!(" {}", clock::age(at)))
         .unwrap_or_default();
     format!("settled as {outcome}{note}{at}")
-}
-
-/// What is still pending in a checkpoint after a settle: one line, the
-/// count and the first pending item's line as `CHECKPOINT_PENDING` gives
-/// it, pointing at `checkpoint show` for the rest (spec FR-001).
-fn remaining(checkpoint: &Checkpoint) -> String {
-    let pending: Vec<&Item> = checkpoint.pending().collect();
-    let Some(first) = pending.first() else {
-        return format!("The checkpoint {} is fully settled.", checkpoint.id);
-    };
-    let count = match pending.len() {
-        1 => "1 pending item".to_owned(),
-        n => format!("{n} pending items"),
-    };
-    format!(
-        "{} has {count}; next: {}. All of them: {}.",
-        checkpoint.id,
-        checkpoint::pending_line(first, &checkpoint.session),
-        advised_span(
-            "orcnotes checkpoint show --session {}",
-            &[&checkpoint.session]
-        )
-    )
 }

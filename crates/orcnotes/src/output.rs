@@ -6,7 +6,9 @@
 //! error. A refusal's text ends with one line on standard error that names
 //! its code, and says that nothing was changed when that's known.
 
-use orcnotes_core::checkpoint::{CheckpointDue, ItemKind, ways_text};
+use orcnotes_core::checkpoint::{
+    Checkpoint, CheckpointDue, ItemKind, SettledByWrite, pending_line, ways_text,
+};
 use orcnotes_core::clock;
 use orcnotes_core::data_move::DataMoved;
 use orcnotes_core::friction::{self, FrictionDue};
@@ -30,6 +32,9 @@ pub struct Output {
     /// The checkpoint the command's write opened: the envelope's
     /// `checkpoint` field, and the text's `Checkpoint c<N> due:` block.
     pub checkpoint: Option<CheckpointDue>,
+    /// The checkpoint items its write settled by what it did: the envelope's
+    /// `settled` field, and the lines right after the write's own text.
+    pub settled: Option<SettledByWrite>,
     /// The session the command acted in: the envelope's `session` field, and
     /// the text's last line, `Session: <name>.`.
     pub session: Option<String>,
@@ -54,6 +59,7 @@ impl Output {
             instructions: Vec::new(),
             friction_due: Vec::new(),
             checkpoint: None,
+            settled: None,
             session: None,
             sync: None,
             held_on: None,
@@ -166,6 +172,7 @@ fn print_result(
                     "instructions": output.instructions,
                     "friction_due": output.friction_due,
                     "checkpoint": output.checkpoint,
+                    "settled": output.settled,
                     "notices": notices,
                     "session": output.session,
                     "data_moved": data_moved,
@@ -180,6 +187,9 @@ fn print_result(
                 }
                 if !output.text.is_empty() {
                     push_line(&mut out, output.text.trim_end());
+                }
+                if let Some(settled) = &output.settled {
+                    push_settled(&mut out, settled);
                 }
                 push_instructions(
                     &mut out,
@@ -373,10 +383,56 @@ pub fn error_envelope(
         "instructions": instructions,
         "friction_due": [],
         "checkpoint": null,
+        "settled": null,
         "notices": notices,
         "session": session,
         "data_moved": data_moved,
     })
+}
+
+/// What a write settled by what it did, in the lines `checkpoint settle`
+/// prints: each item, then what the writing session's checkpoint has left
+/// (agent-paper-cuts FR-061). An item of another session's names it, since
+/// its ID is that session's.
+fn push_settled(out: &mut String, settled: &SettledByWrite) {
+    let own = settled.checkpoint.as_ref().map(|own| own.session.as_str());
+    for item in &settled.items {
+        let of = if own == Some(item.session.as_str()) {
+            String::new()
+        } else {
+            format!(" of the session {}", item.session)
+        };
+        push_line(
+            out,
+            &format!("Settled {}{of} as {}.", item.id, item.outcome),
+        );
+    }
+    if let Some(checkpoint) = &settled.checkpoint {
+        push_line(out, &remaining(checkpoint));
+    }
+}
+
+/// What is still pending in a checkpoint after a settle: one line, the
+/// count and the first pending item's line as `CHECKPOINT_PENDING` gives
+/// it, pointing at `checkpoint show` for the rest (spec FR-001).
+pub fn remaining(checkpoint: &Checkpoint) -> String {
+    let pending: Vec<_> = checkpoint.pending().collect();
+    let Some(first) = pending.first() else {
+        return format!("The checkpoint {} is fully settled.", checkpoint.id);
+    };
+    let count = match pending.len() {
+        1 => "1 pending item".to_owned(),
+        n => format!("{n} pending items"),
+    };
+    format!(
+        "{} has {count}; next: {}. All of them: {}.",
+        checkpoint.id,
+        pending_line(first, &checkpoint.session),
+        advised_span(
+            "orcnotes checkpoint show --session {}",
+            &[&checkpoint.session]
+        )
+    )
 }
 
 /// The line that ends the text of a command that acted in a session.

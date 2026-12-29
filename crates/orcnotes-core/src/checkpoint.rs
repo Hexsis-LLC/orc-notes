@@ -2120,9 +2120,14 @@ static RESOLVED_FOG_ITEMS: std::sync::LazyLock<String> = std::sync::LazyLock::ne
 /// session. Finishing an entry, or moving it out of the checkpoint's
 /// session, clears every entry kind, since the checkpoint covers only the
 /// entries of its session. A checkpoint whose
-/// last item this settles is fully settled. Called by the session write
-/// after its work, in its transaction.
-pub(crate) fn resolve_by_write(conn: &Connection, marks: &WriteMarks) -> Result<()> {
+/// last item this settles is fully settled. Called by the session write in
+/// `acting` after its work, in its transaction. It returns what it settled,
+/// or `None` when that's nothing, and in a replay, which prints nothing.
+pub(crate) fn resolve_by_write(
+    conn: &Connection,
+    acting: &Session,
+    marks: &WriteMarks,
+) -> Result<Option<SettledByWrite>> {
     let now = clock::now();
     let mut resolved: Vec<(i64, i64, Option<i64>, Option<i64>)> = Vec::new();
     {
@@ -2188,7 +2193,7 @@ pub(crate) fn resolve_by_write(conn: &Connection, marks: &WriteMarks) -> Result<
         }
     }
     let mut checkpoints = Vec::new();
-    for (item, checkpoint, version, fog_event) in resolved {
+    for &(item, checkpoint, version, fog_event) in &resolved {
         conn.execute(
             "UPDATE checkpoint_items SET outcome = 'resolved', settled_version_id = ?2,
                     settled_fog_event_id = ?3, settled_at = ?4
@@ -2202,7 +2207,71 @@ pub(crate) fn resolve_by_write(conn: &Connection, marks: &WriteMarks) -> Result<
     for checkpoint in checkpoints {
         settle_if_done(conn, checkpoint, &now)?;
     }
-    Ok(())
+    if resolved.is_empty() || crate::sync::scope::replaying() {
+        return Ok(None);
+    }
+    let mut settled = SettledByWrite::default();
+    let mut own = None;
+    resolved.sort_unstable();
+    for (item, checkpoint, ..) in resolved {
+        let (item, session) = conn.query_row(
+            "SELECT c.number, i.number, i.kind, s.name, s.id FROM checkpoint_items i
+               JOIN checkpoints c ON c.id = i.checkpoint_id
+               JOIN sessions s ON s.id = c.session_id
+              WHERE i.id = ?1",
+            [item],
+            |row| {
+                let id = ItemId {
+                    checkpoint: row.get(0)?,
+                    item: row.get(1)?,
+                };
+                let item = ItemSettled {
+                    id: id.to_string(),
+                    session: row.get(3)?,
+                    kind: row.get(2)?,
+                    outcome: Outcome::Resolved,
+                };
+                Ok((item, row.get::<_, i64>(4)?))
+            },
+        )?;
+        if session == acting.id {
+            own = Some(checkpoint);
+        }
+        settled.items.push(item);
+    }
+    settled.checkpoint = own.map(|row| load(conn, row)).transpose()?;
+    Ok(Some(settled))
+}
+
+/// The checkpoint items a session write settled by what it did: the
+/// envelope's `settled` field (agent-paper-cuts FR-061).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct SettledByWrite {
+    /// In the order they were raised.
+    pub items: Vec<ItemSettled>,
+    /// The writing session's checkpoint as it now stands, when one of its
+    /// items is among them.
+    pub checkpoint: Option<Checkpoint>,
+}
+
+impl SettledByWrite {
+    /// These with what the command's next write settled, `later`.
+    pub fn and(mut self, later: SettledByWrite) -> SettledByWrite {
+        self.items.extend(later.items);
+        self.checkpoint = later.checkpoint.or(self.checkpoint);
+        self
+    }
+}
+
+/// One item a write settled.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ItemSettled {
+    /// Its ID in its session, such as `c3.2`.
+    pub id: String,
+    /// The session whose checkpoint it's of.
+    pub session: String,
+    pub kind: String,
+    pub outcome: Outcome,
 }
 
 /// Marks the checkpoint of row `row` fully settled at `now` once none of

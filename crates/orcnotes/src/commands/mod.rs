@@ -29,10 +29,12 @@ pub fn run(command: &Command, ctx: &mut Context) -> CommandResult {
     let result = dispatch(command, ctx);
     let session = ctx.acting_session();
     let checkpoint = ctx.opened_checkpoint();
+    let settled = ctx.settled_items();
     match result {
         Ok(output) => Ok(Output {
             session,
             checkpoint,
+            settled,
             ..output
         }),
         Err(failure) => Err(Failure {

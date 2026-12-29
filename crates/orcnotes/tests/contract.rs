@@ -867,7 +867,7 @@ mod given_the_envelopes {
     // joined them with sync's phase 3 (sync-service FR-017), and `held_on`
     // with its phase 4 (FR-028).
     #[test]
-    fn then_a_success_envelope_has_exactly_ok_data_instructions_friction_due_checkpoint_notices_session_data_moved_sync_and_held_on()
+    fn then_a_success_envelope_has_exactly_ok_data_instructions_friction_due_checkpoint_notices_session_settled_data_moved_sync_and_held_on()
      {
         let env = Env::with_session();
 
@@ -887,6 +887,7 @@ mod given_the_envelopes {
                 "notices",
                 "ok",
                 "session",
+                "settled",
                 "sync"
             ]
         );
@@ -915,7 +916,7 @@ mod given_the_envelopes {
 
         assert_eq!(
             shape(&envelope),
-            "{checkpoint:_,data_moved:_,error:{code:_,details:_,message:_},friction_due:[],instructions:[],notices:[],ok:_,session:_}"
+            "{checkpoint:_,data_moved:_,error:{code:_,details:_,message:_},friction_due:[],instructions:[],notices:[],ok:_,session:_,settled:_}"
         );
     }
 
