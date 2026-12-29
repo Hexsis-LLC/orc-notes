@@ -58,9 +58,9 @@ Complete. Its execution was recorded at `9fded1a9`. The fixes of review round 1 
 
 ## Phase 3: Every advised command runs as printed
 
-Complete. Its execution was recorded at `8dcc3262`. The fixes from reading the source before review came after, in `3c53e554` and `f924ac07`, and those of review round 1 in `a1d13d34`. They change no requirement: FR-020 stands as written.
+Complete. Its execution was recorded at `8dcc3262`. The fixes from reading the source before review came after, in `3c53e554` and `f924ac07`, and those of review rounds 1 and 2 in `a1d13d34` and `d9f7ceb5`. They change no requirement: FR-020 stands as written.
 
-- Build a command with `renamed::advised` or `advised_span`, never with `format!`. `tests/advice_is_built.rs` reads the source of every crate and fails on a hand-built one, so phases 4 to 6 find out at once.
+- Build a command with `renamed::advised` or `advised_span`, never with `format!`. `tests/advice_is_built.rs` reads the source of the core, the CLI, the sync client, and the desktop app, and fails on a hand-built one, so phases 4 to 6 find out at once.
 - `{}` quotes what it's given. A placeholder such as `<entry>` goes in the template or through `{+}`, and a name goes in as it is: one already through `shell_word` came out quoted twice in one hold, which only a session with a space in its name showed.
 - A command that names nothing awkward can still be wrong: `session reopen`'s advice had lacked its required `--reason`. Parsing every template with the CLI's own definition found it.
 - Where a placeholder stands for listed names, the `--` depends on the names in the list, not on the placeholder: build it with `renamed::advised_for_listed`, or `flag_for_listed` for a flag alone. `--runs-on <machine>` and `--from <status> --to <status>` needed it too, so list every `<…>` in the source when you look for them.
@@ -74,5 +74,5 @@ Complete. Its execution was recorded at `8dcc3262`. The fixes from reading the s
 - A walk proves nothing about a refusal it never meets. The friction steps used a key of another kind, so every add was refused and the hold never came. After you add a step to a walk, look at the code it's refused with.
 - See a check fail before you trust it. The walk's check that no name ran as code used `touch`, which isn't on the walk's `PATH`, so it passed whatever the names did. It now uses the shell's own `: > ran`, and an unquoted name fails it.
 - Key a scan's exception on the path and enough of the text to name one place. A short text alone let the same mistake come back somewhere else.
-- A read may pick one of several machines that hold a name. A refusal that sends a person to delete there may not: it names every machine that has the name now, and gives the new name when only a former one matches.
+- A read may pick one of several machines that hold a name. A refusal that sends a person to delete there may not: it follows the one rule on `holders::Elsewhere::pick`. That rule was first written case by case, and two review rounds each found a case it missed. Put a choice over several states in a function that opens no file, and walk every combination in a table test that works out the answer another way (`tests/delete_elsewhere.rs`).
 - rustfmt leaves a whole `format!` alone when its string is too long, so the code inside keeps any layout and the check still passes. Bind such code to a `let` first.
