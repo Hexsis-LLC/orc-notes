@@ -114,6 +114,26 @@ mod given_an_entry_asked_of_the_human {
     }
 }
 
+mod given_an_entry_whose_note_was_written_under_the_templates_guidance {
+    use super::*;
+
+    #[test]
+    fn when_waiting_is_read_then_it_prints_the_ask_without_the_guidance() {
+        let env = asked();
+        let template = env.ok(&["entry", "human-note", "--template"]).stdout;
+        let note = template.replace("-->\n", "-->\n\nPick a channel.\n");
+        let set = ["--session", "s1", "entry", "human-note", "set", "e1"];
+        env.ok(&[&set[..], &["--text", &note]].concat());
+
+        let waiting = env.ok(&["waiting"]).stdout;
+
+        assert!(
+            waiting.contains("What I need from you:\n      Pick a channel.\n"),
+            "{waiting}"
+        );
+    }
+}
+
 mod given_nothing_waits_on_the_human {
     use super::*;
 

@@ -251,8 +251,9 @@ fn sections(text: &str) -> Vec<Section> {
 }
 
 /// The Markdown under the note's first top-level ATX `## <heading>`, up to
-/// the next top-level level-1 or level-2 heading, trimmed; `None` when the
-/// note has no such heading or nothing but whitespace under it. It reads the
+/// the next top-level level-1 or level-2 heading, without its HTML comments,
+/// which a person doesn't see, and trimmed; `None` when the note has no such
+/// heading or nothing but whitespace and comments under it. It reads the
 /// note as [`check`] does, so a heading inside a code block, quote, or list
 /// doesn't count, and deeper headings stay part of the text.
 pub fn section(text: &str, heading: &str) -> Option<String> {
@@ -264,6 +265,8 @@ pub fn section(text: &str, heading: &str) -> Option<String> {
     // Where the wanted section's text starts, once its heading is read.
     let mut start: Option<usize> = None;
     let mut end = text.len();
+    // The raw HTML of the wanted section, where its comments are.
+    let mut html: Vec<std::ops::Range<usize>> = Vec::new();
     for (event, range) in Parser::new_ext(text, Options::empty()).into_offset_iter() {
         match event {
             Event::Start(Tag::Heading { level, .. })
@@ -286,6 +289,9 @@ pub fn section(text: &str, heading: &str) -> Option<String> {
                     start = Some(range.end);
                 }
             }
+            Event::Start(Tag::HtmlBlock) | Event::InlineHtml(_) if start.is_some() => {
+                html.push(range);
+            }
             Event::Start(tag) if is_container(&tag) => depth += 1,
             Event::End(end) if is_container_end(&end) => depth = depth.saturating_sub(1),
             Event::Text(content) | Event::Code(content) => {
@@ -296,8 +302,33 @@ pub fn section(text: &str, heading: &str) -> Option<String> {
             _ => {}
         }
     }
-    let found = text[start?..end].trim();
+    let mut found = String::new();
+    let mut from = start?;
+    for range in html {
+        found.push_str(&text[from..range.start]);
+        found.push_str(&without_comments(&text[range.clone()]));
+        from = range.end;
+    }
+    found.push_str(&text[from..end]);
+    let found = found.trim();
     visible(found).then(|| found.to_owned())
+}
+
+/// The raw HTML `html` without its comments. As CommonMark reads them,
+/// `<!-->` and `<!--->` are whole comments, and one that isn't closed runs to
+/// the end.
+fn without_comments(html: &str) -> String {
+    let mut kept = String::new();
+    let mut rest = html;
+    while let Some((before, comment)) = rest.split_once("<!--") {
+        kept.push_str(before);
+        rest = comment
+            .strip_prefix('>')
+            .or_else(|| comment.strip_prefix("->"))
+            .or_else(|| comment.split_once("-->").map(|(_, after)| after))
+            .unwrap_or_default();
+    }
+    kept + rest
 }
 
 fn mark_text(sections: &mut [Section]) {

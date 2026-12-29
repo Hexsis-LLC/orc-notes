@@ -1,3 +1,5 @@
+import { withoutComments } from '$lib/markdown/parse';
+
 /** The section that holds a structured human note's ask. */
 const ASK = /^\s{0,3}##\s+What I need from you\s*#*\s*$/;
 
@@ -5,11 +7,12 @@ const ASK = /^\s{0,3}##\s+What I need from you\s*#*\s*$/;
  * A human note's lead, as plain text, for a one-line preview under an
  * entry's title: its ask. In a note with the six sections, that's the first
  * line of text under `## What I need from you`; in any other note, it's the
- * first non-empty line.
+ * first non-empty line. HTML comments, such as the guidance in the note's
+ * template, are left out.
  */
 export function leadOf(note: string | null): string | null {
 	if (!note) return null;
-	const lines = note.split('\n');
+	const lines = withoutComments(note).split('\n');
 	const ask = lines.findIndex((line) => ASK.test(line));
 	const under =
 		ask === -1
