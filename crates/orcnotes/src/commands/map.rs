@@ -59,8 +59,9 @@ fn node(entry: &MapNode, depth: usize, lines: &mut Vec<String>) {
             rollup.waiting_on_human, rollup.open_fog, rollup.done, rollup.total
         ));
     }
-    if !entry.blocked_by.is_empty() {
-        line.push_str(&format!("  (blocked by {})", entry.blocked_by.join(", ")));
+    if !entry.blocked_by_open.is_empty() {
+        let open = entry.blocked_by_open.join(", ");
+        line.push_str(&format!("  (blocked by {open})"));
     }
     if entry.needs_human {
         line.push_str("  (needs the human)");
