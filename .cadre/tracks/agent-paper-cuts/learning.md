@@ -137,3 +137,14 @@ Complete. A separate agent checked `main` at `5aad25ee`, headless and with tempo
 
 - A criterion narrower than its requirement lets a gap through. FR-020 says that every printed command runs as printed, while AC-020 asks only about names. So every walk ran inside a repository, and none saw that the advice drops `--workspace` and `--machine`.
 - A hands-on run finds what a walk of refusals can't: a write that settles an item without saying so, and a message that contradicts the line under it.
+
+## Phase 8: What the final check found
+
+Built in `832df2dc` to `e5e807ea`. The journal's T8.8 has the evidence of the check by hand.
+
+- One builder for every printed command made the place a change in one spot. The fixed commands were the work: texts that wrote a command out by themselves. `advice_is_built` now finds those.
+- A table that says which command takes which flag drifts from the parser unless a test compares the two. The test found `workspace link` and `unlink` missing.
+- A claim said in two places needs one source. `Error::as_unchanged` sets the mark and writes the words together.
+- Text added at a message's end reaches whoever reads the message's end: one test took the last piece between backticks, and another used `ends_with`.
+- The test helper that splits a command into words knows single quotes only, so fill in `"<their words>"` first.
+- Try each example of a pull request by hand: the first one written for this one was a command that gives no advice.
