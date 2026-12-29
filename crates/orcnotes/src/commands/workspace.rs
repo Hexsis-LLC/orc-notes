@@ -37,13 +37,14 @@ pub fn init(args: &InitArgs, ctx: &mut Context) -> CommandResult {
         InitSource::CopyFrom(name) => format!("the workspace {name}"),
     };
     let text = format!(
-        "Created the workspace {} from {from}{}.\nNext: start a session with `orcnotes session start <name> --harness <harness>`.",
+        "Created the workspace {} from {from}{}.\nNext: start a session with {}.",
         created.name,
         created
             .repo_root
             .as_deref()
             .map(|root| format!(" for {root}"))
-            .unwrap_or_default()
+            .unwrap_or_default(),
+        advised_span("orcnotes session start <name> --harness <harness>", &[])
     );
     let mut output = Output::new(json!({"workspace": to_value(&created)}), text);
     // Another machine's workspace for the same repository stays separate
@@ -152,6 +153,10 @@ pub fn run(command: &WorkspaceCommand, ctx: &mut Context) -> CommandResult {
                 Ok((renamed, now))
             })?;
             let (renamed, now) = renamed;
+            // What this command prints from here on runs after the rename.
+            if !replaying {
+                orcnotes_core::place::renamed_to(&renamed.to);
+            }
             let text = format!(
                 "Renamed the workspace '{}' to '{}'.\nFrom now on, references and --workspace that name '{}' are refused with WORKSPACE_RENAMED, naming '{}'.",
                 renamed.from, renamed.to, renamed.from, renamed.to
@@ -172,7 +177,10 @@ pub fn run(command: &WorkspaceCommand, ctx: &mut Context) -> CommandResult {
                 crate::linking::link(ctx, name, machine.as_deref(), reason, user_said.as_deref())?;
             let mut text = linked.text();
             if linked.created {
-                text.push_str("\nNext: start a session with `orcnotes session start <name> --harness <harness>`.");
+                text.push_str(&format!(
+                    "\nNext: start a session with {}.",
+                    advised_span("orcnotes session start <name> --harness <harness>", &[])
+                ));
             }
             let mut output = Output::new(linked.data(), text);
             output.notices.extend(linked.notices);

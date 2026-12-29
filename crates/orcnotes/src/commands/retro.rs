@@ -28,13 +28,14 @@ pub fn run(args: &RetroArgs, ctx: &mut Context) -> CommandResult {
                 retro::record(tx, workspace, acting, summary, &links)
             })?;
             let text = format!(
-                "Recorded {} in {}: {}{}\nThe next `orcnotes retro` reads from {}.",
+                "Recorded {} in {}: {}{}\nThe next {} reads from {}.",
                 recorded.id,
                 recorded.session,
                 recorded.summary.trim_end().replace('\n', "\n    "),
                 links_text(&recorded)
                     .map(|links| format!("\n  {links}"))
                     .unwrap_or_default(),
+                advised_span("orcnotes retro", &[]),
                 recorded.recorded_at,
             );
             Ok(Output::new(json!({"retro": to_value(&recorded)}), text).with_instructions(due))

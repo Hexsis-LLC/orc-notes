@@ -1283,12 +1283,13 @@ pub(crate) fn ensure_none_pending(
             session.write_count
         ),
         format!(
-            "Refused: friction {} still holds this session's writes. See `orcnotes friction list --pending`.",
+            "Refused: friction {} still holds this session's writes. See {}.",
             pending
                 .iter()
                 .map(|due| due.key.as_str())
                 .collect::<Vec<_>>()
-                .join(", ")
+                .join(", "),
+            advised_span("orcnotes friction list --pending", &[])
         ),
     ))
 }
@@ -1375,8 +1376,9 @@ pub fn show(conn: &Connection, workspace: &Workspace, key: &FrictionKey) -> Resu
             Error::new(
                 ErrorCode::InvalidInput,
                 format!(
-                    "no friction key {} is recorded in this workspace; run `orcnotes friction list` to see its keys",
-                    key.as_str()
+                    "no friction key {} is recorded in this workspace; run {} to see its keys",
+                    key.as_str(),
+                    advised_span("orcnotes friction list", &[])
                 ),
             )
         })?;

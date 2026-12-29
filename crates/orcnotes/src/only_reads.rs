@@ -7,7 +7,7 @@
 
 use crate::cli::{Cli, CommandPath, Kind};
 use clap::error::{ContextKind, ContextValue, ErrorKind};
-use clap::{Arg, CommandFactory, FromArgMatches};
+use clap::{Arg, Command, CommandFactory, FromArgMatches};
 
 /// Values to try for an argument that lists none of its own, until one
 /// parses. `tests/only_reads.rs` fails for an argument that none suits.
@@ -26,9 +26,41 @@ pub fn only_reads(words: &[String]) -> bool {
 /// of its flags it's given. `None` when no line made for it parses, as for a
 /// group that needs a subcommand.
 pub fn path_only_reads(names: &[String]) -> Option<bool> {
+    let tree = built_tree();
+    let (args, grouped) = arguments(&tree, names)?;
+    let kind = |given: &[&Arg]| Some(line(names, &args, given)?.1.command.kind());
+    if kind(&grouped)? != Kind::Read {
+        return Some(false);
+    }
+    // A flag can make a read a write, as `session check --reload` does.
+    for arg in &args {
+        if kind(&[grouped.as_slice(), &[*arg]].concat())? != Kind::Read {
+            return Some(false);
+        }
+    }
+    Some(true)
+}
+
+/// The shortest line that names the command at the subcommand path `names`,
+/// without the program's name, and what it parses to. `None` when none made
+/// for it parses.
+pub fn shortest_line(names: &[String]) -> Option<(Vec<String>, Cli)> {
+    let tree = built_tree();
+    let (args, grouped) = arguments(&tree, names)?;
+    line(names, &args, &grouped)
+}
+
+fn built_tree() -> Command {
     let mut tree = Cli::command();
     tree.build();
-    let mut command = &tree;
+    tree
+}
+
+/// The arguments the command at `names` takes, and those of them it needs
+/// one of. A group names its missing argument by all it could be, so its
+/// first is given at once; [`line`] finds the other required ones.
+fn arguments<'a>(tree: &'a Command, names: &[String]) -> Option<(Vec<&'a Arg>, Vec<&'a Arg>)> {
+    let mut command = tree;
     for name in names {
         command = command.find_subcommand(name)?;
     }
@@ -36,31 +68,19 @@ pub fn path_only_reads(names: &[String]) -> Option<bool> {
         .get_arguments()
         .filter(|arg| !arg.is_global_set() && arg.get_id() != "help")
         .collect();
-    // A group names its missing argument by all it could be, so its first
-    // is given at once; `kind` finds the other required ones.
-    let grouped: Vec<&Arg> = command
+    let grouped = command
         .get_groups()
         .filter(|group| group.is_required_set())
         .filter_map(|group| group.get_args().next())
         .filter_map(|id| args.iter().copied().find(|arg| arg.get_id() == id))
         .collect();
-    if kind(names, &args, &grouped)? != Kind::Read {
-        return Some(false);
-    }
-    // A flag can make a read a write, as `session check --reload` does.
-    for arg in &args {
-        let given = [grouped.as_slice(), &[*arg]].concat();
-        if kind(names, &args, &given)? != Kind::Read {
-            return Some(false);
-        }
-    }
-    Some(true)
+    Some((args, grouped))
 }
 
-/// What the command at `names`, which takes `args`, does when given `given`
-/// and whatever else it then requires, each with the first of its values
-/// that parses.
-fn kind(names: &[String], args: &[&Arg], given: &[&Arg]) -> Option<Kind> {
+/// The line of the command at `names`, which takes `args`, given `given` and
+/// whatever else it then requires, each with the first of its values that
+/// parses, and what it parses to.
+fn line(names: &[String], args: &[&Arg], given: &[&Arg]) -> Option<(Vec<String>, Cli)> {
     // An argument needed only when another isn't given shows as `[ENTRY]`,
     // and as `<ENTRY>` in the error that misses it.
     let bare = |name: &str| name.replace(['<', '>', '[', ']'], "");
@@ -92,10 +112,10 @@ fn kind(names: &[String], args: &[&Arg], given: &[&Arg]) -> Option<Kind> {
             }
         }
         let parsed = Cli::command()
-            .try_get_matches_from(line)
+            .try_get_matches_from(&line)
             .and_then(|matches| Cli::from_arg_matches(&matches));
         let error = match parsed {
-            Ok(cli) => return Some(cli.command.kind()),
+            Ok(cli) => return Some((line.split_off(1), cli)),
             Err(error) => error,
         };
         match (error.kind(), error.get(ContextKind::InvalidArg)?) {

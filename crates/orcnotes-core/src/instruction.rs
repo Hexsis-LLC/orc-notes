@@ -10,6 +10,7 @@
 use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
 use crate::machine::MachineRef;
+use crate::place;
 use crate::renamed::{advised, advised_span, code_span, flag};
 use crate::session::{self, Session};
 use crate::sync::scope::judged_by_its_writer;
@@ -869,7 +870,10 @@ pub fn parse_id(text: &str) -> Result<i64> {
 fn not_found(id: &str) -> Error {
     Error::new(
         ErrorCode::InstructionNotFound,
-        format!("no instruction is {id} here; run `orcnotes instructions list`"),
+        format!(
+            "no instruction is {id} here; run {}",
+            advised_span("orcnotes instructions list", &[])
+        ),
     )
 }
 
@@ -894,8 +898,9 @@ pub fn get_number(
         return Err(Error::new(
             ErrorCode::InstructionNotFound,
             format!(
-                "{id} was removed ({}), so it can't change; run `orcnotes instructions list --removed` to see removed instructions, or add a new one",
-                removal.removed_reason
+                "{id} was removed ({}), so it can't change; run {} to see removed instructions, or add a new one",
+                removal.removed_reason,
+                advised_span("orcnotes instructions list --removed", &[])
             ),
         ));
     }
@@ -1194,7 +1199,10 @@ fn ensure_owned_here(instruction: &Instruction, verb: &str, flags: &str) -> Resu
         format!(
             "{} is {machine}'s instruction, kept here from its copy, so it changes only on {machine}; run {} there",
             instruction.id,
-            advised_span("orcnotes instructions {+} {} {+}", &[&verb, &instruction.id, &flags]),
+            place::elsewhere(|| advised_span(
+                "orcnotes instructions {+} {} {+}",
+                &[&verb, &instruction.id, &flags]
+            )),
         ),
     )
     .with_details(serde_json::json!({

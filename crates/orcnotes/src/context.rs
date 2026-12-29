@@ -542,7 +542,8 @@ impl Context {
             // a reference to it is (workspace-delete FR-008).
             return match read {
                 Err(error) if error.code == ErrorCode::WorkspaceNotFound => {
-                    Err(crate::holders::deleted_in(copy, &name).unwrap_or(error))
+                    Err(crate::holders::deleted_in(copy, &name)
+                        .unwrap_or_else(|| crate::holders::not_in_copy(copy, &name)))
                 }
                 read => read,
             };

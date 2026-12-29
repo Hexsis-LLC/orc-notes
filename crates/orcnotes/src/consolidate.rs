@@ -14,6 +14,7 @@ use orcnotes_core::adopt::{self, Adopting};
 use orcnotes_core::entry::{self, Entry};
 use orcnotes_core::instruction::Instruction;
 use orcnotes_core::next_step::{NextBy, NextStep};
+use orcnotes_core::place;
 use orcnotes_core::reference::{self, Target};
 use orcnotes_core::renamed::{advised_span, flag};
 use orcnotes_core::sync::group::{self, Mark};
@@ -68,8 +69,12 @@ fn project(ctx: &mut Context, command: &str) -> Result<Group> {
         Error::new(
             ErrorCode::InvalidInput,
             format!(
-                "{} works across the machines of a linked project, and this workspace isn't linked to another machine's; link it first with `orcnotes workspace link`",
+                "{} works across the machines of a linked project, and this workspace isn't linked to another machine's; link it first with {}",
                 advised_span("orcnotes entry {+}", &[&command]),
+                advised_span(
+                    "orcnotes workspace link <name> --machine <machine> --reason '<why>'",
+                    &[]
+                ),
             ),
         )
     })
@@ -110,7 +115,10 @@ fn find(group: &Group, name: &str) -> Result<Found> {
             Some(part) => read(part, id),
             None => Err(Error::new(
                 ErrorCode::EntryNotFound,
-                format!("{name} isn't in this project; `orcnotes entry list` lists what is"),
+                format!(
+                    "{name} isn't in this project; {} lists what is",
+                    advised_span("orcnotes entry list", &[])
+                ),
             )
             .with_details(json!({"entry": name}))),
         };
@@ -270,10 +278,10 @@ fn refuse_merged(merges: &Merges, one: &Found) -> Result<()> {
             "{} is already merged into {}; nothing was changed. To merge it elsewhere, take that back first with {} on {}",
             one.name(),
             mark["reference"].as_str().unwrap_or_default(),
-            advised_span(
+            place::elsewhere(|| advised_span(
                 "orcnotes entry unmerge {} --reason '<why>'",
                 &[&one.reference()]
-            ),
+            )),
             mark["merged_by"]["name"].as_str().unwrap_or("this machine")
         ),
     ))
@@ -301,10 +309,10 @@ pub fn unmerge(ctx: &mut Context, names: &[String], reason: &str) -> Result<Done
                         format!(
                             "{by} merged {}, so only {by} takes it back: run {} there; nothing was changed",
                             one.name(),
-                            advised_span(
+                            place::elsewhere(|| advised_span(
                                 "orcnotes entry unmerge {} --reason '<why>'",
                                 &[&one.reference()],
-                            ),
+                            )),
                         ),
                     ),
                     None => Error::new(
@@ -356,8 +364,12 @@ pub fn adopt(
             return Err(Error::new(
                 ErrorCode::InvalidInput,
                 format!(
-                    "{} is this machine's own entry, so there's nothing to adopt; name another machine's by its reference. To take it into another session here, run `orcnotes entry move`",
-                    one.entry.id
+                    "{} is this machine's own entry, so there's nothing to adopt; name another machine's by its reference. To take it into another session here, run {}",
+                    one.entry.id,
+                    advised_span(
+                        "orcnotes entry move {} --to-session <name> --reason '<why>'",
+                        &[&one.entry.id]
+                    )
                 ),
             ));
         }
@@ -662,8 +674,9 @@ pub fn news(ctx: &mut Context) -> Result<Vec<String>> {
     }
     if new.len() > NAMED {
         notices.push(format!(
-            "{} more of this machine's entries were merged the same way; `orcnotes entry list --json` names each in `merged_away`. Finish what's inside an entry before the entry itself.",
-            new.len() - NAMED
+            "{} more of this machine's entries were merged the same way; {} names each in `merged_away`. Finish what's inside an entry before the entry itself.",
+            new.len() - NAMED,
+            advised_span("orcnotes entry list --json", &[])
         ));
     }
     now.extend(new.into_iter().map(|(entry, kept, _)| (entry.id, kept)));

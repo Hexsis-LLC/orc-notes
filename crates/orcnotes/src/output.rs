@@ -11,6 +11,7 @@ use orcnotes_core::clock;
 use orcnotes_core::data_move::DataMoved;
 use orcnotes_core::friction::{self, FrictionDue};
 use orcnotes_core::instruction::{Instruction, Layer, once_acknowledged};
+use orcnotes_core::place;
 use orcnotes_core::renamed::{advised_span, code_span};
 use orcnotes_core::{Error, ErrorCode};
 use serde_json::{Value, json};
@@ -488,6 +489,17 @@ pub fn friction_due_line(due: &FrictionDue) -> String {
     )
 }
 
+/// What a list with nothing in it says: `how` to write the first one, but
+/// not in a read of another machine's `copy`, which no command here writes
+/// to.
+pub fn none_yet(nothing: &str, how: &str, copy: bool) -> String {
+    if copy {
+        format!("{nothing}.")
+    } else {
+        format!("{nothing}; {how}.")
+    }
+}
+
 /// How to acknowledge each due or pending instruction in `session`.
 pub fn ack_hint(session: Option<&str>) -> String {
     format!(
@@ -495,7 +507,7 @@ pub fn ack_hint(session: Option<&str>) -> String {
         match session {
             Some(session) =>
                 advised_span("orcnotes instructions ack <id> --session {}", &[&session]),
-            None => "`orcnotes instructions ack <id> --session <name>`".to_owned(),
+            None => advised_span("orcnotes instructions ack <id> --session <name>", &[]),
         }
     )
 }
@@ -508,7 +520,7 @@ fn close_first_hint(session: Option<&str>) -> String {
         "Do what each says. A close instruction can be acknowledged only once {} is refused over it, so settle the refusal above, then close again.",
         match session {
             Some(session) => advised_span("orcnotes session close {}", &[&session]),
-            None => "`orcnotes session close <name>`".to_owned(),
+            None => advised_span("orcnotes session close <name>", &[]),
         }
     )
 }
@@ -534,7 +546,9 @@ pub fn copy_mark(instruction: &Instruction, read_from: Option<&str>) -> String {
         return String::new();
     };
     let spare = &same.spare;
-    let remove = match spare.layer {
+    let owner = spare.owner.as_ref().map(|owner| owner.name.as_str());
+    let there = owner.or(read_from).map(|name| format!(" on {name}"));
+    let remove = || match spare.layer {
         Layer::Workspace => advised_span(
             "orcnotes instructions remove {} --reason <text> --session <name>",
             &[&spare.id],
@@ -544,12 +558,15 @@ pub fn copy_mark(instruction: &Instruction, read_from: Option<&str>) -> String {
             &[&spare.id],
         ),
     };
+    let remove = if there.is_some() {
+        place::elsewhere(remove)
+    } else {
+        remove()
+    };
     let from = same
         .owner
         .as_ref()
         .map(|owner| format!(" from {}", owner.name));
-    let owner = spare.owner.as_ref().map(|owner| owner.name.as_str());
-    let there = owner.or(read_from).map(|name| format!(" on {name}"));
     let once = if spare.pending {
         format!("{}, ", once_acknowledged(&spare.id))
     } else {

@@ -360,7 +360,10 @@ pub fn get(conn: &Connection, workspace: &Workspace, name: &str) -> Result<Workf
         .with_details(json!({"workflow": name, "did_you_mean": stored.name})),
         None => Error::new(
             ErrorCode::WorkflowNotFound,
-            format!("no workflow is named '{name}'; run `orcnotes workflow list`"),
+            format!(
+                "no workflow is named '{name}'; run {}",
+                advised_span("orcnotes workflow list", &[])
+            ),
         ),
     })
 }
@@ -409,7 +412,8 @@ pub fn ensure_status_exists(conn: &Connection, workspace: &Workspace, name: &str
         None => Error::new(
             ErrorCode::StatusNotFound,
             format!(
-                "no workflow has a status named '{name}'; run `orcnotes workflow list` to see each workflow's statuses"
+                "no workflow has a status named '{name}'; run {} to see each workflow's statuses",
+                advised_span("orcnotes workflow list", &[])
             ),
         )
         .with_details(json!({"status": name})),
@@ -1062,11 +1066,15 @@ fn ensure_regroup_keeps_done(
     Err(Error::new(
         ErrorCode::RegroupChangesDone,
         format!(
-            "regrouping '{}' from {} to {} would {verb} {}, and a regroup can't change whether an entry is finished; move each entry out first, along its transitions (`orcnotes entry status <entry> <status> --next-step <text> --next-by <owner>`, leaving out the next step for a done-group status) or all at once ({}), then regroup",
+            "regrouping '{}' from {} to {} would {verb} {}, and a regroup can't change whether an entry is finished; move each entry out first, along its transitions ({}, leaving out the next step for a done-group status) or all at once ({}), then regroup",
             status.name,
             status.group.as_str(),
             group.as_str(),
             ids.join(", "),
+            advised_span(
+                "orcnotes entry status <entry> <status> --next-step <text> --next-by <owner>",
+                &[]
+            ),
             advised_span(
                 "orcnotes workflow move-entries --from {}:{} --to <workflow>:<status> --reason <text>",
                 &[&workflow.name, &status.name],
@@ -2445,12 +2453,13 @@ fn find_transition<'w>(
             Error::new(
                 ErrorCode::TransitionNotFound,
                 format!(
-                    "the workflow '{}' has no transition from {} to '{to_name}'; add it with `orcnotes workflow transition add`",
+                    "the workflow '{}' has no transition from {} to '{to_name}'; add it with {}",
                     workflow.name,
                     from_name
                         .as_deref()
                         .map(|name| format!("'{name}'"))
-                        .unwrap_or_else(|| "any status".to_owned())
+                        .unwrap_or_else(|| "any status".to_owned()),
+                    advised_span("orcnotes workflow transition add", &[])
                 ),
             )
         })

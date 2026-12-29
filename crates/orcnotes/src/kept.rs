@@ -283,7 +283,8 @@ fn mark_unlisted(tx: &rusqlite::Connection, removed: &[String]) -> Result<Vec<St
             .optional()?
             .unwrap_or_else(|| owner.clone());
         notices.push(format!(
-            "the sync service no longer lists {name}, so the instructions kept from {name} no longer apply here and none of them is pending; `orcnotes instructions` lists them as not applied, and if {name} is added again and shares, they apply again"
+            "the sync service no longer lists {name}, so the instructions kept from {name} no longer apply here and none of them is pending; {} lists them as not applied, and if {name} is added again and shares, they apply again",
+            advised_span("orcnotes instructions list", &[])
         ));
     }
     Ok(notices)

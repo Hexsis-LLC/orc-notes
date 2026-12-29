@@ -93,6 +93,9 @@ fn main() -> ExitCode {
     // the row names no workspace (workspace-delete FR-002).
     let command = cli::command_name(&matches);
     let locate = cli.command.kind() != cli::Kind::Person;
+    // Every command printed from here on runs where this one was told to
+    // work (agent-paper-cuts FR-020).
+    orcnotes::place::set(&cli);
     // The session a write names, whose refusal here changed nothing, so its
     // next command says so (agent-paper-cuts FR-012).
     let writes = cli.command.kind() == cli::Kind::Write;
@@ -134,13 +137,15 @@ fn main() -> ExitCode {
         && let Some(why) = cli.command.refuses_carry_out()
     {
         // The advice names the session the command was given, when it was.
-        let why = match &cli.session {
-            Some(session) => why.replace(
-                "`orcnotes instructions ack <id> --session <name>`",
-                &advised_span("orcnotes instructions ack <id> --session {}", &[session]),
-            ),
-            None => why.to_owned(),
-        };
+        let why = why.replace(
+            "{ack}",
+            &match &cli.session {
+                Some(session) => {
+                    advised_span("orcnotes instructions ack <id> --session {}", &[session])
+                }
+                None => advised_span("orcnotes instructions ack <id> --session <name>", &[]),
+            },
+        );
         let error = orcnotes_core::Error::new(
             orcnotes_core::ErrorCode::InvalidInput,
             format!("--for isn't used here: {why}; run the command without --for"),
@@ -189,7 +194,14 @@ fn main() -> ExitCode {
     if kind != cli::Kind::Skills
         && let Ok(files) = orcnotes_core::sync::settings::Files::default_location()
     {
-        notices.extend(orcnotes::copies::before_command(&files, &network));
+        // These tell of this machine's own work, whichever copy the command
+        // reads.
+        let before = || orcnotes::copies::before_command(&files, &network);
+        notices.extend(if cli.machine.is_some() {
+            orcnotes_core::place::elsewhere(before)
+        } else {
+            before()
+        });
     }
     // `--machine` reads another machine's read-only copy, and only the
     // reads that name a workspace take it (sync-service FR-028).

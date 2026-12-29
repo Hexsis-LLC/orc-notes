@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::error::{Error, ErrorCode, Result};
+use crate::renamed::advised_span;
 use crate::store::Store;
 
 /// The record of deletions, in the data folder. Machine-local; never synced.
@@ -339,6 +340,11 @@ pub(crate) fn explain(conn: &Connection, error: Error, by: Lookup<'_>) -> Error 
         return error;
     };
     let date = deleted.deleted_at.get(..10).unwrap_or(&deleted.deleted_at);
+    // Outside its repository only its name makes it anew.
+    let init = match by {
+        Lookup::Repository(_) => "`orcnotes init`".to_owned(),
+        Lookup::Name(name) => advised_span("orcnotes init --workspace {}", &[&name]),
+    };
     let place = deleted
         .repo_root
         .as_deref()
@@ -347,7 +353,7 @@ pub(crate) fn explain(conn: &Connection, error: Error, by: Lookup<'_>) -> Error 
     Error::new(
         ErrorCode::WorkspaceDeleted,
         format!(
-            "The user deleted the workspace '{}'{place} on {date}. Don't recreate it on your own: ask the user whether to start a new one, then run `orcnotes init` if they agree.",
+            "The user deleted the workspace '{}'{place} on {date}. Don't recreate it on your own: ask the user whether to start a new one, then run {init} if they agree.",
             deleted.workspace
         ),
     )

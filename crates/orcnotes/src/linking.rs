@@ -12,6 +12,7 @@ use crate::context::Context;
 use crate::group::{Group, Groups, Part, and};
 use crate::holders::{Holder, Holdings};
 use orcnotes_core::detect::Locator;
+use orcnotes_core::place;
 use orcnotes_core::renamed::advised_span;
 use orcnotes_core::sync::group::{self, Why};
 use orcnotes_core::types::{Reason, UserSaid};
@@ -299,9 +300,13 @@ fn refuse_second_part(
         return Err(Error::new(
             ErrorCode::InvalidInput,
             format!(
-                "{} is already in this project, which has one workspace on each machine, so {} can't join it; nothing was changed. If the project should hold that one instead, first run `orcnotes workspace unlink --reason '<why>'` in the checkout of the one that shouldn't",
+                "{} is already in this project, which has one workspace on each machine, so {} can't join it; nothing was changed. If the project should hold that one instead, first run {} in the checkout of the one that shouldn't",
                 part.named(),
-                other.named()
+                other.named(),
+                place::elsewhere(|| advised_span(
+                    "orcnotes workspace unlink --reason '<why>'",
+                    &[]
+                ))
             ),
         )
         .with_details(json!({

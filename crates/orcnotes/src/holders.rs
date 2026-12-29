@@ -406,14 +406,7 @@ impl Holdings {
                 if let Some(deleted) = deleted_in(copy, name) {
                     return Err(deleted);
                 }
-                return Err(Error::new(
-                    ErrorCode::WorkspaceNotFound,
-                    format!(
-                        "{} has no workspace named '{name}' in its copy here; run `orcnotes workspace list --all-machines`",
-                        copy.machine.name
-                    ),
-                )
-                .with_details(json!({"workspace": name, "machine": copy.machine.name})));
+                return Err(not_in_copy(copy, name));
             }
             return Ok(Located {
                 holder,
@@ -883,6 +876,18 @@ fn holds_name(tx: &rusqlite::Connection, name: &str) -> bool {
 fn find_in(copy: &Copy, name: &str) -> Result<Option<Workspace>> {
     let mut store = copy.open()?;
     store.read(|tx| find_named(tx, name))
+}
+
+/// The refusal of a workspace that `copy` doesn't have.
+pub(crate) fn not_in_copy(copy: &Copy, name: &str) -> Error {
+    Error::new(
+        ErrorCode::WorkspaceNotFound,
+        format!(
+            "{} has no workspace named '{name}' in its copy here; run `orcnotes workspace list --all-machines`",
+            copy.machine.name
+        ),
+    )
+    .with_details(json!({"workspace": name, "machine": copy.machine.name}))
 }
 
 /// The `WORKSPACE_DELETED` refusal for `name` in `copy`, when the record of

@@ -12,12 +12,13 @@ use orcnotes_core::renamed::shell_word;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
-use support::Env;
 use support::advice::{
-    Seen, commands_in, filled, mentions, parse_error, placeholder, shell_arguments,
+    Seen, commands_in, filled, mentions, parse_error, placeholder, shell_arguments, without_place,
 };
-use support::linked::{ORIGIN, checkout, working};
+use support::linked::{ORIGIN, checkout, connect, working};
+use support::machines::held_in;
 use support::sync_service::SyncService;
+use support::{Env, recorded_operations, strs};
 
 const SESSION: &str = "-Release 0.9";
 const OTHER: &str = "-it's \"$(: > ran)\" `: > ran`";
@@ -68,6 +69,17 @@ mod given_a_session_workflow_and_machines_whose_names_need_quoting {
         }
 
         #[test]
+        fn then_no_command_names_a_workspace_but_one_that_makes_it() {
+            let named: Vec<&String> = act()
+                .commands
+                .iter()
+                .filter(|command| **command != without_place(command))
+                .filter(|command| !command.starts_with("orcnotes init "))
+                .collect();
+            assert_eq!(named, Vec::<&String>::new());
+        }
+
+        #[test]
         fn then_each_awkward_name_is_in_some_command() {
             let missing: Vec<&str> = [SESSION, OTHER, DELETED, WORKFLOW, TODO, DOING, DONE, KEY]
                 .into_iter()
@@ -79,6 +91,41 @@ mod given_a_session_workflow_and_machines_whose_names_need_quoting {
                 })
                 .collect();
             assert!(missing.is_empty(), "in no command: {missing:?}");
+        }
+    }
+}
+
+/// The same work, from a folder outside any repository, with `--workspace`
+/// (AC-060).
+mod given_that_work_and_a_folder_outside_any_repository {
+    use super::*;
+
+    mod when_the_refusals_notices_and_reads_are_walked_with_the_workspace {
+        use super::*;
+
+        fn act() -> &'static Walked {
+            static WALKED: OnceLock<Walked> = OnceLock::new();
+            WALKED.get_or_init(walk_from_outside)
+        }
+
+        #[test]
+        fn then_every_command_parses_as_a_shell_splits_it() {
+            assert_eq!(act().unparsed().join("\n"), "");
+        }
+
+        #[test]
+        fn then_no_command_run_there_lacks_the_workspace() {
+            assert_eq!(act().refused_with("NOT_IN_WORKSPACE").join("\n"), "");
+        }
+
+        #[test]
+        fn then_each_command_that_names_something_finds_it() {
+            assert_eq!(act().lost().join("\n"), "");
+        }
+
+        #[test]
+        fn then_no_file_and_no_operation_holds_the_flag() {
+            assert_eq!(act().holding(" --workspace repo"), Vec::<String>::new());
         }
     }
 }
@@ -193,14 +240,226 @@ mod given_another_machine_whose_name_needs_quoting {
     }
 }
 
+/// A workspace here, and one of the same name and another on another
+/// machine, which has a session, a workflow, and an entry (AC-061).
+mod given_another_machines_copy_with_work_in_it {
+    use super::*;
+
+    mod when_reads_of_it_are_refused {
+        use super::*;
+
+        fn act() -> &'static [Walked; 2] {
+            static WALKED: OnceLock<[Walked; 2]> = OnceLock::new();
+            WALKED.get_or_init(|| [false, true].map(walk_reads_of_a_copy))
+        }
+
+        fn all(wrong: impl Fn(&Walked) -> Vec<String>) -> String {
+            act().iter().flat_map(wrong).collect::<Vec<_>>().join("\n")
+        }
+
+        #[test]
+        fn then_every_command_parses_as_a_shell_splits_it() {
+            assert_eq!(all(Walked::unparsed), "");
+        }
+
+        #[test]
+        fn then_each_command_that_names_something_finds_it() {
+            assert_eq!(all(Walked::lost), "");
+        }
+
+        #[test]
+        fn then_each_read_that_can_reads_that_machines_copy() {
+            let wrong = |walked: &Walked| {
+                let runs = walked.runs.iter();
+                let here = runs.filter(|run| {
+                    takes_machine(&run.command)
+                        && !run.command.contains(" --all-machines")
+                        && !run.of_a_copy
+                });
+                here.map(|run| run.command.clone()).collect()
+            };
+            assert_eq!(all(wrong), "");
+        }
+
+        #[test]
+        fn then_no_other_command_names_the_machine() {
+            let wrong = |walked: &Walked| {
+                let commands = walked.commands.iter();
+                let named = commands
+                    .filter(|command| command.contains(" --machine") && !takes_machine(command));
+                named.cloned().collect()
+            };
+            assert_eq!(all(wrong), "");
+        }
+
+        #[test]
+        fn then_none_makes_a_workspace_here() {
+            let wrong = |walked: &Walked| {
+                let commands = walked.commands.iter();
+                let init = commands.filter(|command| command.starts_with("orcnotes init"));
+                init.cloned().collect()
+            };
+            assert_eq!(all(wrong), "");
+        }
+
+        #[test]
+        fn then_no_file_and_no_operation_holds_the_flags() {
+            let wrong = |walked: &Walked| {
+                [" --workspace repo", " --machine="]
+                    .iter()
+                    .flat_map(|flag| walked.holding(flag))
+                    .collect()
+            };
+            assert_eq!(all(wrong), "");
+        }
+    }
+}
+
+/// Refusals of the flag itself, whose advice mustn't give it back.
+mod given_a_workspace_or_machine_flag_that_is_wrong {
+    use super::*;
+
+    /// Runs `args` in the repository and outside it, which must be refused
+    /// with `code` in one of them at least, and gives the commands printed
+    /// that hold `flag`.
+    fn giving_back(env: &Env, args: &[&str], code: &str, flag: &str) -> Vec<String> {
+        let mut refused = false;
+        let mut given = Vec::new();
+        for dir in [env.repo.clone(), env.outside()] {
+            let run = env.run_with(&dir, args, &[]);
+            if !run.stderr.contains(&format!("REFUSED {code}")) {
+                continue;
+            }
+            refused = true;
+            let mut seen = Seen::default();
+            seen.see_in(env, &dir, args);
+            given.extend(seen.commands.into_iter().filter(|it| it.contains(flag)));
+        }
+        assert!(refused, "{args:?} was never refused with {code}");
+        given
+    }
+
+    #[test]
+    fn when_it_names_another_workspace_than_the_repositorys_then_no_command_has_it() {
+        let env = Env::new();
+        env.ok(&["init"]);
+        let args = ["entry", "show", "e9", "--workspace", "other"];
+        let given = giving_back(&env, &args, "WORKSPACE_MISMATCH", "--workspace");
+        assert_eq!(given, Vec::<String>::new());
+    }
+
+    #[test]
+    fn when_no_workspace_has_the_name_then_only_the_command_that_makes_it_has_it() {
+        let env = Env::new();
+        let args = ["entry", "show", "e9", "--workspace", "nowhere"];
+        let given = giving_back(&env, &args, "WORKSPACE_NOT_FOUND", "--workspace");
+        assert_eq!(given, ["orcnotes init --workspace nowhere"]);
+    }
+
+    #[test]
+    fn when_the_workspace_was_renamed_then_no_command_has_the_former_name() {
+        let env = Env::with_session();
+        env.write(&["workspace", "rename", "new", "--reason", "x"]);
+        let args = ["entry", "show", "e9", "--workspace", "repo"];
+        let given = giving_back(&env, &args, "WORKSPACE_RENAMED", "--workspace repo");
+        assert_eq!(given, Vec::<String>::new());
+    }
+
+    #[test]
+    fn when_the_workspace_was_deleted_then_only_the_command_that_makes_it_anew_has_it() {
+        let env = Env::new();
+        env.ok(&["init"]);
+        let mut store = orcnotes_core::Store::open(&env.data).unwrap();
+        orcnotes_core::deletion::delete(&mut store, "repo").unwrap();
+        let args = ["entry", "show", "e9", "--workspace", "repo"];
+        let given = giving_back(&env, &args, "WORKSPACE_DELETED", "--workspace");
+        assert_eq!(given, ["orcnotes init --workspace repo"]);
+    }
+
+    #[test]
+    fn when_another_machine_has_the_workspace_then_a_read_gains_the_machine() {
+        let service = SyncService::start();
+        let _theirs = working(&service, MACHINE, None);
+        let pc = checkout(&service, "pc", None);
+        pc.ok(&["sync", "now"]);
+        let args = ["entry", "show", "e1", "--workspace", "repo"];
+        let given = giving_back(&pc, &args, "WORKSPACE_ON_OTHER_MACHINE", "--workspace");
+        let machine = shell_word(&flagged("machine", MACHINE));
+        let read = format!("entry show e1 --workspace repo {machine}");
+        assert_eq!(
+            given,
+            [
+                format!("orcnotes --json {read}"),
+                format!("orcnotes {read}")
+            ]
+        );
+    }
+
+    #[test]
+    fn when_no_machine_has_the_name_then_no_command_has_it() {
+        let env = Env::new();
+        env.ok(&["init"]);
+        let args = [
+            "entry",
+            "list",
+            "--workspace",
+            "repo",
+            "--machine",
+            "nobody",
+        ];
+        let given = giving_back(&env, &args, "MACHINE_UNKNOWN", "nobody");
+        assert_eq!(given, Vec::<String>::new());
+    }
+
+    /// `workspace link` takes `--machine` as the machine to link to.
+    #[test]
+    fn when_two_machines_have_the_workspace_to_link_then_no_command_has_the_place() {
+        let service = SyncService::start();
+        let _mac = working(&service, "mac", None);
+        let _vps = working(&service, "vps", None);
+        let pc = checkout(&service, "pc", None);
+        pc.ok(&["sync", "now"]);
+        let args = ["workspace", "link", "repo", "--reason", "x"];
+        let given = giving_back(&pc, &args, "WORKSPACE_AMBIGUOUS", "--workspace");
+        assert_eq!(given, Vec::<String>::new());
+    }
+
+    #[test]
+    fn when_the_checkout_isnt_linked_then_no_command_has_the_place() {
+        let service = SyncService::start();
+        let _theirs = working(&service, "mac", Some(ORIGIN));
+        let pc = checkout(&service, "pc", Some(ORIGIN));
+        pc.ok(&["sync", "now"]);
+        let args = ["entry", "list"];
+        let given = giving_back(&pc, &args, "WORKSPACE_NOT_LINKED", "--workspace");
+        assert_eq!(given, Vec::<String>::new());
+    }
+}
+
+/// Whether `command` reads, and takes `--machine` for another's copy.
+fn takes_machine(command: &str) -> bool {
+    use clap::Parser;
+    let dir = tempfile::tempdir().unwrap();
+    let words = shell_arguments(&filled(command, placeholder), dir.path());
+    orcnotes::cli::Cli::try_parse_from([&["orcnotes".to_owned()][..], &words].concat())
+        .is_ok_and(|cli| cli.command.takes_machine())
+}
+
+/// A command run where a walk met it.
+struct Ran {
+    command: String,
+    /// The code it was refused with, or nothing.
+    code: String,
+    /// Whether it printed another machine's copy.
+    of_a_copy: bool,
+}
+
 /// What a walk found.
 struct Walked {
-    _env: Env,
+    env: Env,
     commands: BTreeSet<String>,
     wrapped: BTreeSet<String>,
-    /// Each command run where the walk met it, with the code it was refused
-    /// with, or nothing.
-    runs: Vec<(String, String)>,
+    runs: Vec<Ran>,
     empty: tempfile::TempDir,
 }
 
@@ -229,9 +488,34 @@ impl Walked {
     fn lost(&self) -> Vec<String> {
         self.runs
             .iter()
-            .filter(|(_, code)| code == "USAGE" || code.ends_with("_NOT_FOUND"))
-            .map(|(command, code)| format!("{code}: {command}"))
+            .filter(|run| run.code == "USAGE" || run.code.ends_with("_NOT_FOUND"))
+            .map(|run| format!("{}: {}", run.code, run.command))
             .collect()
+    }
+
+    /// The commands that, run as printed, were refused with `code`.
+    fn refused_with(&self, code: &str) -> Vec<String> {
+        let refused = self.runs.iter().filter(|run| run.code == code);
+        refused.map(|run| run.command.clone()).collect()
+    }
+
+    /// The files of the data folder, its copies left out, and the operations
+    /// that hold `text`.
+    fn holding(&self, text: &str) -> Vec<String> {
+        let files = std::fs::read_dir(&self.env.data).unwrap();
+        let files = files.map(|file| file.unwrap().path());
+        let files = files
+            .filter(|path| path.is_file())
+            .filter(|path| {
+                held_in(path)
+                    .is_some_and(|bytes| bytes.windows(text.len()).any(|at| at == text.as_bytes()))
+            })
+            .map(|path| path.display().to_string());
+        let operations = recorded_operations(&self.env)
+            .into_iter()
+            .map(|operation| format!("{:?}", operation.envelope))
+            .filter(|operation| operation.contains(text));
+        files.chain(operations).collect()
     }
 }
 
@@ -240,20 +524,27 @@ impl Walked {
 struct Walk {
     env: Env,
     dir: PathBuf,
+    /// The flags each command is given besides its own.
+    place: Vec<String>,
     commands: BTreeSet<String>,
     wrapped: BTreeSet<String>,
-    runs: Vec<(String, String)>,
+    runs: Vec<Ran>,
 }
 
 impl Walk {
     fn see(&mut self, args: &[&str]) {
         let mut seen = Seen::default();
-        seen.see_in(&self.env, &self.dir, args);
+        let own = args.iter().any(|arg| arg.starts_with("--workspace"));
+        let place = if own { &[] } else { &self.place[..] };
+        seen.see_in(&self.env, &self.dir, &[&strs(place), args].concat());
         self.wrapped.extend(seen.wrapped);
         for command in seen.commands {
-            if self.commands.insert(command.clone()) && !mentions(&command) {
-                let code = run_on_a_copy(&self.env, &self.dir, &command);
-                self.runs.push((command, code));
+            if self.commands.insert(command.clone()) {
+                let run = run_on_a_copy(&self.env, &self.dir, &command);
+                // A name alone may need arguments.
+                if !(mentions(&command) && run.code == "USAGE") {
+                    self.runs.push(run);
+                }
             }
         }
     }
@@ -262,6 +553,7 @@ impl Walk {
         Walk {
             env,
             dir,
+            place: Vec::new(),
             commands: BTreeSet::new(),
             wrapped: BTreeSet::new(),
             runs: Vec::new(),
@@ -273,7 +565,7 @@ impl Walk {
             commands: self.commands,
             wrapped: self.wrapped,
             runs: self.runs,
-            _env: self.env,
+            env: self.env,
             empty: tempfile::tempdir().unwrap(),
         }
     }
@@ -292,7 +584,24 @@ impl Walk {
 fn walk() -> Walked {
     let env = named_awkwardly();
     let dir = env.repo.clone();
-    let mut walk = Walk::of(env, dir);
+    walk_all(Walk::of(env, dir))
+}
+
+/// [`walk`] from outside any repository, on a connected machine, so what it
+/// writes is recorded to send.
+fn walk_from_outside() -> Walked {
+    let env = named_awkwardly();
+    // Gone at the end, so no command run on a copy of the data reaches it.
+    let service = SyncService::start();
+    connect(&env, &service, "pc");
+    let outside = env.outside();
+    let mut walk = Walk::of(env, outside);
+    walk.place = ["--workspace", "repo"].map(str::to_owned).to_vec();
+    drop(service);
+    walk_all(walk)
+}
+
+fn walk_all(mut walk: Walk) -> Walked {
     for args in [
         // Sessions.
         vec!["session", "start", "--harness", "codex", "--", SESSION],
@@ -667,6 +976,68 @@ fn walk_another_machines_work() -> Walked {
     walk.done()
 }
 
+/// Meets refused reads of the copy of [`MACHINE`]'s workspace `repo`, from
+/// inside this machine's own `repo` or, `outside`, from no repository.
+fn walk_reads_of_a_copy(outside: bool) -> Walked {
+    let service = SyncService::start();
+    let theirs = named_awkwardly();
+    connect(&theirs, &service, MACHINE);
+    theirs.ok(&["sync", "now"]);
+    let env = working(&service, "pc", None);
+    env.ok(&["sync", "now"]);
+    drop(service);
+    let dir = if outside {
+        env.outside()
+    } else {
+        env.repo.clone()
+    };
+    let mut walk = Walk::of(env, dir);
+    walk.place = vec![
+        "--workspace".to_owned(),
+        "repo".to_owned(),
+        flagged("machine", MACHINE),
+    ];
+    let unknown = &flagged("session", UNKNOWN);
+    let acting = &ACTING;
+    for args in [
+        vec!["session", "show", "--", UNKNOWN],
+        vec!["session", "show", "--", SESSION],
+        vec!["session", "list", "--all"],
+        vec![unknown, "entry", "list"],
+        vec![unknown, "checkpoint", "list"],
+        vec![acting, "checkpoint", "show", "c99"],
+        vec![acting, "checkpoint", "show"],
+        vec![acting, "checkpoint", "list"],
+        vec!["workflow", "show", "--", UNKNOWN],
+        vec!["workflow", "show", "--", WORKFLOW],
+        vec!["workflow", "list"],
+        vec!["entry", "show", "e99"],
+        vec!["entry", "show", "e1"],
+        vec!["entry", "list", &flagged("status", UNKNOWN)],
+        vec!["entry", "list", "--overdue"],
+        vec!["entry", "human-note", "e1"],
+        vec!["fog", "history", "f99"],
+        vec!["friction", "show", "x:unknown"],
+        vec!["friction", "list"],
+        vec!["friction", "list", "--pending"],
+        vec!["instructions", "list"],
+        vec!["waiting"],
+        vec!["log"],
+        vec!["map"],
+        vec![acting, "retro"],
+        vec!["changes", "--since", "1h"],
+        vec![
+            "entry",
+            "list",
+            "--workspace=nowhere",
+            &flagged("machine", MACHINE),
+        ],
+    ] {
+        walk.see(&args);
+    }
+    walk.done()
+}
+
 /// `--<name>=<value>`, one argument whatever `value` starts with.
 fn flagged(name: &str, value: &str) -> String {
     format!("--{name}={value}")
@@ -807,13 +1178,13 @@ fn settle_everything(env: &Env) {
     );
 }
 
-/// The code `command` is refused with, or nothing, run by a shell where
-/// `orcnotes` is the built CLI, on a copy of `env`'s data.
-fn run_on_a_copy(env: &Env, dir: &Path, command: &str) -> String {
+/// `command` run by a shell where `orcnotes` is the built CLI, on a copy of
+/// `env`'s data.
+fn run_on_a_copy(env: &Env, dir: &Path, printed: &str) -> Ran {
     let copy = tempfile::tempdir().unwrap();
     copy_folder(&env.data, copy.path());
     // After `--`, a session's placeholder stands for one that starts with `-`.
-    let command = command
+    let command = printed
         .replace("<name>...", "<name>")
         .replace("-- <name>", &format!("-- {}", shell_word(SESSION)));
     let output = std::process::Command::new("/bin/sh")
@@ -828,12 +1199,17 @@ fn run_on_a_copy(env: &Env, dir: &Path, command: &str) -> String {
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!dir.join("ran").exists(), "ran: {command}");
-    stderr
+    let code = stderr
         .lines()
         .find_map(|line| line.strip_prefix("REFUSED "))
-        .and_then(|line| line.split(':').next())
+        .and_then(|line| line.split([':', '.']).next())
         .unwrap_or_default()
-        .to_owned()
+        .to_owned();
+    Ran {
+        command: printed.to_owned(),
+        code,
+        of_a_copy: String::from_utf8_lossy(&output.stdout).contains("read-only copy"),
+    }
 }
 
 /// Copies what the folder `from` holds into `to`, but the locks.

@@ -557,9 +557,15 @@ pub fn close_as(
         return Err(Error::new(
             ErrorCode::SessionNotEmpty,
             format!(
-                "the session '{}' still holds {}; move each unfinished entry to another session or to a done status, and promote each fog item (`orcnotes fog promote <fog> --workflow <workflow> --status <status> --next-step <text> --next-by <owner>`), move it (`orcnotes fog move <fog> --to-session <session> --reason <text>`), or dismiss it (`orcnotes fog dismiss <fog> --reason <text>`)",
+                "the session '{}' still holds {}; move each unfinished entry to another session or to a done status, and promote each fog item ({}), move it ({}), or dismiss it ({})",
                 found.name,
-                parts.join(" and ")
+                parts.join(" and "),
+                advised_span(
+                    "orcnotes fog promote <fog> --workflow <workflow> --status <status> --next-step <text> --next-by <owner>",
+                    &[]
+                ),
+                advised_span("orcnotes fog move <fog> --to-session <session> --reason <text>", &[]),
+                advised_span("orcnotes fog dismiss <fog> --reason <text>", &[]),
             ),
         )
         .with_details(json!({"unfinished": unfinished, "fog": fog})));

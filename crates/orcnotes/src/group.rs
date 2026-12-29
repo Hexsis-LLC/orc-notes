@@ -16,6 +16,7 @@
 use crate::holders::{Copy, Holder, Holdings, Machine};
 use orcnotes_core::read_only::{self, Opened};
 use orcnotes_core::reference::{Reference, Target};
+use orcnotes_core::renamed::advised_span;
 use orcnotes_core::sync::group::{self, Mark, Membership};
 use orcnotes_core::workspace::{self, Workspace};
 use orcnotes_core::{Error, ErrorCode, Result};
@@ -385,7 +386,8 @@ pub fn refuse_linked(held: &Holdings, name: &str, action: &str) -> Result<()> {
     Err(Error::new(
         ErrorCode::WorkspaceLinked,
         format!(
-            "the workspace '{name}' is linked with {with}, so nothing was changed; unlink it first with `orcnotes workspace unlink --reason '<why>'` in its checkout, then {action} it"
+            "the workspace '{name}' is linked with {with}, so nothing was changed; unlink it first with {} in its checkout, then {action} it",
+            advised_span("orcnotes workspace unlink --reason '<why>'", &[])
         ),
     )
     .with_details(json!({"workspace": name, "linked": group.data()})))

@@ -161,6 +161,7 @@ fn show(named: Option<&str>, ctx: &mut Context) -> CommandResult {
     })?;
     let text = match &found {
         Some(checkpoint) => checkpoint_text(checkpoint),
+        None if ctx.reading().is_some() => format!("No checkpoint is open in {name}."),
         None => format!(
             "No checkpoint is open in {name}; run one with {}.",
             advised_span("orcnotes checkpoint run --session {}", &[&name])

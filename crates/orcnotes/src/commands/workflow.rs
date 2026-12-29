@@ -4,8 +4,9 @@ use crate::cli::{StatusCommand, TransitionCommand, WorkflowCommand};
 use crate::commands::entry::read_text;
 use crate::commands::instructions::{no_check_within_text, workflow_text};
 use crate::context::Context;
-use crate::output::{CommandResult, Output, to_value};
+use crate::output::{self, CommandResult, Output, to_value};
 use crate::render;
+use orcnotes_core::renamed::advised_span;
 use orcnotes_core::types::{Reason, StalenessRule};
 use orcnotes_core::workflow::{
     self, AffectedEntry, ChangeOptions, EntryChange, HumanNotes, NewStatus, StatusChange, Workflow,
@@ -19,7 +20,14 @@ pub fn run(command: &WorkflowCommand, ctx: &mut Context) -> CommandResult {
         WorkflowCommand::List => {
             let workflows = ctx.read(workflow::list)?;
             let text = if workflows.is_empty() {
-                "No workflows; create one with `orcnotes workflow create <name>`.".to_owned()
+                output::none_yet(
+                    "No workflows",
+                    &format!(
+                        "create one with {}",
+                        advised_span("orcnotes workflow create <name>", &[])
+                    ),
+                    ctx.reading().is_some(),
+                )
             } else {
                 workflows.iter().map(text).collect::<Vec<_>>().join("\n")
             };
