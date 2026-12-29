@@ -1,6 +1,7 @@
 //! scripts/check-names.sh fails on a name from before the rename to Orc Notes
-//! in a tracked file, except where its allowlist says why (rename track
-//! FR-012). Each test runs it in a temporary Git repository.
+//! in a file Git tracks or would track, except where its allowlist says why
+//! (rename track FR-012, `agent-paper-cuts` FR-041). Each test runs it in a
+//! temporary Git repository.
 //!
 //! Not on Windows, where `Command::new("bash")` can start the `bash.exe` of
 //! the Windows Subsystem for Linux, in System32, before Git Bash on `PATH`, as
@@ -44,10 +45,15 @@ impl Repo {
 
     /// Writes `text` to `path` and tracks it.
     fn write(&self, path: &str, text: &str) {
+        self.write_untracked(path, text);
+        self.git(&["add", path]);
+    }
+
+    /// Writes `contents` to `path` without telling Git.
+    fn write_untracked(&self, path: &str, contents: impl AsRef<[u8]>) {
         let full: PathBuf = self.path().join(path);
         std::fs::create_dir_all(full.parent().unwrap()).unwrap();
-        std::fs::write(&full, text).unwrap();
-        self.git(&["add", path]);
+        std::fs::write(&full, contents).unwrap();
     }
 
     fn check(&self) -> (i32, String) {
@@ -60,6 +66,19 @@ impl Repo {
             output.status.code().unwrap_or(-1),
             String::from_utf8_lossy(&output.stdout).into_owned(),
         )
+    }
+}
+
+// This checkout holds old names its own allowlist explains, so a run that
+// read it, with a test's allowlist or none, would name its files.
+mod given_a_repository_with_one_stray_old_name {
+    use super::*;
+
+    #[test]
+    fn when_checked_then_it_names_only_that_repositorys_file() {
+        let repo = Repo::new("");
+        repo.write("docs/only-here.md", "Run `ornotes init`.\n");
+        assert_eq!(repo.check().1, "docs/only-here.md:1:Run `ornotes init`.\n");
     }
 }
 
@@ -283,6 +302,85 @@ mod given_an_old_name_in_a_file_path {
         let repo = Repo::new("docs/rename-from-or-notes.md # the runbook\n");
         repo.write("docs/rename-from-or-notes.md", "Moving machines.\n");
         assert_eq!(repo.check().0, 0);
+    }
+}
+
+// A new file used to escape until it was staged (#58).
+mod given_an_untracked_file {
+    use super::*;
+
+    fn checked(path: &str, contents: &[u8]) -> (i32, String) {
+        let repo = Repo::new("");
+        repo.write_untracked(path, contents);
+        repo.check()
+    }
+
+    #[test]
+    fn when_it_holds_an_old_name_then_the_file_and_line_are_named() {
+        let (code, stdout) = checked("docs/new.md", b"New.\nRun `ornotes init`.\n");
+        assert_eq!(
+            (code, stdout.as_str()),
+            (1, "docs/new.md:2:Run `ornotes init`.\n")
+        );
+    }
+
+    #[test]
+    fn when_it_holds_an_old_name_in_camel_case_then_it_fails() {
+        assert_eq!(checked("src/new.ts", b"const fromOrNotes = 1;\n").0, 1);
+    }
+
+    #[test]
+    fn when_an_old_name_wraps_in_it_then_it_fails() {
+        assert_eq!(checked("src/new.rs", b"// The OR\n// Notes core.\n").0, 1);
+    }
+
+    #[test]
+    fn when_it_is_a_binary_file_with_an_old_name_then_it_fails() {
+        assert_eq!(checked("icons/new.icns", b"\x00\x01OR Notes\x00\xff").0, 1);
+    }
+
+    #[test]
+    fn when_its_path_holds_an_old_name_then_it_fails() {
+        assert_eq!(checked("src/ornotes_new.rs", b"fn help() {}\n").0, 1);
+    }
+
+    #[test]
+    fn when_it_holds_only_new_names_then_it_passes() {
+        assert_eq!(checked("docs/new.md", b"Run `orcnotes init`.\n").0, 0);
+    }
+
+    #[test]
+    fn when_the_allowlist_names_it_then_it_passes() {
+        let repo = Repo::new("docs/new.md # a dated record\n");
+        repo.write_untracked("docs/new.md", "Run `ornotes init`.\n");
+        assert_eq!(repo.check().0, 0);
+    }
+}
+
+mod given_files_that_git_ignores {
+    use super::*;
+
+    /// Every way an old name is found, each in an ignored folder.
+    #[test]
+    fn when_checked_then_their_old_names_pass() {
+        let repo = Repo::new("");
+        repo.write(".gitignore", "/scratch/\n");
+        repo.write_untracked("scratch/notes.md", "Run `ornotes init`.\n");
+        repo.write_untracked("scratch/link.ts", "const fromOrNotes = 1;\n");
+        repo.write_untracked("scratch/lib.rs", "// The OR\n// Notes core.\n");
+        repo.write_untracked("scratch/icon.icns", b"\x00\x01OR Notes\x00\xff");
+        repo.write_untracked("scratch/ornotes_helper.rs", "fn help() {}\n");
+        assert_eq!(repo.check(), (0, String::new()));
+    }
+
+    // Tracked all the same, so it ships.
+    #[test]
+    fn when_one_was_added_by_force_then_its_line_is_named() {
+        let repo = Repo::new("");
+        repo.write(".gitignore", "/scratch/\n");
+        repo.write_untracked("scratch/kept.md", "Run `ornotes init`.\n");
+        repo.git(&["add", "--force", "scratch/kept.md"]);
+        assert_eq!(repo.check().1, "scratch/kept.md:1:Run `ornotes init`.\n");
     }
 }
 

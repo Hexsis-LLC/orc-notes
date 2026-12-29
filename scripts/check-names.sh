@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Fail when a name from before the rename to Orc Notes appears in a tracked
-# file, text or binary, or in a tracked file's path, except where
-# scripts/check-names.allow says why it may (rename track FR-012). `task
+# Fail when a name from before the rename to Orc Notes appears in a file, text
+# or binary, or in a file's path, except where scripts/check-names.allow says
+# why it may (rename track FR-012). It reads every file Git tracks, and every
+# new one Git doesn't ignore, so a file needs no `git add` first (#58). `task
 # check` runs it. The old names are com.exaby73 and "or" then "notes" in any
 # case, joined by nothing, a space, `_`, or `-`, where "or" isn't the end of
 # a longer word (ornotes, ORNOTES_, OR Notes, or-notes, or_notes), or where it
@@ -66,6 +67,25 @@ for glob in "${whole[@]}"; do
   pathspecs+=(":(exclude,glob)$glob")
 done
 
+# The paths of the files the check covers: those Git tracks, and those it
+# doesn't track yet and doesn't ignore.
+covered_files() {
+  git -c core.quotePath=false ls-files --cached --others --exclude-standard -- "${pathspecs[@]}"
+}
+
+# `git grep` with $@ over the same files. `--untracked` leaves out a tracked
+# file that an ignore rule matches, so the tracked ones are searched by
+# themselves too, and a hit may come twice.
+search() {
+  git -c core.quotePath=false grep "$@" -- "${pathspecs[@]}" || true
+  git -c core.quotePath=false grep --untracked "$@" -- "${pathspecs[@]}" || true
+}
+
+# The covered files that Git reads as text.
+text_files() {
+  search -Il '' | LC_ALL=C sort -u
+}
+
 # Whether $1 holds an old name.
 has_old_name() {
   local text=$1 status
@@ -82,7 +102,7 @@ split_names() {
   local files=()
   while IFS= read -r file; do
     files+=("$file")
-  done < <(git -c core.quotePath=false grep -Il '' -- "${pathspecs[@]}")
+  done < <(text_files)
   [ "${#files[@]}" -gt 0 ] || return 0
   perl -0777 -ne '
     # Spaces, including non-breaking ones, that may end the first line, and
@@ -106,14 +126,13 @@ split_names() {
   ' "${files[@]}"
 }
 
-# The tracked binary files the check covers: every file but those Git
-# reads as text.
+# The binary files the check covers: every file but those Git reads as text.
 binary_files() {
   # Compared in the C locale, as both lists are sorted: comm in another
   # locale, such as en_US.UTF-8 on Linux, reads them as out of order.
   LC_ALL=C comm -23 \
-    <(git -c core.quotePath=false ls-files -- "${pathspecs[@]}" | LC_ALL=C sort) \
-    <(git -c core.quotePath=false grep -Il '' -- "${pathspecs[@]}" | LC_ALL=C sort)
+    <(covered_files | LC_ALL=C sort) \
+    <(text_files)
 }
 
 found=0
@@ -135,7 +154,7 @@ while IFS= read -r path; do
     echo "$path: a file path with an old name"
     found=$((found + 1))
   fi
-done < <(git -c core.quotePath=false ls-files -- "${pathspecs[@]}")
+done < <(covered_files)
 
 while IFS= read -r hit; do
   path=${hit%%:*}
@@ -155,8 +174,8 @@ while IFS= read -r hit; do
   fi
 done < <(
   {
-    git grep -nIiE "$pattern" -- "${pathspecs[@]}" || true
-    git grep -nIE "$camel" -- "${pathspecs[@]}" || true
+    search -nIiE "$pattern"
+    search -nIE "$camel"
     split_names
   } | LC_ALL=C sort -u
 )
