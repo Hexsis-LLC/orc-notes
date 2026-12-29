@@ -1,0 +1,1752 @@
+{
+  "decisionAuthority": {
+    "policyVersion": 1,
+    "policy": "ask",
+    "originExecutionId": "2026-12-29T15-25-50-012Z",
+    "authorizedAt": "2026-12-29T15:25:50.012Z",
+    "authorization": "Default ask policy",
+    "baseline": "3055e9ca6c0ba84f00756d824262a2fca1a6227810d969372e2a8b6d08b9589c"
+  },
+  "decisions": [],
+  "previousExecutionId": "2026-12-29T12-31-18-230Z",
+  "executionContract": "cohesive-v1",
+  "schemaVersion": 1,
+  "executionId": "2026-12-29T15-25-50-012Z",
+  "trackId": "agent-paper-cuts",
+  "status": "completed",
+  "checkpoint": "completed",
+  "requestedMode": "sequential",
+  "effectiveMode": "sequential",
+  "approvalMode": "track",
+  "approvalPolicyVersion": 2,
+  "maxWorkers": 3,
+  "planRevision": 6,
+  "planCommit": "a5f365decae4bcdf8fe746ac4bbd2587860c9ba0",
+  "planSource": ".cadre/tracks/agent-paper-cuts/plan.md",
+  "graphDigest": "228f1bb94c7872d24d63b889a6b5b78e6afd93bb96fb5ed861d959c98dd6e6cb",
+  "baseCommit": "c05d6e48e284e20dc60abf8249da58df92a8ae33",
+  "startedAt": "2026-12-29T15:25:50.012Z",
+  "completedAt": "2026-12-29T15:26:47.905Z",
+  "headCommit": "c05d6e48e284e20dc60abf8249da58df92a8ae33",
+  "nodes": {
+    "P1": {
+      "id": "P1",
+      "kind": "phase",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "0758c56a9156de1b96500ae87565ccbe4b546875",
+      "mergeCommit": "0758c56a9156de1b96500ae87565ccbe4b546875",
+      "verification": "Every task of the phase is complete. The affected suites, Clippy, the format checks and the names check pass, the pull request's review has no open High or Medium finding, and NFR-006's benchmark shows no measurable slowdown.",
+      "approval": "Persisted track approval mode of this execution, started on the orchestrator's instruction to build phase 1.",
+      "blocker": null
+    },
+    "T1.1": {
+      "commitGroup": "raise-less",
+      "id": "T1.1",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "029fb9bb003fd4f4056a85512c840568bb53ccb3",
+      "mergeCommit": null,
+      "verification": "checkpoint_walk: 16 passed on the phase's combined code, over every order of up to five events; on the code before the change, 7 of the 16 failed. drift: 30 passed. This commit wasn't built on its own.",
+      "approval": "Persisted track approval mode of this execution, started on the orchestrator's instruction to build phase 1.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "A step set at the same time as the previous checkpoint opened counts as set before it, since the write that opens a checkpoint shares its time.",
+          "STALE_SQL stays wide for confirming and resolving; only STALE_RAISED_SQL decides what a checkpoint raises."
+        ],
+        "failedApproaches": [
+          "Test setups that expected entry_not_updated right after the entry was added: the step now has to be older than the previous checkpoint."
+        ],
+        "openQuestions": [],
+        "nextAction": "T1.2, the lines an entry tracks.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/tests/checkpoint_walk.rs",
+            "sha256": "23319984c3203f9316d02b78d4aa19e7a1504c53fd6facbe1192d9a9ff8a4d30"
+          }
+        ]
+      }
+    },
+    "T1.2": {
+      "commitGroup": "raise-less",
+      "id": "T1.2",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "029fb9bb003fd4f4056a85512c840568bb53ccb3",
+      "mergeCommit": null,
+      "verification": "checkpoint_tracked_lines: 3 passed on the phase's combined code, over all 256 mixes of named entries; with the rule taken out, all 3 fail. This commit wasn't built on its own.",
+      "approval": "Persisted track approval mode of this execution, started on the orchestrator's instruction to build phase 1.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Log line rows are compared with next_step_log_mark, never times."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.3, the confirmation in place of still-current.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/tests/checkpoint_tracked_lines.rs",
+            "sha256": "d2968dfa6f4f881b1a917a85aaef33dfdef5b150c9dcf03bf04e39865578bd92"
+          }
+        ]
+      }
+    },
+    "T1.3": {
+      "commitGroup": "remember",
+      "id": "T1.3",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "387750bb651e7f53212a78a3d4d112e44d31bdaa",
+      "mergeCommit": null,
+      "verification": "On the phase's combined code: settle_still_current 12 passed (each advised command run as printed, in a session whose name needs quotes), copies_replay 55, replay 44, operations 109, checkpoint_kinds 29, checkpoint_settle 38, skill_text 56. The older releases' operations were edited into the form 0.11.0 records; no real 0.11.0 build was run. This commit wasn't built on its own.",
+      "approval": "Persisted track approval mode of this execution, started on the orchestrator's instruction to build phase 1.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "A refusal gives the confirmation for drifting items too, also when the refusal is CHECKPOINT_ITEM_NOT_PENDING."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.4, the outcomes of each item.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/tests/settle_still_current.rs",
+            "sha256": "71bd3dc2d6cbf7a53e93a974c41289dfa41a2edff7eb10428726499f4b6ac843"
+          },
+          {
+            "path": "crates/orcnotes/tests/copies_replay.rs",
+            "sha256": "5af2bd9339983b862dbd86f46a4e9fd0d52c040ee8df9fec12d3623bfd776183"
+          },
+          {
+            "path": "crates/orcnotes/tests/replay/pages.rs",
+            "sha256": "070a9cdbbd7c14179d3e4011f07abb069b1eab1c3ce3c393a5d1177b905c8852"
+          }
+        ]
+      }
+    },
+    "T1.4": {
+      "commitGroup": "outcomes",
+      "id": "T1.4",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "15e17a2c21c7aebb92c894f91b57ed809cf7e1f5",
+      "mergeCommit": null,
+      "verification": "On the phase's combined code: contract 40 passed, app_reads 15, app_read_names 6, session_show 19, the desktop crate's tests 615. The front end has no checkpoint item types or fixtures, so nothing changed there. This commit wasn't built on its own.",
+      "approval": "Persisted track approval mode of this execution, started on the orchestrator's instruction to build phase 1.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "outcomes lists what the item's kind takes, also once the item is settled.",
+          "The operations' checkpoint items carry no outcomes field."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.5, the docs and the bench.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/tests/contract.rs",
+            "sha256": "35c8e4c5b80f6f9b1c34c230da88e715bc3774a012270dad8fbda1388169d447"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/app_reads.rs",
+            "sha256": "8c3cf47a83e3729dcfc0e635f878671a422b37030067438a0f1ad6288bf205f3"
+          }
+        ]
+      }
+    },
+    "T1.5": {
+      "commitGroup": "checkpoint-docs",
+      "id": "T1.5",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.2",
+        "T1.4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "62d96496c6810e063f69a4a2cf56898c0969170c",
+      "mergeCommit": null,
+      "verification": "The docs of this commit: Prettier and the names check pass. ADR 0010's note gained the displaced question in 08ac4efb. Benchmark, main at a41b9ac5 against the branch at 0758c56a, the timed part of scripts/bench-cli.sh run in alternation from one seeded database per side, counting only runs whose one-minute load stayed at 15 or below: a log add that opens a checkpoint has a median of 25.7 ms on main (6 runs, 23.7 to 26.9) and 26.2 ms on the branch (5 runs, 23.7 to 27.6), raising 102 items on both; the other timings overlap too. The desktop reads match over 3 runs each, the slowest at 9.9 ms on main and 9.2 ms on the branch. NFR-006 is met.",
+      "approval": "Persisted track approval mode of this execution, started on the orchestrator's instruction to build phase 1.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The bench seeds its settled history from open fog items, since log lines naming an entry no longer raise next_step_stale.",
+          "Runs are compared from a database seeded once per side, since seeding takes most of a run and isn't timed."
+        ],
+        "failedApproaches": [
+          "Whole runs of the bench on a busy machine: the load rose during four of six, so none of those were used."
+        ],
+        "openQuestions": [],
+        "nextAction": "T1.6, the phase's verification.",
+        "sources": [
+          {
+            "path": "scripts/bench-cli.sh",
+            "sha256": "67d22996f47efeb1b859612ec9e75d4ad2e1f1a50d45e4e161f48b0fdbda1bed"
+          },
+          {
+            "path": "docs/product/overview.md",
+            "sha256": "7f89b990f41901de5734f2143e8f9fbb6cc5de30bb0480f9d66a540af5cfef32"
+          },
+          {
+            "path": "docs/product-decisions.md",
+            "sha256": "e249226fd502c049c03ee7479a18d8d392a9d20422e5ce3ec3fcfd7bff311197"
+          }
+        ]
+      }
+    },
+    "T1.6": {
+      "id": "T1.6",
+      "kind": "manual-verification",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1",
+        "T1.2",
+        "T1.3",
+        "T1.4",
+        "T1.5"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "0758c56a9156de1b96500ae87565ccbe4b546875",
+      "mergeCommit": null,
+      "verification": "By an agent, headless, on temporary data. At 851a56ab, one session through seven checkpoints behaved as the spec asks. After the review's fixes, with a release build of 08ac4efb's code, a second session showed the changed part: a line after a fresh step raised no question at the next checkpoint, blocker_finished at the one after, entry_not_updated at the next, and nothing about the entry once answered. An edit then raised next_step_stale, and refusing an outcome for it alone and together with the friction item gave the right way to settle each. CI was green at 08ac4efb, 12 of 12; 0758c56a adds one test, whose file passes, 23 of 23.",
+      "approval": "Persisted track approval mode of this execution, started on the orchestrator's instruction to build phase 1.",
+      "blocker": null
+    },
+    "P2": {
+      "id": "P2",
+      "kind": "phase",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "9fded1a97325da0a6247c6b31c84b06a3ad723ca",
+      "mergeCommit": "9fded1a97325da0a6247c6b31c84b06a3ad723ca",
+      "verification": "T2.1 to T2.4 are recorded. Every orcnotes test target and 12 orcnotes-core targets ran at T2.2 (4241 passed; the 22 failures, in two suites that compared the marker's row, are fixed and pass), and the 24 suites that read the skill or refusal text ran at T2.3, 0 failed. Clippy, cargo fmt --check, the docs lint and check-names.sh are clean.",
+      "approval": "Persisted track approval mode of this execution, started on the orchestrator's instruction to build phase 2.",
+      "blocker": null
+    },
+    "T2.1": {
+      "commitGroup": "last-line",
+      "id": "T2.1",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "419bc6ab15fa9dba4eadc1d1d22ec40cb97b3769",
+      "mergeCommit": null,
+      "verification": "refused_last_line.rs written first: 13 of 21 tests failed for want of the line, then all passed. A unit test in output.rs checks the last line for every error code, joined, with a notice, details and a due instruction. All 165 CLI test targets ran: 3670 passed and one failed, stale_sessions, which pinned all of standard error; it now compares the message only and its 41 tests pass. Clippy on orcnotes and cargo fmt --check are clean.",
+      "approval": "Persisted track approval mode of this execution, started on the orchestrator's instruction to build phase 2.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "output::RefusalText builds a refusal's text and prints the last line after both streams; usage_error uses the same last_line.",
+          "Context::changed says Nothing unless a store_write committed, a commit itself failed, or the command called writes_elsewhere, as a person's confirmed workspace delete does. Commands of kind Skills never claim nothing was changed.",
+          "When standard output can't be written during a refusal, the output failure prints first and the last line still comes last."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T2.2: the refused_write marker and its notice.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/output.rs",
+            "sha256": "44b157d79640af364cb126903c9120c3f8980cb1066b7a3272681ca601258852"
+          },
+          {
+            "path": "crates/orcnotes/src/context.rs",
+            "sha256": "a76e86e6559a2e1db58c53e1876110ba53f0957f98b96a960748ea9d27ea9986"
+          },
+          {
+            "path": "crates/orcnotes/tests/refused_last_line.rs",
+            "sha256": "f464816b95d3e225cce3b073b5993184e7c637d3132ae6faf46dbc131bda2234"
+          }
+        ]
+      }
+    },
+    "T2.2": {
+      "commitGroup": "refused-notice",
+      "id": "T2.2",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "fdc94ca0ff90b1b4d0e0bfd553237390686b2b4c",
+      "mergeCommit": null,
+      "verification": "Red first: refused_notice failed 14 of 23, the core removal test failed, and workspace_delete failed 2 until deletion.rs listed the key. Then 178 suites one at a time (12 orcnotes-core targets, every orcnotes target): 4241 passed, 22 failed, 3 ignored. The 22 are in refusals_change_nothing and retro_refusals, which compared every sync_state row; they now leave out only the refused_write key, and pass (16 and 13). Clippy with -D warnings, cargo fmt --check and check-names.sh are clean.",
+      "approval": "Persisted track approval mode of this execution, started on the orchestrator's instruction to build phase 2.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The marker is the sync_state row refused_write:<session gid>, holding a count and the newest refusal's code, command name and time, written by one upsert after the refused write rolled back.",
+          "It is cleared only after the notice was printed, and only if its value is unchanged, so a refusal that lands in between is still told.",
+          "A usage error with a readable --session counts too, a read command's included, since the command was never parsed."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T2.3: the skill's lines of FR-014, its shell-variable test, the ADR notes and docs.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/refused_write.rs",
+            "sha256": "3d301540db0d9d642e2172b877da6b09bb9369d990d9631ccf82fe34fe2dbc54"
+          },
+          {
+            "path": "crates/orcnotes/src/main.rs",
+            "sha256": "44c4f7d40a4dfc3c02b5a50c963f3855851c44a948046ddefe147fa1dc5951dd"
+          },
+          {
+            "path": "crates/orcnotes/src/cli.rs",
+            "sha256": "d1cd0a695d8af062e72ad0018533b2fa19492479472e201010db7d7fd6555b4d"
+          },
+          {
+            "path": "crates/orcnotes-core/src/deletion.rs",
+            "sha256": "25c95cd8757367b67f8f4258887acc9289b91654b6617433826b7ee536a7f10a"
+          },
+          {
+            "path": "crates/orcnotes-core/src/removal.rs",
+            "sha256": "4a4bed742aa740dcedfc392dc450f51a891eaa56a6bb68d62df6552018b8b465"
+          },
+          {
+            "path": "crates/orcnotes/tests/refused_notice.rs",
+            "sha256": "8d0f31fdee0704907265aede19dc819c342ae08f0e6e54a20ff20760051c0069"
+          }
+        ]
+      }
+    },
+    "T2.3": {
+      "commitGroup": "refusal-docs",
+      "id": "T2.3",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "9fded1a97325da0a6247c6b31c84b06a3ad723ca",
+      "mergeCommit": null,
+      "verification": "session_in_variable runs the skill's own two lines in /bin/sh and the write lands in the session's log. 24 suites that read the skill or refusal text (18 orcnotes, 6 orcnotes-core) pass, 0 failed. Docs lint (prettier over docs/), clippy -p orcnotes, cargo fmt --check and check-names.sh are clean.",
+      "approval": "Persisted track approval mode of this execution, started on the orchestrator's instruction to build phase 2.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The rules are in the skill's Strict by design section, near its start, under Read how every write ended.",
+          "The test reads the lines from the skill, so a change to them there is a change to what runs."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T2.4: check AC-010 and AC-011 by hand with the built CLI on temporary data.",
+        "sources": [
+          {
+            "path": "skills/orcnotes/SKILL.md",
+            "sha256": "d71fa1e8d2ccdae61c1b2fdc9d04bc433105900d9a074a2ceb15261a3d064f5c"
+          },
+          {
+            "path": "docs/adr/0004-cli-output-contract.md",
+            "sha256": "a3fd1f41fe91a1fe7e08bb2864239d81ede87151f75eebca2b10b112bb97b4cc"
+          },
+          {
+            "path": "docs/adr/0021-schema-version-7-checklists-retros-and-refusal-log.md",
+            "sha256": "52e4d2d4080f579c34b9779aaed6028a6fb454ee40af44431bbe4e0485285138"
+          },
+          {
+            "path": "docs/product/overview.md",
+            "sha256": "0be5deab3348985d23545b82aca0bb231c8fbf2d5c8bace2bd7d05c4b6c273a7"
+          },
+          {
+            "path": "docs/development/cli.md",
+            "sha256": "2f1863106d5d8a00cb6e832e91b962a2f9bf5339eae64fc9aaaa6b6bde5c6ac2"
+          },
+          {
+            "path": "crates/orcnotes/tests/session_in_variable.rs",
+            "sha256": "6b216c5bd3b23bc8dfc067ae7a0506ef578648d95f621224ff9d18a66465209a"
+          },
+          {
+            "path": "crates/orcnotes/tests/skill_text.rs",
+            "sha256": "b6f4e9616b97dd431c62780f3fd4f8a613126770264829ec59c5c5d84210a05b"
+          }
+        ]
+      }
+    },
+    "T2.4": {
+      "id": "T2.4",
+      "kind": "manual-verification",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1",
+        "T2.2",
+        "T2.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "9fded1a97325da0a6247c6b31c84b06a3ad723ca",
+      "mergeCommit": null,
+      "verification": "Headless, by the building agent, with the built CLI on temporary data and both streams joined. AC-010: a refusal, two usage errors and a held write end with REFUSED <CODE>: nothing was changed.; the first close over two close instructions prints them and ends with REFUSED INSTRUCTIONS_PENDING., leaves both pending and no marker, and closing again ends with the claim; a repeated hold prints one line. AC-011: after two refused writes with their output discarded, the next read says so once and the one after says nothing; no table but the refusal log and sync_state holds the marker or a refused argument. In zsh, S=\"--session=hands\" works from a bare $S and S=\"--session hands\" is refused. That each error code has the last line, and that the marker is in no operation or full copy, is shown by the tests of T2.1 and T2.2.",
+      "approval": "Persisted track approval mode of this execution, started on the orchestrator's instruction to build phase 2, which says this agent does T2.4.",
+      "blocker": null
+    },
+    "P3": {
+      "id": "P3",
+      "kind": "phase",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "8dcc326226b94a64d281200d139419a0736c198f",
+      "mergeCommit": "8dcc326226b94a64d281200d139419a0736c198f",
+      "verification": "T3.1 to T3.5 are complete at this commit. Every core and CLI test binary ran on T3.1's code; the suites each later commit affects, the three sync-client suites and five desktop suites ran after it. Workspace Clippy, format, docs lint and check-names are clean, and the built CLI was checked headless on temporary data.",
+      "approval": "Persisted track approval mode of this execution, started on the orchestrator's instruction to build phase 3.",
+      "blocker": null
+    },
+    "T3.1": {
+      "commitGroup": "quoting",
+      "id": "T3.1",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "b5d1596404f9e62144f232061977048d184efe0e",
+      "mergeCommit": null,
+      "verification": "advice_is_built and advised_commands were seen to fail first (about 150 hand-built commands; 42 printed commands that didn't run). Now: every core and CLI test binary (293) run one at a time, 6,769 passed and 1 failed, a session name quoted twice in the finished-entries hold; fixed, and finished_hold, advice_is_built and advised_commands pass again. orcnotes-sync-client budget, permanent and two_senders pass; desktop setup_prompt, linked and other_machines_views pass. Clippy, format and check-names are clean.",
+      "approval": "Persisted track approval mode of this execution, started on the orchestrator's instruction to build phase 3.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Every advised command is a template filled by renamed::advised or advised_span; a gap {} is one shell word, {+} is text given as it is.",
+          "session reopen's advice gained the --reason <text> it needs to parse."
+        ],
+        "failedApproaches": [
+          "Passing a placeholder such as <entry> through {} quotes it; give it with {+}.",
+          "Passing a name already quoted with shell_word to a function that builds a command quotes it twice."
+        ],
+        "openQuestions": [],
+        "nextAction": "T3.2: put --machine before the first --, and refuse session keep given one name twice.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/renamed.rs",
+            "sha256": "70b94a1f3c665ef5c5e2b6eea34a27f3161a269df993ecd8ccc328099371d303"
+          },
+          {
+            "path": "crates/orcnotes/tests/advice_is_built.rs",
+            "sha256": "e8e717cfca5f7b3990ba9735e82863a4e8a2a390a380e9d4e00c22c59fe42218"
+          },
+          {
+            "path": "crates/orcnotes/tests/advised_commands.rs",
+            "sha256": "f52ee40e52b3838e9eac97ccde99e0b67bca38c700fef55ed66e708df729346b"
+          }
+        ]
+      }
+    },
+    "T3.2": {
+      "commitGroup": "advice-order",
+      "id": "T3.2",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "c4ab06ca4910e5cf7d90fe7b5c1d0a63e9086528",
+      "mergeCommit": null,
+      "verification": "Red first: the advice for `session show … -- s1` ended in `-- s1 --machine mac` and was refused as USAGE; `session keep api lead api` was refused as NO_CHANGE; the core check refused nothing. Now core stale_sessions 50 passed; CLI stale_sessions 44, machine_reads 44, replay 44, contract 40, operations 109, advised_commands 10, advice_is_built 4. Clippy on both crates, format and check-names are clean.",
+      "approval": "Persisted track approval mode of this execution, started on the orchestrator's instruction to build phase 3.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The check on names given twice is session::ensure_each_named_once in the core, inside judged_by_its_writer, so a replay skips it.",
+          "An operation holds one session, so no replay can carry a name twice from one command. The case in replay/pages.rs is two keeps of one session in one page, and a core test calls the check in a replay."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.3: WORKSPACE_ON_OTHER_MACHINE for a person's workspace delete of another machine's workspace.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/main.rs",
+            "sha256": "8a9dd336641dbf13e749ae5fcadb1061cc5494c46d8a2f4ee1dbf744bd99378a"
+          },
+          {
+            "path": "crates/orcnotes-core/src/session.rs",
+            "sha256": "6856402af850b0b4631f2c11294e9e473ea450309749805a260bfa324003ae42"
+          },
+          {
+            "path": "crates/orcnotes/tests/replay/pages.rs",
+            "sha256": "ede426e11511db531a08c7cd67c6626fe286cff6fb80cf8ea383de3d3ee3d899"
+          }
+        ]
+      }
+    },
+    "T3.3": {
+      "commitGroup": "delete-elsewhere",
+      "id": "T3.3",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "c746799ab04db487db0ce83b2aac6920bd24aafe",
+      "mergeCommit": null,
+      "verification": "Red first: a person's delete at a pseudo-terminal of a workspace only the mac has was refused as WORKSPACE_NOT_FOUND. Now workspace_delete_shared 42 passed, with an agent's HUMAN_ONLY before it, workspace_delete 27, machine_reads 44, holders 38, receive_delete 75, workspace_delete_round_trip 67, refused_notice 29, advice_is_built 4, advised_commands 10, contract 40; core workspace_delete 94; desktop workspace_delete 33. Workspace Clippy, format and check-names are clean.",
+      "approval": "Persisted track approval mode of this execution, started on the orchestrator's instruction to build phase 3.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The core's delete lookup carries details.workspace, so the CLI's existing step turns it into WORKSPACE_ON_OTHER_MACHINE; HUMAN_ONLY stays the first check of the command.",
+          "The refusal names the machine and the app's Settings, and gives no command that deletes."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.4: the skill, ADR 0004 and docs/development/cli.md.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/main.rs",
+            "sha256": "38e5ae3165a05722f0ff64beae26f750821db278548321f5dc1e77f8829ad789"
+          },
+          {
+            "path": "crates/orcnotes/tests/workspace_delete_shared.rs",
+            "sha256": "8f843e256896f5afe8b41b3457c3d415e93a2aa6dc273346dac85e4ec5b5d968"
+          }
+        ]
+      }
+    },
+    "T3.4": {
+      "commitGroup": "advice-docs",
+      "id": "T3.4",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.2",
+        "T3.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "8dcc326226b94a64d281200d139419a0736c198f",
+      "mergeCommit": null,
+      "verification": "Docs lint passes. The suites that read the skill pass: skill_text 59, skill_gate 35, skill_gate_harnesses 36, skills 81, skills_per_harness 39, skill_ack 26, session_log 13, session_show 19, session_in_variable 1, contract 40, old_installs 12; desktop skill_commands 20. check-names is clean.",
+      "approval": "Persisted track approval mode of this execution, started on the orchestrator's instruction to build phase 3.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "docs/development/cli.md describes the template grammar and the two tests that keep advice built by the helpers."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.5: check the built CLI headless on temporary data, then complete the phase.",
+        "sources": [
+          {
+            "path": "skills/orcnotes/SKILL.md",
+            "sha256": "feed96a309710bb1e1a35dd5df5cf201b57255c4b739607207646682927fae7a"
+          },
+          {
+            "path": "docs/adr/0004-cli-output-contract.md",
+            "sha256": "d804901f716489daef9a6c535d41e8cb42ef1ee300d49de5e0eaabeb21e61649"
+          },
+          {
+            "path": "docs/development/cli.md",
+            "sha256": "4beb99675ca79f101fe9ab5eb79974a0479aca042a79589aeaca28302db53152"
+          }
+        ]
+      }
+    },
+    "T3.5": {
+      "id": "T3.5",
+      "kind": "manual-verification",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.1",
+        "T3.2",
+        "T3.3",
+        "T3.4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "8dcc326226b94a64d281200d139419a0736c198f",
+      "mergeCommit": null,
+      "verification": "By an agent, headless, with the built CLI and a sync service on loopback, all on temporary data. In a session named `-Release 0.9` the printed transition command ran through sh and the refused status then went through. STALE_SESSIONS and the session delete refusal put -- before `-old one`. `session keep` given one name twice was refused naming it and kept none; given once each it kept both. With the other machine named `-Ana's $(touch ran) Mac`, the advice for `session show --workspace repo -- '-Release 0.9'` put --machine before the -- and read the copy through sh. `workspace delete repo` gave an agent HUMAN_ONLY, and a person at a pseudo-terminal WORKSPACE_ON_OTHER_MACHINE with no command in it; the workspace was still on its machine. Nothing in a name ran as code.",
+      "approval": "Persisted track approval mode of this execution, started on the orchestrator's instruction to build phase 3.",
+      "blocker": null
+    },
+    "P4": {
+      "id": "P4",
+      "kind": "phase",
+      "phaseId": "P4",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "d9939f7e5abe88d375c2488508a4f302e7b4d36c",
+      "mergeCommit": "d9939f7e5abe88d375c2488508a4f302e7b4d36c",
+      "verification": "T4.1 to T4.4 complete. 123 core, CLI and sync-client suites: 3,242 passed, 0 failed, 2 ignored; nine desktop suites: 257 passed; Clippy, format, docs lint, svelte-check, ESLint and check-names pass.",
+      "approval": "Track approval mode persisted at execution start; the orchestrator's phase 4 brief.",
+      "blocker": null
+    },
+    "T4.1": {
+      "commitGroup": "refuse-copies",
+      "id": "T4.1",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "8eb14e749795f0016c2a8ef9c7f3e3268787cdcc",
+      "mergeCommit": null,
+      "verification": "Tests first: every single difference (layer, harness, machine, workspace, cadence, text) is accepted and only the exact copy refused, live, through a friction settlement and in a replay (core and CLI same_instruction, replay/pages.rs). Dropping a condition or judged_by_its_writer fails tests. The 123 affected core, CLI and sync-client suites pass: 3,242 passed, 0 failed, 2 ignored.",
+      "approval": "Track approval mode persisted at execution start; the orchestrator's phase 4 brief.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Compare what is stored: every:010 is every:10 and outer spaces of a text are not stored, while every:10/30m and every:10/1800s are two cadences.",
+          "The refusal is skipped in a replay through judged_by_its_writer."
+        ],
+        "failedApproaches": [
+          "A pair added offline by two machines does not reach the replay case; an instruction its owner removed but the copy still holds does."
+        ],
+        "openQuestions": [],
+        "nextAction": "Mark copies that came by sync (T4.2).",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/friction.rs",
+            "sha256": "055ecd683e675edcfbe26782fbd63cf78073db28a0a01af57ce8467da2e5462f"
+          },
+          {
+            "path": "crates/orcnotes/tests/replay/pages.rs",
+            "sha256": "33a47e8621f74848e748eaf21fc29fdbd362b96237381e4a2caceeee68500d1d"
+          }
+        ]
+      }
+    },
+    "T4.2": {
+      "commitGroup": "mark-copies",
+      "id": "T4.2",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "T4.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "e9279001241a03275910c6791471b36a79346b3e",
+      "mergeCommit": null,
+      "verification": "Tests first: a pair that came by sync is marked both ways, and a removed, held-back or not applying one is not (core same_instruction 27, CLI same_instruction 11). Five mutations of the marking fail them. The contract pins same_as. Part of the 123 suites that pass.",
+      "approval": "Track approval mode persisted at execution start; the orchestrator's phase 4 brief.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Every machine names the same copy to remove, the one with the higher number, so two agents never remove both.",
+          "The advice names the machine to run it on when that is not this one."
+        ],
+        "failedApproaches": [
+          "Comparing every instruction in another machine's copy: it imports the others' once and never updates them, so only that machine's own are compared."
+        ],
+        "openQuestions": [],
+        "nextAction": "Correct the texts on where instructions apply (T4.3).",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/output.rs",
+            "sha256": "8dc34b2ac76eb03c16c98925209fdb70b0529d48a92a570c6f52667ae708af26"
+          },
+          {
+            "path": "crates/orcnotes/tests/same_instruction.rs",
+            "sha256": "d3529bccc78c48c38438ca1c2e1db40c8291aecfac2936dcb718d232ef52457b"
+          }
+        ]
+      }
+    },
+    "T4.3": {
+      "commitGroup": "applies-where",
+      "id": "T4.3",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "d9939f7e5abe88d375c2488508a4f302e7b4d36c",
+      "mergeCommit": null,
+      "verification": "Tests first: applies_where (6), the skill's two lines, and the three Settings Sync cases failed before the change and pass after it (SyncSettings 97 tests). svelte-autofixer reports no issue or suggestion; svelte-check, eslint, prettier, Clippy and docs lint are clean. Output of 97 CLI suites compared with main's build: only the sync connect texts, owner and same_as differ.",
+      "approval": "Track approval mode persisted at execution start; the orchestrator's phase 4 brief.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The same sentence says where each layer applies in the CLI, the sync client, Settings and the skill.",
+          "The glossary, the desktop design doc, a comment in types.ts, the SYNC_SHARE_UNCONFIRMED row and ADR 0019 said the old rule too and are corrected."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Verify phase 4 by hand on the built CLI (T4.4).",
+        "sources": [
+          {
+            "path": "crates/orcnotes/tests/applies_where.rs",
+            "sha256": "16dc7e4422da337ca6945c1ce658ac6c10c3f1a5bd1d27cc4519b2e745fdf0c8"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/snapshot.rs",
+            "sha256": "6984161e10f4d3f087b568e0d8b8a609d12e960648064ac28d887c0fdcf41021"
+          },
+          {
+            "path": "crates/orcnotes/src/holders.rs",
+            "sha256": "7aaeb9c748621e8fb7f0144c58e4880158bfcddd8631487c37c4a9109f6d0878"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/settings/SyncSettings.svelte",
+            "sha256": "0d875824552368ffb1aa8b39414e87c5276277a25717938edf49955f27bf08ec"
+          }
+        ]
+      }
+    },
+    "T4.4": {
+      "id": "T4.4",
+      "kind": "manual-verification",
+      "phaseId": "P4",
+      "dependencies": [
+        "T4.1",
+        "T4.2",
+        "T4.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "d9939f7e5abe88d375c2488508a4f302e7b4d36c",
+      "mergeCommit": null,
+      "verification": "An agent ran the built CLI headless on temporary data, as two machines on a loopback sync service. AC-030: a copy of the other machine's harness instruction was refused and named it and its machine, another cadence was accepted, a friction settlement adding a copy was refused with the dismissal to run, and a pair that came by sync was marked on both machines; the advised removal was refused on the wrong machine and worked as printed on the one it names. AC-031: the sync connect texts, the --all-machines heading and owner read as FR-033 and FR-034 say; Settings Sync by its component tests, not on a screen.",
+      "approval": "Track approval mode persisted at execution start; agents run every check headless by the owner's decision of 2026-12-11.",
+      "blocker": null
+    },
+    "P5": {
+      "id": "P5",
+      "kind": "phase",
+      "phaseId": "P5",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "c862edf6fb4dcc166f1109c35e7ebc72d64e3ffb",
+      "mergeCommit": "c862edf6fb4dcc166f1109c35e7ebc72d64e3ffb",
+      "verification": "T5.1 to T5.7 are complete; the affected suites and checks pass at this tree, and the merge of main changed no file.",
+      "approval": "Track approval mode persisted at execution start; the orchestrator's phase 5 brief.",
+      "blocker": null
+    },
+    "T5.1": {
+      "commitGroup": "map-blockers",
+      "id": "T5.1",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "069dfc5e6df7bce27e738097fa948d44ee797365",
+      "mergeCommit": null,
+      "verification": "core map_blockers 2 pass, CLI links_fog_map 37 and contract 40 pass; the new tests fail without the change.",
+      "approval": "Track approval mode persisted at execution start; the orchestrator's phase 5 brief.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "blocked_by stays as it was in JSON; blocked_by_open holds the unfinished, undeleted ones and is what plain output prints"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "The desktop map shows a card blocked only by a deleted entry as blocked, as on main"
+        ],
+        "nextAction": "T5.2",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/map.rs",
+            "sha256": "1ba4ca82e1b185a114fb3108db6777a32fe47cab158b71a05d99ed3b6e53c768"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/map_blockers.rs",
+            "sha256": "54711a2c4056aff169dc7d1dd4d678ba865a3a89841278222006a28329c87226"
+          }
+        ]
+      }
+    },
+    "T5.2": {
+      "commitGroup": "check-names",
+      "id": "T5.2",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "31a750e4724ebf770240c5b7affc21bbd8b623e5",
+      "mergeCommit": null,
+      "verification": "release-tools check_names 42 pass, in a temporary repository; the real checkout passes in 2.2 s.",
+      "approval": "Track approval mode persisted at execution start; the orchestrator's phase 5 brief.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The script reads untracked files that aren't ignored; .scratch and target stay unread"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          ".cadre/guidelines.md still says it reads tracked files only; the next Cadre refresh corrects it"
+        ],
+        "nextAction": "T5.3",
+        "sources": [
+          {
+            "path": "scripts/check-names.sh",
+            "sha256": "b12599f302558ff99f87c6f93d777dd704eaf56f600acd3a7e6723e19276f87e"
+          },
+          {
+            "path": "crates/release-tools/tests/check_names.rs",
+            "sha256": "f7554a47f243feac7252415a8e14ee3731026c797ccedc1a14f9f95788349170"
+          }
+        ]
+      }
+    },
+    "T5.3": {
+      "commitGroup": "retro-text",
+      "id": "T5.3",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "e9e39af17cdd151cbd467f5fbfbfb7e187b6769f",
+      "mergeCommit": null,
+      "verification": "core clock 10, deadline_text 6, retro 47; CLI revisit 15, context_check 72, retro 16, deadline 37, contract 40; the app's time.test.ts 27 pass. The edges of each unit are tested.",
+      "approval": "Track approval mode persisted at execution start; the orchestrator's phase 5 brief.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Only time left rounds; ages, near and passed read the exact time",
+          "A hold still held is counted once, and the retro names the harness of each instruction"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Issue 90's fourth point is about an archived spec's wording"
+        ],
+        "nextAction": "T5.4 and T5.6",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/clock.rs",
+            "sha256": "0d7c1d946d207364470a9e029b87f4e4813362647df329450c7ed94b8353d6a2"
+          },
+          {
+            "path": "crates/orcnotes-core/src/retro.rs",
+            "sha256": "085a4d3834127eeab90b7dadaa262c71571f9593c5caf27801d722e9f2c2170b"
+          }
+        ]
+      }
+    },
+    "T5.4": {
+      "commitGroup": "note-template",
+      "id": "T5.4",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "02b2b4265a24790cf10e3b9624962f51f8ac4d17",
+      "mergeCommit": null,
+      "verification": "core human_note_shape 62; CLI human_note_template 10, human_note_shape 17, human_note_guards 26, human_note 40, only_reads 12, skill_text 60, contract 40, advice_is_built 4 pass. The unfilled template is refused and a filled one accepted.",
+      "approval": "Track approval mode persisted at execution start; the orchestrator's phase 5 brief.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The guidance is in HTML comments, so the unfilled template fails the note's own check"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "entry adopt uses HUMAN_NOTE_REQUIRED but takes no note, so it doesn't name the template"
+        ],
+        "nextAction": "T5.5",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/commands/entry.rs",
+            "sha256": "fe156f69d994e51a5d3515e0ea5edc297e7d7cbbd918116a0080c872ce34ac9f"
+          },
+          {
+            "path": "crates/orcnotes/tests/human_note_template.rs",
+            "sha256": "f88220162706fc90691201f174f7fe384c66b56626f4279a0421a5c577b7cc3a"
+          }
+        ]
+      }
+    },
+    "T5.5": {
+      "commitGroup": "friction-keys",
+      "id": "T5.5",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "8a9306374217f819c8a448f11d87a8a954c98eaf",
+      "mergeCommit": null,
+      "verification": "core friction_key_repeats 11 (81 key pairs over add, settle, one settle of both, and replay), friction 31, friction_settle 33; CLI friction_key_repeats 7 (advice run as printed), friction 52, friction_settle 29, advised_commands 13, advice_is_built 4 pass; 10 of the 11 fail without the check, and the replay tests fail when a replay is judged.",
+      "approval": "Track approval mode persisted at execution start; the orchestrator's phase 5 brief.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The area is what comes before the first colon; two keys with one each are two causes",
+          "A refused settle's advice is the whole settle again with every refused key replaced"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T5.6",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/friction.rs",
+            "sha256": "3bb3faeef5e8366af40138ceeb37de774b2c7a4a41d83b832c101ac67549d8d4"
+          },
+          {
+            "path": "crates/orcnotes-core/src/checkpoint.rs",
+            "sha256": "b80bd7367e593e91788b514405068f5e3ef649177b90d2ff2532e96bb7618bfe"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/friction_key_repeats.rs",
+            "sha256": "e4432aaddf8b254270f20f54fc9603893488d582316be0241b35189eba7e2371"
+          }
+        ]
+      }
+    },
+    "T5.6": {
+      "commitGroup": "unlinked-trigger",
+      "id": "T5.6",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "T5.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "b6527461cbd6bafb6ba49a3b86e2da40a708cae7",
+      "mergeCommit": null,
+      "verification": "core unlinked_trigger 8 pass: every order of check, park, finish or delete, and unlink against a plain model, live rule and retro alike; each of four mutations fails the right tests.",
+      "approval": "Track approval mode persisted at execution start; the orchestrator's phase 5 brief.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The unlink moves checked_at to the trigger's end when that is later; no new field",
+          "A replayed repeat that its writer counted as a check isn't judged again"
+        ],
+        "failedApproaches": [
+          "Judging a replayed repeat by this machine's times loses an older writer's check"
+        ],
+        "openQuestions": [
+          "A 0.11.0 copy keeps the old last check until the entry's next check"
+        ],
+        "nextAction": "T5.7: hands-on check beside 0.11.0",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/park.rs",
+            "sha256": "91014b67fc4dd760658baa18693df5ddea82fa49847a23fab5aaf09bf0f66e9b"
+          },
+          {
+            "path": "crates/orcnotes-core/src/entry.rs",
+            "sha256": "7e72cf1c6122bcefc6a49a80bffb76dce3fb4fe5819b739927f610cdb3225a42"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/unlinked_trigger.rs",
+            "sha256": "b300fc5ece507b8eda36315316eca30777d5431808f5accc5babd7cf08124b4e"
+          }
+        ]
+      }
+    },
+    "T5.7": {
+      "id": "T5.7",
+      "kind": "manual-verification",
+      "phaseId": "P5",
+      "dependencies": [
+        "T5.1",
+        "T5.2",
+        "T5.3",
+        "T5.4",
+        "T5.5",
+        "T5.6"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "c862edf6fb4dcc166f1109c35e7ebc72d64e3ffb",
+      "mergeCommit": null,
+      "verification": "Run headless by an agent on temporary data. 0.11.0 beside this build on a loopback sync service: an ended trigger unlinked on each. 0.11.0 reads e1 as overdue by 1d in its own list and in its copy of this build's workspace; this build doesn't in either; no copy stopped through an unlink, a checkpoint, a repeated next step and a touch. 147 core and CLI suites pass, one after a fix to its command lookup. 22 suites recorded on main's build and this one: 8,559 runs, 935 of 1,003 commands the same, and each difference is one this phase makes. The new tests fail on main's build. Clippy, format, docs lint, svelte-check, ESLint, 1,500 front-end tests, seven desktop suites and the name check pass.",
+      "approval": "Track approval mode persisted at execution start; the orchestrator's phase 5 brief.",
+      "blocker": null
+    },
+    "P6": {
+      "id": "P6",
+      "kind": "phase",
+      "phaseId": "P6",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "12fc46fbedffffcf771e3327d35b0473e7971e5f",
+      "mergeCommit": "12fc46fbedffffcf771e3327d35b0473e7971e5f",
+      "verification": "T6.1 to T6.6 are complete, with #429 in its own commit; the affected suites and checks pass at this tree, and the merge of main changed no file.",
+      "approval": "Track approval mode persisted at execution start; the orchestrator told phase 6 to go on on 2026-12-29.",
+      "blocker": null
+    },
+    "T6.1": {
+      "commitGroup": "read-session",
+      "id": "T6.1",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "b8711476e256460372e77c87d09abc64c1032e14",
+      "mergeCommit": null,
+      "verification": "read_session.rs walks every command of the tree by kind with a real, a made-up and a deleted session, here and with --machine; 11 of its 14 tests failed before the change, and the pins of what the filtering and session reads print passed before it. After: read_session 14, session_flag 11, joined 27 and 16 readers' suites pass. 208 pairs of reads compared between a build of 4ad5f36a and this one, in text and JSON: none differs.",
+      "approval": "approvalMode track; the orchestrator started phase 6 on 2026-12-29 after approving the track's digest.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "entry human-note --template still refuses --session: FR-044 says it goes with no other argument, and it reads nothing.",
+          "A read that names a session with a refused write also shows and clears that session's notice, as FR-012 says for a read."
+        ],
+        "failedApproaches": [
+          "mut_arg on a built clap tree broke parsing of --session; each command gets its own copy of the argument on an unbuilt tree, for help only."
+        ],
+        "openQuestions": [],
+        "nextAction": "T6.2 and T6.3, the proof.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/joined.rs",
+            "sha256": "bab0208844d3b47174674102b6932aacb1ea9cfb46c5c283f455ec82c486cf81"
+          },
+          {
+            "path": "crates/orcnotes/tests/read_session.rs",
+            "sha256": "dcc1ff8858a9a781097c0ace198b8e6ffa0309f39570754604df3684e2234517"
+          }
+        ]
+      }
+    },
+    "T6.2": {
+      "commitGroup": "proof",
+      "id": "T6.2",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "03796bb5da3819941fb4cdb66245b63c6c01988b",
+      "mergeCommit": null,
+      "verification": "crates/orcnotes-core/tests/context_proof.rs, 26 tests: the pick over every set of up to four of 39 shapes of instruction (0 to 12 words, three ways of putting separators), over 100,000 sets, against the rule worked out over a list of words; the comparison for every way to drop, add, change or swap a word, and for case, spaces and punctuation at each place. 12 failed against stubs; all pass.",
+      "approval": "approvalMode track; the orchestrator told phase 6 to go on on 2026-12-29.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Among the instructions that FR-052 lets be asked about only when fewer than two of the first kind apply, one that proves nothing comes last.",
+          "The hash is FNV-1a with mixing, written in the module: no release may change it, and the standard library's hasher may change."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T6.4, the listing of statuses with no rule.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/context_proof.rs",
+            "sha256": "2119e3508e7110f7532475d3b78c154381188448198dd10cf6a00f73a30a55cf"
+          }
+        ]
+      }
+    },
+    "T6.3": {
+      "commitGroup": "proof",
+      "id": "T6.3",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P2",
+        "T6.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "03796bb5da3819941fb4cdb66245b63c6c01988b",
+      "mergeCommit": null,
+      "verification": "crates/orcnotes/tests/context_proof.rs, 40 tests, 35 of the first 39 failing before the change: the print, the refusals, the repeat without --missing, 14 ways to give --last-words wrongly with no word repeated in text, JSON, the next command's notice (FR-012) or any file under the test's folder, the operation's fields, and the shown form run through a shell with nothing in it running. The replay history now holds a have-all answer; without the skip while replaying, 3 of its tests fail. 25 affected suites pass.",
+      "approval": "approvalMode track; the orchestrator told phase 6 to go on on 2026-12-29.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "A usage error about an argument after --last-words doesn't repeat it.",
+          "Advice that repeats a command keeps the ID and puts <words> for the rest.",
+          "--last-words given twice for one instruction is INVALID_INPUT."
+        ],
+        "failedApproaches": [
+          "clap drops `requires` when the required flag conflicts with another one given, so --last-words also conflicts with --missing and --reload."
+        ],
+        "openQuestions": [],
+        "nextAction": "T6.4, the listing of statuses with no rule.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/context_check.rs",
+            "sha256": "50b88976f7885c2799456db6e826c168576d79a8b560551f0af4b6c5bff5828a"
+          },
+          {
+            "path": "crates/orcnotes/src/proof.rs",
+            "sha256": "84426efc2277dc833d82874a45ed46391f92e26900b446d515806bd5e531fbec"
+          }
+        ]
+      }
+    },
+    "T6.4": {
+      "commitGroup": "missing-rules",
+      "id": "T6.4",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "9e9a307c136410e069708791169e7e1f1cfcee20",
+      "mergeCommit": null,
+      "verification": "crates/orcnotes/tests/no_check_within.rs, 11 tests, 10 failing before the change: JSON and text of workflow show and instructions, the printed command run as it stands but for its placeholders, a status whose name starts with a dash, a rule set and cleared, and another machine's workflow, which gets no command. Two skill_text tests failed before the skill named the list and the times. The contract pins hold no_check_within for both reads. contract, path_to_done, advice_is_built, advised_commands, skill_text and three core suites pass.",
+      "approval": "Track approval mode persisted at execution start; the orchestrator told phase 6 to go on on 2026-12-29.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "workflow list and the workflow changes don't print the list, only workflow show and instructions, as FR-057 says.",
+          "Another machine's workflow gets the names and no command, since only that machine changes it.",
+          "The skill recommends 3h for a status one works in, 6h for one that waits, 12h for one that needs the user."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T6.5, the notes in the ADRs, the glossary, the docs and the register.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/workflow_reference.rs",
+            "sha256": "d5d3ff9afe56f2f7b855b9510ff0bd379d275a752880e78d2d5d46b8534811af"
+          },
+          {
+            "path": "crates/orcnotes/src/commands/instructions.rs",
+            "sha256": "a8dc92433085877749f5708abc0a3e59b4d94ab4ff21b2dd9e02379889a00ae2"
+          },
+          {
+            "path": "crates/orcnotes/tests/no_check_within.rs",
+            "sha256": "6c27fce0324d7e3cfde6f829567352ffc5d738f33529a7c1cae95b22dcbb1502"
+          }
+        ]
+      }
+    },
+    "T6.5": {
+      "commitGroup": "context-docs",
+      "id": "T6.5",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P2",
+        "T6.1",
+        "T6.3",
+        "T6.4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "f63c51a22e818fad835a89d137a216b2ff3c60c5",
+      "mergeCommit": null,
+      "verification": "Docs lint passes. Each doc that describes answering the context check, --session on a read, or a status's rule was found by search and either agrees or was amended: ADRs 0004, 0006 and 0022, the glossary, the overview, cli.md, and the two register notes, which now say Built on 2026-12-29.",
+      "approval": "Track approval mode persisted at execution start; the orchestrator told phase 6 to go on on 2026-12-29.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The register's text of the two owner decisions is unchanged but for the sentence on what holds until it's built."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T6.6, the headless check on temporary data beside 0.11.0.",
+        "sources": [
+          {
+            "path": "docs/adr/0022-compaction-recovery.md",
+            "sha256": "a8d56691f6ffa75a11a4f74b31b25d15b3b9c7b8890a3176178de7ed61a8629d"
+          },
+          {
+            "path": "docs/product-decisions.md",
+            "sha256": "a86f5374d349d4bbdc1421d116e9bc097c9041845b69cbdffe5fe105890d6539"
+          },
+          {
+            "path": "GLOSSARY.md",
+            "sha256": "1cb538ec7e2ac8de0cb956e69b2698cc9b7a104fa644f1a80c1b1074469f30bd"
+          }
+        ]
+      }
+    },
+    "T6.6": {
+      "id": "T6.6",
+      "kind": "manual-verification",
+      "phaseId": "P6",
+      "dependencies": [
+        "P2",
+        "T6.1",
+        "T6.2",
+        "T6.3",
+        "T6.4",
+        "T6.5"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "12fc46fbedffffcf771e3327d35b0473e7971e5f",
+      "mergeCommit": null,
+      "verification": "Run headless by an agent on temporary data. Four reads print the same with a real session as without and refuse a made-up one; skills status still refuses the flag. The missing-rule list drops a status once its printed command is run. A wrong proof is refused and its words are in no file of the data folder or the service; the shown form, with an instruction that holds a backticked command, a $ word and an apostrophe, clears the check through a shell and nothing in it runs. A note with the template's comments is refused, a filled one accepted. 0.11.0 beside this build on a loopback service: each answers its own check with --have-all, reads the other's copy, and neither stops. 133 core and CLI suites, 3,582 tests, 0 failed, 3 ignored; the CLI's and core's library tests, seven desktop suites, Clippy, format, docs lint and the name check pass.",
+      "approval": "Track approval mode persisted at execution start; the orchestrator told phase 6 to go on on 2026-12-29.",
+      "blocker": null
+    },
+    "P7": {
+      "id": "P7",
+      "kind": "phase",
+      "phaseId": "P7",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "5aad25ee4d8a7efda9da7fcf71925c673dbd02ef",
+      "mergeCommit": "5aad25ee4d8a7efda9da7fcf71925c673dbd02ef",
+      "verification": "T7.1 is complete at 5aad25ee: all 19 acceptance criteria hold, and no regression against 0.11.0. FR-020's first clause stays open outside a repository and for a read with --machine, so the track goes on in a revision and isn't completed.",
+      "approval": "The orchestrator, under the owner's standing rules, on 2026-12-29: 'T7.1 passed and is to be recorded with the report's evidence. The track mustn't be completed while FR-020 is open.'",
+      "blocker": null
+    },
+    "T7.1": {
+      "id": "T7.1",
+      "kind": "manual-verification",
+      "phaseId": "P7",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "5aad25ee4d8a7efda9da7fcf71925c673dbd02ef",
+      "mergeCommit": null,
+      "verification": "A separate agent checked main at 5aad25ee headless, with temporary data: two machines on a local service, one on this build and one on 0.11.0, then the CLI by hand through checkpoints, filtered refusals and context checks. All 19 acceptance criteria hold and no regression against 0.11.0 was found; data.stopped and data.stopped_workspaces stayed [] on both machines. Some criteria rest on tests the agent read and CI ran, not on a run by hand: AC-002, AC-003, AC-004 and the whole walks of AC-050 and AC-051. Five faults remain, all in 0.11.0 too. Two leave FR-020's first clause open: outside a repository no printed command carries --workspace, and a refused read of another machine's copy advises commands that read this machine. Faults 4 and 5 and texts 5 and 7 to 10 are issue #432. Not checked: the desktop app on screen, 0.7.0 to 0.10.0 beside this build, the new tests against 47cc1c9e, FR-046 and FR-023's STALE_SESSIONS with a dashed name by hand, the benchmark, and Linux and Windows by hand.",
+      "approval": "The orchestrator, under the owner's standing rules, on 2026-12-29: 'T7.1 passed and is to be recorded with the report's evidence. The track mustn't be completed while FR-020 is open.'",
+      "blocker": null
+    },
+    "P8": {
+      "id": "P8",
+      "kind": "phase",
+      "phaseId": "P8",
+      "dependencies": [
+        "P7"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "e5e807ea2267b8acbbbcde01910fe067bf85a411",
+      "mergeCommit": "e5e807ea2267b8acbbbcde01910fe067bf85a411",
+      "verification": "T8.1 to T8.8 are complete. The final list of 286 suites, 7 desktop suites, and 13 front-end files passed at this commit, with clippy, format, docs lint, and check-names clean.",
+      "approval": "Approval mode track: the orchestrator approved the revision with digest 2df09ca9a21800e02e9d8b2d5773eea889238d855263d9a32f3e68ebfd5fdd00 and asked for phase 8 to be built and recorded.",
+      "blocker": null
+    },
+    "T8.1": {
+      "commitGroup": "advice-place",
+      "id": "T8.1",
+      "kind": "task",
+      "phaseId": "P8",
+      "dependencies": [
+        "P7"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "832df2dce0149429c73afb6b819d27177cc7df61",
+      "mergeCommit": null,
+      "verification": "advised_commands failed 6 of 32 before the change and passes after it. advice_place (core and CLI) and advice_is_built pass. The 48 suites a grep over both crates found passed, and clippy and format are clean.",
+      "approval": "The orchestrator approved the revision with digest 2df09ca9a21800e02e9d8b2d5773eea889238d855263d9a32f3e68ebfd5fdd00 and asked for phase 8 to be built.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The place is a thread-local in the core that only the CLI sets; replays skip it.",
+          "workspace link and unlink take the workspace too, since both work with it outside a checkout.",
+          "The fog advice drops the brackets around --entry, so its command runs as printed."
+        ],
+        "failedApproaches": [
+          "Checking the table both ways by running each command outside a repository: many commands refuse their made-up values first."
+        ],
+        "openQuestions": [],
+        "nextAction": "T8.2: instructions list with both flags inside a repository.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/place.rs",
+            "sha256": "74f908fc6a57488c4e251eb9b97ed465e869bc915080de5f5d0da5b560cceae2"
+          },
+          {
+            "path": "crates/orcnotes/src/place.rs",
+            "sha256": "997a18bde33444c97d302c7e82a305fd4148500fa2dd0c58f14e67cd9cec701f"
+          }
+        ]
+      }
+    },
+    "T8.2": {
+      "commitGroup": "copy-instructions",
+      "id": "T8.2",
+      "kind": "task",
+      "phaseId": "P8",
+      "dependencies": [
+        "P7",
+        "T8.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "6e8906afc535cf09089214eec20c11e8a4cd57dd",
+      "mergeCommit": null,
+      "verification": "machine_reads: the two new tests failed first with WORKSPACE_MISMATCH, then 48 passed. cargo check and fmt clean.",
+      "approval": "The orchestrator approved the revision with digest 2df09ca9a21800e02e9d8b2d5773eea889238d855263d9a32f3e68ebfd5fdd00 and asked for phase 8 to be built.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "instructions list finds the named workspace in the copy only when both --machine and --workspace are given; without --workspace it still uses the repository's own."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Build T8.3: a write says what checkpoint items it settled.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/commands/instructions.rs",
+            "sha256": "c1b61f3c91fb7c3069fe1d9a6a1f3526eb3ddbb03843df8416b7334e2ceab23e"
+          }
+        ]
+      }
+    },
+    "T8.3": {
+      "commitGroup": "write-settles",
+      "id": "T8.3",
+      "kind": "task",
+      "phaseId": "P8",
+      "dependencies": [
+        "P7",
+        "T8.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "7ceede8b84d3af61743d81fbc655b220ee7051ba",
+      "mergeCommit": null,
+      "verification": "write_settles: 11 tests, 9 seen failing with the change switched off, 11 passed with it. contract 40, checkpoint 38, friction 52, and core checkpoint_open 40 passed.",
+      "approval": "The orchestrator approved the revision with digest 2df09ca9a21800e02e9d8b2d5773eea889238d855263d9a32f3e68ebfd5fdd00 and asked for phase 8 to be built.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Each settled item in the JSON also names its session, and an item of another session's reads 'Settled c2.1 of the session s1 as resolved.', since its ID alone is ambiguous there.",
+          "The error envelope gains settled too, always null."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Build T8.4: the claim that nothing was changed, in both places or in neither.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/checkpoint.rs",
+            "sha256": "55152b41c50bfa6b99c4fd1580aa7ae3a51c3774b0e6ba81342c4ae9ba178ffb"
+          },
+          {
+            "path": "crates/orcnotes/src/output.rs",
+            "sha256": "bed764f0d76c17da6fc30eed30b2decde4a3ac537a749c3774cef17f8569e5f3"
+          }
+        ]
+      }
+    },
+    "T8.4": {
+      "commitGroup": "last-line-claims",
+      "id": "T8.4",
+      "kind": "task",
+      "phaseId": "P8",
+      "dependencies": [
+        "P7",
+        "T8.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "827685b679208cb047b8235e2ea61479b1335c2b",
+      "mergeCommit": null,
+      "verification": "multi_step_refusals: 10 of its first 12 tests seen failing, 13 passed after. 25 more suites of the CLI, core, and sync client that read these texts passed, skills after its test's reading of the message was corrected. Clippy clean on the three crates. update_linux compiles only on Linux, so CI runs it.",
+      "approval": "The orchestrator approved the revision with digest 2df09ca9a21800e02e9d8b2d5773eea889238d855263d9a32f3e68ebfd5fdd00 and asked for phase 8 to be built.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "An error carries whether its command knows that no step changed anything; marking it also adds the claim to the message, so the two can't disagree.",
+          "A disconnect that only clears a token left behind says that it removed it, and claims nothing.",
+          "A usage error (exit 2) keeps the first ending, as FR-010 says, and its message stays as it is."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Build T8.5: the two shorter refusals.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/error.rs",
+            "sha256": "284abdabb46b5c5583a60fcd74169814e6cdbc61741632e60bfa4406e737b80d"
+          },
+          {
+            "path": "crates/orcnotes-sync-client/src/connection.rs",
+            "sha256": "117eea7423a829996fbd47b3f854639a7a195790837a4738c966e6f7fa368464"
+          }
+        ]
+      }
+    },
+    "T8.5": {
+      "commitGroup": "short-refusals",
+      "id": "T8.5",
+      "kind": "task",
+      "phaseId": "P8",
+      "dependencies": [
+        "P7",
+        "T8.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "dc3ff0c808711b2b5995a3b775dfe2854668f0f3",
+      "mergeCommit": null,
+      "verification": "Seven tests seen failing first (2 in human_note_template, 5 in settle_still_current), then passing. 21 suites of the CLI and core that read the two refusals passed, advised_commands (32) and advice_is_built (5) among them.",
+      "approval": "The orchestrator approved the revision with digest 2df09ca9a21800e02e9d8b2d5773eea889238d855263d9a32f3e68ebfd5fdd00 and asked for phase 8 to be built.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "An item that takes no confirmation starts with checkpoint show, which gives every way to settle it, since which outcome is right is the agent's to say.",
+          "HUMAN_NOTE_INVALID's text leaves out its detail lines, since its message names every problem; the JSON details are as they were."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Record T8.6, then write the docs of T8.7.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/checkpoint.rs",
+            "sha256": "e158a7ddfcddbfe94e2f665cdfdd2161128e3159a1c3b0f3a9d0822cd616a632"
+          },
+          {
+            "path": "crates/orcnotes-core/src/note_shape.rs",
+            "sha256": "bcf4ee5a6b4e2a9582c5a2d983d4eefc8aa8364e3405c49626f9ccbef7f08022"
+          }
+        ]
+      }
+    },
+    "T8.6": {
+      "commitGroup": "stale-dashes",
+      "id": "T8.6",
+      "kind": "task",
+      "phaseId": "P8",
+      "dependencies": [
+        "P7",
+        "T8.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "6512cb4263cb2d08680a520ea3c6482fa9feb4ab",
+      "mergeCommit": null,
+      "verification": "stale_sessions: 46 passed, two of them new: the refusal prints close, keep, and delete with their --, and each runs with an open and a closed session whose names start with a dash filled in. It found nothing to fix.",
+      "approval": "The orchestrator approved the revision with digest 2df09ca9a21800e02e9d8b2d5773eea889238d855263d9a32f3e68ebfd5fdd00 and asked for phase 8 to be built.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Record T8.7, then the final suites and the pull request.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/tests/stale_sessions.rs",
+            "sha256": "39dc95dfa7e03c97c1909cd7844dad507143f754be15e637e64d559e1281b03c"
+          }
+        ]
+      }
+    },
+    "T8.7": {
+      "commitGroup": "final-docs",
+      "id": "T8.7",
+      "kind": "task",
+      "phaseId": "P8",
+      "dependencies": [
+        "P7",
+        "T8.2",
+        "T8.3",
+        "T8.4",
+        "T8.5",
+        "T8.6"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "e5e807ea2267b8acbbbcde01910fe067bf85a411",
+      "mergeCommit": null,
+      "verification": "Docs lint clean. skill_text 66 passed, one of them new: the skill's JSON section names every field of a success envelope. check-names.sh clean.",
+      "approval": "The orchestrator approved the revision with digest 2df09ca9a21800e02e9d8b2d5773eea889238d855263d9a32f3e68ebfd5fdd00 and asked for phase 8 to be built.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Run the final suites, then the manual verification of T8.8.",
+        "sources": [
+          {
+            "path": "docs/development/cli.md",
+            "sha256": "a3bd4566ee0d903bb5da1174ca5010a354d54566e7362bfa0166c2fea42b818b"
+          },
+          {
+            "path": "docs/adr/0004-cli-output-contract.md",
+            "sha256": "74a58d33c94a870aee2afa0b5961409a9d5318198cb17a5b111fcff4514a8a2d"
+          },
+          {
+            "path": "skills/orcnotes/SKILL.md",
+            "sha256": "78d7ffffe64ee849000090d725372455f18d3b57c904013f99547c30d21d631d"
+          }
+        ]
+      }
+    },
+    "T8.8": {
+      "id": "T8.8",
+      "kind": "manual-verification",
+      "phaseId": "P8",
+      "dependencies": [
+        "P7",
+        "T8.1",
+        "T8.2",
+        "T8.3",
+        "T8.4",
+        "T8.5",
+        "T8.6",
+        "T8.7"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "e5e807ea2267b8acbbbcde01910fe067bf85a411",
+      "mergeCommit": null,
+      "verification": "By hand, headless, with the built CLI in a temporary home on one machine that syncs with none: refusals and settles outside the repository carry --workspace demo and the one run as printed worked; inside they are unchanged; WORKSPACE_MISMATCH and WORKSPACE_NOT_FOUND don't give the refused name back but for init; two writes said what they settled and what was left; still-current starts with its command; a note with only comments left names each once with no template; SYNC_SHARE_UNCONFIRMED, skills ack, skills remove, and update make the claim in both places, and a service that doesn't answer in neither. Another machine's copy and names that start with - were checked by the tests that run what is printed through a shell, not by hand. Suites: 286 of the CLI, core, and sync client, 6,845 tests; 7 desktop suites, 246 tests; 13 front-end files, 230 tests; all passed. Clippy, format, docs lint, and check-names clean.",
+      "approval": "Approval mode track: the orchestrator approved the revision with digest 2df09ca9a21800e02e9d8b2d5773eea889238d855263d9a32f3e68ebfd5fdd00 and asked for phase 8 to be built and recorded. The track-level verification, T9.1, is the orchestrator's to give to a fresh tester.",
+      "blocker": null
+    },
+    "P9": {
+      "id": "P9",
+      "kind": "phase",
+      "phaseId": "P9",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "P8"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "c05d6e48e284e20dc60abf8249da58df92a8ae33",
+      "mergeCommit": "c05d6e48e284e20dc60abf8249da58df92a8ae33",
+      "verification": "T9.1 is complete at c05d6e48: AC-060 to AC-067 all hold, with no regression against 0.11.0, and CI on main at c05d6e48 (run 52549755463) completed with 12 of 12 jobs green.",
+      "approval": "Approval mode track: the orchestrator, under the owner's standing rules, on 2026-12-29: 'T9.1 passed: a fresh tester found that AC-060 to AC-067 all hold at c05d6e48, with no regression against 0.11.0.' and 'Start phase 9's execution, record T9.1 with the tester's evidence and what they couldn't check, and finish the execution.'",
+      "blocker": null
+    },
+    "T9.1": {
+      "id": "T9.1",
+      "kind": "manual-verification",
+      "phaseId": "P9",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "P8"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "c05d6e48e284e20dc60abf8249da58df92a8ae33",
+      "mergeCommit": null,
+      "verification": "A separate agent that built none of it checked main at c05d6e48, headless, with temporary data: two machines on a local service, this build and 0.11.0, with session names that hold spaces, quotes, $ and a leading -. AC-060 to AC-067 all hold, with no regression against 0.11.0. By hand: a walk of 101 commands inside and outside a repository, whose 116 printed or returned commands were each run as printed and none failed for want of a workspace; 47 reads of the other machine's copy; a byte and column search of the data folders for a stored place, which found none; settles of one, two, the last, another session's and no item; the claims of the skills, sync and update commands, and of the data folder's move before and after its commit and with both folders holding a database; the note template; and the stale sessions. The commands meant for somewhere else (after a rename, for another machine, for several workspaces) were right. Both machines ended with nothing queued and data.stopped and data.stopped_workspaces []. CI: run 52549755463 on main at c05d6e48 completed with 12 of 12 jobs green, Windows included. Two small faults remain in FR-020's wider promise, both in 0.11.0 too and neither breaking a criterion: some printed writes lack --session and are refused with SESSION_REQUIRED, and INSTRUCTIONS_PENDING gives --session <name> where the session's name starts with -. They, and five unclear texts, go to the issue tracker. By test only (the tester read the tests, CI ran them): AC-065's cases of someone else's skill file, a damaged connection or settings file, an unsent delete and a refresh by skills ack; that what phase 7 found to hold still does, apart from what the tester met in passing; and most refusals, since by hand about 50 codes were met. Not checked: the desktop app on screen, update inside an app, Linux and Windows by hand, and 0.7.0 to 0.10.0 beside this build.",
+      "approval": "Approval mode track: the orchestrator, under the owner's standing rules, on 2026-12-29: 'T9.1 passed: a fresh tester found that AC-060 to AC-067 all hold at c05d6e48, with no regression against 0.11.0.' and 'Start phase 9's execution, record T9.1 with the tester's evidence and what they couldn't check, and finish the execution.'",
+      "blocker": null
+    }
+  }
+}

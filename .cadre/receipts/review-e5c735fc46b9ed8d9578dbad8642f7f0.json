@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "operationId": "review-e5c735fc46b9ed8d9578dbad8642f7f0",
+  "kind": "review",
+  "status": "completed",
+  "approvalDigest": "834fa4a0ad87131f62aa6f6ee45349b3508b90a2f1bced3c665e6acc9d253d23",
+  "baseCommit": "ff8e281446ca8bd5839217c264b3ae3b682730ff",
+  "artifacts": [
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "ddac35ba430a237105d262ca3be83e4edf78122157d183d54d70dcc7d003961f"
+    },
+    {
+      "path": ".cadre/tracks/agent-paper-cuts/state.json",
+      "sha256": "57c6f297ceddd7759f248b9095b163fc19812759007ff11d0adb60ca9e593d5f"
+    }
+  ]
+}

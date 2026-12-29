@@ -224,8 +224,8 @@ Docs: the skill's "Read how every write ended", Checkpoints, Human notes, Sync, 
 
 An agent checks the result against AC-060 to AC-067, headless, with temporary data: two machines on a local service, one of them on 0.11.0, with every printed command it meets run as printed from inside and outside a repository. It also checks that nothing phase 7 found to hold has changed, by the tests CI runs. It records the evidence and lists what couldn't be checked.
 
-- [ ] T9.1 User Manual Verification
-- Phase completion commit: pending
+- [x] T9.1 User Manual Verification <!-- commit: c05d6e48e284e20dc60abf8249da58df92a8ae33 -->
+- Phase completion commit: `c05d6e48e284e20dc60abf8249da58df92a8ae33`
 
 ## Approval
 
