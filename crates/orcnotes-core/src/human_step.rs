@@ -10,7 +10,9 @@
 
 use crate::error::{Error, ErrorCode, Result};
 use crate::next_step::{NextBy, NextStep};
-use crate::renamed::{Arg, advised_span, code_span, command, command_with, flag};
+use crate::renamed::{
+    Arg, advised_for_listed, advised_span, code_span, command, command_with, flag,
+};
 use crate::types::StatusGroup;
 use crate::version::entry_id;
 use crate::workflow::{self, Status, Workflow};
@@ -168,11 +170,11 @@ pub(crate) fn ensure_placed(
         (None, _, Some(_)) => format!(
             "give the step to `agent` or `subagent` in this command, then move {id} to one that does ({}) with {}",
             statuses.join(", "),
-            code_span(&command_with(
-                "orcnotes entry status",
-                &[Arg::Name(&id), Arg::Placeholder("<status>")],
-                &flags,
-                statuses.iter().any(|status| status.starts_with('-'))
+            code_span(&advised_for_listed(
+                "orcnotes entry status {} <status> {+}",
+                &[&id, &flags],
+                "<status>",
+                statuses.iter().map(String::as_str)
             ))
         ),
         (Some(from), Some(target), _) => {

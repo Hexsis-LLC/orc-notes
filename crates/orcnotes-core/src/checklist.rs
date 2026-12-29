@@ -12,7 +12,7 @@ use crate::clock;
 use crate::entry::{self, Entry};
 use crate::error::{Error, ErrorCode, Result};
 use crate::next_step;
-use crate::renamed::{advised_span, flag, shell_word};
+use crate::renamed::{advised_span, flag, flag_for_listed, shell_word};
 use crate::session::Session;
 use crate::types::{Reason, StatusGroup};
 use crate::version::{self, VersionNote, entry_id};
@@ -307,13 +307,16 @@ fn ensure_open(conn: &Connection, entry: &Entry, numbers: &[i64]) -> Result<()> 
         .filter(|item| numbers.contains(&item.number) && item.state != ItemState::Open)
         .collect();
     if !settled.is_empty() {
+        let states: std::collections::BTreeSet<&str> =
+            settled.iter().map(|item| item.state.as_str()).collect();
+        let states = states.into_iter().collect::<Vec<_>>().join(" or ");
         return Err(Error::new(
             ErrorCode::ChecklistItemNotOpen,
             format!(
                 "{}'s checklist item {} is already {}, so nothing was recorded; name only open items, which {} lists",
                 entry.id,
                 join(&settled.iter().map(|item| item.number).collect::<Vec<_>>()),
-                settled .iter() .map(|item| item.state.as_str()) .collect::<std::collections::BTreeSet<_>>() .into_iter() .collect::<Vec<_>>() .join(" or "),
+                states,
                 advised_span("orcnotes entry show {}", &[&entry.id]),
             ),
         )
@@ -398,6 +401,7 @@ pub(crate) fn ensure_none_open(conn: &Connection, rows: &[i64]) -> Result<()> {
             .map(|(number, text)| json!({"number": number, "text": text}))
             .collect::<Vec<_>>()
     };
+    let sessions = open.iter().map(|(_, session, _)| session.as_str());
     match open.as_slice() {
         [] => Ok(()),
         [(id, session, items)] => Err(Error::new(
@@ -422,7 +426,7 @@ pub(crate) fn ensure_none_open(conn: &Connection, rows: &[i64]) -> Result<()> {
                     .map(|(id, _, items)| format!("{id} ({} open)", items.len()))
                     .collect::<Vec<_>>()
                     .join(", "),
-                advice("<entry>", "--session <session>")
+                advice("<entry>", &flag_for_listed("session", "<session>", sessions))
             ),
         )
         .with_details(json!({

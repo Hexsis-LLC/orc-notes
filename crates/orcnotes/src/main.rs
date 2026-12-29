@@ -336,10 +336,20 @@ fn main() -> ExitCode {
             .iter()
             .filter(|machine| asked.as_ref().is_none_or(|asked| *asked == machine.name))
             .collect();
-        if asked.is_none()
-            && let Ok(Some(copy)) = held.owner_elsewhere(&name)
-        {
-            failure.error = on_other_machine(&args, &cli.command, &name, &copy.machine.name);
+        let elsewhere = if asked.is_some() {
+            None
+        } else if matches!(
+            cli.command,
+            cli::Command::Workspace(cli::WorkspaceCommand::Delete { .. })
+        ) {
+            let found = held.deletable_elsewhere(&name).unwrap_or_default();
+            delete_on_other_machine(&name, &found)
+        } else {
+            let copy = held.owner_elsewhere(&name).ok().flatten();
+            copy.map(|copy| on_other_machine(&args, &cli.command, &name, &copy.machine.name))
+        };
+        if let Some(error) = elsewhere {
+            failure.error = error;
         } else if let Some(machine) = rebuilding.first() {
             // A copy being rebuilt may hold the name: never say a workspace
             // is missing that an agent might then make anew (review round 3
@@ -517,16 +527,6 @@ fn on_other_machine(
         // Run there, `init --from` would make the workspace there (review
         // round 1, L6).
         "this machine holds only its read-only copy, which a new workspace can't be made from yet; make it from one of this machine's workspaces, or from the baseline without --from".to_owned()
-    } else if matches!(
-        command,
-        cli::Command::Workspace(cli::WorkspaceCommand::Delete { .. })
-    ) {
-        // Only a person gets here, after `HUMAN_ONLY`. It gives no command
-        // that deletes, for an agent that finds a terminal (agent-paper-cuts
-        // FR-022).
-        format!(
-            "this machine holds only its read-only copy, so only the user can delete it, on {machine}: in their own terminal there, or in the Orc Notes app there under Settings › Workspaces"
-        )
     } else {
         format!(
             "this machine holds only its read-only copy, so its work changes only on {machine}; run this there, or ask the agent working on {machine}"
@@ -537,6 +537,54 @@ fn on_other_machine(
         format!("the workspace '{workspace}' belongs to {machine}; {way_out}"),
     )
     .with_details(serde_json::json!({"workspace": workspace, "machine": machine}))
+}
+
+/// The refusal of a person's `workspace delete` of `name` when only other
+/// machines have it: `found` is each one's machine and the workspace's name
+/// there now, from [`orcnotes::holders::Holdings::deletable_elsewhere`]. Only
+/// a person gets here, after `HUMAN_ONLY`. It gives no command that deletes,
+/// for an agent that finds a terminal (agent-paper-cuts FR-022).
+fn delete_on_other_machine(
+    name: &str,
+    found: &[(orcnotes::holders::Machine, String)],
+) -> Option<orcnotes_core::Error> {
+    const WHERE: &str =
+        "in their own terminal there, or in the Orc Notes app there under Settings › Workspaces";
+    let (first, now) = found.first()?;
+    let machine = &first.name;
+    let renamed = now != name;
+    let mut details = serde_json::json!({"workspace": name, "machine": machine});
+    let message = if found.len() == 1 {
+        let which = if renamed {
+            details["now"] = serde_json::json!(now);
+            format!("the workspace '{name}' is now named '{now}' and belongs to {machine}")
+        } else {
+            format!("the workspace '{name}' belongs to {machine}")
+        };
+        format!(
+            "{which}; this machine holds only its read-only copy, so only the user can delete it, on {machine}: {WHERE}"
+        )
+    } else {
+        let machines: Vec<&str> = found.iter().map(|(on, _)| on.name.as_str()).collect();
+        let which = if renamed {
+            let now: Vec<String> = found
+                .iter()
+                .map(|(on, now)| format!("'{now}' on {}", on.name))
+                .collect();
+            format!("'{name}' is a former name of {}", now.join(" and of "))
+        } else {
+            format!(
+                "{} each have a workspace named '{name}'",
+                machines.join(" and ")
+            )
+        };
+        details["machines"] = serde_json::json!(machines);
+        format!(
+            "{which}; this machine holds only read-only copies of them, so only the user can delete one, on its own machine: {WHERE}"
+        )
+    };
+    let code = orcnotes_core::ErrorCode::WorkspaceOnOtherMachine;
+    Some(orcnotes_core::Error::new(code, message).with_details(details))
 }
 
 /// Whether the refusal log already holds a refusal in `session` with the

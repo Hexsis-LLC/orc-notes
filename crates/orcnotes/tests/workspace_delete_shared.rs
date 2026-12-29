@@ -12,6 +12,7 @@ mod support;
 use orcnotes_core::Store;
 use serde_json::Value;
 use support::Env;
+use support::linked::{checkout, working};
 use support::sync_service::SyncService;
 use support::terminal::{Stdout, TerminalRun, run_at_terminal};
 
@@ -868,6 +869,164 @@ mod given_a_workspace_only_another_machine_has {
         let (_service, env) = setup();
         env.run(&DELETE);
         assert_eq!(refused(&env), ["HUMAN_ONLY"]);
+    }
+}
+
+/// Which machine a person is sent to when more than one could have the name
+/// (review round 1 of #419, part B).
+mod given_other_machines_that_have_or_had_a_workspace_named_repo {
+    use super::*;
+
+    /// A machine named `name` with a workspace `repo`, renamed to `now` when
+    /// one is given.
+    fn having_repo(service: &SyncService, name: &str, now: Option<&str>) -> Env {
+        let env = working(service, name, None);
+        if let Some(now) = now {
+            env.write(&["workspace", "rename", now, "--reason", "Clearer."]);
+            env.ok(&["sync", "now"]);
+        }
+        env
+    }
+
+    /// What a person's `workspace delete repo` on `box` prints, with
+    /// `others` the other machines by name, each with its `repo`'s name now
+    /// when it was renamed.
+    fn deleted_beside(others: &[(&str, Option<&str>)]) -> String {
+        let service = SyncService::start();
+        for (name, now) in others {
+            having_repo(&service, name, *now);
+        }
+        let env = checkout(&service, "box", None);
+        env.ok(&["sync", "now"]);
+        let delete = ["workspace", "delete", "repo"];
+        run_at_terminal(&env, &env.outside(), &delete, b"repo\n", Stdout::Terminal).stderr
+    }
+
+    #[test]
+    fn when_the_first_by_name_only_had_it_then_the_refusal_names_the_one_that_has_it() {
+        let refused = deleted_beside(&[("ana", Some("app")), ("mac", None)]);
+        assert!(
+            refused.starts_with("error: the workspace 'repo' belongs to mac; "),
+            "{refused}"
+        );
+    }
+
+    mod when_two_have_it {
+        use super::*;
+
+        fn act() -> String {
+            deleted_beside(&[("ana", None), ("mac", None)])
+        }
+
+        #[test]
+        fn then_the_refusal_names_both() {
+            let refused = act();
+            assert!(
+                refused.starts_with("error: ana and mac each have a workspace named 'repo'; "),
+                "{refused}"
+            );
+        }
+
+        #[test]
+        fn then_the_details_list_both() {
+            let refused = act();
+            assert!(
+                refused.contains("\n  machine: ana\n  machines: ana, mac\n  workspace: repo\n"),
+                "{refused}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_one_had_it_and_none_has_it_then_the_refusal_gives_its_name_now() {
+        let refused = deleted_beside(&[("ana", Some("app"))]);
+        assert!(
+            refused
+                .starts_with("error: the workspace 'repo' is now named 'app' and belongs to ana; "),
+            "{refused}"
+        );
+    }
+
+    #[test]
+    fn when_two_had_it_and_none_has_it_then_the_refusal_gives_each_name_now() {
+        let refused = deleted_beside(&[("ana", Some("app")), ("mac", Some("web"))]);
+        assert!(
+            refused.starts_with(
+                "error: 'repo' is a former name of 'app' on ana and of 'web' on mac; "
+            ),
+            "{refused}"
+        );
+    }
+}
+
+/// `box` holds a copy of the mac, and one left from before the mac was
+/// removed from the service and added again.
+mod given_a_copy_left_from_a_machine_that_was_added_again {
+    use super::*;
+
+    #[test]
+    fn when_a_person_deletes_a_workspace_both_copies_hold_then_the_refusal_names_the_listed_one() {
+        let service = SyncService::start();
+        working(&service, "mac", None);
+        let env = checkout(&service, "box", None);
+        env.ok(&["sync", "now"]);
+        let held = orcnotes::holders::Holdings::read(&env.data).unwrap();
+        let left = orcnotes::copies::copy_dir(&env.data, "0193a1b2-0000-7000-8000-0000000000ee");
+        std::fs::create_dir_all(&left).unwrap();
+        for file in std::fs::read_dir(&held.copies[0].dir).unwrap().flatten() {
+            std::fs::copy(file.path(), left.join(file.file_name())).unwrap();
+        }
+
+        let delete = ["workspace", "delete", "repo"];
+        let run = run_at_terminal(&env, &env.outside(), &delete, b"repo\n", Stdout::Terminal);
+
+        assert!(
+            run.stderr
+                .starts_with("error: the workspace 'repo' belongs to mac; "),
+            "{}",
+            run.stderr
+        );
+    }
+}
+
+/// `box` is rebuilding its copy of the mac, which may hold `repo`
+/// (review round 1 of #419, part B).
+mod given_another_machines_copy_being_rebuilt {
+    use super::*;
+
+    fn setup() -> (SyncService, Env) {
+        let service = SyncService::start();
+        working(&service, "mac", None);
+        let env = checkout(&service, "box", None);
+        env.ok(&["sync", "now"]);
+        let held = orcnotes::holders::Holdings::read(&env.data).unwrap();
+        let marker = held.copies[0].dir.join(orcnotes::copies::REBUILDING);
+        std::fs::write(marker, b"").unwrap();
+        (service, env)
+    }
+
+    fn deleted(env: &Env) -> String {
+        let delete = ["workspace", "delete", "repo"];
+        run_at_terminal(env, &env.outside(), &delete, b"repo\n", Stdout::Terminal).stderr
+    }
+
+    #[test]
+    fn when_a_person_deletes_a_name_not_found_here_then_it_is_refused_as_busy() {
+        let (_service, env) = setup();
+        let refused = deleted(&env);
+        assert!(refused.contains("\nREFUSED DATABASE_BUSY: "), "{refused}");
+    }
+
+    #[test]
+    fn when_a_person_deletes_a_name_not_found_here_after_disconnecting_then_the_refusal_names_the_copy()
+     {
+        let (_service, env) = setup();
+        env.ok(&["sync", "disconnect", "--reason", "Travelling."]);
+        let refused = deleted(&env);
+        assert!(
+            refused.contains("; the copy of mac here is being rebuilt and may hold it"),
+            "{refused}"
+        );
     }
 }
 

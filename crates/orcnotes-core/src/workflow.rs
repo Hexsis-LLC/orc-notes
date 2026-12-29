@@ -8,7 +8,7 @@ use crate::clock;
 use crate::entry::{ensure_finish_checks_all, ensure_reopened_not_under_finished, finished_rows};
 use crate::error::{Error, ErrorCode, Result};
 use crate::note_shape;
-use crate::renamed::advised_span;
+use crate::renamed::{advised_for_listed, advised_span, code_span};
 use crate::session::Session;
 use crate::types::{
     HumanNote, Reason, StalenessRule, StatusGroup, blank_note_message, validate_name,
@@ -927,10 +927,12 @@ fn ensure_path_to_done(conn: &Connection, before: &Workflow) -> Result<()> {
         Some(first) => format!(
             "this change would leave {named} with no path along transitions to a done-group status ({}), and every unfinished status needs one; first add a transition that leads on toward one ({}), or one from any status ({}), which also covers a new status before it has transitions of its own",
             done.join(", "),
-            advised_span(
+            code_span(&advised_for_listed(
                 "orcnotes workflow transition add {} --from <status> --to <status>",
-                &[&workflow]
-            ),
+                &[&workflow],
+                "<status>",
+                stranded.iter().chain(&done).copied(),
+            )),
             advised_span(
                 "orcnotes workflow transition add {} --from any --to {}",
                 &[&workflow, &first]

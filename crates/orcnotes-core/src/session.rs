@@ -7,7 +7,7 @@ use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
 use crate::instruction::{self, Moment};
 use crate::removal::session_removed;
-use crate::renamed::{Arg, advised_span, code_span, command_with};
+use crate::renamed::advised_span;
 use crate::types::{Reason, UserSaid, validate_name};
 use crate::workspace::Workspace;
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -533,31 +533,8 @@ pub(crate) fn delete_advice(name: &str) -> String {
     advised_span("orcnotes session delete {} {+}", &[&name, &DELETE_FLAGS])
 }
 
-/// [`delete_advice`] for several sessions, given by their `placeholder`, as
-/// [`each_advice`] gives them.
-pub(crate) fn delete_each_advice<'a>(
-    placeholder: &str,
-    names: impl IntoIterator<Item = &'a str>,
-) -> String {
-    let flags = format!(" {DELETE_FLAGS}");
-    each_advice("orcnotes session delete", placeholder, &flags, names)
-}
-
-const DELETE_FLAGS: &str = "--user-said \"<their words>\" --reason <text>";
-
-/// The command `head` with `flags` for each of `names`, given by their
-/// `placeholder`, which follows `--` when any of them starts with `-`
-/// (agent-paper-cuts FR-023).
-pub(crate) fn each_advice<'a>(
-    head: &str,
-    placeholder: &str,
-    flags: &str,
-    names: impl IntoIterator<Item = &'a str>,
-) -> String {
-    let dashed = names.into_iter().any(|name| name.starts_with('-'));
-    let args = [Arg::Placeholder(placeholder)];
-    code_span(&command_with(head, &args, flags, dashed))
-}
+/// What [`delete_advice`] and its form for several sessions end with.
+pub(crate) const DELETE_FLAGS: &str = "--user-said \"<their words>\" --reason <text>";
 
 /// The reason a deleted session's event keeps: `reason`, then the user's
 /// words. They go in one text, so the operation is the one older machines

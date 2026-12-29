@@ -1,5 +1,5 @@
-//! The strings in the source of every crate, for tests of what Orc Notes
-//! prints that no run could reach in full.
+//! The strings in the source of the crates that advise `orcnotes` commands,
+//! for tests of what Orc Notes prints that no run could reach in full.
 
 use std::path::{Path, PathBuf};
 
@@ -17,10 +17,6 @@ pub struct Literal {
 }
 
 impl Literal {
-    pub fn file_name(&self) -> &str {
-        self.file.file_name().unwrap().to_str().unwrap()
-    }
-
     /// The source of each value in the `&[…]` after a template.
     pub fn values(&self) -> Vec<String> {
         let list = self.after.trim_start().trim_start_matches(',').trim_start();
@@ -56,8 +52,9 @@ impl std::fmt::Display for Literal {
     }
 }
 
-/// Every source file of the crates and the app, with what it holds up to
-/// its test module.
+/// Every source file of the core, the CLI, the sync client, and the desktop
+/// app, with what it holds up to its test module. The sync server and the
+/// release tools are left out.
 pub fn sources() -> Vec<(PathBuf, String)> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut files = Vec::new();
@@ -190,11 +187,17 @@ fn joined(text: &str) -> String {
 /// The `renamed` helper whose first argument comes after `before`.
 fn helper(before: &str) -> Option<String> {
     let call = before.trim_end().strip_suffix('(')?;
-    ["advised", "advised_span", "command", "command_with"]
-        .into_iter()
-        .find(|name| {
-            call.strip_suffix(name)
-                .is_some_and(|rest| !rest.ends_with(|c: char| c.is_alphanumeric() || c == '_'))
-        })
-        .map(str::to_owned)
+    [
+        "advised",
+        "advised_for_listed",
+        "advised_span",
+        "command",
+        "command_with",
+    ]
+    .into_iter()
+    .find(|name| {
+        call.strip_suffix(name)
+            .is_some_and(|rest| !rest.ends_with(|c: char| c.is_alphanumeric() || c == '_'))
+    })
+    .map(str::to_owned)
 }

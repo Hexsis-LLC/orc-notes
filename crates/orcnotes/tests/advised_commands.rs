@@ -20,19 +20,19 @@ use support::linked::{ORIGIN, checkout, working};
 use support::sync_service::SyncService;
 
 const SESSION: &str = "-Release 0.9";
-const OTHER: &str = "-it's \"$(touch ran)\" `touch ran`";
-const DELETED: &str = "-gone; touch ran";
-const WORKFLOW: &str = "-Q & A's $(touch ran)";
-const TODO: &str = "-to do `touch ran`";
+const OTHER: &str = "-it's \"$(: > ran)\" `: > ran`";
+const DELETED: &str = "-gone; : > ran";
+const WORKFLOW: &str = "-Q & A's $(: > ran)";
+const TODO: &str = "-to do `: > ran`";
 const DOING: &str = "-doing $HOME";
-const REVIEW: &str = "-in review; touch ran";
-const DONE: &str = "-done | touch ran";
+const REVIEW: &str = "-in review; : > ran";
+const DONE: &str = "-done | : > ran";
 /// No friction key can need quoting: it holds only lowercase letters,
 /// digits, `-`, `.`, `:`, and `/`, and starts with a letter or digit.
 const KEY: &str = "build/quote-in.log:text";
-const MACHINE: &str = "-Ana's $(touch ran) Mac";
-const BUILD_BOX: &str = "-box; touch ran";
-const UNKNOWN: &str = "-no such $(touch ran)";
+const MACHINE: &str = "-Ana's $(: > ran) Mac";
+const BUILD_BOX: &str = "-box; : > ran";
+const UNKNOWN: &str = "-no such $(: > ran)";
 
 const ACTING: &str = "--session=-Release 0.9";
 
@@ -54,12 +54,7 @@ mod given_a_session_workflow_and_machines_whose_names_need_quoting {
 
         #[test]
         fn then_nothing_in_a_name_runs_as_code() {
-            let dir = tempfile::tempdir().unwrap();
-            for command in &act().commands {
-                shell_arguments(&filled(command, placeholder), dir.path());
-                let left = std::fs::read_dir(dir.path()).unwrap().count();
-                assert_eq!(left, 0, "ran: {command}");
-            }
+            assert_eq!(act().run_as_code().join("\n"), "");
         }
 
         #[test]
@@ -174,6 +169,11 @@ mod given_another_machine_whose_name_needs_quoting {
         }
 
         #[test]
+        fn then_nothing_in_a_name_runs_as_code() {
+            assert_eq!(act().run_as_code().join("\n"), "");
+        }
+
+        #[test]
         fn then_the_commands_that_read_join_or_change_it_name_the_machine() {
             for head in [
                 "orcnotes entry list ",
@@ -184,7 +184,7 @@ mod given_another_machine_whose_name_needs_quoting {
                 let mut commands = act().commands.iter();
                 assert!(
                     commands.any(|command| command.starts_with(head)
-                        && command.contains(r"-Ana'\''s $(touch ran) Mac'")),
+                        && command.contains(r"-Ana'\''s $(: > ran) Mac'")),
                     "{head}: {:#?}",
                     act().commands
                 );
@@ -211,6 +211,17 @@ impl Walked {
             .iter()
             .filter_map(|command| parse_error(command, self.empty.path()))
             .collect()
+    }
+
+    /// The commands a shell runs something else for too: each awkward name
+    /// makes the file `ran` with only what the shell itself has.
+    fn run_as_code(&self) -> Vec<String> {
+        let ran = |command: &&String| {
+            let dir = tempfile::tempdir().unwrap();
+            shell_arguments(&filled(command, placeholder), dir.path());
+            std::fs::read_dir(dir.path()).unwrap().count() > 0
+        };
+        self.commands.iter().filter(ran).cloned().collect()
     }
 
     /// The commands that, run as printed, were refused as misread or as
@@ -300,7 +311,7 @@ fn walk() -> Walked {
         vec!["entry", "list", "--workspace", "nowhere"],
         vec!["entry", "list", &format!("--workspace={UNKNOWN}")],
         vec!["entry", "show", "e99"],
-        vec!["entry", "show", "orcnotes://repo/entry/e1?x=$(touch ran)"],
+        vec!["entry", "show", "orcnotes://repo/entry/e1?x=$(: > ran)"],
         vec!["instructions", "pending"],
         vec!["friction", "list"],
         vec!["waiting"],
@@ -623,11 +634,15 @@ fn walk_another_machines_work() -> Walked {
         "instructions",
         "edit",
         &id,
-        "--text",
-        "- Say $(touch ran) `x`.",
+        &flagged("text", "- Say $(: > ran) `x`."),
     ]);
     walk.see(&["instructions", "edit", &id, machine]);
-    walk.see(&["instructions", "remove", &id, "--reason", "-x; touch ran"]);
+    walk.see(&[
+        "instructions",
+        "remove",
+        &id,
+        &flagged("reason", "-x; : > ran"),
+    ]);
     walk.see(&["machine", "add", "--reason", "x", "--", BUILD_BOX]);
     walk.see(&["sync", "status"]);
     walk.dir = checkout;

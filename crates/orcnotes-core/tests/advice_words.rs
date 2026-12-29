@@ -3,7 +3,9 @@
 //! when one starts with `-`, and a code span its text can't end early
 //! (review rounds 1 and 2 of #223).
 
-use orcnotes_core::renamed::{Arg, advised, advised_span, code_span, command, flag, shell_word};
+use orcnotes_core::renamed::{
+    Arg, advised, advised_for_listed, advised_span, code_span, command, flag, shell_word,
+};
 
 mod given_a_name {
     use super::*;
@@ -26,6 +28,22 @@ mod given_a_name {
     #[test]
     fn when_it_starts_with_an_equals_sign_then_it_is_quoted() {
         assert_eq!(shell_word("=ls"), "'=ls'");
+    }
+
+    #[test]
+    fn when_it_starts_with_an_at_sign_then_it_is_quoted() {
+        assert_eq!(shell_word("@ana"), "'@ana'");
+    }
+
+    #[test]
+    fn when_its_letters_are_outside_ascii_then_it_is_given_as_it_is() {
+        assert_eq!(shell_word("café"), "café");
+    }
+
+    // PowerShell reads a smart quote as a quote.
+    #[test]
+    fn when_it_holds_a_smart_quote_then_it_is_quoted() {
+        assert_eq!(shell_word("ana’s"), "'ana’s'");
     }
 }
 
@@ -176,6 +194,31 @@ mod given_a_template {
         assert_eq!(
             advised_span("orcnotes session close {}", &[&"a`b"]),
             "``orcnotes session close 'a`b'``"
+        );
+    }
+}
+
+mod given_a_template_with_a_placeholder_filled_from_listed_names {
+    use super::*;
+
+    fn act(names: [&str; 2]) -> String {
+        let template = "orcnotes entry status {} <name> --session <name>";
+        advised_for_listed(template, &[&"e1"], "<name>", names)
+    }
+
+    #[test]
+    fn when_no_name_starts_with_a_dash_then_it_is_the_template_filled_in() {
+        assert_eq!(
+            act(["done", "dropped"]),
+            "orcnotes entry status e1 <name> --session <name>"
+        );
+    }
+
+    #[test]
+    fn when_a_name_starts_with_a_dash_then_the_placeholder_stands_where_that_name_would() {
+        assert_eq!(
+            act(["done", "-dropped"]),
+            "orcnotes entry status --session=<name> -- e1 <name>"
         );
     }
 }

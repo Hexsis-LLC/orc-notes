@@ -4,7 +4,7 @@
 //! couldn't. `orcnotes sync now` and Settings › Sync's Sync now both run it.
 
 use crate::copies::{self, Retrying, Stopped};
-use orcnotes_core::renamed::advised_span;
+use orcnotes_core::renamed::{advised_span, code_span};
 use orcnotes_core::sync::outbox;
 use orcnotes_core::sync::settings::{self, Files};
 use orcnotes_core::{Error, ErrorCode, Result};
@@ -257,7 +257,7 @@ pub fn update_required(files: &Files, stop: &copies::UpdateRequired) -> Error {
     let kind = if stop.kind.is_empty() {
         "operation".to_owned()
     } else {
-        format!("`{}`", stop.kind)
+        code_span(&stop.kind)
     };
     Error::new(
         ErrorCode::SyncUpdateRequired,

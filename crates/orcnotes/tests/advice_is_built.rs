@@ -1,7 +1,15 @@
 //! No source file writes an advised command by hand: each one that holds a
 //! name is built by the core's `renamed` helpers, which quote it
-//! (agent-paper-cuts FR-020). It reads the source of every crate, so a new
-//! command with a bare name in it fails here, wherever it's written.
+//! (agent-paper-cuts FR-020). It reads the source of the core, the CLI, the
+//! sync client, and the desktop app, so a new command with a bare name in it
+//! fails here. It leaves out the sync server and the release tools, which
+//! advise no `orcnotes` command with a name in it.
+//!
+//! It reads one string at a time, so it can't see a command without
+//! backticks in the middle of a sentence, one whose own name is a gap other
+//! than `{CLI}`, one joined from several strings, or a flag that was left
+//! out, which leaves only prose with a name in it. `tests/advised_commands.rs`
+//! runs what the refusals and reads it meets advise.
 
 mod support;
 
@@ -9,79 +17,99 @@ mod support;
 use support::advice::parse_error;
 use support::source::{Literal, literals, sources};
 
-/// Text with a gap that holds no name, as `file` and a part of its text:
-/// only words Orc Notes fixes fill it, or a helper builds what does.
-const NO_NAME: [(&str, &str); 15] = [
+/// Text with a gap that holds no name, as the end of its file's path and the
+/// text around the gap: only words Orc Notes fixes fill it, or a helper builds
+/// what does. Give enough of the text that no other string in the file, now
+/// or later, has it by chance.
+const NO_NAME: [(&str, &str); 23] = [
     // The verb: install or remove.
-    ("skills.rs", "{CLI} skills {verb}"),
+    ("orcnotes/src/commands/skills.rs", "{CLI} skills {verb}"),
     // The subcommand path the misplaced flag belongs to, and its flags.
-    ("misplaced.rs", "{CLI} {path}"),
+    ("orcnotes/src/misplaced.rs", "{CLI} {path}"),
     // The version `--version` prints.
-    ("setup_prompt.rs", "{CLI} {VERSION}"),
+    ("orcnotes-core/src/setup_prompt.rs", "{CLI} {VERSION}"),
     // An outcome, in a sentence about it.
-    ("checkpoint.rs", "--outcome {"),
-    ("friction.rs", "--outcome {"),
-    // Where cargo installed the CLI, quoted, and the CLI's own name.
-    ("skill.rs", "cargo uninstall --root {}"),
-    // A managed harness, named by its fixed ID.
-    ("skill.rs", "{} skills install --harness {}"),
-    // A flag with no value, then the flags `flag` built.
-    ("human_step.rs", "--needs-human {}"),
-    ("entry.rs", "--human-note-unchanged {}"),
-    // A placeholder, such as `<session>`.
-    ("next_step.rs", "--session {session}"),
-    // A time.
-    ("entry.rs", "--revisit {parked}"),
-    // What a flag was given, in a sentence about it.
-    ("entry.rs", "--finished-for '{ago}'"),
     (
-        "workspace.rs",
+        "orcnotes-core/src/checkpoint.rs",
+        "--outcome {outcome} needs --note",
+    ),
+    (
+        "orcnotes-core/src/checkpoint.rs",
+        "not --outcome {}; settle with",
+    ),
+    (
+        "orcnotes-core/src/checkpoint.rs",
+        "settles, not --outcome {outcome}",
+    ),
+    (
+        "orcnotes-core/src/checkpoint.rs",
+        "which takes --outcome {}, not --outcome {outcome}",
+    ),
+    (
+        "orcnotes/src/commands/friction.rs",
+        "goes only with --outcome {owner}, not --outcome {kind}; leave it out",
+    ),
+    // Where cargo installed the CLI, quoted, and the CLI's own name.
+    ("orcnotes/src/skill.rs", "cargo uninstall --root {}"),
+    // A managed harness, named by its fixed ID.
+    (
+        "orcnotes-core/src/skill.rs",
+        "{} skills install --harness {}",
+    ),
+    // A flag with no value, then the flags `flag` built.
+    ("orcnotes-core/src/human_step.rs", "--needs-human {}"),
+    ("orcnotes-core/src/entry.rs", "--human-note-unchanged {}"),
+    // A time.
+    ("orcnotes-core/src/entry.rs", "give `--revisit {parked}`"),
+    // What a flag was given, in a sentence about it.
+    ("orcnotes-core/src/entry.rs", "--finished-for '{ago}'"),
+    (
+        "orcnotes-core/src/workspace.rs",
         "--name '{requested}' differs from --workspace '{named}'",
     ),
     // One word of the command `advice::command` quotes.
-    ("main.rs", "={now}"),
-    ("main.rs", "={machine}"),
-];
-
-/// A code span that is one gap no name can reach, as `file` and the gap.
-const NO_COMMAND: [(&str, &str); 4] = [
+    ("orcnotes/src/main.rs", "--workspace={now}"),
+    ("orcnotes/src/main.rs", "--from={now}"),
+    ("orcnotes/src/main.rs", "--machine={machine}"),
+    // A flag `flag_for_listed` builds, which takes a placeholder.
+    ("orcnotes-core/src/renamed.rs", "--{name}"),
     // A friction policy.
-    ("friction.rs", "{}"),
-    ("friction.rs", "{mode}"),
+    ("orcnotes-core/src/friction.rs", "its policy is `{}`, from"),
+    ("orcnotes-core/src/friction.rs", "policy `{}` from"),
+    ("orcnotes-core/src/friction.rs", "is already `{mode}`"),
     // The transition keyword.
-    ("workflow.rs", "{ANY}"),
-    // The kind of an operation.
-    ("sync_now.rs", "{}"),
+    ("orcnotes-core/src/workflow.rs", "`{ANY}` is the transition"),
 ];
 
 /// The files whose code spans hold paths, flags, versions, and the commands
 /// that install Orc Notes, its skill, and its updates, with no name of the
-/// user's in them.
-const NO_NAMES_IN: [&str; 10] = [
-    "commands.rs",
-    "data_move.rs",
-    "misplaced.rs",
-    "note_shape.rs",
-    "setup_prompt.rs",
-    "skill.rs",
-    "skills.rs",
-    "state.rs",
-    "update.rs",
-    "updates.rs",
+/// user's in them, each as the end of its path.
+const NO_NAMES_IN: [&str; 11] = [
+    "desktop/src-tauri/src/commands.rs",
+    "desktop/src-tauri/src/state.rs",
+    "orcnotes-core/src/data_move.rs",
+    "orcnotes-core/src/note_shape.rs",
+    "orcnotes-core/src/setup_prompt.rs",
+    "orcnotes-core/src/skill.rs",
+    "orcnotes-core/src/updates.rs",
+    "orcnotes/src/commands/skills.rs",
+    "orcnotes/src/commands/update.rs",
+    "orcnotes/src/misplaced.rs",
+    "orcnotes/src/skill.rs",
 ];
 
 /// Names a shell or the CLI would read as something else.
 #[cfg(unix)]
 const NAMES: [&str; 6] = [
     "-Release 0.9",
-    "it's \"$(touch ran)\" & more",
-    "-`touch ran`",
+    "it's \"$(: > ran)\" & more",
+    "-`: > ran`",
     "$HOME",
-    "=x; touch ran",
+    "=x; : > ran",
     "a > b | c",
 ];
 
-mod given_the_source_of_every_crate {
+mod given_the_source_of_what_advises_commands {
     use super::*;
 
     #[test]
@@ -110,13 +138,10 @@ mod given_the_source_of_every_crate {
     #[test]
     fn then_no_backticks_are_put_by_hand_around_a_whole_command() {
         let bare: Vec<String> = all()
-            .filter(|literal| !NO_NAMES_IN.contains(&literal.file_name()))
+            .filter(|literal| !NO_NAMES_IN.iter().any(|file| literal.file.ends_with(file)))
             .filter(|literal| {
-                spans(&literal.text).any(|span| {
-                    span.starts_with('{')
-                        && span.ends_with('}')
-                        && !span[1..].contains('{')
-                        && !NO_COMMAND.contains(&(literal.file_name(), span))
+                spans(&without_known(literal)).any(|span| {
+                    span.starts_with('{') && span.ends_with('}') && !span[1..].contains('{')
                 })
             })
             .map(|literal| literal.to_string())
@@ -155,7 +180,7 @@ mod given_every_template_the_helpers_read {
     }
 }
 
-/// The template of every call of `advised` and `advised_span`, with the
+/// The template of every call of `advised` and its two variants, with the
 /// source of its values and where it is.
 #[cfg(unix)]
 fn templates() -> Vec<(String, Vec<String>, String)> {
@@ -164,7 +189,10 @@ fn templates() -> Vec<(String, Vec<String>, String)> {
         .flat_map(|(path, source)| literals(&path, &source))
         .filter(|literal| {
             let helper = literal.helper.as_deref();
-            matches!(helper, Some("advised" | "advised_span"))
+            matches!(
+                helper,
+                Some("advised" | "advised_for_listed" | "advised_span")
+            )
         })
         .map(|literal| {
             let template = literal.text.replace("\\\"", "\"");
@@ -186,11 +214,11 @@ fn given(template: &str, value: &str, name: &str) -> String {
         "flags" if on_an_instruction => "--reason <text>",
         "verb" => "entry next",
         "session" if template.ends_with("{+}") => return flag("session", name),
-        "next_step::FLAGS" | "flags" => FLAGS,
+        "next_step::FLAGS" | "FLAGS" | "flags" => FLAGS,
         "notes.advice_flags()" => return format!("--reason <text> {FLAGS}"),
         given if given.starts_with("next_step_flags_into(") => FLAGS,
         given if given.starts_with("flag(\"reason\"") => "--reason <text>",
-        "DELETE_FLAGS" => "--user-said \"<their words>\" --reason <text>",
+        given if given.ends_with("DELETE_FLAGS") => "--user-said \"<their words>\" --reason <text>",
         "WHY" => "'<why>'",
         "given" => "--name \"Pi Agent\"",
         "copy" | "note" | "reason" => "",
@@ -218,17 +246,19 @@ fn all() -> impl Iterator<Item = Literal> {
 /// The strings `bare` finds something in, without those of [`NO_NAME`].
 fn found(bare: impl Fn(&str) -> bool) -> Vec<String> {
     all()
-        .filter(|literal| {
-            let mut text = literal.text.clone();
-            for (file, known) in NO_NAME {
-                if literal.file_name() == file {
-                    text = text.replace(known, "");
-                }
-            }
-            bare(&text)
-        })
+        .filter(|literal| bare(&without_known(literal)))
         .map(|literal| literal.to_string())
         .collect()
+}
+
+/// The text of `literal` without the parts [`NO_NAME`] knows in its file.
+fn without_known(literal: &Literal) -> String {
+    let here = NO_NAME
+        .iter()
+        .filter(|(file, _)| literal.file.ends_with(file));
+    here.fold(literal.text.clone(), |text, (_, known)| {
+        text.replace(known, "")
+    })
 }
 
 /// The commands in `text`: each code span that is one, or all of a text

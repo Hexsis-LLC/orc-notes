@@ -570,6 +570,43 @@ impl Holdings {
         Ok(self.copies_holding(name)?.into_iter().next())
     }
 
+    /// The workspaces a delete of `name` could mean when this machine has
+    /// none by that name: each other machine's by its name now, or, when none
+    /// has it now, each that had it before, with its machine and its name now
+    /// (agent-paper-cuts FR-022). A person reads this and then deletes the
+    /// workspace there, so it names every one, where
+    /// [`Holdings::owner_elsewhere`] picks one for a read.
+    pub fn deletable_elsewhere(&self, name: &str) -> Result<Vec<(Machine, String)>> {
+        if self.here_holds(name)? {
+            return Ok(Vec::new());
+        }
+        let (mut current, mut former) = (Vec::new(), Vec::new());
+        for copy in &self.copies {
+            let Ok(mut store) = copy.open() else {
+                continue;
+            };
+            match store.read(|tx| workspace::find_by_name(tx, name)) {
+                Ok(found) => current.push((copy, found.name)),
+                Err(error) if error.code == ErrorCode::WorkspaceRenamed => {
+                    let details = error.details.unwrap_or_default();
+                    let now = details["now"].as_str().unwrap_or(name).to_owned();
+                    former.push((copy, now));
+                }
+                Err(_) => {}
+            }
+        }
+        let mut found = if current.is_empty() { former } else { current };
+        // As in [`Holdings::machine`], a machine the service lists comes
+        // before a left-over copy.
+        if found.iter().any(|(copy, _)| copy.listed) {
+            found.retain(|(copy, _)| copy.listed);
+        }
+        let found = found.into_iter();
+        Ok(found
+            .map(|(copy, now)| (copy.machine.clone(), now))
+            .collect())
+    }
+
     /// Every other machine's global and harness instructions, by machine,
     /// each with its machine-qualified reference (FR-031).
     pub fn machine_instructions(&self) -> Result<Vec<(Machine, MachineInstructions)>> {

@@ -131,11 +131,15 @@ pub fn resolve(conn: &Connection, name: &str) -> Result<i64> {
         .into_iter()
         .map(|machine| machine.name)
         .collect();
+    let known = if names.is_empty() {
+        "none yet".to_owned()
+    } else {
+        names.join(", ")
+    };
     Err(Error::new(
         ErrorCode::MachineUnknown,
         format!(
-            "no machine is named '{name}' here; use one this machine knows ({}), or name one that never connects with {}",
-            if names.is_empty() { "none yet".to_owned() } else { names.join(", ") },
+            "no machine is named '{name}' here; use one this machine knows ({known}), or name one that never connects with {}",
             advised_span("orcnotes machine add {} --reason <text>", &[&name]),
         ),
     )

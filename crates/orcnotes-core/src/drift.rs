@@ -11,7 +11,7 @@
 
 use crate::error::{Error, ErrorCode, Result};
 use crate::next_step::{self, NextBy};
-use crate::renamed::{advised_span, code_span};
+use crate::renamed::{advised_for_listed, code_span};
 use crate::version::entry_id;
 use crate::workspace::Threshold;
 use rusqlite::Connection;
@@ -188,6 +188,7 @@ pub(crate) fn ensure_none_drifting(conn: &Connection, rows: &[i64]) -> Result<()
         .collect::<rusqlite::Result<_>>()?
     };
     let rule = "a drifting entry takes no other write until its next step changes or is confirmed, or it finishes";
+    let names = || drifting.iter().map(|entry| entry.session.as_str());
     let message = match drifting.as_slice() {
         [] => return Ok(()),
         [one] => format!(
@@ -200,10 +201,7 @@ pub(crate) fn ensure_none_drifting(conn: &Connection, rows: &[i64]) -> Result<()
         ),
         [first, ..] => format!(
             "{ids} are drifting: the session log has named each at least {threshold} times since its next step last changed or was confirmed ({counts}); {rule}. Give each a new next step with {} ({sessions}), or, where its next step and owner are still right, confirm them with {still}, then run this command again",
-            advised_span(
-                "orcnotes entry next <entry> {+} --session <session>",
-                &[&next_step::FLAGS]
-            ),
+            code_span(&next_step::next_command_for_each(names())),
             ids = drifting
                 .iter()
                 .map(|entry| entry.id.as_str())
@@ -215,7 +213,12 @@ pub(crate) fn ensure_none_drifting(conn: &Connection, rows: &[i64]) -> Result<()
                 .map(|entry| format!("{} {} lines", entry.id, entry.drift.count))
                 .collect::<Vec<_>>()
                 .join(", "),
-            still = code_span(&next_step::still_current_command("<entry>", "<session>")),
+            still = code_span(&advised_for_listed(
+                "orcnotes entry next <entry> --still-current --note <why> --session <session>",
+                &[],
+                "<session>",
+                names()
+            )),
             sessions = drifting
                 .iter()
                 .map(|entry| format!("{} in '{}'", entry.id, entry.session))

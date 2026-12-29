@@ -10,7 +10,7 @@
 
 use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
-use crate::renamed::{advised, code_span, flag, shell_word};
+use crate::renamed::{advised, advised_for_listed, code_span, flag_for_listed, shell_word};
 use crate::version::entry_id;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -207,7 +207,12 @@ pub(crate) fn machine_row(conn: &Connection, next: &NextStep) -> Result<Option<i
         return Err(Error::new(
             ErrorCode::InvalidInput,
             format!(
-                "a subagent's next step needs --runs-on while more than one machine is connected, so the agent on that machine takes it: add `--runs-on <machine>`, one of {}",
+                "a subagent's next step needs --runs-on while more than one machine is connected, so the agent on that machine takes it: add {}, one of {}",
+                code_span(&flag_for_listed(
+                    "runs-on",
+                    "<machine>",
+                    machines.iter().map(String::as_str)
+                )),
                 machines.join(", ")
             ),
         )
@@ -306,6 +311,16 @@ pub(crate) fn next_command(entry: &str, session: &str) -> String {
     for_entry("entry next", entry, &format!(" {FLAGS}"), session)
 }
 
+/// [`next_command`] for several entries, whose `sessions` the message lists.
+pub(crate) fn next_command_for_each<'a>(sessions: impl IntoIterator<Item = &'a str>) -> String {
+    advised_for_listed(
+        "orcnotes entry next <entry> {+} --session <session>",
+        &[&FLAGS],
+        "<session>",
+        sessions,
+    )
+}
+
 /// The command that confirms the next step and owner of the entry `entry`,
 /// a name or a placeholder such as `<entry>`, are still right, with the
 /// note left as `<why>` (`entry next --still-current`, agent-friction
@@ -320,22 +335,16 @@ pub(crate) fn still_current_command(entry: &str, session: &str) -> String {
 }
 
 /// `orcnotes <verb> <entry><flags> --session <session>`: `entry`, an ID or a
-/// reference, and `session` are quoted as names unless they are placeholders
-/// such as `<entry>`.
+/// reference, is quoted as a name unless it is a placeholder such as
+/// `<entry>`.
 fn for_entry(verb: &str, entry: &str, flags: &str, session: &str) -> String {
-    let placeholder = |text: &str| text.starts_with('<') && text.ends_with('>');
-    let entry = if placeholder(entry) {
+    let entry = if entry.starts_with('<') && entry.ends_with('>') {
         entry.to_owned()
     } else {
         shell_word(entry)
     };
-    let session = if placeholder(session) {
-        format!("--session {session}")
-    } else {
-        flag("session", session)
-    };
     advised(
-        "orcnotes {+} {+} {+} {+}",
+        "orcnotes {+} {+} {+} --session {}",
         &[&verb, &entry, &flags, &session],
     )
 }
@@ -384,6 +393,7 @@ fn ensure_present(conn: &Connection, rows: &[i64]) -> Result<()> {
         .collect::<rusqlite::Result<_>>()?
     };
     let rule = "an unfinished entry needs a next step and who takes it before anything else is written to it";
+    let sessions = missing.iter().map(|(_, _, session)| session.as_str());
     let message = match missing.as_slice() {
         [] => return Ok(()),
         [(id, _, session)] => format!(
@@ -397,7 +407,7 @@ fn ensure_present(conn: &Connection, rows: &[i64]) -> Result<()> {
                 .map(|(id, _, _)| id.as_str())
                 .collect::<Vec<_>>()
                 .join(", "),
-            code_span(&next_command("<entry>", "<session>")),
+            code_span(&next_command_for_each(sessions)),
             missing
                 .iter()
                 .map(|(id, _, session)| format!("{id} in '{session}'"))

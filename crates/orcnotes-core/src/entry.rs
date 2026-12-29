@@ -10,7 +10,7 @@ use crate::next_step::{self, NextBy, NextStep};
 use crate::note_shape;
 use crate::park::ParkGiven;
 use crate::removal::entry_removed;
-use crate::renamed::{Arg, advised, advised_span, code_span, command, flag};
+use crate::renamed::{Arg, advised, advised_for_listed, advised_span, code_span, command, flag};
 use crate::session::Session;
 use crate::types::{HumanNote, Reason, StalenessRule, StatusGroup};
 use crate::version::{self, Snapshot, entry_id};
@@ -2240,10 +2240,12 @@ fn deleted_sessions_advice(deleted: &[(String, DeletedSession)], acting: &str) -
             "orcnotes entry move <entry> --to-session {} --reason <text>",
             &[&acting]
         ),
-        crate::session::delete_each_advice(
+        code_span(&advised_for_listed(
+            "orcnotes session delete <session> {+}",
+            &[&crate::session::DELETE_FLAGS],
             "<session>",
             deleted.iter().map(|(_, session)| session.name.as_str())
-        )
+        ))
     )
 }
 
@@ -3981,7 +3983,12 @@ fn ensure_deletable(
             format!(
                 "{id} is in '{}', which isn't finished, and only a finished entry can be deleted; to abandon it, drop it first with {} using one of {}'s done-group statuses ({}), then delete it",
                 entry.status,
-                advised_span("orcnotes entry status {} <status> --reason <text>", &[&id]),
+                code_span(&advised_for_listed(
+                    "orcnotes entry status {} <status> --reason <text>",
+                    &[&id],
+                    "<status>",
+                    done.iter().copied(),
+                )),
                 entry.workflow,
                 done.join(", "),
             ),

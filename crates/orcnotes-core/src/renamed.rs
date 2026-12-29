@@ -121,16 +121,18 @@ pub fn shell_quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
 }
 
-/// `word` as one shell word: as it is when it holds only letters, digits,
-/// and `.`, `_`, `/`, `-`, `:`, `=`, or `@`, as most names, references, and
-/// flags with a value do, or quoted with [`shell_quote`]. A word that starts
-/// with `=` or `@` is quoted, since zsh and PowerShell read those there.
+/// `word` as one shell word: as it is when it holds only letters and digits
+/// of any script and `.`, `_`, `/`, `-`, `:`, `=`, or `@`, as most names,
+/// references, and flags with a value do, or quoted with [`shell_quote`]. A
+/// word that starts with `=` or `@` is quoted, since zsh and PowerShell read
+/// those there. The quotes are for a POSIX shell and PowerShell; `cmd.exe`
+/// keeps them in the word, so a word that needs none gets none.
 pub fn shell_word(word: &str) -> String {
     let plain = !word.is_empty()
         && !word.starts_with(['=', '@'])
         && word
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "._/-:=@".contains(c));
+            .all(|c| c.is_alphanumeric() || "._/-:=@".contains(c));
     if plain {
         word.to_owned()
     } else {
@@ -206,6 +208,41 @@ pub fn command_with(head: &str, args: &[Arg<'_>], flags: &str, dashed: bool) -> 
 /// A command whose values need no quoting is the template with its gaps
 /// filled.
 pub fn advised(template: &str, values: &[&dyn Display]) -> String {
+    build(template, values, None)
+}
+
+/// [`advised`], for a template with a `placeholder` that the reader fills
+/// from `names`, which the same message lists. When any of them starts with
+/// `-`, the placeholder stands where such a name does: after `--`, or after
+/// `=` as a flag's value.
+pub fn advised_for_listed<'a>(
+    template: &str,
+    values: &[&dyn Display],
+    placeholder: &str,
+    names: impl IntoIterator<Item = &'a str>,
+) -> String {
+    let dashed = any_dashed(names);
+    build(template, values, dashed.then_some(placeholder))
+}
+
+/// `--<name> <placeholder>`, for a flag the reader fills from `names`, as
+/// [`advised_for_listed`] gives one.
+pub fn flag_for_listed<'a>(
+    name: &str,
+    placeholder: &str,
+    names: impl IntoIterator<Item = &'a str>,
+) -> String {
+    let joint = if any_dashed(names) { '=' } else { ' ' };
+    format!("--{name}{joint}{placeholder}")
+}
+
+fn any_dashed<'a>(names: impl IntoIterator<Item = &'a str>) -> bool {
+    names.into_iter().any(|name| name.starts_with('-'))
+}
+
+/// [`advised`], with `dashed_placeholder` one that may stand for a name
+/// starting with `-`.
+fn build(template: &str, values: &[&dyn Display], dashed_placeholder: Option<&str>) -> String {
     let mut values = values.iter().map(ToString::to_string);
     let mut next = || values.next().expect("a value for each gap of the template");
     let (mut head, mut positional, mut flags) = (Vec::new(), Vec::new(), Vec::new());
@@ -214,9 +251,13 @@ pub fn advised(template: &str, values: &[&dyn Display]) -> String {
     while let Some(word) = words.next() {
         if let Some(name) = word.strip_prefix("--") {
             in_flags = true;
-            flags.push(match words.next_if(|value| value.contains("{}")) {
-                Some(value) => flag(name, &fill(value, &mut next)),
-                None => word.to_owned(),
+            let mut value = |wanted: &dyn Fn(&str) -> bool| words.next_if(|value| wanted(value));
+            flags.push(if let Some(value) = value(&|value| value.contains("{}")) {
+                flag(name, &fill(value, &mut next))
+            } else if let Some(value) = value(&|value| Some(value) == dashed_placeholder) {
+                format!("--{name}={value}")
+            } else {
+                word.to_owned()
             });
         } else if word == "{+}" {
             let given = next().trim().to_owned();
@@ -238,6 +279,7 @@ pub fn advised(template: &str, values: &[&dyn Display]) -> String {
         } else if positional.is_empty() && !word.starts_with('<') {
             head.push(word.to_owned());
         } else {
+            dashed |= Some(word) == dashed_placeholder;
             positional.push(word.to_owned());
         }
     }

@@ -9,7 +9,7 @@
 use crate::clock;
 use crate::entry::{self, EntrySummary, ListFilter};
 use crate::error::{Error, ErrorCode, Result};
-use crate::renamed::{advised_span, shell_word};
+use crate::renamed::{advised_for_listed, advised_span, code_span, shell_word};
 use crate::session::{self, Session, SessionState};
 use crate::types::{Reason, StalenessRule};
 use crate::version::entry_id;
@@ -181,6 +181,7 @@ pub fn ensure_none_overdue(
     if target.is_some_and(|number| overdue.iter().any(|item| item.number == number)) {
         return Ok(());
     }
+    let ids: Vec<String> = overdue.iter().map(|item| entry_id(item.number)).collect();
     let listed: Vec<String> = overdue
         .iter()
         .map(|item| {
@@ -233,19 +234,13 @@ pub fn ensure_none_overdue(
     .with_hold(
         format!(
             "overdue:{}@{}",
-            overdue
-                .iter()
-                .map(|item| entry_id(item.number))
-                .collect::<Vec<_>>()
-                .join(","),
+            ids.join(","),
             acting.write_count
         ),
         format!(
-            "Refused: {} still overdue in this session. See {}.",
-            match overdue.as_slice() { [one] => format!(
-                "{} is",
-                entry_id(one.number),
-            ), _ => format!( "{} are", overdue .iter() .map(|item| entry_id(item.number)) .collect::<Vec<_>>() .join(", ") ), },
+            "Refused: {} {} still overdue in this session. See {}.",
+            ids.join(", "),
+            if ids.len() == 1 { "is" } else { "are" },
             advised_span("orcnotes entry list --overdue --session {}", &[&acting.name]),
         ),
     ))
@@ -496,12 +491,12 @@ fn stale_message(stale: &[StaleSession], idle_after: IdleAfter) -> String {
         if stale.len() == 1 { "it is" } else { "each is" },
     )];
     let names = || stale.iter().map(|item| item.name.as_str());
-    let keep = session::each_advice(
-        "orcnotes session keep",
+    let keep = code_span(&advised_for_listed(
+        "orcnotes session keep <name>... --reason <text>",
+        &[],
         "<name>...",
-        " --reason <text>",
         names(),
-    );
+    ));
     let (mut open, mut closed) = (false, false);
     for item in stale {
         let state = if item.state == SessionState::Closed {
@@ -520,13 +515,23 @@ fn stale_message(stale: &[StaleSession], idle_after: IdleAfter) -> String {
     if open {
         lines.push(format!(
             "Open: close each with {}, or keep it with {keep}, which restarts its idle time.",
-            session::each_advice("orcnotes session close", "<name>", "", names())
+            code_span(&advised_for_listed(
+                "orcnotes session close <name>",
+                &[],
+                "<name>",
+                names()
+            ))
         ));
     }
     if closed {
         lines.push(format!(
             "Closed: ask the user whether to delete each, then run {}. Keep the others, and any the user hasn't answered about yet, with {keep}: a kept closed session isn't listed here again unless it's reopened.",
-            session::delete_each_advice("<name>", names())
+            code_span(&advised_for_listed(
+                "orcnotes session delete <name> {+}",
+                &[&session::DELETE_FLAGS],
+                "<name>",
+                names()
+            ))
         ));
     }
     lines.push("Then run the command again.".to_owned());
