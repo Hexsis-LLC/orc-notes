@@ -6,13 +6,13 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":5,"planRevision":5,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"002a562644a33f64852e9eb28c9bb6a99a474d0fbd223967ba462d6244f8d4c3"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
+{"schemaVersion":1,"specRevision":6,"planRevision":6,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"002a562644a33f64852e9eb28c9bb6a99a474d0fbd223967ba462d6244f8d4c3"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
-- Spec revision: 5
-- Plan revision: 5
+- Spec revision: 6
+- Plan revision: 6
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
@@ -26,6 +26,8 @@ Reassessed in revision 3: unchanged.
 Reassessed in revision 4: unchanged.
 
 Reassessed in revision 5: all three apply at the same hashes. `actionable-refusals` now also covers the place a command is run from: run each printed command where it was printed, outside a repository too. `scope-guards-to-the-change`: with neither flag given, no printed command changes.
+
+Reassessed in revision 6: all three apply at the same hashes. `actionable-refusals`: a command printed for another machine, another workspace, or several workspaces has no place of its own.
 <!-- cadre:pattern-seed:end -->
 
 ## Phase 1: Checkpoints ask less and remember
@@ -140,7 +142,7 @@ Complete. A separate agent checked `main` at `5aad25ee`, headless and with tempo
 
 ## Phase 8: What the final check found
 
-Built in `832df2dc` to `e5e807ea`. The journal's T8.8 has the evidence of the check by hand.
+Built in `832df2dc` to `e5e807ea`. The journal's T8.8 has the evidence of the check by hand. The fixes of review round 1 are in `ebf10107` and `8878fbb2`; they changed FR-010 and AC-065 on usage errors and on the data folder's move (revision 6).
 
 - One builder for every printed command made the place a change in one spot. The fixed commands were the work: texts that wrote a command out by themselves. `advice_is_built` now finds those.
 - A table that says which command takes which flag drifts from the parser unless a test compares the two. The test found `workspace link` and `unlink` missing.
@@ -148,3 +150,7 @@ Built in `832df2dc` to `e5e807ea`. The journal's T8.8 has the evidence of the ch
 - Text added at a message's end reaches whoever reads the message's end: one test took the last piece between backticks, and another used `ends_with`.
 - The test helper that splits a command into words knows single quotes only, so fill in `"<their words>"` first.
 - Try each example of a pull request by hand: the first one written for this one was a command that gives no advice.
+- One rule for every printed command is wrong for the ones meant for somewhere else. For each, ask where the reader runs it: on another machine, in another workspace, in several, or after this command renamed the workspace.
+- What a write brings due is built inside the write, so a change of place belongs there too, and has to go back when the write doesn't commit.
+- Read the flags of a printed command as the shell splits them. Counting quotes in a word fails at the first `'` that a value holds.
+- A message and a mark set apart can still disagree. The data folder's move had words of its own, and `as_unchanged` added its own after them.

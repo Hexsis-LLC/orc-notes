@@ -1,7 +1,7 @@
 # Design: Agent paper cuts
 
 - Track: `agent-paper-cuts`
-- Design revision: 4
+- Design revision: 5
 
 ## Approach
 
@@ -31,7 +31,7 @@ For `entry_not_updated`, the lines that count depend on when the step was set or
 | Copies | JSON instructions | `same_as: string or null` |
 | Open blockers | `map --json` | `blocked_by_open: [string]` |
 | Proof | `session check`, `CONTEXT_CHECK` details | `prove: [id]`, `prove_words: 5`; `--last-words '<id>=<words>'`, repeatable |
-| What a write settled | The envelope of a write | `settled: null`, or `{items: [{id, kind, outcome}], checkpoint}`, where `checkpoint` is the writing session's, or null |
+| What a write settled | The envelope of a write | `settled: null`, or `{items: [{id, session, kind, outcome}], checkpoint}`, where `checkpoint` is the writing session's, or null |
 | Rules missing | `workflow show`, `instructions` | `no_check_within: [status]` |
 
 ## Failure handling

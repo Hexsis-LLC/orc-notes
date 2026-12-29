@@ -1,8 +1,8 @@
 # Plan: Agent paper cuts
 
 - Track: `agent-paper-cuts`
-- Spec revision: 5
-- Plan revision: 5
+- Spec revision: 6
+- Plan revision: 6
 - Status: proposed
 
 Seven pull requests against `main`, one per delivery phase, each merged with a merge commit so the commits Cadre records stay reachable. Phases 1, 2, and 3 run in that order, since they share `checkpoint.rs` and `main.rs`. Phases 4 and 5 may run beside them. Phase 6 follows phase 2. Every phase edits the skill, so a phase that runs beside another merges `main` again before its last push. `main` can be released after any phase. Execution uses `approvalMode: track`, as `harness-agent-skills` did.
@@ -194,29 +194,29 @@ A printed command runs where it was printed: outside a repository, and for anoth
 
 Docs: the skill's "Read how every write ended", Checkpoints, Human notes, Sync, and Error codes sections, and what follows a write; notes on ADR 0004; `docs/development/cli.md` on building advice and on the last line. The pull request leaves #426, #427, #428, #431, and #432 open.
 
-- [ ] T8.1 Test first: extend `advised_commands` with a walk from outside a repository with `--workspace` (AC-060) and one of refused reads of another machine's copy (AC-061), run what they print, and search every stored file and operation for the place (AC-062). Extend `advice_is_built` so that no command that uses a workspace is written past the helpers. Then add the place in the helpers, and send the fixed commands through them (FR-020, FR-021).
+- [x] T8.1 Test first: extend `advised_commands` with a walk from outside a repository with `--workspace` (AC-060) and one of refused reads of another machine's copy (AC-061), run what they print, and search every stored file and operation for the place (AC-062). Extend `advice_is_built` so that no command that uses a workspace is written past the helpers. Then add the place in the helpers, and send the fixed commands through them (FR-020, FR-021). <!-- commit: 832df2dce0149429c73afb6b819d27177cc7df61 -->
   - Task dependencies: none
   - Commit group: advice-place
-- [ ] T8.2 Test first: `instructions list` with both flags inside the repository, beside outside it (AC-063). Then find the workspace in the copy (FR-060).
+- [x] T8.2 Test first: `instructions list` with both flags inside the repository, beside outside it (AC-063). Then find the workspace in the copy (FR-060). <!-- commit: 6e8906afc535cf09089214eec20c11e8a4cd57dd -->
   - Task dependencies: T8.1
   - Commit group: copy-instructions
-- [ ] T8.3 Test first: a write that settles one item, the last, several, none, and another session's, in text and JSON, and the order of what follows (AC-064). Then print it (FR-061).
+- [x] T8.3 Test first: a write that settles one item, the last, several, none, and another session's, in text and JSON, and the order of what follows (AC-064). Then print it (FR-061). <!-- commit: 7ceede8b84d3af61743d81fbc655b220ee7051ba -->
   - Task dependencies: T8.1
   - Commit group: write-settles
-- [ ] T8.4 Test first: every refusal of the skills, sync, and update commands says the same in its message and its last line (AC-065). Then mark those that know, and reword those that can't (FR-010).
+- [x] T8.4 Test first: every refusal of the skills, sync, and update commands says the same in its message and its last line (AC-065). Then mark those that know, and reword those that can't (FR-010). <!-- commit: 827685b679208cb047b8235e2ea61479b1335c2b -->
   - Task dependencies: T8.1
   - Commit group: last-line-claims
-- [ ] T8.5 Test first: a note with only comments left, with a heading missing, and with both; and the refusal of an outcome for one item and for several (AC-066). Then shorten both (FR-005, FR-062).
+- [x] T8.5 Test first: a note with only comments left, with a heading missing, and with both; and the refusal of an outcome for one item and for several (AC-066). Then shorten both (FR-005, FR-062). <!-- commit: dc3ff0c808711b2b5995a3b775dfe2854668f0f3 -->
   - Task dependencies: T8.1
   - Commit group: short-refusals
-- [ ] T8.6 Test: `STALE_SESSIONS` by itself, for a session whose name starts with `-` (AC-067). The walk of AC-020 already meets this refusal among others and runs its commands with such a name; this test says so by name. Fix what it finds (FR-023).
+- [x] T8.6 Test: `STALE_SESSIONS` by itself, for a session whose name starts with `-` (AC-067). The walk of AC-020 already meets this refusal among others and runs its commands with such a name; this test says so by name. Fix what it finds (FR-023). <!-- commit: 6512cb4263cb2d08680a520ea3c6482fa9feb4ab -->
   - Task dependencies: T8.1
   - Commit group: stale-dashes
-- [ ] T8.7 Amend the ADR and the docs.
+- [x] T8.7 Amend the ADR and the docs. <!-- commit: e5e807ea2267b8acbbbcde01910fe067bf85a411 -->
   - Task dependencies: T8.2, T8.3, T8.4, T8.5, T8.6
   - Commit group: final-docs
-- [ ] T8.8 User Manual Verification
-- Phase completion commit: pending
+- [x] T8.8 User Manual Verification <!-- commit: e5e807ea2267b8acbbbcde01910fe067bf85a411 -->
+- Phase completion commit: `e5e807ea2267b8acbbbcde01910fe067bf85a411`
 
 ## Phase 9: Track-level User Manual Verification
 
