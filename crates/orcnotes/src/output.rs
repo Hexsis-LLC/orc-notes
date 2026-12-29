@@ -10,7 +10,7 @@ use orcnotes_core::checkpoint::{CheckpointDue, ItemKind, ways_text};
 use orcnotes_core::clock;
 use orcnotes_core::data_move::DataMoved;
 use orcnotes_core::friction::{self, FrictionDue};
-use orcnotes_core::instruction::{Instruction, Layer, ONCE_ACKNOWLEDGED};
+use orcnotes_core::instruction::{Instruction, Layer, once_acknowledged};
 use orcnotes_core::renamed::{advised_span, code_span};
 use orcnotes_core::{Error, ErrorCode};
 use serde_json::{Value, json};
@@ -551,7 +551,7 @@ pub fn copy_mark(instruction: &Instruction, read_from: Option<&str>) -> String {
     let owner = spare.owner.as_ref().map(|owner| owner.name.as_str());
     let there = owner.or(read_from).map(|name| format!(" on {name}"));
     let once = if spare.pending {
-        format!("{ONCE_ACKNOWLEDGED}, ")
+        format!("{}, ", once_acknowledged(&spare.id))
     } else {
         String::new()
     };

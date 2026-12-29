@@ -247,14 +247,13 @@ mod given_an_instruction_pending_in_an_open_session {
 
         let message = refused["error"]["message"].as_str().unwrap();
         let ends = format!(
-            "follow {id}, or, once each open session it's pending in has acknowledged it, change what it says with `orcnotes instructions edit {id} --text <text>`"
+            "follow {id}, or, once each open session {id} is pending in has acknowledged it, change what it says with `orcnotes instructions edit {id} --text <text>`"
         );
         assert!(message.ends_with(&ends), "{message}");
     }
 
     #[test]
-    fn when_an_edit_makes_a_copy_of_it_then_the_mark_says_the_removal_waits_for_the_acknowledgement()
-     {
+    fn when_only_the_copy_an_edit_makes_is_pending_then_both_marks_say_its_removal_waits_for_it() {
         let (env, first) = setup();
         let second = add(&env, "Say it.", &GLOBAL);
         env.ok(&["session", "start", "s3", "--harness", "claude-code"]);
@@ -262,14 +261,20 @@ mod given_an_instruction_pending_in_an_open_session {
         env.ack_pending("s3");
         env.ok(&["instructions", "edit", &second, "--text", RULE]);
         env.ok(&["session", "start", "s4", "--harness", "claude-code"]);
+        env.ok(&["instructions", "ack", &first, "--session", "s4"]);
 
         let listed = env.ok(&["instructions", "list"]).stdout;
 
-        let line = lines_with(&listed, RULE).remove(0);
-        let ends = format!(
-            "({first})  same as {second}; once each open session it's pending in has acknowledged it, remove one with `orcnotes instructions remove {second} --reason <text>`"
+        let wait = format!(
+            "once each open session {second} is pending in has acknowledged it, remove one with `orcnotes instructions remove {second} --reason <text>`"
         );
-        assert!(line.ends_with(&ends), "{line}");
+        assert_eq!(
+            lines_with(&listed, RULE),
+            [
+                format!("- [global, start] {RULE} ({first})  same as {second}; {wait}"),
+                format!("- [global, start] {RULE} ({second})  same as {first}; {wait}"),
+            ]
+        );
     }
 }
 
@@ -424,6 +429,28 @@ mod given_the_same_global_instruction_added_on_both_machines_before_they_met {
                     "- [global, start] {RULE} ({second})  same as {pcs}; remove one with {remove}"
                 ),
             ]
+        );
+    }
+
+    #[test]
+    fn when_the_mac_lists_the_copy_of_a_pc_with_one_to_remove_pending_then_the_mark_says_it_waits()
+    {
+        let Pair { mac, pc, .. } = &setup();
+        let second = add(pc, "Say it.", &GLOBAL);
+        pc.ok(&["instructions", "edit", &second, "--text", RULE]);
+        pc.ok(&["session", "start", "s2", "--harness", "claude-code"]);
+        sync(&[pc, mac]);
+
+        let listed = mac.ok(&["instructions", "list", "--machine", "pc"]).stdout;
+
+        let ends = format!(
+            "; once each open session {second} is pending in has acknowledged it, remove one with `orcnotes instructions remove {second} --reason <text>` on pc"
+        );
+        let lines = lines_with(&listed, RULE);
+        assert_eq!(
+            lines.iter().filter(|line| line.ends_with(&ends)).count(),
+            2,
+            "{lines:?}"
         );
     }
 

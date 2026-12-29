@@ -1074,9 +1074,12 @@ pub fn add_scoped(
 /// `friction settle` puts there what has to come before it.
 pub(crate) const DONT_ADD: &str = "so don't add it again: ";
 
-/// When an instruction pending in an open session can be edited or removed
-/// ([`ensure_not_pending_in_open_sessions`]).
-pub const ONCE_ACKNOWLEDGED: &str = "once each open session it's pending in has acknowledged it";
+/// When the instruction `id`, pending in an open session, can be edited or
+/// removed ([`ensure_not_pending_in_open_sessions`]). It names `id`, since a
+/// copy of it or a pending friction key may be named just before.
+pub fn once_acknowledged(id: &str) -> String {
+    format!("once each open session {id} is pending in has acknowledged it")
+}
 
 /// Refuses to add the instruction these six parts make when a live one that
 /// applies here has all six, with `INSTRUCTION_EXISTS` naming it and its
@@ -1133,7 +1136,7 @@ fn ensure_no_copy(
     // Its edit is refused until then. What it waits for on another machine
     // isn't known here, and the refusal there says it.
     let once = if copy.owned_here && !open_sessions_pending(conn, copy)?.is_empty() {
-        format!(", {ONCE_ACKNOWLEDGED},")
+        format!(", {},", once_acknowledged(&copy.id))
     } else {
         String::new()
     };
