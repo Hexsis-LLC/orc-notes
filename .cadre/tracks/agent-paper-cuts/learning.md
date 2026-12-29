@@ -58,7 +58,7 @@ Complete. Its execution was recorded at `9fded1a9`. The fixes of review round 1 
 
 ## Phase 3: Every advised command runs as printed
 
-Complete. Its execution was recorded at `8dcc3262`. The fixes from reading the source before review came after, in `3c53e554` and `f924ac07`, and those of review rounds 1 and 2 in `a1d13d34` and `d9f7ceb5`. They change no requirement: FR-020 stands as written.
+Complete. Its execution was recorded at `8dcc3262`. The fixes from reading the source before review came after, in `3c53e554` and `f924ac07`, and those of review rounds 1 to 3 in `a1d13d34`, `d9f7ceb5`, and `2de55edd`. They change no requirement: FR-020 stands as written.
 
 - Build a command with `renamed::advised` or `advised_span`, never with `format!`. `tests/advice_is_built.rs` reads the source of the core, the CLI, the sync client, and the desktop app, and fails on a hand-built one, so phases 4 to 6 find out at once.
 - `{}` quotes what it's given. A placeholder such as `<entry>` goes in the template or through `{+}`, and a name goes in as it is: one already through `shell_word` came out quoted twice in one hold, which only a session with a space in its name showed.
