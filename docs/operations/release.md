@@ -206,9 +206,38 @@ gh secret list --repo Hexsis-LLC/orc-notes --env release
 
 The first list must show the key as `read-write`, and the second must name the secret. If GitHub refuses the key, check in the organisation's settings that its repositories may have deploy keys. As with the updater's key, it's a secret of the environment only, never of the repository or the organisation.
 
-To replace the key, or when anyone may have seen it, make a new one the same way, then delete the old one with `gh repo deploy-key delete <id> --repo Hexsis-LLC/homebrew-tap`. Nothing people have installed depends on it.
+Nothing people have installed depends on the key, so it can go at any time. Without one, a release stops at the check of the tap's key, before anything is signed.
 
-`update-tap.sh` accepts only GitHub's own SSH host key, pinned in the script beside where it was taken from. If GitHub changes that key, the push is refused, and the comment there says how to check the change and pin the new one. Until a release has the new one, push the cask from the terminal, which uses HTTPS.
+**When anyone may have seen it,** whoever holds it can write to the tap, and Homebrew passes on what the tap holds. So the old key goes first:
+
+1. Find its ID, and delete it:
+
+   ```sh
+   gh repo deploy-key list --repo Hexsis-LLC/homebrew-tap
+   gh repo deploy-key delete <id> --repo Hexsis-LLC/homebrew-tap
+   ```
+
+2. List the tap's commits, each with the files it changed, and look through those since the key was last known to be safe:
+
+   ```sh
+   folder=$(mktemp -d)
+   gh repo clone Hexsis-LLC/homebrew-tap "$folder/tap"
+   git -C "$folder/tap" log --all --stat --format='%n%h %cI %an: %s'
+   ```
+
+   One that the workflow or `update-tap.sh` made is named `orc-notes <version>`, changes only `Casks/orc-notes.rb`, and was made just after that version was published. Don't go by its author, which whoever holds the key can set. Then run `scripts/release/update-tap.sh v0.8.0` for the newest release, from its tag's checkout: it changes nothing, and says there is nothing to do when the tap's cask is that release's own.
+
+3. Undo a commit nobody can account for with `git revert`, pushed with your own login and never forced, so that it stays on record, and tell the owner at once, since anyone who updated from the tap in between may have installed what it named.
+4. Only then make the new key, as above.
+
+**To replace it for any other reason,** make the new key first, as above, then delete the old one. Both have the same title, so tell them apart by their dates: the older one goes. On a terminal the plain list shows only how long ago each was added, so ask for the date:
+
+```sh
+gh repo deploy-key list --repo Hexsis-LLC/homebrew-tap --json id,title,createdAt
+gh repo deploy-key delete <id> --repo Hexsis-LLC/homebrew-tap
+```
+
+`update-tap.sh` accepts only GitHub's own SSH host key, pinned in the script beside where it was taken from. If GitHub changes that key, the whole release stops at the check of the tap's key, before anything is signed, and a rerun stops there too: [When a rerun can't work](#when-a-rerun-cant-work) says how to finish it. Pushing the cask from the terminal, which uses HTTPS, helps only a release that is already published. The comment in the script says how to check the change and pin the new key for the next release.
 
 ## The workflow's dry run
 
@@ -446,7 +475,7 @@ Two things can't be tried before a real release, so watch both the first time:
   scripts/release/update-tap.sh v0.8.0 --push
   ```
 
-- **The first push with the tap's deploy key.** The check before signing proves that the key is let in and may write, but not that GitHub takes the commit: a rule on the tap's default branch, for one, would refuse only the push itself. If `Push the cask to the Homebrew tap` fails, the release is already published, and only the cask is left:
+- **The first push with the tap's deploy key.** The check before signing proves that the key is let in and may write, but not that GitHub takes the commit: a rule on the tap's default branch, for one, would refuse only the push itself. If that check fails, nothing is signed or attached yet, and [If a step fails](#if-a-step-fails) says what to do. If `Push the cask to the Homebrew tap` fails, the release is already published, and only the cask is left:
 
   ```sh
   git switch --detach v0.8.0
@@ -465,20 +494,20 @@ gh run rerun <run id> --failed --repo Hexsis-LLC/orc-notes
 
 Rerunning every job instead makes other builds. What a rerun does depends on how far the run came:
 
-| The run stopped                                                   | What it left                            | What to do                                                                                                                                                       | What the rerun does                                                                                                     |
-| ----------------------------------------------------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| at `check the draft`                                              | the draft as it was                     | fix what it names, then rerun                                                                                                                                    | checks again, before an owner is asked                                                                                  |
-| at the check of the tap's key, or at signing                      | the draft as it was                     | set the secret [again](#the-taps-deploy-key), or the [updater's](#the-updaters-key), then rerun                                                                  | signs, attaches, publishes, and pushes the cask                                                                         |
-| while attaching, with only Linux files on the draft               | those files                             | rerun                                                                                                                                                            | signs, attaches the rest, publishes, and pushes the cask                                                                |
-| while attaching, with some of the seven signed files on the draft | those files                             | from the tag's checkout, run `scripts/release/publish-release.sh v0.8.0`, which only reads and names the command that deletes them; run that command; then rerun | signs again, attaches, publishes, and pushes the cask; without the deletion it refuses before it signs                  |
-| after attaching, with the release still a draft                   | a full draft                            | rerun, or publish from the terminal                                                                                                                              | doesn't sign: takes the attached signatures, compares every file with this run's builds, publishes, and pushes the cask |
-| after publishing                                                  | the published release, without its cask | rerun, or push the cask from the terminal                                                                                                                        | never touches the published files; only pushes the cask                                                                 |
+| The run stopped                                                   | What it left                            | What to do                                                                                                                                                                                                                                                     | What the rerun does                                                                                                     |
+| ----------------------------------------------------------------- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| at `check the draft`                                              | the draft as it was                     | fix what it names, then rerun                                                                                                                                                                                                                                  | checks again, before an owner is asked                                                                                  |
+| at the check of the tap's key, or at signing                      | the draft as it was                     | if a secret is wrong, set the [tap's](#the-taps-deploy-key) or the [updater's](#the-updaters-key) again, then rerun; if the cause is in the tag's own code, such as a changed host key, no rerun helps: see [When a rerun can't work](#when-a-rerun-cant-work) | signs, attaches, publishes, and pushes the cask                                                                         |
+| while attaching, with only Linux files on the draft               | those files                             | rerun                                                                                                                                                                                                                                                          | signs, attaches the rest, publishes, and pushes the cask                                                                |
+| while attaching, with some of the seven signed files on the draft | those files                             | from the tag's checkout, run `scripts/release/publish-release.sh v0.8.0`, which only reads and names the command that deletes them; run that command; then rerun                                                                                               | signs again, attaches, publishes, and pushes the cask; without the deletion it refuses before it signs                  |
+| after attaching, with the release still a draft                   | a full draft                            | rerun, or publish from the terminal                                                                                                                                                                                                                            | doesn't sign: takes the attached signatures, compares every file with this run's builds, publishes, and pushes the cask |
+| after publishing                                                  | the published release, without its cask | rerun, or push the cask from the terminal                                                                                                                                                                                                                      | never touches the published files; only pushes the cask                                                                 |
 
 If GitHub lists a file whose upload broke off, a rerun refuses before it signs. So after any failure while attaching, run `publish-release.sh v0.8.0` before you ask an owner again: it finds that too, and names the command.
 
 The seven signed files are the Mac's four and the Windows three. One signing makes them together, `latest.json` carries both signatures, and signing again makes others, so never replace only one platform's. Nobody's updater sees a draft.
 
-A rerun runs the tag's own workflow and scripts, and GitHub allows one for 30 days. When that can't work, finish the release from the terminal, in the tag's checkout, with `publish-release.sh v0.8.0 --publish` and `update-tap.sh v0.8.0 --push`.
+A rerun runs the tag's own workflow and scripts, and GitHub allows one for 30 days. When that can't work, [finish the release another way](#when-a-rerun-cant-work).
 
 - **`sign and publish` was cancelled:** GitHub's documentation doesn't say whether `--failed` includes a cancelled job, so rerun that job by its ID, which it does describe. The table holds as after a failure, and the builds are kept:
 
@@ -491,10 +520,20 @@ A rerun runs the tag's own workflow and scripts, and GitHub allows one for 30 da
 - **The build needs a new commit:** the tag can't be moved, so release the next patch version: delete the draft with `gh release delete v0.8.0 --repo Hexsis-LLC/orc-notes --yes`, merge the fix with the new version, and start again from step 1. The unused tag stays.
 - **`publish-release.sh` refuses the draft:** it names each file and its fix. For the Mac's or the Windows files the fix always replaces both platforms': delete the ones the draft holds, then rerun `sign and publish`, or sign once and attach both by hand with `publish-windows.sh` and `publish-macos.sh`. For a release published before every release needed every platform's files, `publish-linux.sh` and `publish-windows.sh` still add theirs and change nothing else. By hand, those scripts say only that they can't download a file whose upload broke off: run `publish-release.sh v0.8.0`, which names the command that deletes it.
 - **A newer release is already out:** the older one is never published over it, and its cask never replaces the newer one. Release its changes as a version after the newest. If the older release was already published, only its cask is refused, and nothing is left to do. If two tags were approved so close together that the older one still became the latest, make the newer one the latest again with `gh release edit v<newer> --repo Hexsis-LLC/orc-notes --latest`.
-- **The cask isn't pushed:** the release is already public, and the Mac app's own updater works. Homebrew still installs the version before, so rerun or push it from the terminal soon. Pushing the same cask twice changes nothing.
+- **Only the cask's push fails:** the release is already public, and the Mac app's own updater works. Homebrew still installs the version before, so rerun or push it from the terminal soon. Pushing the same cask twice changes nothing.
 - **Don't rebuild after publishing.** A rebuild makes other bytes. `update-tap.sh` and `update-aur.sh` take the digests from the published release, so neither needs one.
 
 Never replace a published release's files: people may have installed it. Release a new version instead.
+
+### When a rerun can't work
+
+The tag can't be moved, so a cause in its own workflow or scripts stops every rerun at the same step, each after another approval. A changed SSH host key of GitHub's is one: `update-tap.sh` at the tag pins the old one. After 30 days GitHub allows no rerun at all; if that is the only obstacle, start a new run on the tag, which wants [a draft without files](#a-new-run-on-a-draft-that-holds-files).
+
+Otherwise finish the release from the terminal, in the tag's checkout. It uses your `gh` login, over HTTPS, and never the tap's deploy key. What works depends on how far the release came, which `scripts/release/publish-release.sh v0.8.0` shows without changing anything:
+
+- **It's published:** push the cask with `update-tap.sh v0.8.0 --push`.
+- **It's a draft that holds every platform's files:** run `publish-release.sh v0.8.0 --publish`, then `update-tap.sh v0.8.0 --push`.
+- **It's a draft that lacks any of them,** such as after a stop at the check of the tap's key, which leaves it empty: neither command helps yet, since the first refuses a draft without every file, and the second a release that isn't published. With the owner's go, either [build it by hand](#build-a-release-by-hand), or fix the cause and release the next patch version, as "The build needs a new commit" [above](#if-a-step-fails) describes.
 
 ### A new run on a draft that holds files
 
@@ -512,7 +551,9 @@ What proves that the published files belong to the tag:
 
 ## Build a release by hand
 
-The fallback, when GitHub's runners can't build. Every step is a script the workflow also runs. In [Cut a release](#cut-a-release), it replaces steps 3 to 5: in place of the workflow, with the owner's go for this release, build and attach each platform from a checkout of the tag with nothing uncommitted, then publish. Build Windows first: the Mac signs both updates together, so `sign-updates.sh` refuses to go on without the Windows build.
+The fallback, when GitHub's runners can't build, or when [no rerun can finish](#when-a-rerun-cant-work) a release. Every step is a script the workflow also runs. In [Cut a release](#cut-a-release), it replaces steps 3 to 5, and starts from what steps 1 and 2 leave: the tag on GitHub, and its draft with notes and no files. In place of the workflow, with the owner's go for this release and no job of its run still going, build and attach each platform from a checkout of the tag with nothing uncommitted, then publish. Build Windows first: the Mac signs both updates together, so `sign-updates.sh` refuses to go on without the Windows build.
+
+If a run already attached files, `scripts/release/publish-release.sh v0.8.0` names the signed ones to delete first. Leave out the Linux step when the draft holds all four Linux files: another build's bytes can differ, and `publish-linux.sh` refuses those.
 
 - **Windows**, in Git Bash on a Windows PC ([setup.md](../development/setup.md#build-on-windows)):
 

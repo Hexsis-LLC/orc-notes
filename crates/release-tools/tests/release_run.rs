@@ -28,6 +28,7 @@ const PASSWORD: &str = "THE-PASSWORD";
 const TAP_KEY: &str = "THE-TAPS-KEY";
 
 const CHECK: &str = "Check that the release can be finished";
+const TAP_KEY_CHECK: &str = "Check that the tap's key can write to the tap";
 const SIGN: &str = "Sign the Mac's and the Windows update";
 const ATTACH: &str = "Attach every platform's files to the draft";
 const PUBLISH: &str = "Publish the release";
@@ -109,6 +110,40 @@ mod given_a_run_that_failed_before_it_attached_a_file {
         assert!(first.failed.is_some());
         mend(&sandbox, "ssh-read-only");
         finishes(&sandbox);
+    }
+}
+
+// Such as when GitHub changed the host key that the tag's script pins, which
+// no rerun gets past.
+mod given_a_run_that_couldnt_connect_to_the_tap {
+    use super::*;
+
+    fn setup() -> Sandbox {
+        let sandbox = drafted();
+        sandbox.answer("ssh-refuses", "");
+        let first = attempt(&sandbox, 1, "the build");
+        assert_eq!(first.failed, Some(TAP_KEY_CHECK.into()), "{}", first.output);
+        sandbox
+    }
+
+    #[test]
+    fn then_the_draft_holds_no_files() {
+        assert_eq!(assets(&setup()), Vec::<String>::new());
+    }
+
+    #[test]
+    fn when_publishing_from_the_terminal_then_it_names_the_missing_files_and_publishes_nothing() {
+        let sandbox = setup();
+        let result = terminal(&sandbox, "publish-release.sh", &[&tag(), "--publish"]);
+        assert!(!result.success, "{}", result.stdout);
+        assert!(
+            result
+                .stderr
+                .contains(&format!("the draft for {} lacks {}", tag(), archive())),
+            "{}",
+            result.stderr
+        );
+        assert!(!is_published(&sandbox));
     }
 }
 

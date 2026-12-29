@@ -49,10 +49,14 @@ set -euo pipefail
 # https://api.github.com/meta gives the same key under `ssh_keys`.
 #
 # If GitHub changes it, SSH refuses to connect and says that the host key
-# isn't known. Then check that GitHub announced the change, on that page and
-# its blog, never from what the failed connection offers; copy the new
-# Ed25519 line from that page over this one, in a reviewed pull request; and
-# until a release has it, push the cask from the terminal, which uses HTTPS.
+# isn't known. That stops a whole release at --can-push, before anything is
+# signed, and every rerun of it, since a rerun runs the tag's own copy of this
+# script: docs/operations/release.md#when-a-rerun-cant-work says how to finish
+# it. Pushing the cask from the terminal, which uses HTTPS, helps only a
+# release that is already published. For the next one, check that GitHub
+# announced the change, on that page and its blog, never from what the failed
+# connection offers, and copy the new Ed25519 line from that page over this
+# one, in a reviewed pull request.
 github_host_key="github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
 
 fail() {
