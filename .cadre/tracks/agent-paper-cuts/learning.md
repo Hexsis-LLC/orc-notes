@@ -95,7 +95,7 @@ Complete. T4.1 is `8eb14e74`, T4.2 `e9279001`, T4.3 `d9939f7e`. The fixes of rev
 
 ## Phase 5: Small faults
 
-Complete. T5.1 is `069dfc5e`, T5.2 `31a750e4`, T5.3 `e9e39af1`, T5.4 `02b2b426`, T5.5 `8a930637`, T5.6 `b6527461`.
+Complete. T5.1 is `069dfc5e`, T5.2 `31a750e4`, T5.3 `e9e39af1`, T5.4 `02b2b426`, T5.5 `8a930637`, T5.6 `b6527461`. The fixes of review round 1 are in `5a7494e6`, `58406545`, `b9cb1a43` and `1bd98663`, and none changes a requirement.
 
 - The unfilled template must fail the note's own check. Guidance in HTML comments does that: the check already ignores comments, so each heading still counts as empty.
 - A friction key's area is what comes before the first `:`. Two keys that each have a `:` are two causes, so `a:b:x` doesn't repeat `b:x`.
@@ -104,4 +104,9 @@ Complete. T5.1 is `069dfc5e`, T5.2 `31a750e4`, T5.3 `e9e39af1`, T5.4 `02b2b426`,
 - An unlink that moves the last check needs no field: each copy derives it from the trigger's versions. A copy on 0.11.0 shows the entry overdue sooner until its next check, and doesn't stop.
 - The retro reads a park as it was at a past moment, so it needs the trigger's versions up to then, not the trigger as it stands now.
 - A new command named in a message can come before the one a test looks for. `human_note_keep` took the first `entry human-note` in the refusal: match the whole command.
+- Guidance in a note's comments is part of the note. Every reader that shows a part of one has to leave comments out: `orcnotes waiting` and the app's list both showed the first comment as the ask.
+- Advice that repeats a write must carry its `--for`: without it, the pending instruction that write named refuses the advised command. Test the advice with an instruction pending.
+- `set -e` doesn't see a failure inside a pipe or a process substitution, and `|| true` hides one. `check-names.sh` writes each list to a file and checks the status of each search.
+- To know what was so at a past version, compare the version rows' order, not their times: a clock can go back, and a full copy keeps the order.
+- Before a pinned delay counts as reproduced, run its test without the change that causes it. The first version of the `entry_not_updated` test passed both ways, because it lacked the earlier checkpoint.
 - No status has a check-within rule by default. A check of overdue entries in a new workspace proves nothing until it sets one and has seen an entry overdue.
