@@ -8,7 +8,7 @@ use super::{ok, work};
 use crate::support::linked::{SAID, connect, go_offline, go_online, link, working};
 use crate::support::sync_service::SyncService;
 use crate::support::terminal::{Stdout, run_at_terminal};
-use crate::support::{Env, full_copy};
+use crate::support::{Env, full_copy, noted};
 use orcnotes::copies::{self, ENDED_IN_A_TEST, Page};
 use orcnotes_core::sync::settings::Files;
 use serde_json::Value;
@@ -145,6 +145,7 @@ pub fn make(copy_partway: bool) -> Made {
     what_two_machines_add_at_once(&mac, &pc);
     what_0_11_0_settled(&mac);
     what_0_11_0_counted_apart(&mac);
+    what_0_11_0_left_in_a_note(&mac);
     what_a_full_copy_left_pending(&mac, copy_partway);
 
     let spare = working(&service, "spare", None);
@@ -374,6 +375,37 @@ fn what_0_11_0_counted_apart(mac: &Env) {
     run(&[&settle[..], &key].concat());
     rename("renamed", "shell:apart");
     rename("renamed-too", "apart");
+    go_online(mac);
+    mac.ok(&["sync", "now"]);
+}
+
+/// A human note that holds a comment of the template, as releases to 0.11.0
+/// let it: this build refuses it to its own agents, and a copy takes it
+/// (#429).
+fn what_0_11_0_left_in_a_note(mac: &Env) {
+    let comment = "<!-- The option you recommend, and why. -->";
+    ok(
+        mac,
+        &["session", "start", "asks", "--harness", "claude-code"],
+    );
+    mac.ack_pending("asks");
+    let place = ["--workflow", "work", "--status", "needs-human"];
+    let step = ["--next-step", "Pick one.", "--next-by", "human"];
+    let add = |note: &str| {
+        let add = ["--session", "asks", "entry", "add", "Asks with a comment."];
+        mac.json(&[&add[..], &place, &step, &["--human-note", note]].concat())
+    };
+    let refused = add(&noted(&format!("It ships. {comment}")));
+    assert_eq!(refused["error"]["code"], "HUMAN_NOTE_INVALID", "{refused}");
+
+    go_offline(mac);
+    let added = add(&noted("It ships. A stand-in."));
+    assert_eq!(added["ok"], true, "{added}");
+    mac.sql(&format!(
+        "UPDATE sync_outbox SET envelope = replace(envelope, 'A stand-in.', '{comment}');
+         UPDATE entries SET human_note = replace(human_note, 'A stand-in.', '{comment}');
+         UPDATE entry_versions SET human_note = replace(human_note, 'A stand-in.', '{comment}');"
+    ));
     go_online(mac);
     mac.ok(&["sync", "now"]);
 }

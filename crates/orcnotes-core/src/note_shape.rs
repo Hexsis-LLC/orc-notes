@@ -21,11 +21,11 @@ pub const HEADINGS: [&str; 6] = [
 ];
 
 /// The template [`TEMPLATE_COMMAND`] prints and a refusal shows: each
-/// required heading with a comment that says what goes under it. A comment
-/// isn't text a person sees, so [`check`] refuses the template until each
-/// section is filled in (`agent-paper-cuts` FR-044).
+/// required heading with a comment that says what goes under it. [`check`]
+/// refuses a note until each section is filled in (`agent-paper-cuts`
+/// FR-044) and none of these comments is left (#429).
 pub const TEMPLATE: &str = "\
-<!-- Write your text in place of each comment. A comment isn't text, so a section left as it is counts as empty. -->
+<!-- Write your text in place of each comment below, and delete this one. A note that still holds any of them is refused. -->
 
 ## What this is
 
@@ -81,6 +81,8 @@ pub struct ShapeProblems {
     pub repeated: Vec<String>,
     /// Required headings with no text under them.
     pub empty: Vec<String>,
+    /// The comments of [`TEMPLATE`] the note still holds.
+    pub template_comments: Vec<String>,
 }
 
 impl ShapeProblems {
@@ -110,6 +112,12 @@ impl ShapeProblems {
                 list(&self.empty)
             ));
         }
+        if !self.template_comments.is_empty() {
+            clauses.push(format!(
+                "it still holds comments of the template, which the desktop app shows as text; remove each: {}",
+                list(&self.template_comments)
+            ));
+        }
         clauses.join("; ")
     }
 
@@ -121,6 +129,7 @@ impl ShapeProblems {
             ("out_of_order", &self.out_of_order),
             ("repeated", &self.repeated),
             ("empty", &self.empty),
+            ("template_comments", &self.template_comments),
         ] {
             if !headings.is_empty() {
                 details.insert(key.to_owned(), json!(headings));
@@ -148,7 +157,8 @@ pub fn refusal(describe: String, details: Value) -> Error {
 /// person sees it rendered: a required heading must be a top-level ATX
 /// `##` heading, outside code blocks, quotes, and lists, and a section has
 /// text only when something visible renders under it. A leading byte-order
-/// mark is ignored.
+/// mark is ignored. A replay takes a note with the template's comments, which
+/// releases to 0.11.0 let through (#429).
 pub fn check(text: &str) -> Option<ShapeProblems> {
     let sections = sections(text);
     let mut problems = ShapeProblems::default();
@@ -182,7 +192,35 @@ pub fn check(text: &str) -> Option<ShapeProblems> {
             problems.out_of_order.push(format!("## {heading}"));
         }
     }
+    if !crate::sync::scope::replaying() {
+        problems.template_comments = template_comments(text);
+    }
     (problems != ShapeProblems::default()).then_some(problems)
+}
+
+/// The comments of [`TEMPLATE`] that `text` holds as raw HTML, in the
+/// template's order. The desktop app shows raw HTML as text, so the person
+/// would read the guidance meant for the agent. One quoted as code is there
+/// to be read, and one with other words is the note's own.
+fn template_comments(text: &str) -> Vec<String> {
+    let text = without_bom(text);
+    let html: Vec<String> = Parser::new_ext(text, Options::empty())
+        .into_offset_iter()
+        .filter(|(event, _)| matches!(event, Event::Start(Tag::HtmlBlock) | Event::InlineHtml(_)))
+        .map(|(_, range)| one_line(&text[range]))
+        .collect();
+    TEMPLATE
+        .lines()
+        .filter(|line| line.starts_with("<!--"))
+        .filter(|comment| html.iter().any(|html| html.contains(comment)))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// `text` with each run of whitespace as one space, so a comment that was
+/// wrapped reads as it was written.
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// A top-level heading of level 1 or 2, which ends the section before it,

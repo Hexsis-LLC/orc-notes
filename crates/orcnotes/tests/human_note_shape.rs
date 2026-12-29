@@ -347,7 +347,16 @@ mod given_the_template_a_refusal_shows {
     #[test]
     fn when_it_is_filled_in_and_given_as_the_note_then_the_command_succeeds() {
         let env = setup();
-        let filled = template_from_refusal(&env).replace("-->\n", "-->\nWhat the person reads.\n");
+        let template = template_from_refusal(&env);
+        // Its first line says how to fill it in.
+        let lines = template.lines().skip(1);
+        let filled: Vec<&str> = lines
+            .map(|line| match line.starts_with("<!--") {
+                true => "What the person reads.",
+                false => line,
+            })
+            .collect();
+        let filled = filled.join("\n");
 
         let run = attempt(
             &env,
