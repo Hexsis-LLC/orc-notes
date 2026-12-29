@@ -641,6 +641,24 @@ mod given_what_the_skill_says_of_last_words {
     }
 }
 
+/// The JSON envelope (ADR 0004), such as `settled` (agent-paper-cuts FR-061).
+mod given_what_the_skill_says_of_json_output {
+    use super::*;
+
+    #[test]
+    fn then_it_names_each_field_of_a_success_envelope() {
+        let section = skill_section("## JSON output and notices");
+        let envelope = Env::with_session().write(&["fog", "add", "Which DB?"]);
+        let unnamed: Vec<&String> = envelope
+            .as_object()
+            .unwrap()
+            .keys()
+            .filter(|field| !section.contains(&format!("\"{field}\":")))
+            .collect();
+        assert_eq!(unnamed, Vec::<&String>::new());
+    }
+}
+
 const SKILL: &str = include_str!("../../../skills/orcnotes/SKILL.md");
 
 /// The subcommands of existing and new top-level commands that 0.3.0 added

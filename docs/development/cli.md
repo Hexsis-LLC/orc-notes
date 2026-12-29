@@ -45,7 +45,9 @@ Without `ORCNOTES_DATA_DIR`, the database lives in the app-data folder ([ADR 000
 
 `output::RefusalText` builds every refusal's text, and its `print` writes the last line, `REFUSED <CODE>: nothing was changed.` or `REFUSED <CODE>.`, after both streams have everything else ([ADR 0004](../adr/0004-cli-output-contract.md)). `output::usage_error` ends a usage error the same way. Never print after them.
 
-The line says that nothing was changed only when `Context::changed` says so: no write through `Context::store_write` committed. When you add a command that writes any other way, call `Context::writes_elsewhere` before it does, so its refusal claims nothing. The `sync`, `skills`, and `update` commands never claim it, since they work in several steps.
+The line says that nothing was changed only when `Context::changed` says so: no write through `Context::store_write` committed. When you add a command that writes any other way, call `Context::writes_elsewhere` before it does, so its refusal claims nothing.
+
+The `sync`, `skills`, and `update` commands work in several steps, so each refusal says itself when it came before any of them: mark it with `Error::as_unchanged`, which also ends the message with the claim, and the last line follows. Put the checks before the first step in a function of their own and mark what it returns, as `connection::ready` and `to_install` do. Leave out the mark, and any such words, once a step may have changed something. `tests/multi_step_refusals.rs` compares the two for each command.
 
 `orcnotes-core`'s `refused_write` module counts the refused writes of a session in the `sync_state` row `refused_write:<global ID>`, for the notice its next command that succeeds prints. A usage error counts too, unless `only_reads` knows that its command only reads. A word or option that a command with subcommands doesn't know leaves that open, since a subcommand may be misspelt or left out, so `retro --bogus` counts. `only_reads` asks `Command::kind` about lines it makes from the command tree, so there's no list of reads to keep; when `tests/only_reads.rs` fails for an argument you added, add a value that parses to `VALUES`. A `sync_state` key that belongs to a session, as this one does, is listed in `removal.rs` and `deletion.rs`, so it goes with the session or its workspace ([ADR 0021](../adr/0021-schema-version-7-checklists-retros-and-refusal-log.md)).
 
@@ -284,6 +286,16 @@ advised_span("orcnotes session close {} --session {}", &[&name, &acting])
 - A line that names only a flag, such as `Pass --session demo on every write.`, gets the flag and its value from `renamed::flag`.
 - A JSON field that is a command holds it without backticks. Give `renamed::code_span` only the copy that goes in a message.
 - Where a placeholder stands for names the same message lists, as `<name>` does in `STALE_SESSIONS`, use `renamed::advised_for_listed`. When any of them starts with `-`, it puts the placeholder where that name would go: after `--`, or as `--flag=<placeholder>`. `renamed::flag_for_listed` does the same for a flag alone.
+
+The builder also adds the `--workspace` and `--machine` the running command was given, before the first `--`, to every command that takes them, so what is printed outside a repository, or about another machine's copy, runs where it was printed. A template never needs them:
+
+- `src/place.rs` sets the place once, in `main`, and its `takes` says which commands take which flag. A command you add belongs in it: `tests/advice_place.rs` checks it against the parser, and against what each command does outside a repository.
+- A template that has `--workspace`, `--machine`, or `--all-machines` already keeps its own.
+- Build a command for another machine, or about this one whatever the running command reads, inside `place::elsewhere`, which adds nothing.
+- A refusal of the place itself, such as `WORKSPACE_NOT_FOUND`, must not give back the flag it refused: name the right one in the template, or build it inside `place::elsewhere`.
+- Another machine's copy is read-only, so the commands that write take no `--machine`: where a read of a copy would advise a write, give a read or nothing.
+- The place is printed, never kept: what the database or an operation holds is built without it, and so is everything in a replay.
+- A command written out with no `advised` around it has no place. `advice_is_built` fails on one that takes a workspace, unless `NO_PLACE_IN` names it and says why.
 
 Two tests keep it so. `tests/advice_is_built.rs` reads the source of the core, the CLI, the sync client, and the desktop app, and fails on a command, a flag's value, or a code span with a bare gap in it, then fills every template with names a shell would misread and parses the result with the CLI's own definition. Its lists name the few gaps no name can reach, by path and the text around each: add to one only for such a gap, and say why. It leaves out the sync server and the release tools. It reads one string at a time, so it can't see a command without backticks in the middle of a sentence, one whose own name is a gap other than `{CLI}`, one joined from several strings, or a flag that was left out. `tests/advised_commands.rs` meets the refusals, notices, and reads in a session named `-Release 0.9`, runs what each one advises through `sh`, and fails on a JSON field that wraps a command in backticks.
 
