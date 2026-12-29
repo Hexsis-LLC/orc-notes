@@ -2,6 +2,9 @@
 //! the same layer, harness, machine, workspace, cadence, and text, as each
 //! is stored (agent-paper-cuts FR-030, FR-031, AC-030). Whatever differs in
 //! one of the six is another instruction. A replay is never refused.
+//!
+//! Copies come all the same, by sync or by an edit. Each live one names
+//! another, and which of the two to remove (FR-032).
 
 mod support;
 
@@ -16,6 +19,7 @@ use support::{TestWorkspace, reason, set_friction_policy, start_session, words};
 
 const MAC: &str = "0193a1b2-0000-7000-8000-000000000001";
 const PC: &str = "0193a1b2-0000-7000-8000-000000000002";
+const OMARCHY: &str = "0193a1b2-0000-7000-8000-000000000003";
 
 /// Every instruction two of which differ in one of the six parts at least.
 /// The cadences and texts hold the near misses: one duration in two units,
@@ -105,12 +109,9 @@ mod given_a_global_instruction {
 
     fn say(cadence: &'static str, text: &'static str) -> New {
         New {
-            layer: Layer::Global,
-            harness: None,
-            machine: None,
-            second_workspace: false,
             cadence,
             text,
+            ..super::say()
         }
     }
 
@@ -191,17 +192,6 @@ mod given_a_global_instruction {
 mod given_another_machines_global_instruction_kept_here {
     use super::*;
 
-    fn say() -> New {
-        New {
-            layer: Layer::Global,
-            harness: None,
-            machine: None,
-            second_workspace: false,
-            cadence: "start",
-            text: "Say why.",
-        }
-    }
-
     /// The PC's instruction, as this machine keeps it from the PC's copy.
     fn setup_kept() -> (Setup, String) {
         let mut setup = setup();
@@ -211,15 +201,6 @@ mod given_another_machines_global_instruction_kept_here {
             Ok(())
         });
         (setup, kept.id)
-    }
-
-    /// Marks it with the `sync_state` key `key` starts, for its owner or
-    /// itself, as this machine does when it stops applying it.
-    fn mark(setup: &mut Setup, sql: &str) {
-        setup.test.write(|tx| {
-            tx.execute(sql, [])?;
-            Ok(())
-        });
     }
 
     fn refused() -> (Error, String) {
@@ -251,7 +232,7 @@ mod given_another_machines_global_instruction_kept_here {
     #[test]
     fn when_the_sync_service_no_longer_lists_its_machine_then_it_can_be_added_here() {
         let (mut setup, _) = setup_kept();
-        mark(
+        run(
             &mut setup,
             &format!("INSERT INTO sync_state (key, value) VALUES ('unlisted_owner:{PC}', 't')"),
         );
@@ -262,7 +243,7 @@ mod given_another_machines_global_instruction_kept_here {
     #[test]
     fn when_its_update_is_held_back_then_it_can_be_added_here() {
         let (mut setup, _) = setup_kept();
-        mark(
+        run(
             &mut setup,
             "INSERT INTO sync_state (key, value)
              SELECT 'held_instruction:' || gid, 't' FROM instructions",
@@ -309,6 +290,163 @@ mod given_a_friction_key_pending_under_an_instruct_policy {
     }
 }
 
+mod given_two_live_copies_of_an_instruction_one_kept_from_another_machine {
+    use super::*;
+
+    /// The mac's own, and the pc's, which came by sync.
+    fn setup_pair() -> (Setup, String, String) {
+        let mut setup = setup();
+        let own = add(&mut setup, &say()).unwrap().id;
+        let theirs = receive(&mut setup, &say(), 20, PC);
+        (setup, own, theirs)
+    }
+
+    #[test]
+    fn when_they_are_listed_then_each_names_the_other() {
+        let (mut setup, own, theirs) = setup_pair();
+
+        assert_eq!(
+            same_as(&mut setup),
+            vec![(own.clone(), Some(theirs.clone())), (theirs, Some(own))]
+        );
+    }
+
+    #[test]
+    fn when_they_are_listed_then_both_say_to_remove_the_one_with_the_higher_number() {
+        let (mut setup, _, theirs) = setup_pair();
+
+        assert_eq!(to_remove(&mut setup), vec![theirs.clone(), theirs]);
+    }
+
+    /// The IDs marked once `sql` has run.
+    fn marked_after(sql: &str) -> Vec<(String, Option<String>)> {
+        let (mut setup, ..) = setup_pair();
+        run(&mut setup, sql);
+        let mut marks = same_as(&mut setup);
+        marks.retain(|(_, same)| same.is_some());
+        marks
+    }
+
+    #[test]
+    fn when_one_is_removed_then_neither_is_marked() {
+        assert_eq!(
+            marked_after("UPDATE instructions SET removed_at = 't' WHERE number = 20"),
+            vec![]
+        );
+    }
+
+    #[test]
+    fn when_ones_update_is_held_back_then_neither_is_marked() {
+        assert_eq!(
+            marked_after(
+                "INSERT INTO sync_state (key, value)
+                 SELECT 'held_instruction:' || gid, 't' FROM instructions WHERE number = 20"
+            ),
+            vec![]
+        );
+    }
+
+    #[test]
+    fn when_the_service_no_longer_lists_ones_machine_then_neither_is_marked() {
+        assert_eq!(
+            marked_after(&format!(
+                "INSERT INTO sync_state (key, value) VALUES ('unlisted_owner:{PC}', 't')"
+            )),
+            vec![]
+        );
+    }
+
+    #[test]
+    fn when_both_are_kept_to_the_other_machine_then_neither_is_marked() {
+        assert_eq!(
+            marked_after(&format!("UPDATE instructions SET scope_machine = '{PC}'")),
+            vec![]
+        );
+    }
+
+    #[test]
+    fn when_a_third_comes_by_sync_then_each_names_another_of_the_three() {
+        let (mut setup, own, theirs) = setup_pair();
+        let third = receive(&mut setup, &say(), 30, OMARCHY);
+
+        assert_eq!(
+            same_as(&mut setup),
+            vec![
+                (own.clone(), Some(theirs.clone())),
+                (theirs, Some(own.clone())),
+                (third, Some(own)),
+            ]
+        );
+    }
+
+    #[test]
+    fn when_a_third_comes_by_sync_then_all_but_the_lowest_number_are_to_be_removed() {
+        let (mut setup, _, theirs) = setup_pair();
+        let third = receive(&mut setup, &say(), 30, OMARCHY);
+
+        assert_eq!(to_remove(&mut setup), vec![theirs.clone(), theirs, third]);
+    }
+
+    #[test]
+    fn when_the_lowest_of_three_is_removed_then_the_other_two_name_each_other() {
+        let (mut setup, own, theirs) = setup_pair();
+        let third = receive(&mut setup, &say(), 30, OMARCHY);
+        let why = reason("Said twice.");
+        setup
+            .test
+            .write(|tx| instruction::remove(tx, &own, None, &why, None));
+
+        assert_eq!(
+            same_as(&mut setup),
+            vec![(theirs.clone(), Some(third.clone())), (third, Some(theirs))]
+        );
+    }
+}
+
+mod given_every_combination_added_once {
+    use super::*;
+
+    #[test]
+    fn when_they_are_listed_then_none_is_marked() {
+        let mut setup = setup();
+        for new in every() {
+            add(&mut setup, &new).unwrap();
+        }
+
+        let marked = same_as(&mut setup);
+        let marked = marked.iter().filter(|(_, same)| same.is_some()).count();
+
+        assert_eq!(marked, 0);
+    }
+}
+
+mod given_an_instruction_edited_into_a_copy_of_another {
+    use super::*;
+
+    #[test]
+    fn when_they_are_listed_then_each_names_the_other() {
+        let mut setup = setup();
+        let first = add(&mut setup, &say()).unwrap();
+        let close = New {
+            cadence: "close",
+            ..say()
+        };
+        let second = add(&mut setup, &close).unwrap().id;
+        let cadence = Some(first.cadence);
+        setup
+            .test
+            .write(|tx| instruction::edit(tx, &second, None, None, cadence, None));
+
+        assert_eq!(
+            same_as(&mut setup),
+            vec![
+                (first.id.clone(), Some(second.clone())),
+                (second, Some(first.id))
+            ]
+        );
+    }
+}
+
 /// An instruction to add.
 #[derive(Debug, Clone)]
 struct New {
@@ -318,6 +456,18 @@ struct New {
     second_workspace: bool,
     cadence: &'static str,
     text: &'static str,
+}
+
+/// A global one, due at the start.
+fn say() -> New {
+    New {
+        layer: Layer::Global,
+        harness: None,
+        machine: None,
+        second_workspace: false,
+        cadence: "start",
+        text: "Say why.",
+    }
 }
 
 /// Every combination, no two of which are the same instruction.
@@ -490,6 +640,53 @@ fn replay(setup: &mut Setup, new: &New, number: i64) -> Result<Instruction> {
             add_in(tx, new, &workspace)
         })
     })
+}
+
+/// Keeps `new`, numbered `number`, as `machine`'s own from its copy, and
+/// gives its ID.
+fn receive(setup: &mut Setup, new: &New, number: i64, machine: &str) -> String {
+    setup.test.write(|tx| {
+        tx.execute(
+            "INSERT INTO instructions
+                 (gid, number, layer, cadence, text, created_at, updated_at, owner_machine)
+             VALUES (?1, ?2, 'global', ?3, ?4, 't', 't', ?5)",
+            rusqlite::params![scope::new_gid(), number, new.cadence, new.text, machine],
+        )?;
+        Ok(())
+    });
+    format!("i{number}")
+}
+
+fn run(setup: &mut Setup, sql: &str) {
+    setup.test.write(|tx| {
+        tx.execute(sql, [])?;
+        Ok(())
+    });
+}
+
+/// Every live instruction, marked.
+fn marked(setup: &mut Setup) -> Vec<Instruction> {
+    let workspace = setup.test.workspace.clone();
+    setup.test.read(|tx| {
+        let mut listed = instruction::list(tx, Some(&workspace), None, None, false)?;
+        instruction::mark_copies(tx, &mut listed)?;
+        Ok(listed)
+    })
+}
+
+/// Each live instruction's ID, and that of the copy it names.
+fn same_as(setup: &mut Setup) -> Vec<(String, Option<String>)> {
+    let listed = marked(setup).into_iter();
+    let same = |listed: &Instruction| Some(listed.same_as.as_ref()?.as_ref()?.id.clone());
+    listed.map(|it| (it.id.clone(), same(&it))).collect()
+}
+
+/// The ID each marked instruction says to remove.
+fn to_remove(setup: &mut Setup) -> Vec<String> {
+    let listed = marked(setup).into_iter();
+    listed
+        .filter_map(|it| Some(it.same_as??.spare.id))
+        .collect()
 }
 
 /// How many instructions and instruction events there are.

@@ -322,10 +322,43 @@ pub struct Instruction {
     /// (review round 1 of #142, L4, L5).
     #[serde(skip)]
     pub not_applied: Option<String>,
+    /// Another instruction that says exactly this and applies here too, once
+    /// [`mark_copies`] has looked: JSON gives its ID, or null when there's
+    /// none, and leaves the field out where nothing has looked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub same_as: Option<Option<SameAs>>,
     /// How it was removed; only a removed instruction carries it, as the
     /// fields `removed_at`, `removed_reason`, and `removed_session`.
     #[serde(flatten)]
     pub removal: Option<Removal>,
+}
+
+/// The exact copy of an instruction that [`mark_copies`] names
+/// (agent-paper-cuts FR-032). JSON gives its ID alone.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SameAs {
+    pub id: String,
+    /// The machine that owns it, when this one doesn't.
+    pub owner: Option<MachineRef>,
+    pub spare: Spare,
+}
+
+impl Serialize for SameAs {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.id)
+    }
+}
+
+/// Which of two copies to remove: the one with the higher number, as every
+/// machine that holds both numbers them alike. So two agents that each take
+/// the advice on their own machine never remove both.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Spare {
+    pub id: String,
+    pub layer: Layer,
+    /// The machine that owns it, the only one where it can be removed, when
+    /// this one doesn't.
+    pub owner: Option<MachineRef>,
 }
 
 /// Which sessions an instruction applies to (sync-service phase 5, FR-032):
@@ -790,6 +823,7 @@ fn from_row(row: &Row<'_>) -> rusqlite::Result<Instruction> {
         owned_here,
         everywhere,
         not_applied: row.get(16)?,
+        same_as: None,
         workspace_id: row.get(3)?,
         cadence: row.get(4)?,
         text: row.get(5)?,
@@ -1518,6 +1552,68 @@ fn listed(
     )
 }
 
+/// Marks each of `listed` that is live, applies here, and has an exact copy
+/// that is and does too, as [`ensure_no_copy`] compares them, with the copy
+/// ([`Instruction::same_as`], agent-paper-cuts FR-032). Of several copies the
+/// one with the lowest number is the one to keep: each other names it, and it
+/// names the next. The mark only advises: both stay due, pending, and
+/// acknowledged each on its own.
+///
+/// In another machine's read-only copy, only that machine's own are compared.
+/// What it kept from others is there as it was when a session last acted
+/// under it, even one removed since, and the advice would then remove the only
+/// one left.
+pub fn mark_copies(conn: &Connection, listed: &mut [Instruction]) -> Result<()> {
+    let mut here = query(conn, &format!("{APPLIES_HERE} AND removed_at IS NULL"), &[])?;
+    if crate::instruction_read::is_copy(conn)? {
+        here.retain(|it| it.owned_here);
+    }
+    here.sort_by_key(|it| parse_id(&it.id).unwrap_or(i64::MAX));
+    let mut copies: BTreeMap<_, Vec<&Instruction>> = BTreeMap::new();
+    for instruction in &here {
+        copies
+            .entry(stored(instruction))
+            .or_default()
+            .push(instruction);
+    }
+    let theirs = |it: &Instruction| it.owner.clone().filter(|_| !it.owned_here);
+    for instruction in listed {
+        let same = copies
+            .get(&stored(instruction))
+            .map_or(&[][..], Vec::as_slice);
+        // One that doesn't apply here isn't among them, though a copy of it
+        // may be.
+        let at = same.iter().position(|it| it.row_id == instruction.row_id);
+        let other = at.and_then(|at| same.get(usize::from(at == 0)));
+        instruction.same_as = Some(other.map(|other| {
+            let spare = if at == Some(0) { *other } else { &*instruction };
+            SameAs {
+                id: other.id.clone(),
+                owner: theirs(other),
+                spare: Spare {
+                    id: spare.id.clone(),
+                    layer: spare.layer,
+                    owner: theirs(spare),
+                },
+            }
+        }));
+    }
+    Ok(())
+}
+
+/// The parts two copies share, as they're stored, for [`mark_copies`].
+fn stored(instruction: &Instruction) -> impl Ord + use<> {
+    let machine = instruction.scope.machine.as_ref();
+    (
+        instruction.layer.as_str(),
+        instruction.harness.clone(),
+        machine.map(|machine| machine.id.clone()),
+        instruction.workspace_id,
+        instruction.cadence.to_string(),
+        instruction.text.clone(),
+    )
+}
+
 /// The live instructions that apply to a session in `workspace` and
 /// `harness` on this machine: the global ones, `harness`'s, and
 /// `workspace`'s, this machine's own and other machines' alike, each with no
@@ -1635,6 +1731,15 @@ pub fn view(
             Layer::Machine => view.machine.push(instruction),
             Layer::Workspace => view.workspace.push(instruction),
         }
+    }
+    for list in [
+        &mut view.global,
+        &mut view.harness,
+        &mut view.machine,
+        &mut view.workspace,
+        &mut view.not_applied,
+    ] {
+        mark_copies(conn, list)?;
     }
     Ok(view)
 }

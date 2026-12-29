@@ -10,7 +10,7 @@ use orcnotes_core::checkpoint::{CheckpointDue, ItemKind, ways_text};
 use orcnotes_core::clock;
 use orcnotes_core::data_move::DataMoved;
 use orcnotes_core::friction::{self, FrictionDue};
-use orcnotes_core::instruction::Instruction;
+use orcnotes_core::instruction::{Instruction, Layer};
 use orcnotes_core::renamed::{advised_span, code_span};
 use orcnotes_core::{Error, ErrorCode};
 use serde_json::{Value, json};
@@ -524,6 +524,40 @@ pub fn instruction_line(instruction: &Instruction) -> String {
     )
 }
 
+/// What a listed instruction's line ends with when another that applies here
+/// says exactly the same: which, and the command that removes one, with the
+/// machine it runs on when that isn't this one (agent-paper-cuts FR-032).
+/// `read_from` is the machine whose copy the list comes from, if any, whose
+/// own instructions change only there.
+pub fn copy_mark(instruction: &Instruction, read_from: Option<&str>) -> String {
+    let Some(Some(same)) = &instruction.same_as else {
+        return String::new();
+    };
+    let spare = &same.spare;
+    let remove = match spare.layer {
+        Layer::Workspace => advised_span(
+            "orcnotes instructions remove {} --reason <text> --session <name>",
+            &[&spare.id],
+        ),
+        _ => advised_span(
+            "orcnotes instructions remove {} --reason <text>",
+            &[&spare.id],
+        ),
+    };
+    let from = same
+        .owner
+        .as_ref()
+        .map(|owner| format!(" from {}", owner.name));
+    let owner = spare.owner.as_ref().map(|owner| owner.name.as_str());
+    let there = owner.or(read_from).map(|name| format!(" on {name}"));
+    format!(
+        "  same as {}{}; remove one with {remove}{}",
+        same.id,
+        from.unwrap_or_default(),
+        there.unwrap_or_default()
+    )
+}
+
 /// Whether a refusal's message already lists, one by one, what its details
 /// hold, so the text leaves the detail lines out rather than print each item
 /// twice: `CHECKPOINT_PENDING` gives a line per pending item and
@@ -688,6 +722,7 @@ mod tests {
             owned_here: true,
             everywhere: false,
             not_applied: None,
+            same_as: None,
             removal: None,
         }
     }

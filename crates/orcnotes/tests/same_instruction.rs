@@ -5,8 +5,8 @@
 
 mod support;
 
-use serde_json::Value;
-use support::linked::working;
+use serde_json::{Value, json};
+use support::linked::{go_offline, go_online, working};
 use support::sync_service::SyncService;
 use support::{Env, shell_words};
 
@@ -112,6 +112,161 @@ mod given_a_workspace_instruction {
     }
 }
 
+mod given_the_same_global_instruction_added_on_both_machines_before_they_met {
+    use super::*;
+
+    struct Pair {
+        _service: SyncService,
+        mac: Env,
+        pc: Env,
+        macs: String,
+        pcs: String,
+    }
+
+    fn setup() -> Pair {
+        let (service, mac, pc) = machines();
+        go_offline(&mac);
+        let macs = add(&mac, RULE, &GLOBAL);
+        let pcs = add(&pc, RULE, &GLOBAL);
+        go_online(&mac);
+        sync(&[&mac, &pc]);
+        Pair {
+            _service: service,
+            mac,
+            pc,
+            macs,
+            pcs,
+        }
+    }
+
+    #[test]
+    fn when_the_mac_lists_its_instructions_then_each_line_names_the_other_and_where_to_remove_one()
+    {
+        let Pair { mac, macs, pcs, .. } = &setup();
+
+        let listed = mac.ok(&["instructions", "list"]).stdout;
+
+        let remove = format!("`orcnotes instructions remove {pcs} --reason <text>` on pc");
+        assert_eq!(
+            lines_with(&listed, RULE),
+            [
+                format!(
+                    "- [global · every machine, start] {RULE} ({macs})  same as {pcs} from pc; remove one with {remove}"
+                ),
+                format!(
+                    "- [global · every machine · from pc, start] {RULE} ({pcs})  same as {macs}; remove one with {remove}"
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn when_the_pc_reads_its_sessions_instructions_then_each_line_names_the_other_and_what_removes_one()
+     {
+        let Pair { pc, macs, pcs, .. } = &setup();
+
+        let read = pc.ok(&["instructions", "--session", "s1"]).stdout;
+
+        let remove = format!("`orcnotes instructions remove {pcs} --reason <text>`");
+        assert_eq!(
+            lines_with(&read, RULE),
+            [
+                format!(
+                    "  [global · every machine, start] {RULE} ({pcs})  same as {macs} from mac; remove one with {remove}"
+                ),
+                format!(
+                    "  [global · every machine · from mac, start] {RULE} ({macs})  same as {pcs}; remove one with {remove}"
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn when_either_command_answers_in_json_then_same_as_holds_the_others_id_or_null() {
+        let Pair { mac, macs, pcs, .. } = &setup();
+        let session = ["instructions", "--session", "s1"];
+
+        for (command, key) in [
+            (&session[..], "global"),
+            (&["instructions", "list"], "instructions"),
+        ] {
+            let answer = mac.json(command);
+            let rows = answer["data"][key].as_array().unwrap();
+            for row in rows {
+                let other = match row["id"].as_str().unwrap() {
+                    id if id == macs => json!(pcs),
+                    id if id == pcs => json!(macs),
+                    _ => Value::Null,
+                };
+                assert_eq!(row.get("same_as"), Some(&other), "{row}");
+            }
+        }
+    }
+
+    #[test]
+    fn when_the_advised_command_is_run_where_it_says_then_neither_machine_has_a_copy_left() {
+        let Pair { mac, pc, .. } = &setup();
+        pc.ack_pending("s1");
+        let listed = mac.ok(&["instructions", "list"]).stdout;
+        let line = lines_with(&listed, RULE).remove(0);
+
+        let command = advised(&line);
+        pc.ok(&words(&command, &[("<text>", "Said twice.")]));
+        sync(&[pc, mac]);
+
+        let left = [mac, pc].map(|env| lines_with(&env.ok(&["instructions", "list"]).stdout, RULE));
+        assert!(
+            left.iter()
+                .all(|lines| lines.len() == 1 && !lines[0].contains("same as")),
+            "{left:?}"
+        );
+    }
+
+    /// The pc's copy holds the mac's as it was when the pc acknowledged it,
+    /// here since removed, so the pc's is the only one left.
+    #[test]
+    fn when_the_mac_lists_the_copy_of_a_pc_that_acknowledged_its_removed_one_then_none_is_marked() {
+        let Pair { mac, pc, macs, .. } = &setup();
+        pc.ok(&["session", "start", "s2", "--harness", "claude-code"]);
+        pc.ack_pending("s2");
+        sync(&[pc, mac]);
+        mac.ack_pending("s1");
+        mac.ok(&["instructions", "remove", macs, "--reason", "Said twice."]);
+        sync(&[pc, mac]);
+
+        let listed = mac.ok(&["instructions", "list", "--machine", "pc"]).stdout;
+
+        let lines = lines_with(&listed, RULE);
+        assert!(
+            lines.len() == 2 && lines.iter().all(|line| !line.contains("same as")),
+            "{lines:?}"
+        );
+    }
+
+    #[test]
+    fn when_the_mac_lists_the_copy_of_a_pc_that_owns_two_then_they_are_to_be_removed_on_the_pc() {
+        let Pair { mac, pc, pcs, .. } = &setup();
+        let second = add(pc, "Say it.", &GLOBAL);
+        pc.ok(&["instructions", "edit", &second, "--text", RULE]);
+        sync(&[pc, mac]);
+
+        let listed = mac.ok(&["instructions", "list", "--machine", "pc"]).stdout;
+
+        let remove = format!("`orcnotes instructions remove {second} --reason <text>` on pc");
+        assert_eq!(
+            lines_with(&listed, RULE),
+            [
+                format!(
+                    "- [global, start] {RULE} ({pcs})  same as {second}; remove one with {remove}"
+                ),
+                format!(
+                    "- [global, start] {RULE} ({second})  same as {pcs}; remove one with {remove}"
+                ),
+            ]
+        );
+    }
+}
+
 const GLOBAL: [&str; 4] = ["--layer", "global", "--cadence", "start"];
 
 /// The mac and the pc, connected in that order, each knowing the other.
@@ -143,6 +298,12 @@ fn add(env: &Env, text: &str, args: &[&str]) -> String {
     assert_eq!(added["ok"], true, "{added}");
     let id = added["data"]["instruction"]["id"].as_str().unwrap();
     id.to_owned()
+}
+
+/// The lines of `text` that hold `needle`.
+fn lines_with(text: &str, needle: &str) -> Vec<String> {
+    let lines = text.lines().filter(|line| line.contains(needle));
+    lines.map(str::to_owned).collect()
 }
 
 /// The last command in backticks in `text`, its words split as a shell does.

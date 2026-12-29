@@ -2,7 +2,7 @@
 
 use crate::cli::{InstructionsArgs, InstructionsCommand};
 use crate::context::Context;
-use crate::output::{CommandResult, Output, instruction_line, to_value};
+use crate::output::{CommandResult, Output, copy_mark, instruction_line, to_value};
 use crate::render::section;
 use orcnotes_core::carry_out::{self, CarryOut};
 use orcnotes_core::clock;
@@ -138,14 +138,18 @@ pub fn run(args: &InstructionsArgs, ctx: &mut Context) -> CommandResult {
                 } else {
                     instruction::list
                 };
-                list(tx, workspace.as_ref(), *layer, harness.as_deref(), *removed)
+                let mut listed =
+                    list(tx, workspace.as_ref(), *layer, harness.as_deref(), *removed)?;
+                instruction::mark_copies(tx, &mut listed)?;
+                Ok(listed)
             })?;
+            let read_from = ctx.reading().map(|copy| copy.machine.name.as_str());
             let mut text = match (listed.is_empty(), removed) {
                 (true, false) => "No instructions.".to_owned(),
                 (true, true) => "No removed instructions.".to_owned(),
                 (false, _) => listed
                     .iter()
-                    .map(listed_line)
+                    .map(|it| listed_line(it) + &copy_mark(it, read_from))
                     .collect::<Vec<_>>()
                     .join("\n"),
             };
@@ -449,13 +453,14 @@ fn view(harness: Option<&str>, ctx: &mut Context) -> CommandResult {
         };
         instruction::view(tx, workspace, harness.as_deref())
     })?;
-    Ok(Output::new(to_value(&view), view_text(&view)))
+    let read_from = ctx.reading().map(|copy| copy.machine.name.as_str());
+    Ok(Output::new(to_value(&view), view_text(&view, read_from)))
 }
 
-fn view_text(view: &InstructionsView) -> String {
+fn view_text(view: &InstructionsView, read_from: Option<&str>) -> String {
     let lines = |list: &[Instruction]| {
         list.iter()
-            .map(instruction_line)
+            .map(|it| instruction_line(it) + &copy_mark(it, read_from))
             .map(|line| line[2..].to_owned())
             .collect::<Vec<_>>()
     };

@@ -306,7 +306,7 @@ fn ensure_this_machines(conn: &Connection, reference: &Reference, id: &str) -> R
 
 /// Whether `conn` is another machine's read-only copy, which records the
 /// last operation it applied under `copy_cursor`.
-fn is_copy(conn: &Connection) -> Result<bool> {
+pub(crate) fn is_copy(conn: &Connection) -> Result<bool> {
     Ok(conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM sync_state WHERE key = 'copy_cursor')",
         [],
