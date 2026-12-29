@@ -21,7 +21,9 @@ pub fn run(args: &UpdateArgs) -> CommandResult {
     // updater to hand off to and nothing checks for updates, so both refuse
     // before reading the settings (release-arch-linux FR-006).
     if updates::DELIVERY == Delivery::PackageManager {
-        return Err(from_package_manager(args.command.is_some()).into());
+        return Err(from_package_manager(args.command.is_some())
+            .as_unchanged()
+            .into());
     }
     match &args.command {
         None => hand_off(),
@@ -80,6 +82,18 @@ fn checks(on: bool) -> CommandResult {
 }
 
 fn hand_off() -> CommandResult {
+    let (app, to) = to_hand_off().map_err(Error::as_unchanged)?;
+    let current = orcnotes_core::VERSION;
+    open_with(&app, UPDATE_LINK)?;
+    Ok(Output::new(
+        json!({ "handed_off": true, "from": current, "to": to }),
+        handed_off(updates::DELIVERY, current, to.as_deref()),
+    ))
+}
+
+/// The app to hand the update to, and the newer release it has found, if any,
+/// or why there's nothing to hand over.
+fn to_hand_off() -> Result<(PathBuf, Option<String>)> {
     let app = installed_app()?;
     let settings = updates::read(&settings_path()?)?;
     if !settings.check_for_updates {
@@ -88,8 +102,7 @@ fn hand_off() -> CommandResult {
             format!(
                 "update checks are off, so the app won't look for an update; turn them on with `{CLI} update checks on`, then run `{CLI} update` again"
             ),
-        )
-        .into());
+        ));
     }
     let current = orcnotes_core::VERSION;
     // The newer release the app has found. A check that found none says
@@ -108,15 +121,9 @@ fn hand_off() -> CommandResult {
             format!(
                 "{PRODUCT} {current} is up to date: the app looked for the newest release at {at} and found {latest}, so there's nothing to update; carry on with your work. If you expect a release that came out since, run `{CLI} update` again after {until}, and the app looks again"
             ),
-        )
-        .into());
+        ));
     }
-    let link = UPDATE_LINK;
-    open_with(&app, link)?;
-    Ok(Output::new(
-        json!({ "handed_off": true, "from": current, "to": to }),
-        handed_off(updates::DELIVERY, current, to.as_deref()),
-    ))
+    Ok((app, to))
 }
 
 /// What happens after the hand-off: on macOS the app installs the update and

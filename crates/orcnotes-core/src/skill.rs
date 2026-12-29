@@ -562,7 +562,7 @@ pub fn install(place: &Place) -> Result<()> {
 pub fn install_all(places: &[Place]) -> Result<Vec<bool>> {
     let _held = held();
     for place in places {
-        ensure_installable(place)?;
+        ensure_installable(place).map_err(Error::as_unchanged)?;
     }
     let stale: Vec<bool> = places
         .iter()
@@ -575,7 +575,8 @@ pub fn install_all(places: &[Place]) -> Result<Vec<bool>> {
                 "the Orc Notes skill at {} is already {CLI_VERSION} (content {CONTENT_HASH}), so there's nothing to install",
                 paths_of(places)
             ),
-        ));
+        )
+        .as_unchanged());
     }
     let mut written = Vec::new();
     for (place, stale) in places.iter().zip(&stale) {
@@ -653,16 +654,7 @@ pub fn remove(place: &Place) -> Result<()> {
 pub fn remove_all(places: &[Place]) -> Result<Vec<bool>> {
     let _held = held();
     for place in places {
-        if let Some(link) = links(&place.path).next() {
-            return Err(Error::new(
-                ErrorCode::Io,
-                format!(
-                    "{} is {LINK}, which may point into a repository, so Orc Notes won't remove through it; remove it yourself if you mean to",
-                    link.display()
-                ),
-            ));
-        }
-        ensure_ours(place)?;
+        ensure_removable(place).map_err(Error::as_unchanged)?;
     }
     let mut gone = Vec::new();
     let removed = places
@@ -695,5 +687,21 @@ pub fn remove_all(places: &[Place]) -> Result<Vec<bool>> {
             "the Orc Notes skill isn't installed at {}, so there's nothing to remove",
             paths_of(places)
         ),
-    ))
+    )
+    .as_unchanged())
+}
+
+/// Refuses to remove the copy at `place` through a symbolic link, and
+/// someone else's file.
+fn ensure_removable(place: &Place) -> Result<()> {
+    if let Some(link) = links(&place.path).next() {
+        return Err(Error::new(
+            ErrorCode::Io,
+            format!(
+                "{} is {LINK}, which may point into a repository, so Orc Notes won't remove through it; remove it yourself if you mean to",
+                link.display()
+            ),
+        ));
+    }
+    ensure_ours(place)
 }

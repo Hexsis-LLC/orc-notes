@@ -63,12 +63,12 @@ fn main() -> ExitCode {
     // folder is read, so one meant to isolate a run can't fall through to
     // the real data folder (rename track FR-006).
     if let Err(error) = orcnotes_core::renamed::ensure_no_renamed_variables() {
-        return output::refuse(error, cli.json, &[], None);
+        return refuse(cli.command.kind(), error, cli.json, &[], None);
     }
     // Before anything else, so a build that isn't the installed CLI never
     // reads or writes real data (FR-005). `--help` and `--version` return above.
     if let Err(error) = skill::ensure_installed_cli() {
-        return output::refuse(error, cli.json, &[], None);
+        return refuse(cli.command.kind(), error, cli.json, &[], None);
     }
     // Only the installed CLI, or a build pointed at other folders, reaches
     // the data folder, so a branch build never moves the real one (rename
@@ -85,7 +85,7 @@ fn main() -> ExitCode {
             (dir, Some(moved), vec![notice])
         }
         Ok((dir, None)) => (dir, None, Vec::new()),
-        Err(error) => return output::refuse(error, cli.json, &[], None),
+        Err(error) => return refuse(cli.command.kind(), error, cli.json, &[], None),
     };
     let data_moved = data_moved.as_ref();
     // Every refusal from here on is kept in the refusal log (FR-058). A
@@ -130,7 +130,7 @@ fn main() -> ExitCode {
             format!("--session isn't used here: {why}; run the command without --session"),
         );
         log(error.code);
-        return output::refuse(error, cli.json, &notices, data_moved);
+        return refuse(cli.command.kind(), error, cli.json, &notices, data_moved);
     }
     // `--for` only means something to a session write (FR-052).
     if !cli.carry_out.is_empty()
@@ -151,7 +151,7 @@ fn main() -> ExitCode {
             format!("--for isn't used here: {why}; run the command without --for"),
         );
         log(error.code);
-        return output::refuse(error, cli.json, &notices, data_moved);
+        return refuse(cli.command.kind(), error, cli.json, &notices, data_moved);
     }
     let session = cli.session.clone();
     let workspace = cli.workspace.clone();
@@ -226,7 +226,7 @@ fn main() -> ExitCode {
             Ok(orcnotes::holders::Holder::Here) => {}
             Err(error) => {
                 log(error.code);
-                return output::refuse(error, cli.json, &notices, data_moved);
+                return refuse(cli.command.kind(), error, cli.json, &notices, data_moved);
             }
         }
     }
@@ -239,7 +239,7 @@ fn main() -> ExitCode {
             Ok(prepared) => ctx.record_as(cli.command.clone(), prepared),
             Err(error) => {
                 log(error.code);
-                return output::refuse(error, cli.json, &notices, data_moved);
+                return refuse(cli.command.kind(), error, cli.json, &notices, data_moved);
             }
         }
     }
@@ -254,7 +254,7 @@ fn main() -> ExitCode {
     {
         // The refusal stands in for the refresh's notice.
         log(error.code);
-        return output::refuse(error, cli.json, &notices, data_moved);
+        return refuse(cli.command.kind(), error, cli.json, &notices, data_moved);
     }
     // A machine the admin removed from the sync service refuses writes
     // until it disconnects or connects again, which `sync` commands do: they
@@ -264,7 +264,7 @@ fn main() -> ExitCode {
             .and_then(|files| orcnotes_core::sync::settings::ensure_not_removed(&files))
     {
         log(error.code);
-        return output::refuse(error, cli.json, &notices, data_moved);
+        return refuse(cli.command.kind(), error, cli.json, &notices, data_moved);
     }
     let refreshed = |refresh: &skill::Refresh| matches!(refresh, skill::Refresh::Refreshed(_));
     let acknowledged = refreshes.iter().any(refreshed)
@@ -288,10 +288,14 @@ fn main() -> ExitCode {
         }
         Err(error) => Err(error.into()),
     };
-    // A `sync`, `skills`, or `update` command works in several steps, and
-    // doesn't know what an earlier one left (agent-paper-cuts FR-010).
+    // A `sync`, `skills`, or `update` command works in several steps, and its
+    // refusal says itself when none of them changed anything
+    // (agent-paper-cuts FR-010).
     let changed = match kind {
-        cli::Kind::Skills => output::Changed::MaybeSomething,
+        cli::Kind::Skills => match &result {
+            Err(failure) if failure.error.unchanged => output::Changed::Nothing,
+            _ => output::Changed::MaybeSomething,
+        },
         cli::Kind::Read | cli::Kind::Write | cli::Kind::Person => ctx.changed(),
     };
     // A write naming another machine's entry or session says whose it is.
@@ -515,6 +519,22 @@ fn main() -> ExitCode {
         refused_write::clear(&data_dir, refused);
     }
     code
+}
+
+/// Refuses a command before it did anything. A `sync`, `skills`, or `update`
+/// command's message says so too (agent-paper-cuts FR-010).
+fn refuse(
+    kind: cli::Kind,
+    error: orcnotes_core::Error,
+    json: bool,
+    notices: &[String],
+    data_moved: Option<&orcnotes_core::data_move::DataMoved>,
+) -> ExitCode {
+    let error = match kind {
+        cli::Kind::Skills => error.as_unchanged(),
+        cli::Kind::Read | cli::Kind::Write | cli::Kind::Person => error,
+    };
+    output::refuse(error, json, notices, data_moved)
 }
 
 /// The reads that take `--machine`, as its refusal lists them.

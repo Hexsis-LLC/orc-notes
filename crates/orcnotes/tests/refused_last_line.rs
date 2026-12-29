@@ -274,18 +274,6 @@ mod given_a_session_whose_context_check_is_due {
     }
 }
 
-mod given_a_machine_that_never_connected {
-    use super::*;
-
-    // A `sync`, `skills`, or `update` command works in several steps, so
-    // its refusal can't tell what an earlier one left.
-    #[test]
-    fn when_a_sync_command_is_refused_then_the_last_line_claims_nothing() {
-        let run = joined(&Env::with_session(), &["sync", "now"]);
-        assert_eq!(run.last(), "REFUSED SYNC_NOT_CONNECTED.", "{}", run.text);
-    }
-}
-
 #[cfg(unix)]
 mod given_a_person_at_a_terminal {
     use super::*;

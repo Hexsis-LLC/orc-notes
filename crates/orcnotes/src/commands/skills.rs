@@ -4,7 +4,7 @@
 
 use crate::cli::{Command, SessionCommand, SkillHarnesses, SkillsCommand};
 use crate::context::Context;
-use crate::output::{CommandResult, Output};
+use crate::output::{CommandResult, Failure, Output};
 use crate::skill::{self, Ack, CLI_VERSION, CONTENT_HASH, Copies, Copy, Refresh};
 use orcnotes_core::harness::{T3_CODE, names_of};
 use orcnotes_core::names::CLI;
@@ -19,7 +19,8 @@ use std::path::Path;
 pub fn run(command: &SkillsCommand, ctx: &mut Context) -> CommandResult {
     match command {
         SkillsCommand::Install(harnesses) => install(harnesses, ctx),
-        SkillsCommand::Status => status(ctx),
+        // It only reads.
+        SkillsCommand::Status => status(ctx).map_err(unchanged),
         SkillsCommand::Ack => ack(ctx),
         SkillsCommand::Remove(harnesses) => remove(harnesses),
     }
@@ -106,11 +107,18 @@ fn holds_ours(place: &Place) -> bool {
     )
 }
 
-fn install(flags: &SkillHarnesses, ctx: &mut Context) -> CommandResult {
+/// The copies that serve the harnesses to install the skill for, or why it
+/// can't, before any copy is written.
+fn to_install(flags: &SkillHarnesses) -> Result<Vec<Place>> {
     let harnesses = chosen("install", flags)?;
     let places = places_for(&harnesses)?;
     let command = command_for("install", &harnesses);
     ensure_none_foreign(&places, &format!(", then run `{command}`"))?;
+    Ok(places)
+}
+
+fn install(flags: &SkillHarnesses, ctx: &mut Context) -> CommandResult {
+    let places = to_install(flags).map_err(Error::as_unchanged)?;
     let written = orcnotes_core::skill::install_all(&places)?;
     let next = if acknowledged(ctx)? {
         "It is already acknowledged."
@@ -147,10 +155,11 @@ fn install(flags: &SkillHarnesses, ctx: &mut Context) -> CommandResult {
     ))
 }
 
-/// Removes the copies that serve the harnesses named. While the shared folder
-/// holds Orc Notes' copy, naming only some of the harnesses it serves is
-/// refused, since the others would lose it too (harness-agent-skills FR-013).
-fn remove(flags: &SkillHarnesses) -> CommandResult {
+/// The harnesses to remove the skill for and the copies that serve them, or
+/// why it can't, before any copy goes. While the shared folder holds Orc
+/// Notes' copy, naming only some of the harnesses it serves is refused, since
+/// the others would lose it too (harness-agent-skills FR-013).
+fn to_remove(flags: &SkillHarnesses) -> Result<(Vec<&'static str>, Vec<Place>)> {
     let harnesses = chosen("remove", flags)?;
     let places = places_for(&harnesses)?;
     for place in &places {
@@ -174,8 +183,7 @@ fn remove(flags: &SkillHarnesses) -> CommandResult {
                     names_of(&others)
                 ),
             )
-            .with_details(json!({ "path": place.path, "harnesses": others, "command": command }))
-            .into());
+            .with_details(json!({ "path": place.path, "harnesses": others, "command": command })));
         }
     }
     // With no copy of Orc Notes' own, clearing the files leaves nothing to
@@ -186,6 +194,12 @@ fn remove(flags: &SkillHarnesses) -> CommandResult {
         String::new()
     };
     ensure_none_foreign(&places, &then)?;
+    Ok((harnesses, places))
+}
+
+/// Removes the copies that serve the harnesses named.
+fn remove(flags: &SkillHarnesses) -> CommandResult {
+    let (harnesses, places) = to_remove(flags).map_err(Error::as_unchanged)?;
     let removed = orcnotes_core::skill::remove_all(&places)?;
     let folders: Vec<serde_json::Value> = places
         .iter()
@@ -339,9 +353,30 @@ fn advice_for(place: &Place, copy: &Copy) -> Option<String> {
 /// acknowledgement then refuses with `NO_CHANGE`.
 fn ack(ctx: &mut Context) -> CommandResult {
     let refreshes = skill::refresh();
+    let untouched = refreshes
+        .iter()
+        .all(|refresh| matches!(refresh, Refresh::Nothing));
+    let acknowledged = acknowledge(ctx, &refreshes);
+    if untouched {
+        acknowledged.map_err(unchanged)
+    } else {
+        acknowledged
+    }
+}
+
+/// `failure`, of a command that changed nothing before it.
+fn unchanged(failure: Failure) -> Failure {
+    Failure {
+        error: failure.error.as_unchanged(),
+        ..failure
+    }
+}
+
+/// [`ack`] once the copies are refreshed, as `refreshes` says.
+fn acknowledge(ctx: &mut Context, refreshes: &[Refresh]) -> CommandResult {
     let copies = Copies::read(&ctx.cwd()?)?;
     let acknowledged = acknowledged(ctx)?;
-    skill::check(&refreshes, &copies, None, Ack::Running)?;
+    skill::check(refreshes, &copies, None, Ack::Running)?;
     let copy = skill::ensure_for_harness(&copies, None, false, Ack::Running)?;
     let refreshed = refreshes.iter().find_map(|refresh| match refresh {
         Refresh::Refreshed(path) => Some(path),

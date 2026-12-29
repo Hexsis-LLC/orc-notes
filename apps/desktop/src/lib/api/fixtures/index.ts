@@ -229,7 +229,7 @@ export function setFixtureDeleteRefused(refused: boolean): void {
 function deletesUnsent(step: string): Refusal {
 	return new Refusal(
 		'SYNC_DELETE_UNSENT',
-		`the user deleted the workspaces 'tmp-scratch' here, but their deletes haven't reached https://old.example.org yet, and ${step} would leave them on it and its other machines for good; nothing was changed. Connect to https://old.example.org again first, with a new connect token for this machine from its web UI, so the deletes reach it.`,
+		`the user deleted the workspaces 'tmp-scratch' here, but their deletes haven't reached https://old.example.org yet, and ${step} would leave them on it and its other machines for good. Connect to https://old.example.org again first, with a new connect token for this machine from its web UI, so the deletes reach it; nothing was changed`,
 		{
 			workspaces: ['tmp-scratch'],
 			service: 'https://old.example.org',

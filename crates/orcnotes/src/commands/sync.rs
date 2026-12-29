@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 pub fn run(command: &SyncCommand, ctx: &Context) -> CommandResult {
     let json = ctx.json;
-    let files = Files::default_location()?;
+    let files = Files::default_location().map_err(orcnotes_core::Error::as_unchanged)?;
     match command {
         SyncCommand::Connect {
             url,
@@ -32,7 +32,8 @@ pub fn run(command: &SyncCommand, ctx: &Context) -> CommandResult {
                 "orcnotes sync connect {} --token <connect-token> --abandon-deletes",
                 &[&url],
             );
-            let unsent = unsent_deletes(&files, *abandon_deletes, json, &again)?;
+            let unsent = unsent_deletes(&files, *abandon_deletes, json, &again)
+                .map_err(orcnotes_core::Error::as_unchanged)?;
             let connected = connection::connect(&files, url, token, share, unsent)?;
             let shared = if connected.shared.is_empty() {
                 String::new()
@@ -112,7 +113,8 @@ pub fn run(command: &SyncCommand, ctx: &Context) -> CommandResult {
                 *abandon_deletes,
                 json,
                 "orcnotes sync disconnect --reason <text> --abandon-deletes",
-            )?;
+            )
+            .map_err(orcnotes_core::Error::as_unchanged)?;
             let disconnect = connection::disconnect(&files, reason, unsent)?;
             let text = if disconnect.paused.is_some() {
                 format!(
