@@ -128,3 +128,10 @@ Complete. T6.1 is `b8711476`, T6.2 and T6.3 `03796bb5`, T6.4 `9e9a307c`, T6.5 `f
 - Windows won't read a file that another handle has locked. A test that reads every file goes through `machines::held_in`.
 - When comparing a list of suites to run with the tests a change affects, check both crates: core and the CLI each have a `waiting` suite.
 - When a comparison made by hand says two outputs differ, check the script before the product. This time the script had changed one side.
+
+## Phase 7: Track-level User Manual Verification
+
+Complete. A separate agent checked `main` at `5aad25ee`, headless and with temporary data, beside a machine on 0.11.0. All 19 acceptance criteria hold, with no regression against 0.11.0. The journal's T7.1 has the evidence and what wasn't checked.
+
+- A criterion narrower than its requirement lets a gap through. FR-020 says that every printed command runs as printed, while AC-020 asks only about names. So every walk ran inside a repository, and none saw that the advice drops `--workspace` and `--machine`.
+- A hands-on run finds what a walk of refusals can't: a write that settles an item without saying so, and a message that contradicts the line under it.
