@@ -4,7 +4,11 @@
 //! gives, and an update installed apps can take, in a public repository
 //! (release-homebrew FR-007; release-arch-linux FR-014, AC-011;
 //! release-deb-rpm FR-009, AC-009; windows-release FR-014; windows-updater
-//! FR-007, AC-004). There is no build folder: a stand-in `gh` and a stand-in release-tools answer, and nothing reaches GitHub.
+//! FR-007, AC-004), and no newer release is out. With --before-approval and
+//! --before-signing it says what is left to do, or refuses a release that
+//! couldn't be finished.
+//! There is no build folder: a stand-in `gh` and a stand-in release-tools
+//! answer, and nothing reaches GitHub.
 //!
 //! Not on Windows, where Git Bash finds the stand-in `gh` only through how it
 //! happens to read a `PATH` joined with `:`. Were it missed, the real one
@@ -15,7 +19,7 @@ mod support;
 
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use support::{Run, Sandbox, run, script};
+use support::{Run, Sandbox, finds_stand_ins, run, script};
 
 const COMMIT: &str = "1111111111111111111111111111111111111111";
 const ARCHIVE: &str = "Orc.Notes_0.3.0_universal.app.tar.gz";
@@ -149,6 +153,10 @@ fn holding(sandbox: &Sandbox, names: &[&str]) {
 }
 
 fn publish(sandbox: &Sandbox, args: &[&str]) -> Run {
+    publish_with(sandbox, args, &[])
+}
+
+fn publish_with(sandbox: &Sandbox, args: &[&str], env: &[(&str, &str)]) -> Run {
     let mut command = sandbox.command(&script("publish-release.sh"), args);
     command.env(
         "RELEASE_TOOLS",
@@ -157,6 +165,10 @@ fn publish(sandbox: &Sandbox, args: &[&str]) -> Run {
             "/tests/support/stand-ins/release-tools"
         ),
     );
+    for (name, value) in env {
+        command.env(name, value);
+    }
+    finds_stand_ins(&command, &["gh"]);
     run(command)
 }
 
@@ -337,10 +349,20 @@ mod given_a_draft_that_lacks_files {
         );
     }
 
+    // A new run starts only from a draft without files, so once there are
+    // some, the run that attached them goes on.
     #[test]
-    fn when_publishing_then_the_refusal_names_the_workflow() {
+    fn when_it_holds_some_files_then_the_refusal_names_the_rerun() {
         refuses(
-            &lacking(&[ARCHIVE]),
+            &lacking(&[LINUX_DEB]),
+            "`gh run rerun <run id> --failed --repo Hexsis-LLC/orc-notes`",
+        );
+    }
+
+    #[test]
+    fn when_it_holds_no_file_then_the_refusal_names_the_workflow() {
+        refuses(
+            &lacking(&FILES),
             "`gh workflow run release.yml --repo Hexsis-LLC/orc-notes --ref v0.3.0`",
         );
     }
@@ -533,6 +555,382 @@ fn given_the_release_published_when_publishing_again_then_it_succeeds_changing_n
     assert!(result.success && !published(&sandbox), "{}", result.stderr);
 }
 
+// Publishing makes a release the latest, which people install. Compared as
+// text, 0.9.0 would be newer than 0.12.0.
+mod given_the_draft_and_other_published_releases {
+    use super::*;
+
+    fn with_releases(tags: &str) -> Sandbox {
+        let sandbox = drafted();
+        sandbox.answer("release-notes", "What changed.");
+        sandbox.answer("releases", tags);
+        sandbox
+    }
+
+    #[test]
+    fn when_a_newer_one_is_out_then_publishing_refuses_naming_it_and_what_to_do() {
+        let sandbox = with_releases("v0.2.0\nv0.12.0\nv0.9.0\n");
+        refuses(&sandbox, "v0.12.0 is already published and is newer");
+        refuses(&sandbox, "release its changes as a version after 0.12.0");
+        refuses(
+            &sandbox,
+            "`gh release delete v0.3.0 --repo Hexsis-LLC/orc-notes --yes`",
+        );
+    }
+
+    #[test]
+    fn when_a_newer_one_is_out_then_the_check_before_signing_refuses_naming_it() {
+        let result = publish(&with_releases("v0.12.0\n"), &["v0.3.0", "--before-signing"]);
+        assert!(
+            !result.success && result.stderr.contains("v0.12.0 is already published"),
+            "{}",
+            result.stderr
+        );
+    }
+
+    // Another tag's run publishes while this one downloads and checks.
+    #[test]
+    fn when_a_newer_one_comes_out_during_the_checks_then_publishing_refuses_naming_it() {
+        let sandbox = with_releases("v0.2.0\n");
+        sandbox.answer("releases-later", "v0.12.0\nv0.2.0\n");
+        refuses(&sandbox, "v0.12.0 is already published and is newer");
+    }
+
+    #[test]
+    fn when_only_older_ones_are_out_then_it_publishes() {
+        let sandbox = with_releases("v0.2.9\nv0.0.12\n");
+        let result = publish(&sandbox, &["v0.3.0", "--publish"]);
+        assert!(result.success && published(&sandbox), "{}", result.stderr);
+    }
+}
+
+// Each is refused before an owner is asked, and again before anything is
+// signed.
+mod given_a_draft_before_signing {
+    use super::*;
+
+    /// The tag's draft with notes and `names` as its files.
+    fn holding_files(names: &[&str]) -> Sandbox {
+        let sandbox = drafted();
+        sandbox.answer("release-notes", "What changed.");
+        if names.is_empty() {
+            sandbox.answer("release-assets", "");
+        } else {
+            holding(&sandbox, names);
+        }
+        sandbox
+    }
+
+    fn check(sandbox: &Sandbox, attempt: &str) -> Run {
+        check_with(sandbox, "--before-signing", attempt)
+    }
+
+    fn check_with(sandbox: &Sandbox, option: &str, attempt: &str) -> Run {
+        publish_with(
+            sandbox,
+            &["v0.3.0", option],
+            &[("GITHUB_RUN_ATTEMPT", attempt), ("GITHUB_RUN_ID", "42")],
+        )
+    }
+
+    fn check_refuses(sandbox: &Sandbox, attempt: &str, reason: &str) {
+        refused(check(sandbox, attempt), reason);
+    }
+
+    fn refused(result: Run, reason: &str) {
+        assert!(
+            !result.success && result.stdout.is_empty() && result.stderr.contains(reason),
+            "{}{}",
+            result.stdout,
+            result.stderr
+        );
+    }
+
+    #[test]
+    fn when_there_is_none_then_it_refuses_naming_how_to_make_it() {
+        check_refuses(
+            &tagged(),
+            "1",
+            "`gh release create v0.3.0 --repo Hexsis-LLC/orc-notes --draft",
+        );
+    }
+
+    #[test]
+    fn when_its_notes_are_blank_then_it_refuses_naming_how_to_add_them() {
+        let sandbox = holding_files(&[]);
+        sandbox.answer("release-notes", " \n\n");
+        check_refuses(
+            &sandbox,
+            "1",
+            "`gh release edit v0.3.0 --repo Hexsis-LLC/orc-notes --notes-file <notes>`",
+        );
+    }
+
+    #[test]
+    fn when_it_holds_no_file_then_the_release_is_to_be_signed() {
+        let result = check(&holding_files(&[]), "1");
+        assert_eq!(result.stdout, "sign\n", "{}", result.stderr);
+    }
+
+    #[test]
+    fn when_it_holds_a_file_that_isnt_the_releases_then_it_refuses_naming_it() {
+        check_refuses(
+            &holding_files(&["notes.txt"]),
+            "2",
+            "beyond the release's own: notes.txt",
+        );
+    }
+
+    // Another build made it, and a run publishes only its own.
+    #[test]
+    fn when_a_first_attempt_finds_a_file_then_it_refuses_naming_the_ways_on() {
+        let sandbox = holding_files(&[LINUX_DEB]);
+        for way in [
+            "`gh run rerun <run id> --failed --repo Hexsis-LLC/orc-notes`",
+            "`scripts/release/publish-release.sh v0.3.0 --publish`",
+            "`for file in orc-notes_amd64.deb; do gh release delete-asset v0.3.0",
+            "`gh run rerun 42 --failed --repo Hexsis-LLC/orc-notes`",
+        ] {
+            check_refuses(&sandbox, "1", way);
+        }
+    }
+
+    #[test]
+    fn when_a_rerun_finds_only_linux_files_then_the_release_is_to_be_signed() {
+        let result = check(&holding_files(&[LINUX_TARBALL, LINUX_DEB]), "2");
+        assert_eq!(result.stdout, "sign\n", "{}", result.stderr);
+    }
+
+    #[test]
+    fn when_a_rerun_finds_all_seven_signed_files_then_the_release_is_to_be_published() {
+        let result = check(&holding_files(&UPDATE_FILES), "2");
+        assert_eq!(result.stdout, "publish\n", "{}", result.stderr);
+    }
+
+    #[test]
+    fn when_a_rerun_finds_some_signed_files_then_it_refuses_naming_them_to_delete() {
+        check_refuses(
+            &holding_files(&[LINUX_DEB, WINDOWS_INSTALLER, WINDOWS_SIGNATURE]),
+            "2",
+            &format!(
+                "`for file in {WINDOWS_INSTALLER} {WINDOWS_SIGNATURE}; do gh release delete-asset"
+            ),
+        );
+    }
+
+    #[test]
+    fn when_a_rerun_finds_it_published_then_only_the_tap_may_be_left() {
+        let sandbox = holding_files(&FILES);
+        sandbox.answer("release-state", "published");
+        assert_eq!(check(&sandbox, "2").stdout, "published\n");
+    }
+
+    #[test]
+    fn when_a_first_attempt_finds_it_published_then_it_refuses_naming_the_taps_command() {
+        let sandbox = holding_files(&FILES);
+        sandbox.answer("release-state", "published");
+        check_refuses(
+            &sandbox,
+            "1",
+            "`scripts/release/update-tap.sh v0.3.0 --push`",
+        );
+    }
+
+    // The check an owner's approval waits for: only its own builds could be
+    // attached later, so a rerun changes nothing.
+    #[test]
+    fn when_a_rerun_of_the_check_before_the_approval_finds_a_file_then_it_refuses_naming_the_delete()
+     {
+        refused(
+            check_with(&holding_files(&[LINUX_DEB]), "--before-approval", "2"),
+            "`for file in orc-notes_amd64.deb; do gh release delete-asset v0.3.0",
+        );
+    }
+
+    #[test]
+    fn when_a_rerun_of_the_check_before_the_approval_finds_it_published_then_it_refuses() {
+        let sandbox = holding_files(&FILES);
+        sandbox.answer("release-state", "published");
+        refused(
+            check_with(&sandbox, "--before-approval", "2"),
+            "`scripts/release/update-tap.sh v0.3.0 --push`",
+        );
+    }
+
+    #[test]
+    fn when_it_is_checked_then_nothing_is_written_to_github() {
+        let sandbox = holding_files(&[]);
+        check(&sandbox, "1");
+        check_with(&sandbox, "--before-approval", "1");
+        let calls = sandbox.calls();
+        for write in ["edit", "upload", "create", "delete"] {
+            assert!(!calls.contains(&format!("gh release {write}")), "{calls}");
+        }
+    }
+}
+
+// GitHub lists such a file, though nobody can download it. The command must
+// clear all that has to go, since each further refusal can cost an approval.
+mod given_a_draft_with_a_file_whose_upload_broke_off {
+    use super::*;
+
+    /// The full draft with notes, whose files `names` broke off.
+    fn setup(names: &[&str]) -> Sandbox {
+        let sandbox = drafted();
+        sandbox.answer("release-notes", "What changed.");
+        sandbox.answer("release-broken", &format!("{}\n", names.join("\n")));
+        sandbox
+    }
+
+    fn refuses_deleting(sandbox: &Sandbox, args: &[&str], broken: &str, deleted: &[&str]) {
+        let result = publish_with(sandbox, args, &[("GITHUB_RUN_ATTEMPT", "2")]);
+        let command = format!(
+            "`for file in {}; do gh release delete-asset",
+            deleted.join(" ")
+        );
+        assert!(
+            !result.success
+                && result
+                    .stderr
+                    .contains(&format!("holds {broken}, whose upload broke off"))
+                && result.stderr.contains(&command),
+            "{}",
+            result.stderr
+        );
+    }
+
+    #[test]
+    fn when_a_rerun_finds_a_signed_one_then_it_refuses_naming_every_signed_file_to_delete() {
+        refuses_deleting(
+            &setup(&["SHA256SUMS"]),
+            &["v0.3.0", "--before-signing"],
+            "SHA256SUMS",
+            &UPDATE_FILES,
+        );
+    }
+
+    #[test]
+    fn when_a_rerun_finds_a_linux_one_then_it_refuses_naming_only_that_one_to_delete() {
+        refuses_deleting(
+            &setup(&[LINUX_RPM]),
+            &["v0.3.0", "--before-signing"],
+            LINUX_RPM,
+            &[LINUX_RPM],
+        );
+    }
+
+    #[test]
+    fn when_both_kinds_broke_off_then_checking_names_all_of_them_to_delete_at_once() {
+        refuses_deleting(
+            &setup(&[LINUX_RPM, "latest.json"]),
+            &["v0.3.0"],
+            &format!("latest.json {LINUX_RPM}"),
+            &[&[LINUX_RPM], UPDATE_FILES.as_slice()].concat(),
+        );
+    }
+
+    #[test]
+    fn when_checking_then_it_refuses_naming_the_delete() {
+        refuses_deleting(
+            &setup(&[WINDOWS_INSTALLER]),
+            &["v0.3.0"],
+            WINDOWS_INSTALLER,
+            &UPDATE_FILES,
+        );
+    }
+
+    #[test]
+    fn when_publishing_then_it_refuses_and_publishes_nothing() {
+        refuses(&setup(&[LINUX_DEB]), "whose upload broke off");
+    }
+
+    // Another build made them all.
+    #[test]
+    fn when_checking_before_the_approval_then_it_refuses_naming_every_file_to_delete() {
+        let files = [
+            &FILES[..4],
+            &[LINUX_TARBALL, LINUX_DEB, LINUX_RPM, LINUX_SUMS],
+            &[WINDOWS_INSTALLER, WINDOWS_SIGNATURE, WINDOWS_SUMS],
+        ]
+        .concat();
+        refuses_deleting(
+            &setup(&[LINUX_DEB]),
+            &["v0.3.0", "--before-approval"],
+            LINUX_DEB,
+            &files,
+        );
+    }
+}
+
+// The release workflow's dry run has builds, and no draft.
+mod given_built_files_and_no_draft {
+    use super::*;
+
+    /// Checks the draft's files as a build's folder, with `env`.
+    fn check(sandbox: &Sandbox, env: &[(&str, &str)]) -> Run {
+        let folder = sandbox.path().join("release-files");
+        publish_with(
+            sandbox,
+            &["v0.3.0", "--files", folder.to_str().unwrap()],
+            env,
+        )
+    }
+
+    #[test]
+    fn when_they_are_complete_then_checking_them_passes_without_asking_github() {
+        let sandbox = drafted();
+        let result = check(&sandbox, &[]);
+        assert!(
+            result.success && !sandbox.calls().contains("gh "),
+            "{}{}",
+            result.stderr,
+            sandbox.calls()
+        );
+    }
+
+    #[test]
+    fn when_one_is_missing_then_checking_them_refuses_naming_it() {
+        let sandbox = drafted();
+        std::fs::remove_file(sandbox.path().join("release-files").join(LINUX_RPM)).unwrap();
+        let result = check(&sandbox, &[]);
+        assert!(
+            !result.success && result.stderr.contains(&format!("lacks {LINUX_RPM},")),
+            "{}",
+            result.stderr
+        );
+    }
+
+    #[test]
+    fn when_a_throwaway_key_is_named_then_it_checks_the_signatures_with_that_one() {
+        let sandbox = drafted();
+        check(&sandbox, &[("RELEASE_PUBLIC_KEY_FILE", "throwaway.pub")]);
+        assert!(
+            sandbox
+                .calls()
+                .contains("release-tools verify-signature --public-key-file throwaway.pub"),
+            "{}",
+            sandbox.calls()
+        );
+    }
+}
+
+// Only a dry run's files may be checked with another key than the app's.
+#[test]
+fn given_a_draft_when_publishing_with_another_key_named_then_it_still_uses_the_apps() {
+    let sandbox = drafted();
+    publish_with(
+        &sandbox,
+        &["v0.3.0", "--publish"],
+        &[("RELEASE_PUBLIC_KEY_FILE", "throwaway.pub")],
+    );
+    let calls = sandbox.calls();
+    assert!(
+        calls.contains("--public-key-file packaging/updater/update-key.pub")
+            && !calls.contains("throwaway.pub"),
+        "{calls}"
+    );
+}
+
 /// Publishing refuses, saying to delete `held`, the files of either update the
 /// draft holds, sign once, and attach both platforms' files.
 fn refuses_replacing_both(sandbox: &Sandbox, held: &[&str]) {
@@ -541,7 +939,7 @@ fn refuses_replacing_both(sandbox: &Sandbox, held: &[&str]) {
             "`for file in {}; do gh release delete-asset v0.3.0 \"$file\" --repo Hexsis-LLC/orc-notes --yes; done`",
             held.join(" ")
         ),
-        "rerun the release run's `sign and attach` job".to_owned(),
+        "rerun the release run's `sign and publish` job".to_owned(),
         "sign once with `scripts/release/sign-updates.sh target/release-bundle target/release-bundle-windows`".to_owned(),
         "`scripts/release/publish-windows.sh target/release-bundle-windows v0.3.0`".to_owned(),
         "`scripts/release/publish-macos.sh target/release-bundle v0.3.0`".to_owned(),

@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# A stand-in for Tauri's CLI in the test that runs the release workflow's
+# signing job. `signer sign` writes <file>.sig, which names the file's digest,
+# the key it was signed with, and how many signatures were made before it: as
+# with the real one, signing the same file again makes another signature. It
+# fails, writing nothing, when $STAND_IN_DIR/signer-fails exists.
+set -euo pipefail
+dir=${STAND_IN_DIR:?}
+printf 'tauri %s\n' "$*" >>"$dir/calls"
+[ "$1 $2" = "signer sign" ] || { echo "stand-in tauri: unexpected call: $*" >&2; exit 2; }
+[ ! -e "$dir/signer-fails" ] || { echo "the signer failed" >&2; exit 1; }
+file=${!#}
+echo made >>"$dir/signatures-made"
+digest=$(node -e 'console.log(require("crypto").createHash("sha256").update(require("fs").readFileSync(process.argv[1])).digest("hex"))' "$file")
+echo "$digest-by-${TAURI_SIGNING_PRIVATE_KEY:?}-$(wc -l <"$dir/signatures-made" | tr -d ' ')" >"$file.sig"

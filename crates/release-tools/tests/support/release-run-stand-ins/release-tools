@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# release-tools for the tests that run the release workflow's signing job or a
+# step of it: the built one, $BUILT_RELEASE_TOOLS, but for the signatures the stand-in tauri
+# beside it makes, which verify when they name the file's digest and the
+# updater's key. As the container that runs the real one sees only the checkout
+# (scripts/release/release-tools-in-container.sh), it refuses a file outside it.
+# It keeps its environment in $STAND_IN_DIR/release-tools-environment.
+set -euo pipefail
+dir=${STAND_IN_DIR:?}
+printf 'release-tools %s\n' "$*" >>"$dir/calls"
+env >>"$dir/release-tools-environment"
+root=$(cd "$(git rev-parse --show-toplevel)" && pwd -P)
+for argument in "$@"; do
+  [ -e "$argument" ] || continue
+  folder=$(cd "$(dirname "$argument")" && pwd -P)
+  [[ $folder/ == "$root"/* ]] || { echo "No such file or directory: $argument, which is outside the checkout" >&2; exit 1; }
+done
+[ "$1" = verify-signature ] || exec "${BUILT_RELEASE_TOOLS:?}" "$@"
+[ "$2 $4 $6" = "--public-key-file --signature-file --file" ] || { echo "stand-in release-tools: unexpected call: $*" >&2; exit 2; }
+[ "$3" = packaging/updater/update-key.pub ] || { echo "stand-in release-tools: unexpected key: $3" >&2; exit 2; }
+digest=$(node -e 'console.log(require("crypto").createHash("sha256").update(require("fs").readFileSync(process.argv[1])).digest("hex"))' "$7")
+[[ $(cat "$5") == "$digest-by-THE-UPDATERS-KEY-"* ]] || { echo "the signature doesn't verify" >&2; exit 1; }

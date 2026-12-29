@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# A stand-in for ssh in the release scripts' tests. It never reaches a network
+# or reads the person's SSH folder: it serves the Homebrew tap from the bare
+# repository $STAND_IN_DIR/tap.git to Git, as GitHub would, and refuses any
+# other host or repository. It logs each call to $STAND_IN_DIR/calls, and
+# keeps what it was given in $STAND_IN_DIR:
+#
+#   ssh-key          the key file's contents
+#   ssh-key-path     its path
+#   ssh-key-mode     its permissions, as `ls -l` gives them
+#   ssh-known-hosts  the known hosts file's contents
+#   ssh-environment  its environment
+#   ssh-git-config   the configuration of the repository it was started in
+#   ssh-writes       a line for each connection that asked to write
+#
+# A test may make it fail:
+#
+#   ssh-refuses      exists: no connection is made, as with an unknown host key
+#   ssh-read-only    exists: a connection to write is refused, as GitHub does for a read-only deploy key
+#   ssh-fails-write  <n>: the n-th connection to write is refused
+set -euo pipefail
+dir=${STAND_IN_DIR:?}
+printf 'ssh %s\n' "$*" >>"$dir/calls"
+env >"$dir/ssh-environment"
+[ ! -f .git/config ] || cp .git/config "$dir/ssh-git-config"
+host=
+asked=
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -i)
+      cp "$2" "$dir/ssh-key"
+      printf '%s' "$2" >"$dir/ssh-key-path"
+      ls -l "$2" | cut -c1-10 >"$dir/ssh-key-mode"
+      shift 2
+      ;;
+    -o)
+      case "$2" in
+        UserKnownHostsFile=*) cp "${2#*=}" "$dir/ssh-known-hosts" ;;
+      esac
+      shift 2
+      ;;
+    -F) shift 2 ;;
+    -*) echo "stand-in ssh: unexpected option: $1" >&2; exit 2 ;;
+    *)
+      if [ -z "$host" ]; then host=$1; else asked=$1; fi
+      shift
+      ;;
+  esac
+done
+[ ! -e "$dir/ssh-refuses" ] || { echo "Host key verification failed." >&2; exit 255; }
+[ "$host" = git@github.com ] || { echo "stand-in ssh: unexpected host: $host" >&2; exit 2; }
+read_only() {
+  echo "ERROR: The key you are authenticating with has been marked as read only." >&2
+  exit 1
+}
+case "$asked" in
+  "git-upload-pack 'Hexsis-LLC/homebrew-tap.git'") exec git upload-pack "$dir/tap.git" ;;
+  "git-receive-pack 'Hexsis-LLC/homebrew-tap.git'")
+    echo write >>"$dir/ssh-writes"
+    [ ! -e "$dir/ssh-read-only" ] || read_only
+    [ "$(wc -l <"$dir/ssh-writes" | tr -d ' ')" != "$(cat "$dir/ssh-fails-write" 2>/dev/null)" ] || read_only
+    exec git receive-pack "$dir/tap.git"
+    ;;
+  *) echo "stand-in ssh: unexpected command: $asked" >&2; exit 2 ;;
+esac

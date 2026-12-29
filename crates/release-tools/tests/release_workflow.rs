@@ -1,39 +1,13 @@
-//! .github/workflows/release.yml keeps the updater's key and the right to
-//! write to releases in one job that an owner approves (the owner's
-//! decision, "Build each release in GitHub Actions, approved by an owner" in
-//! docs/product-decisions.md).
+//! .github/workflows/release.yml keeps the updater's key, the tap's deploy
+//! key, and the right to publish in one job that an owner approves once (the
+//! owner's decision, "Build each release in GitHub Actions, approved by an
+//! owner" in docs/product-decisions.md).
 //! These read the file's text, since what they guard is what a reviewer would
-//! otherwise have to notice in it.
+//! otherwise have to notice in it. release_run.rs runs the job's steps.
 
 mod support;
 
-use std::path::Path;
-
-fn read(path: &str) -> String {
-    std::fs::read_to_string(Path::new(support::ROOT).join(path)).unwrap()
-}
-
-fn workflow() -> String {
-    read(".github/workflows/release.yml")
-}
-
-/// The text of the job `name`, up to the next job.
-fn job(name: &str) -> String {
-    let text = workflow();
-    let jobs = text.split_once("\njobs:\n").unwrap().1;
-    let start = jobs.find(&format!("  {name}:\n")).unwrap();
-    let mut lines = jobs[start..].lines();
-    let mut found = format!("{}\n", lines.next().unwrap());
-    for line in lines {
-        let next_job = line.starts_with("  ") && !line.starts_with("   ") && line.ends_with(':');
-        if next_job {
-            break;
-        }
-        found.push_str(line);
-        found.push('\n');
-    }
-    found
-}
+use support::workflow::{Step, job, read, steps, steps_in, workflow};
 
 /// The permissions the job `name` names.
 fn permissions(name: &str) -> Vec<String> {
@@ -46,6 +20,66 @@ fn permissions(name: &str) -> Vec<String> {
         .take_while(|line| line.starts_with("      "))
         .map(|line| line.trim().to_owned())
         .collect()
+}
+
+// Its token can write, and no owner approved it: the check needs that token
+// only to see the draft. So it does nothing else, and an addition here needs a
+// person's review (ADR 0013).
+mod given_the_job_that_checks_the_draft {
+    use super::*;
+
+    #[test]
+    fn then_it_only_checks_out_and_runs_the_scripts_reading_mode() {
+        let found: Vec<(String, String, String)> = steps("draft")
+            .into_iter()
+            .map(
+                |Step {
+                     name, uses, run, ..
+                 }| (name, uses, run),
+            )
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("*checkout".to_owned(), String::new(), String::new()),
+                (
+                    "Check that the release can be finished".to_owned(),
+                    String::new(),
+                    "scripts/release/publish-release.sh \"$TAG\" --before-approval\n".to_owned(),
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn then_it_installs_and_builds_nothing_and_uses_no_cache_or_artifact() {
+        let job = job("draft");
+        for word in ["uses:", "cache", "artifact", "cargo", "npm", "install"] {
+            assert!(!job.contains(word), "the draft's check has {word}");
+        }
+    }
+
+    // `*checkout` is the first job's step.
+    #[test]
+    fn then_the_checkout_doesnt_keep_the_token() {
+        let tag = job("tag");
+        let checkout = tag
+            .split_once("- &checkout\n")
+            .unwrap()
+            .1
+            .split("\n\n")
+            .next()
+            .unwrap();
+        assert!(
+            checkout.contains("persist-credentials: false"),
+            "{checkout}"
+        );
+    }
+
+    #[test]
+    fn then_a_dry_run_skips_it() {
+        assert!(job("draft").contains("\n    if: ${{ !inputs.dry_run }}\n"));
+    }
 }
 
 mod given_the_release_workflow {
@@ -126,11 +160,13 @@ mod given_the_release_workflow {
         assert!(workflow().contains("\npermissions: {}\n"));
     }
 
-    // The signing job writes to the draft; checking out needs only a read.
+    // The signing job publishes the release, and GitHub shows a draft only to a
+    // token that can write; checking out needs only a read.
     #[test]
-    fn then_every_job_can_only_read_but_the_signing_job_which_can_write_contents() {
+    fn then_every_job_can_only_read_but_the_signing_job_and_the_drafts_check() {
         for (name, permission) in [
             ("tag", "contents: read"),
+            ("draft", "contents: write"),
             ("macos", "contents: read"),
             ("linux", "contents: read"),
             ("windows", "contents: read"),
@@ -141,9 +177,98 @@ mod given_the_release_workflow {
         }
     }
 
+    // GitHub asks for an approval for each job that names the environment, so
+    // one approval per release means one job.
     #[test]
-    fn then_the_signing_job_waits_in_the_release_environment() {
+    fn then_only_the_signing_job_waits_in_the_release_environment() {
         assert!(job("sign").contains("\n    environment: release\n"));
+        assert_eq!(workflow().matches("\n    environment:").count(), 1);
+    }
+
+    // A person approves a release only once every platform's build passed, and
+    // the release can be finished.
+    #[test]
+    fn then_the_signing_job_waits_for_the_drafts_check_and_every_build() {
+        assert!(job("sign").contains("\n    needs: [tag, draft, macos, linux, windows]\n"));
+    }
+
+    // Reviewed additions only: each secret reaches the one step, or the two,
+    // that use it. However else the job named one, `toJSON(secrets)` or
+    // `Secrets['NAME']`, it would be one more than these.
+    #[test]
+    fn then_each_secret_reaches_only_the_steps_that_use_it() {
+        let holders: Vec<(String, String)> = steps("sign")
+            .into_iter()
+            .flat_map(|step| {
+                let name = step.name;
+                step.env
+                    .into_iter()
+                    .filter(|(secret, value)| *value == format!("${{{{ secrets.{secret} }}}}"))
+                    .map(move |(secret, _)| (name.clone(), secret))
+            })
+            .collect();
+        let signs = "Sign the Mac's and the Windows update";
+        let expected = [
+            (
+                "Check that the tap's key can write to the tap",
+                "HOMEBREW_TAP_DEPLOY_KEY",
+            ),
+            (signs, "ORCNOTES_UPDATER_KEY"),
+            (signs, "ORCNOTES_UPDATER_KEY_PASSWORD"),
+            (
+                "Push the cask to the Homebrew tap",
+                "HOMEBREW_TAP_DEPLOY_KEY",
+            ),
+        ];
+        assert_eq!(
+            holders,
+            expected.map(|(step, secret)| (step.to_owned(), secret.to_owned()))
+        );
+        let named: usize = job("sign")
+            .lines()
+            .filter(|line| !line.trim_start().starts_with('#'))
+            .map(|line| line.to_lowercase().matches("secrets").count())
+            .sum();
+        assert_eq!(named, expected.len());
+    }
+
+    // The container that runs release-tools sees the checkout, and TMPDIR is
+    // where update-tap.sh puts the key's file.
+    #[test]
+    fn then_no_step_with_the_taps_key_keeps_temporary_files_in_the_checkout() {
+        assert!(
+            !job("sign")
+                .split("    steps:")
+                .next()
+                .unwrap()
+                .contains("TMPDIR")
+        );
+        for step in steps("sign") {
+            let has = |wanted: &str| step.env.iter().any(|(name, _)| name == wanted);
+            assert!(
+                !(has("HOMEBREW_TAP_DEPLOY_KEY") && has("TMPDIR")),
+                "{}",
+                step.name
+            );
+        }
+    }
+
+    #[test]
+    fn then_the_dry_run_checks_the_files_and_the_cask_as_publishing_them_would() {
+        let dry_run = job("sign-dry-run");
+        assert!(dry_run.contains(" --files "));
+        assert!(dry_run.contains(
+            "scripts/release/update-tap.sh target/release-bundle/orc-notes.rb --check\n"
+        ));
+    }
+
+    // It has no key, and its token can only read.
+    #[test]
+    fn then_the_dry_run_has_no_step_that_publishes_or_pushes() {
+        let dry_run = job("sign-dry-run");
+        for word in ["--publish", "--push", "gh release", "environment"] {
+            assert!(!dry_run.contains(word), "the dry run has {word}");
+        }
     }
 
     // Its key and token must stay out of reach of the app's dependencies, and
@@ -178,6 +303,24 @@ mod given_the_release_workflow {
                 run_indent = Some(indent);
             }
         }
+    }
+}
+
+// Were the reader to pass over one, such as `continue-on-error`, no test would
+// notice a job that goes on past a refusal.
+mod given_a_job_with_a_key_the_tests_dont_know {
+    use super::*;
+
+    #[test]
+    #[should_panic(expected = "don't know a step's `continue-on-error: true`")]
+    fn when_a_step_has_it_then_reading_the_steps_fails() {
+        steps_in("  draft:\n    steps:\n      - run: check\n        continue-on-error: true\n");
+    }
+
+    #[test]
+    #[should_panic(expected = "don't know a job's continue-on-error")]
+    fn when_the_job_has_it_then_reading_the_steps_fails() {
+        steps_in("  draft:\n    continue-on-error: true\n    steps:\n      - run: check\n");
     }
 }
 
