@@ -14,7 +14,7 @@
   "executionId": "2026-12-28T20-10-52-535Z",
   "trackId": "agent-paper-cuts",
   "status": "in_progress",
-  "checkpoint": "P4:completed",
+  "checkpoint": "P5:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -827,15 +827,15 @@
       "kind": "phase",
       "phaseId": "P5",
       "dependencies": [],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "c862edf6fb4dcc166f1109c35e7ebc72d64e3ffb",
+      "mergeCommit": "c862edf6fb4dcc166f1109c35e7ebc72d64e3ffb",
+      "verification": "T5.1 to T5.7 are complete; the affected suites and checks pass at this tree, and the merge of main changed no file.",
+      "approval": "Track approval mode persisted at execution start; the orchestrator's phase 5 brief.",
       "blocker": null
     },
     "T5.1": {
@@ -844,16 +844,36 @@
       "kind": "task",
       "phaseId": "P5",
       "dependencies": [],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "069dfc5e6df7bce27e738097fa948d44ee797365",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "core map_blockers 2 pass, CLI links_fog_map 37 and contract 40 pass; the new tests fail without the change.",
+      "approval": "Track approval mode persisted at execution start; the orchestrator's phase 5 brief.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "blocked_by stays as it was in JSON; blocked_by_open holds the unfinished, undeleted ones and is what plain output prints"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "The desktop map shows a card blocked only by a deleted entry as blocked, as on main"
+        ],
+        "nextAction": "T5.2",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/map.rs",
+            "sha256": "1ba4ca82e1b185a114fb3108db6777a32fe47cab158b71a05d99ed3b6e53c768"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/map_blockers.rs",
+            "sha256": "54711a2c4056aff169dc7d1dd4d678ba865a3a89841278222006a28329c87226"
+          }
+        ]
+      }
     },
     "T5.2": {
       "commitGroup": "check-names",
@@ -861,16 +881,36 @@
       "kind": "task",
       "phaseId": "P5",
       "dependencies": [],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "31a750e4724ebf770240c5b7affc21bbd8b623e5",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "release-tools check_names 42 pass, in a temporary repository; the real checkout passes in 2.2 s.",
+      "approval": "Track approval mode persisted at execution start; the orchestrator's phase 5 brief.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The script reads untracked files that aren't ignored; .scratch and target stay unread"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          ".cadre/guidelines.md still says it reads tracked files only; the next Cadre refresh corrects it"
+        ],
+        "nextAction": "T5.3",
+        "sources": [
+          {
+            "path": "scripts/check-names.sh",
+            "sha256": "b12599f302558ff99f87c6f93d777dd704eaf56f600acd3a7e6723e19276f87e"
+          },
+          {
+            "path": "crates/release-tools/tests/check_names.rs",
+            "sha256": "f7554a47f243feac7252415a8e14ee3731026c797ccedc1a14f9f95788349170"
+          }
+        ]
+      }
     },
     "T5.3": {
       "commitGroup": "retro-text",
@@ -878,16 +918,37 @@
       "kind": "task",
       "phaseId": "P5",
       "dependencies": [],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "e9e39af17cdd151cbd467f5fbfbfb7e187b6769f",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "core clock 10, deadline_text 6, retro 47; CLI revisit 15, context_check 72, retro 16, deadline 37, contract 40; the app's time.test.ts 27 pass. The edges of each unit are tested.",
+      "approval": "Track approval mode persisted at execution start; the orchestrator's phase 5 brief.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Only time left rounds; ages, near and passed read the exact time",
+          "A hold still held is counted once, and the retro names the harness of each instruction"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Issue 90's fourth point is about an archived spec's wording"
+        ],
+        "nextAction": "T5.4 and T5.6",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/clock.rs",
+            "sha256": "0d7c1d946d207364470a9e029b87f4e4813362647df329450c7ed94b8353d6a2"
+          },
+          {
+            "path": "crates/orcnotes-core/src/retro.rs",
+            "sha256": "085a4d3834127eeab90b7dadaa262c71571f9593c5caf27801d722e9f2c2170b"
+          }
+        ]
+      }
     },
     "T5.4": {
       "commitGroup": "note-template",
@@ -895,16 +956,36 @@
       "kind": "task",
       "phaseId": "P5",
       "dependencies": [],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "02b2b4265a24790cf10e3b9624962f51f8ac4d17",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "core human_note_shape 62; CLI human_note_template 10, human_note_shape 17, human_note_guards 26, human_note 40, only_reads 12, skill_text 60, contract 40, advice_is_built 4 pass. The unfilled template is refused and a filled one accepted.",
+      "approval": "Track approval mode persisted at execution start; the orchestrator's phase 5 brief.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The guidance is in HTML comments, so the unfilled template fails the note's own check"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "entry adopt uses HUMAN_NOTE_REQUIRED but takes no note, so it doesn't name the template"
+        ],
+        "nextAction": "T5.5",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/commands/entry.rs",
+            "sha256": "fe156f69d994e51a5d3515e0ea5edc297e7d7cbbd918116a0080c872ce34ac9f"
+          },
+          {
+            "path": "crates/orcnotes/tests/human_note_template.rs",
+            "sha256": "f88220162706fc90691201f174f7fe384c66b56626f4279a0421a5c577b7cc3a"
+          }
+        ]
+      }
     },
     "T5.5": {
       "commitGroup": "friction-keys",
@@ -912,16 +993,39 @@
       "kind": "task",
       "phaseId": "P5",
       "dependencies": [],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "8a9306374217f819c8a448f11d87a8a954c98eaf",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "core friction_key_repeats 11 (81 key pairs over add, settle, one settle of both, and replay), friction 31, friction_settle 33; CLI friction_key_repeats 7 (advice run as printed), friction 52, friction_settle 29, advised_commands 13, advice_is_built 4 pass; 10 of the 11 fail without the check, and the replay tests fail when a replay is judged.",
+      "approval": "Track approval mode persisted at execution start; the orchestrator's phase 5 brief.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The area is what comes before the first colon; two keys with one each are two causes",
+          "A refused settle's advice is the whole settle again with every refused key replaced"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T5.6",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/friction.rs",
+            "sha256": "3bb3faeef5e8366af40138ceeb37de774b2c7a4a41d83b832c101ac67549d8d4"
+          },
+          {
+            "path": "crates/orcnotes-core/src/checkpoint.rs",
+            "sha256": "b80bd7367e593e91788b514405068f5e3ef649177b90d2ff2532e96bb7618bfe"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/friction_key_repeats.rs",
+            "sha256": "e4432aaddf8b254270f20f54fc9603893488d582316be0241b35189eba7e2371"
+          }
+        ]
+      }
     },
     "T5.6": {
       "commitGroup": "unlinked-trigger",
@@ -931,16 +1035,43 @@
       "dependencies": [
         "T5.3"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "b6527461cbd6bafb6ba49a3b86e2da40a708cae7",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "core unlinked_trigger 8 pass: every order of check, park, finish or delete, and unlink against a plain model, live rule and retro alike; each of four mutations fails the right tests.",
+      "approval": "Track approval mode persisted at execution start; the orchestrator's phase 5 brief.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The unlink moves checked_at to the trigger's end when that is later; no new field",
+          "A replayed repeat that its writer counted as a check isn't judged again"
+        ],
+        "failedApproaches": [
+          "Judging a replayed repeat by this machine's times loses an older writer's check"
+        ],
+        "openQuestions": [
+          "A 0.11.0 copy keeps the old last check until the entry's next check"
+        ],
+        "nextAction": "T5.7: hands-on check beside 0.11.0",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/park.rs",
+            "sha256": "91014b67fc4dd760658baa18693df5ddea82fa49847a23fab5aaf09bf0f66e9b"
+          },
+          {
+            "path": "crates/orcnotes-core/src/entry.rs",
+            "sha256": "7e72cf1c6122bcefc6a49a80bffb76dce3fb4fe5819b739927f610cdb3225a42"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/unlinked_trigger.rs",
+            "sha256": "b300fc5ece507b8eda36315316eca30777d5431808f5accc5babd7cf08124b4e"
+          }
+        ]
+      }
     },
     "T5.7": {
       "id": "T5.7",
@@ -954,15 +1085,15 @@
         "T5.5",
         "T5.6"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "c862edf6fb4dcc166f1109c35e7ebc72d64e3ffb",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "Run headless by an agent on temporary data. 0.11.0 beside this build on a loopback sync service: an ended trigger unlinked on each. 0.11.0 reads e1 as overdue by 1d in its own list and in its copy of this build's workspace; this build doesn't in either; no copy stopped through an unlink, a checkpoint, a repeated next step and a touch. 147 core and CLI suites pass, one after a fix to its command lookup. 22 suites recorded on main's build and this one: 8,559 runs, 935 of 1,003 commands the same, and each difference is one this phase makes. The new tests fail on main's build. Clippy, format, docs lint, svelte-check, ESLint, 1,500 front-end tests, seven desktop suites and the name check pass.",
+      "approval": "Track approval mode persisted at execution start; the orchestrator's phase 5 brief.",
       "blocker": null
     },
     "P6": {
