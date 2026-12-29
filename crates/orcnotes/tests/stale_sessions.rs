@@ -9,7 +9,7 @@ mod support;
 use orcnotes_core::clock;
 use serde_json::{Value, json};
 use support::sync_service::SyncService;
-use support::{Env, Run};
+use support::{Env, Run, shell_words};
 
 const FOUR_DAYS: i64 = 4 * 86_400;
 
@@ -682,6 +682,80 @@ mod given_a_copy_of_a_machine_whose_session_is_idle_for_15_days {
     #[test]
     fn when_it_is_open_under_a_rule_then_it_is_marked_stale() {
         assert_eq!(marked_stale(set_rule), true);
+    }
+}
+
+/// A name that starts with `-` reads as a flag, so the commands that take it
+/// need their `--` (agent-paper-cuts FR-023, AC-067).
+mod given_an_open_and_a_closed_stale_session_whose_names_start_with_a_dash {
+    use super::*;
+
+    const OPEN: &str = "-Release";
+    const CLOSED: &str = "-Old";
+
+    fn setup() -> Env {
+        let mut env = Env::new();
+        env.settle_first_checkpoints = false;
+        env.ok(&["init"]);
+        for name in [OPEN, CLOSED] {
+            env.ok(&["session", "start", "--harness", "claude-code", "--", name]);
+            env.settle_first_checkpoint(name);
+        }
+        // No instruction holds a close.
+        env.sql(
+            "UPDATE instructions SET removed_at = '2026-01-01T00:00:00Z', removed_reason = 'x';
+             DELETE FROM pending_instructions;",
+        );
+        env.ok(&["session", "close", "--", CLOSED]);
+        for name in [OPEN, CLOSED] {
+            age_session(&env, name, 20 * 86_400);
+        }
+        env
+    }
+
+    /// The commands the refusal of a new session prints, but for that one's
+    /// own.
+    fn printed(env: &Env) -> Vec<String> {
+        let start = ["session", "start", "new", "--harness", "claude-code"];
+        let stderr = env.run(&start).stderr;
+        assert!(stderr.ends_with("REFUSED STALE_SESSIONS: nothing was changed.\n"));
+        let quoted = stderr.split('`').skip(1).step_by(2);
+        let commands = quoted.filter(|quoted| quoted.starts_with("orcnotes "));
+        commands.map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn when_a_session_starts_then_the_refusal_prints_the_ways_to_keep_close_and_delete_with_their_dashes()
+     {
+        assert_eq!(
+            printed(&setup()),
+            [
+                "orcnotes session close -- <name>",
+                "orcnotes session keep --reason <text> -- <name>...",
+                "orcnotes session delete --user-said \"<their words>\" --reason <text> -- <name>",
+                "orcnotes session keep --reason <text> -- <name>...",
+            ]
+        );
+    }
+
+    #[test]
+    fn when_each_command_is_run_with_the_names_filled_in_then_it_succeeds() {
+        for command in printed(&setup()) {
+            let env = setup();
+            let name = if command.contains(" delete ") {
+                CLOSED
+            } else {
+                OPEN
+            };
+            let command = command
+                .replace("<name>...", &format!("{OPEN} {CLOSED}"))
+                .replace("<name>", name)
+                .replace("\"<their words>\"", "'Delete it.'");
+            let words = shell_words(&command);
+            let args: Vec<&str> = words.iter().skip(1).map(String::as_str).collect();
+            let run = env.run(&args);
+            assert_eq!(run.code, 0, "{command}: {}", run.stderr);
+        }
     }
 }
 
