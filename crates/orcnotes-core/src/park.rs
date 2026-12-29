@@ -515,30 +515,32 @@ pub(crate) fn clear_trigger(conn: &Connection, row: i64, trigger: i64) -> Result
 }
 
 /// When the trigger the entry number `number` of the workspace had finished
-/// or been deleted at the past moment `at`, for a park written against its
-/// version `since`: what [`wake_ended_at`] read then, whatever the trigger
-/// did later, such as being restored.
+/// or been deleted when the version row `before` was written, for a park
+/// written against its version `since`: what [`wake_ended_at`] read then,
+/// whatever the trigger did later, such as being restored. It goes by the
+/// order of the version rows, which every copy keeps, and not by their
+/// times, which a clock set back puts out of order.
 pub(crate) fn trigger_ended_by(
     conn: &Connection,
     workspace_id: i64,
     number: i64,
     since: Option<i64>,
-    at: &str,
+    before: i64,
 ) -> Result<Option<String>> {
     Ok(conn
         .query_row(
             "SELECT COALESCE(
                 (SELECT MIN(fv.written_at) FROM entry_versions fv
-                  WHERE fv.entry_id = b.id AND fv.version > IFNULL(?3, 0) AND fv.written_at <= ?4
+                  WHERE fv.entry_id = b.id AND fv.version > IFNULL(?3, 0) AND fv.id < ?4
                     AND json_extract(fv.snapshot, '$.status_group') = 'done'),
                 (SELECT MIN(dv.written_at) FROM entry_versions dv
-                  WHERE dv.entry_id = b.id AND dv.written_at <= ?4
+                  WHERE dv.entry_id = b.id AND dv.id < ?4
                     AND dv.version > IFNULL(
                           (SELECT MAX(lv.version) FROM entry_versions lv
-                            WHERE lv.entry_id = b.id AND lv.written_at <= ?4
+                            WHERE lv.entry_id = b.id AND lv.id < ?4
                               AND NOT IFNULL(json_extract(lv.snapshot, '$.deleted'), 0)), 0)))
                FROM entries b WHERE b.workspace_id = ?1 AND b.number = ?2",
-            params![workspace_id, number, since, at],
+            params![workspace_id, number, since, before],
             |r| r.get(0),
         )
         .optional()?

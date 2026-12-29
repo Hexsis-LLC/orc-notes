@@ -106,6 +106,37 @@ mod given_every_order_with_the_trigger_reopened_or_restored_after_its_end {
     }
 }
 
+// The unlink is written after the finish and carries the earlier time. The
+// last check becomes the finish all the same, so e1 is overdue from hour 9.
+mod given_a_clock_set_back_between_the_triggers_finish_and_the_unlink {
+    use super::*;
+
+    /// What `read` gives after a park at 2, a finish at 6, and an unlink at 5.
+    fn act(read: impl Fn(&Run) -> Result<i64>) -> i64 {
+        let (mut test, session) = setup();
+        undone(&mut test, |tx, workspace| {
+            let run = Run::new(tx, workspace, &session, None);
+            run.start()?;
+            for (event, hour) in [(Park, 2), (Finish, 6), (Unlink, 5)] {
+                run.event(event, hour)?;
+            }
+            read(&run)
+        })
+    }
+
+    const OVERDUE: i64 = NOW - 6 - RULE;
+
+    #[test]
+    fn then_the_overdue_list_counts_from_the_finish() {
+        assert_eq!(act(|run| run.listed()), OVERDUE);
+    }
+
+    #[test]
+    fn then_the_retro_counts_from_the_finish() {
+        assert_eq!(act(|run| run.retro(0)), OVERDUE);
+    }
+}
+
 mod given_an_entry_unlinked_from_its_finished_trigger {
     use super::*;
 
@@ -136,6 +167,60 @@ mod given_an_entry_unlinked_from_its_finished_trigger {
     #[test]
     fn when_a_line_named_it_before_the_finish_then_a_checkpoint_asks_about_its_next_step() {
         assert_eq!(asked(), Some(checkpoint::ItemKind::NextStepStale));
+    }
+}
+
+// The unlink leaves only the revisit time, and moved the last check past the
+// line, so the question the line would raise waits for that time (ADR 0029).
+mod given_an_entry_with_a_revisit_time_unlinked_from_its_finished_trigger {
+    use super::*;
+
+    /// The kind of the item a checkpoint at `hour` raises on e1, whose step is
+    /// from before the checkpoint at 1: parked at 2 until 7, named by a line
+    /// at 3, and unlinked at 5 from its trigger, which finished at 4.
+    fn asked(hour: i64) -> Option<checkpoint::ItemKind> {
+        let (mut test, session) = setup();
+        undone(&mut test, |tx, workspace| {
+            // The checkpoint opens now: `revisit_due` compares the revisit
+            // time with the system's.
+            let run = Run {
+                started: clock::seconds_ago(hour * 3600),
+                ..Run::new(tx, workspace, &session, Some(7))
+            };
+            run.start()?;
+            run.at(1, || {
+                checkpoint::run(tx, workspace, &session)?;
+                for settled in [
+                    "UPDATE checkpoint_items SET outcome = 'none', settled_at = ?1",
+                    "UPDATE checkpoints SET settled_at = ?1",
+                ] {
+                    tx.execute(settled, [clock::now()])?;
+                }
+                Ok(())
+            })?;
+            run.event(Park, 2)?;
+            run.at(3, || {
+                log::add(tx, workspace, &session, "Looked.", &["e1".to_owned()])
+            })?;
+            run.event(Finish, 4)?;
+            run.event(Unlink, 5)?;
+            let opened = run.at(hour, || checkpoint::run(tx, workspace, &session))?;
+            Ok(opened
+                .items
+                .iter()
+                .find(|item| item.subject.as_deref() == Some("e1"))
+                .map(|item| item.kind))
+        })
+    }
+
+    #[test]
+    fn when_a_checkpoint_opens_before_the_revisit_time_then_it_asks_nothing_about_the_entry() {
+        assert_eq!(asked(6), None);
+    }
+
+    #[test]
+    fn when_a_checkpoint_opens_after_the_revisit_time_then_it_asks_about_the_revisit() {
+        assert_eq!(asked(8), Some(checkpoint::ItemKind::RevisitDue));
     }
 }
 

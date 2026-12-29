@@ -319,6 +319,7 @@ fn context_checks(
 
 /// One version of an entry of the session, oldest first per entry.
 struct VersionRow {
+    row: i64,
     entry_row: i64,
     number: i64,
     title: String,
@@ -336,7 +337,7 @@ struct VersionRow {
 fn versions(conn: &Connection, session: &Session) -> Result<Vec<VersionRow>> {
     let mut stmt = conn.prepare(
         "SELECT e.id, e.number, e.title, v.session_id, v.written_at, v.changed, v.reason, v.snapshot,
-                v.wake_on_version
+                v.wake_on_version, v.id
            FROM entry_versions v JOIN entries e ON e.id = v.entry_id
           WHERE e.session_id = ?1
           ORDER BY e.id, v.version",
@@ -355,6 +356,7 @@ fn versions(conn: &Connection, session: &Session) -> Result<Vec<VersionRow>> {
                 row.get(6)?,
                 snapshot,
                 row.get(8)?,
+                row.get(9)?,
             ))
         })?
         .collect::<rusqlite::Result<
@@ -368,6 +370,7 @@ fn versions(conn: &Connection, session: &Session) -> Result<Vec<VersionRow>> {
                 Option<String>,
                 String,
                 Option<i64>,
+                i64,
             )>,
         >>()?;
     let mut versions = Vec::new();
@@ -381,6 +384,7 @@ fn versions(conn: &Connection, session: &Session) -> Result<Vec<VersionRow>> {
         reason,
         snapshot,
         wake_on_version,
+        row,
     ) in rows
     {
         let (Ok(changed), Ok(snapshot)) = (
@@ -390,6 +394,7 @@ fn versions(conn: &Connection, session: &Session) -> Result<Vec<VersionRow>> {
             continue;
         };
         versions.push(VersionRow {
+            row,
             entry_row,
             number,
             title,
@@ -823,7 +828,7 @@ fn unlinked_trigger_end(
         workspace_id,
         crate::entry::parse_id(trigger)?,
         before.wake_on_version,
-        &version.written_at,
+        version.row,
     )
 }
 
