@@ -219,7 +219,7 @@ pub fn merge(ctx: &mut Context, names: &[String], into: &str, reason: &str) -> R
                 format!("{} can't be merged into itself", one.name()),
             ));
         }
-        refuse_merged(&merges, one)?;
+        refuse_merged(&group, &merges, one)?;
     }
     let written_at = orcnotes_core::clock::now();
     ctx.store_write(|tx| {
@@ -265,12 +265,25 @@ pub fn merge(ctx: &mut Context, names: &[String], into: &str, reason: &str) -> R
 }
 
 /// Refuses one that's merged already, unless it changed since.
-fn refuse_merged(merges: &Merges, one: &Found) -> Result<()> {
+fn refuse_merged(group: &Group, merges: &Merges, one: &Found) -> Result<()> {
     let Some(mark) = merges
         .mark_on(&one.part, &one.entry.id)
         .filter(|mark| mark["changed_since"] != true)
     else {
         return Ok(());
+    };
+    // Only the machine that merged it takes that back.
+    let unmerge = || {
+        advised_span(
+            "orcnotes entry unmerge {} --reason '<why>'",
+            &[&one.reference()],
+        )
+    };
+    let own = json!(group.own().map(|own| &own.machine));
+    let unmerge = if mark["merged_by"]["id"] == own["id"] {
+        unmerge()
+    } else {
+        place::elsewhere(unmerge)
     };
     Err(Error::new(
         ErrorCode::NoChange,
@@ -278,10 +291,7 @@ fn refuse_merged(merges: &Merges, one: &Found) -> Result<()> {
             "{} is already merged into {}; nothing was changed. To merge it elsewhere, take that back first with {} on {}",
             one.name(),
             mark["reference"].as_str().unwrap_or_default(),
-            place::elsewhere(|| advised_span(
-                "orcnotes entry unmerge {} --reason '<why>'",
-                &[&one.reference()]
-            )),
+            unmerge,
             mark["merged_by"]["name"].as_str().unwrap_or("this machine")
         ),
     ))
@@ -373,7 +383,7 @@ pub fn adopt(
                 ),
             ));
         }
-        refuse_merged(&merges, one)?;
+        refuse_merged(&group, &merges, one)?;
     }
     let machine = group.own().map(|own| own.machine_name().to_owned());
     let mut adopting = Vec::new();

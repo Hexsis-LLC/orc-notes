@@ -1137,12 +1137,17 @@ fn ensure_no_copy(
         Some(_) => (" from this machine".to_owned(), String::new()),
         None => Default::default(),
     };
-    let edit = match copy.layer {
+    let edit = || match copy.layer {
         Layer::Workspace => advised_span(
             "orcnotes instructions edit {} --text <text> --session <name>",
             &[&copy.id],
         ),
         _ => advised_span("orcnotes instructions edit {} --text <text>", &[&copy.id]),
+    };
+    let edit = if there.is_empty() {
+        edit()
+    } else {
+        crate::place::elsewhere(edit)
     };
     // Its edit is refused until then. What it waits for on another machine
     // isn't known here, and the refusal there says it.
@@ -1412,13 +1417,17 @@ fn ensure_not_pending_in_open_sessions(
         .map(|(name, workspace)| format!("{name} (workspace '{workspace}')"))
         .collect();
     let id = &instruction.id;
+    // One command for every session listed, so it names no workspace.
+    let ack = crate::place::elsewhere(|| {
+        advised_span("orcnotes instructions ack {} --session <name>", &[&id])
+    });
     Err(Error::new(
         ErrorCode::InstructionsPending,
         format!(
             "{id} is pending in the open {} {}, and an instruction that is due is acknowledged, not changed; do what it says and run {} in each session's workspace first, then {verb} it",
             if sessions.len() == 1 { "session" } else { "sessions" },
             listed.join(", "),
-            advised_span("orcnotes instructions ack {} --session <name>", &[&id]),
+            ack,
         ),
     )
     .with_details(serde_json::json!({

@@ -112,6 +112,28 @@ mod given_the_same_repository_with_work_on_two_machines {
             );
         }
 
+        // The unlink is for the linked workspace, not for the one this
+        // command was given.
+        #[cfg(unix)]
+        #[test]
+        fn then_a_delete_given_another_workspace_prints_the_unlink_without_it() {
+            use support::terminal::{Stdout, run_at_terminal};
+            let (_service, _mac, pc) = act();
+            let refused = run_at_terminal(
+                &pc,
+                &pc.outside(),
+                &["workspace", "delete", "repo", "--workspace", "other"],
+                b"repo\n",
+                Stdout::Terminal,
+            );
+            assert!(
+                refused
+                    .stderr
+                    .contains("`orcnotes workspace unlink --reason '<why>'`"),
+                "{refused:?}"
+            );
+        }
+
         #[test]
         fn then_what_each_wrote_offline_reaches_the_other_once_both_sync() {
             let (_service, mac, pc) = act();

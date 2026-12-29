@@ -10,6 +10,7 @@ use orcnotes::cli::{Cli, Kind};
 use orcnotes::only_reads::shortest_line;
 use orcnotes::place::takes;
 use support::Env;
+use support::advice::{commands_in, commands_of};
 
 mod given_every_command {
     use super::*;
@@ -65,6 +66,110 @@ mod given_an_instruction_due_at_every_write {
             "{}{}",
             run.stdout,
             run.stderr
+        );
+    }
+}
+
+/// What a rename's own write brings due is built inside that write.
+mod given_a_session_whose_first_write_renames_its_workspace {
+    use super::*;
+
+    const RENAME: [&str; 9] = [
+        "workspace",
+        "rename",
+        "new",
+        "--reason",
+        "x",
+        "--session",
+        "s2",
+        "--workspace",
+        "repo",
+    ];
+
+    /// An instruction comes due at each write, and `s2` has had no
+    /// checkpoint yet.
+    fn setup() -> Env {
+        let mut env = Env::with_session();
+        env.settle_first_checkpoints = false;
+        let add = ["instructions", "add", "Look.", "--layer", "workspace"];
+        env.write(&[&add[..], &["--cadence", "every:1"]].concat());
+        env.ok(&["session", "start", "s2", "--harness", "codex"]);
+        env.ack_pending("s2");
+        env
+    }
+
+    /// The commands printed that name a workspace.
+    fn naming_one(commands: Vec<String>) -> Vec<String> {
+        let named = commands.into_iter();
+        named.filter(|it| it.contains(" --workspace ")).collect()
+    }
+
+    #[test]
+    fn when_it_prints_text_then_every_command_has_the_new_name() {
+        let run = setup().run(&RENAME);
+        let named = naming_one(commands_in(&run.stdout));
+        let old = |it: &&String| !it.contains(" --workspace new");
+        assert!(
+            run.stdout.contains("orcnotes checkpoint")
+                && !named.is_empty()
+                && !named.iter().any(|it| old(&it)),
+            "{named:#?}\n{}{}",
+            run.stdout,
+            run.stderr
+        );
+    }
+
+    #[test]
+    fn when_it_prints_json_then_every_command_under_the_checkpoints_items_has_the_new_name() {
+        let printed = setup().json(&RENAME);
+        let named = naming_one(commands_of(&printed["checkpoint"]));
+        assert!(
+            !named.is_empty() && named.iter().all(|it| it.contains(" --workspace new")),
+            "{printed:#}"
+        );
+    }
+
+    #[test]
+    fn when_it_prints_json_then_nothing_beside_a_due_instruction_has_the_old_name() {
+        let printed = setup().json(&RENAME);
+        assert!(
+            printed["instructions"][0]["id"].is_string()
+                && !printed.to_string().contains("--workspace repo"),
+            "{printed:#}"
+        );
+    }
+
+    /// The write stops as it counts itself, after the rename.
+    #[test]
+    fn when_the_write_is_stopped_after_the_rename_then_the_next_command_has_the_old_name() {
+        use clap::Parser;
+        use orcnotes_core::renamed::advised;
+        let env = setup();
+        env.sql(
+            "CREATE TRIGGER stopped BEFORE UPDATE OF write_count ON sessions
+             WHEN NEW.write_count > OLD.write_count
+             BEGIN SELECT RAISE(ABORT, 'stopped'); END;",
+        );
+        let cli = Cli::parse_from([&["orcnotes"], &RENAME[..]].concat());
+        orcnotes::place::set(&cli);
+        let store = orcnotes_core::Store::open(&env.data).unwrap();
+        let mut ctx = orcnotes::context::Context::new(&cli, String::new())
+            .with_store(store)
+            .with_cwd(env.repo.clone());
+
+        let run = orcnotes::commands::run(&cli.command, &mut ctx);
+
+        let next = advised("orcnotes entry show {}", &[&"e1"]);
+        orcnotes_core::place::set(None);
+        assert_eq!(
+            (
+                run.err().map(|failure| failure.error.message),
+                next.as_str()
+            ),
+            (
+                Some("database error: stopped".to_owned()),
+                "orcnotes entry show e1 --workspace repo"
+            )
         );
     }
 }

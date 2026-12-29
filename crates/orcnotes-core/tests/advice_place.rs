@@ -3,7 +3,7 @@
 //! (agent-paper-cuts FR-020, FR-021).
 
 use orcnotes_core::place::{self, Place, Takes};
-use orcnotes_core::renamed::{advised, advised_span};
+use orcnotes_core::renamed::{self, advised, advised_span};
 use orcnotes_core::sync::scope::{self, Recorded};
 
 mod given_a_command_told_to_read_a_workspace_of_another_machine {
@@ -66,6 +66,45 @@ mod given_a_command_told_to_read_a_workspace_of_another_machine {
         );
     }
 
+    // The shell reads each value as text, wherever its quotes are.
+    #[test]
+    fn when_a_quoted_value_looks_like_the_flag_then_both_flags_are_added() {
+        let wrong: Vec<String> = [
+            "it's --workspace x",
+            "'both' --workspace x",
+            "'first --workspace x",
+            "last --workspace x'",
+            "it's --machine=x",
+            "'both' --machine=x",
+            "'first --machine=x",
+            "last --machine=x'",
+            "a \\ --workspace x",
+            "--workspace x",
+            "--machine=x",
+        ]
+        .iter()
+        .map(|status| act("orcnotes entry list --status {}", &[status]))
+        .filter(|built| !built.ends_with(" --workspace repo --machine pc"))
+        .collect();
+        assert_eq!(wrong, Vec::<String>::new());
+    }
+
+    #[test]
+    fn when_a_flag_follows_a_value_with_a_quote_then_it_keeps_its_own() {
+        let commands = [
+            "orcnotes entry list --status {} --workspace other --machine mac",
+            "orcnotes entry list --status {} --workspace=other --machine=mac",
+        ];
+        for status in ["it's", "'both'", "'first", "last'"] {
+            for command in commands {
+                assert_eq!(
+                    act(command, &[&status]),
+                    command.replace("{}", &renamed::shell_word(status))
+                );
+            }
+        }
+    }
+
     #[test]
     fn when_the_advised_command_reads_every_machine_then_it_names_none() {
         assert_eq!(
@@ -121,6 +160,32 @@ mod given_a_command_told_to_read_a_workspace_of_another_machine {
             advised("orcnotes entry show {}", &[&"e1"])
         });
         assert_eq!(built, "orcnotes entry show e1 --workspace 'new name'");
+    }
+
+    #[test]
+    fn when_the_write_that_renamed_it_is_refused_then_the_next_command_has_the_old_name() {
+        let built = given_place(Some("repo"), None, || {
+            let refused: Result<(), ()> = place::back_if_refused(|| {
+                place::renamed_to("new");
+                Err(())
+            });
+            refused.unwrap_err();
+            advised("orcnotes entry show {}", &[&"e1"])
+        });
+        assert_eq!(built, "orcnotes entry show e1 --workspace repo");
+    }
+
+    #[test]
+    fn when_the_write_that_renamed_it_succeeds_then_the_next_command_has_the_new_name() {
+        let built = given_place(Some("repo"), None, || {
+            let done: Result<(), ()> = place::back_if_refused(|| {
+                place::renamed_to("new");
+                Ok(())
+            });
+            done.unwrap();
+            advised("orcnotes entry show {}", &[&"e1"])
+        });
+        assert_eq!(built, "orcnotes entry show e1 --workspace new");
     }
 }
 

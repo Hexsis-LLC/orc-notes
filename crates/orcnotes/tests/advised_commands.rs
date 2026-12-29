@@ -15,7 +15,7 @@ use std::sync::OnceLock;
 use support::advice::{
     Seen, commands_in, filled, mentions, parse_error, placeholder, shell_arguments, without_place,
 };
-use support::linked::{ORIGIN, checkout, connect, working};
+use support::linked::{ORIGIN, checkout, connect, linked, working};
 use support::machines::held_in;
 use support::sync_service::SyncService;
 use support::{Env, recorded_operations, strs};
@@ -319,26 +319,6 @@ mod given_another_machines_copy_with_work_in_it {
 mod given_a_workspace_or_machine_flag_that_is_wrong {
     use super::*;
 
-    /// Runs `args` in the repository and outside it, which must be refused
-    /// with `code` in one of them at least, and gives the commands printed
-    /// that hold `flag`.
-    fn giving_back(env: &Env, args: &[&str], code: &str, flag: &str) -> Vec<String> {
-        let mut refused = false;
-        let mut given = Vec::new();
-        for dir in [env.repo.clone(), env.outside()] {
-            let run = env.run_with(&dir, args, &[]);
-            if !run.stderr.contains(&format!("REFUSED {code}")) {
-                continue;
-            }
-            refused = true;
-            let mut seen = Seen::default();
-            seen.see_in(env, &dir, args);
-            given.extend(seen.commands.into_iter().filter(|it| it.contains(flag)));
-        }
-        assert!(refused, "{args:?} was never refused with {code}");
-        given
-    }
-
     #[test]
     fn when_it_names_another_workspace_than_the_repositorys_then_no_command_has_it() {
         let env = Env::new();
@@ -434,6 +414,132 @@ mod given_a_workspace_or_machine_flag_that_is_wrong {
         let given = giving_back(&pc, &args, "WORKSPACE_NOT_LINKED", "--workspace");
         assert_eq!(given, Vec::<String>::new());
     }
+}
+
+/// Refusals that print a command to run somewhere else than where the
+/// refused one ran, which mustn't have its place.
+mod given_a_command_to_run_somewhere_else {
+    use super::*;
+
+    const RULE: &str = "Say why.";
+    const GLOBAL: [&str; 4] = ["--layer", "global", "--cadence", "start"];
+
+    #[test]
+    fn when_another_machine_has_the_instruction_then_its_edit_there_has_no_place() {
+        let service = SyncService::start();
+        let mac = working(&service, "mac", None);
+        mac.ok(&[&["instructions", "add", RULE], &GLOBAL[..]].concat());
+        mac.ok(&["sync", "now"]);
+        let pc = working(&service, "pc", None);
+        pc.ok(&["sync", "now"]);
+        let add = ["instructions", "add", RULE, "--workspace", "repo"];
+        let args = [&add[..], &GLOBAL[..]].concat();
+        let given = giving_back(&pc, &args, "INSTRUCTION_EXISTS", "--workspace");
+        assert_eq!(given, Vec::<String>::new());
+    }
+
+    #[test]
+    fn when_this_machine_has_the_instruction_then_its_edit_has_the_workspace() {
+        let env = Env::with_session();
+        env.ok(&[&["instructions", "add", RULE], &GLOBAL[..]].concat());
+        env.ack_pending("s1");
+        let add = ["instructions", "add", RULE, "--workspace", "repo"];
+        let args = [&add[..], &GLOBAL[..]].concat();
+        let given = giving_back(&env, &args, "INSTRUCTION_EXISTS", "instructions edit");
+        assert!(
+            !given.is_empty() && given.iter().all(|it| it.ends_with(" --workspace repo")),
+            "{given:#?}"
+        );
+    }
+
+    #[test]
+    fn when_sessions_of_two_workspaces_have_it_pending_then_the_ack_for_each_has_no_place() {
+        let env = Env::with_session();
+        let other = env.outside().join("other");
+        std::fs::create_dir_all(&other).unwrap();
+        let there = |args: &[&str]| {
+            let args = &[args, &["--workspace", "other"]].concat();
+            let run = env.run_with(&other, args, &[]);
+            assert_eq!(run.code, 0, "{args:?}: {}{}", run.stdout, run.stderr);
+        };
+        there(&["init"]);
+        let added = env.json(&[&["instructions", "add", RULE], &GLOBAL[..]].concat());
+        let id = added["data"]["instruction"]["id"].as_str().unwrap();
+        env.ok(&["session", "start", "s2", "--harness", "codex"]);
+        there(&["session", "start", "s3", "--harness", "codex"]);
+        let edit = ["instructions", "edit", id, "--text", "x"];
+        let args = [&edit[..], &["--workspace", "repo"]].concat();
+        let given = giving_back(&env, &args, "INSTRUCTIONS_PENDING", "--workspace");
+        assert_eq!(given, Vec::<String>::new());
+    }
+
+    /// The merge's own machine takes it back, from the place it merged in.
+    #[test]
+    fn when_this_machine_merged_the_entry_already_then_its_unmerge_has_the_workspace() {
+        let (_service, _mac, pc) = merged_on_the_pc();
+        let given = giving_back(&pc, &again(), "NO_CHANGE", "entry unmerge");
+        assert!(
+            !given.is_empty() && given.iter().all(|it| it.ends_with(" --workspace repo")),
+            "{given:#?}"
+        );
+    }
+
+    #[test]
+    fn when_another_machine_merged_the_entry_already_then_its_unmerge_there_has_no_place() {
+        let (_service, mac, _pc) = merged_on_the_pc();
+        let given = giving_back(&mac, &again(), "NO_CHANGE", "--workspace");
+        assert_eq!(given, Vec::<String>::new());
+    }
+
+    fn again() -> [&'static str; 9] {
+        let [mac, pc] = [
+            "orcnotes://mac@repo/entry/e1",
+            "orcnotes://pc@repo/entry/e1",
+        ];
+        [
+            "entry",
+            "merge",
+            mac,
+            "--into",
+            pc,
+            "--reason",
+            "Same.",
+            "--workspace",
+            "repo",
+        ]
+    }
+
+    /// The mac and the pc, linked, once the pc merged the mac's entry.
+    fn merged_on_the_pc() -> (SyncService, Env, Env) {
+        let service = SyncService::start();
+        let mac = working(&service, "mac", Some(ORIGIN));
+        let pc = working(&service, "pc", Some(ORIGIN));
+        linked(&pc);
+        mac.ok(&["sync", "now"]);
+        pc.ok(&again());
+        mac.ok(&["sync", "now"]);
+        (service, mac, pc)
+    }
+}
+
+/// Runs `args` in the repository and outside it, which must be refused
+/// with `code` in one of them at least, and gives the commands printed
+/// that hold `flag`.
+fn giving_back(env: &Env, args: &[&str], code: &str, flag: &str) -> Vec<String> {
+    let mut refused = false;
+    let mut given = Vec::new();
+    for dir in [env.repo.clone(), env.outside()] {
+        let run = env.run_with(&dir, args, &[]);
+        if !run.stderr.contains(&format!("REFUSED {code}")) {
+            continue;
+        }
+        refused = true;
+        let mut seen = Seen::default();
+        seen.see_in(env, &dir, args);
+        given.extend(seen.commands.into_iter().filter(|it| it.contains(flag)));
+    }
+    assert!(refused, "{args:?} was never refused with {code}");
+    given
 }
 
 /// Whether `command` reads, and takes `--machine` for another's copy.

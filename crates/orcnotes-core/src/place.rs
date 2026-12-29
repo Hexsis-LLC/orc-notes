@@ -48,6 +48,17 @@ pub fn renamed_to(name: &str) {
     });
 }
 
+/// Runs `f`, the write that may call [`renamed_to`]. When it's refused, the
+/// workspace kept its name, so the place it had comes back.
+pub fn back_if_refused<T, E>(f: impl FnOnce() -> Result<T, E>) -> Result<T, E> {
+    let before = PLACE.with(|current| current.borrow().clone());
+    let done = f();
+    if done.is_err() {
+        set(before);
+    }
+    done
+}
+
 /// Runs `f`, whose commands carry no place: they're for another machine, or
 /// about this one whatever the running command reads.
 pub fn elsewhere<T>(f: impl FnOnce() -> T) -> T {
@@ -90,17 +101,31 @@ pub(crate) fn flags_for(command: &str, given: &str) -> String {
     })
 }
 
-/// Whether `flags` has the flag `--<name>`, not counting what is quoted.
+/// Whether `flags` has the flag `--<name>`. No value reads as one: a value
+/// that starts with `-` follows its own flag's `=`.
 fn has_flag(flags: &str, name: &str) -> bool {
+    shell_words(flags).iter().any(|word| {
+        word.strip_prefix("--")
+            .and_then(|word| word.strip_prefix(name))
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('='))
+    })
+}
+
+/// The words a POSIX shell splits `text` into. An unquoted backslash, as in
+/// the `'\''` that quotes a `'`, takes the next character as it is.
+fn shell_words(text: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word = String::new();
     let mut quoted = false;
-    for word in flags.split(' ') {
-        if !quoted
-            && let Some(rest) = word.strip_prefix("--").and_then(|it| it.strip_prefix(name))
-            && (rest.is_empty() || rest.starts_with('='))
-        {
-            return true;
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\'' => quoted = !quoted,
+            '\\' if !quoted => word.extend(chars.next()),
+            ' ' if !quoted => words.push(std::mem::take(&mut word)),
+            c => word.push(c),
         }
-        quoted ^= word.matches('\'').count() % 2 == 1;
     }
-    false
+    words.push(word);
+    words
 }
