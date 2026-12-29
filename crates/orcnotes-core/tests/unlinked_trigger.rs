@@ -14,7 +14,7 @@ use orcnotes_core::session::Session;
 use orcnotes_core::sync::scope::{self, Machine, Recorded, Writer};
 use orcnotes_core::workspace::Workspace;
 use orcnotes_core::{
-    Error, ErrorCode, Result, checkpoint, clock, entry, log, retro, staleness, version,
+    Error, ErrorCode, Result, checkpoint, clock, entry, log, removal, retro, staleness, version,
 };
 use rusqlite::Connection;
 use std::sync::OnceLock;
@@ -107,7 +107,8 @@ mod given_every_order_with_the_trigger_reopened_or_restored_after_its_end {
 }
 
 // The unlink is written after the finish and carries the earlier time. The
-// last check becomes the finish all the same, so e1 is overdue from hour 9.
+// last check becomes the finish all the same. The retro finds no finish by
+// the unlink's time, so it counts from the park at 2 (ADR 0029).
 mod given_a_clock_set_back_between_the_triggers_finish_and_the_unlink {
     use super::*;
 
@@ -124,16 +125,38 @@ mod given_a_clock_set_back_between_the_triggers_finish_and_the_unlink {
         })
     }
 
-    const OVERDUE: i64 = NOW - 6 - RULE;
-
     #[test]
     fn then_the_overdue_list_counts_from_the_finish() {
-        assert_eq!(act(|run| run.listed()), OVERDUE);
+        assert_eq!(act(|run| run.listed()), NOW - 6 - RULE);
     }
 
     #[test]
-    fn then_the_retro_counts_from_the_finish() {
-        assert_eq!(act(|run| run.retro(0)), OVERDUE);
+    fn then_the_retro_counts_from_the_last_check_before_it() {
+        assert_eq!(act(|run| run.retro(0)), NOW - 2 - RULE);
+    }
+}
+
+// A removal keeps one version of the trigger, its last, and gives it the time
+// the trigger finished. That version was written after the unlink.
+mod given_an_entry_unlinked_from_its_finished_trigger_which_is_then_deleted {
+    use super::*;
+
+    #[test]
+    fn when_the_trigger_is_removed_for_good_then_the_retro_counts_what_it_did_before() {
+        let (mut test, session) = setup();
+        let (before, after) = undone(&mut test, |tx, workspace| {
+            let run = Run::new(tx, workspace, &session, None);
+            run.start()?;
+            for (event, hour) in [(Park, 2), (Finish, 6), (Unlink, 7), (Check, 8), (Delete, 9)] {
+                run.event(event, hour)?;
+            }
+            let before = run.retro(0)?;
+            let due = 9 + (removal::AFTER_DAYS + 1) * 24;
+            let removed = run.at(due, || removal::remove_due(tx))?;
+            assert_eq!(removed.entries, 1);
+            Ok((before, run.retro(0)?))
+        });
+        assert_eq!(after, before);
     }
 }
 
