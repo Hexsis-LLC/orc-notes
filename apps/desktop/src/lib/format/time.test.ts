@@ -88,6 +88,21 @@ describe('Given a deadline relative to now', () => {
 	it('When it passed a day ago, then it reads "Overdue by 1 day"', () => {
 		expect(dueText('2026-11-28T12:00:00.000Z', now)).toBe('Overdue by 1 day');
 	});
+
+	it.each([
+		['a second short of 2 days', '2026-12-01T11:59:59.000Z', 'Due in 2 days'],
+		['23 hours and 30 minutes', '2026-11-30T11:30:00.000Z', 'Due in 1 day'],
+		['a second less than that', '2026-11-30T11:29:59.000Z', 'Due in 23 hours'],
+		['59 minutes and 30 seconds', '2026-11-29T12:59:30.000Z', 'Due in 1 hour'],
+		['a second less than that', '2026-11-29T12:59:29.000Z', 'Due in 59 minutes'],
+		['59 seconds', '2026-11-29T12:00:59.000Z', 'Due in under a minute']
+	])('When it is %s away, then it rounds to the nearest unit', (_, at, text) => {
+		expect(dueText(at, now)).toBe(text);
+	});
+
+	it('When it passed almost 2 days ago, then its age rounds down', () => {
+		expect(dueText('2026-11-27T12:00:01.000Z', now)).toBe('Overdue by 1 day');
+	});
 });
 
 describe("Given an unfinished entry's deadline state as it was read", () => {

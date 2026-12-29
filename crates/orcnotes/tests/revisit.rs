@@ -190,6 +190,15 @@ mod given_a_parked_entry {
         assert_eq!(overdue(&env), Vec::<Value>::new());
     }
 
+    // It said "(in 2d)" only until the first second had gone by (#90).
+    #[test]
+    fn when_shown_seconds_after_it_was_parked_for_3_days_then_it_says_in_3_days() {
+        let env = parked();
+        age(&env, "-1 seconds", "+259198 seconds");
+        let shown = env.ok(&["entry", "show", "e1"]).stdout;
+        assert!(shown.contains(" (in 3d)"), "{shown}");
+    }
+
     #[test]
     fn when_shown_then_its_line_names_the_revisit_time() {
         let env = parked();

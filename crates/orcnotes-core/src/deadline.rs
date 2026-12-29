@@ -91,8 +91,9 @@ pub(crate) fn near_from(now: &str, warning_secs: i64) -> String {
         .unwrap_or_else(|| now.to_owned())
 }
 
-/// How far the deadline at `deadline_at` is from `now`, as `in 1d` or
-/// `passed 3h ago` (FR-018).
+/// How far the deadline at `deadline_at` is from `now`, as `in 1d`, rounded
+/// to the nearest unit, or `passed 3h ago`, rounded down (FR-018,
+/// `agent-paper-cuts` FR-043).
 pub fn relative(deadline_at: &str, now: &str) -> String {
     let (Ok(at), Ok(now)) = (
         OffsetDateTime::parse(deadline_at, &Rfc3339),
@@ -100,11 +101,9 @@ pub fn relative(deadline_at: &str, now: &str) -> String {
     ) else {
         return deadline_at.to_owned();
     };
-    let seconds = (at - now).whole_seconds();
-    if seconds > 0 {
-        format!("in {}", clock::span(seconds))
-    } else {
-        format!("passed {} ago", clock::span(-seconds))
+    match clock::until_at(deadline_at, now) {
+        Some(left) => format!("in {left}"),
+        None => format!("passed {} ago", clock::span((now - at).whole_seconds())),
     }
 }
 

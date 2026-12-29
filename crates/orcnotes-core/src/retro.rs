@@ -51,8 +51,9 @@ pub struct CommandCount {
     pub count: i64,
 }
 
-/// How often the context check held the session, and how many checks or
-/// resumes cleared it after (retro-findings FR-125).
+/// How often the context check held the session, however many writes each
+/// hold refused, and how many checks or resumes cleared it after
+/// (retro-findings FR-125, `agent-paper-cuts` FR-042).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ContextChecks {
     pub held: i64,
@@ -96,6 +97,13 @@ pub struct CheckpointSummary {
 pub struct InstructionAdded {
     pub id: String,
     pub layer: String,
+    /// The harness of a harness instruction (`agent-paper-cuts` FR-042).
+    pub harness: Option<String>,
+    /// Its scope as every list names it ([`Instruction::layer_label`]).
+    ///
+    /// [`Instruction::layer_label`]: crate::instruction::Instruction::layer_label
+    #[serde(skip)]
+    pub label: String,
     pub cadence: String,
     pub text: String,
     pub at: String,
@@ -286,8 +294,9 @@ fn context_checks(
         params![workspace.id, session.name, since],
         |row| row.get(0),
     )?;
+    // Writes refused by one hold share its fingerprint.
     let held: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM refusals
+        "SELECT COUNT(DISTINCT hold) FROM refusals
           WHERE workspace_id = ?1 AND session = ?2 AND code = 'CONTEXT_CHECK'
             AND hold LIKE 'context:%' AND refused_at > ?3",
         params![workspace.id, session.name, since],
@@ -596,7 +605,7 @@ fn instructions_added(
     since: &str,
 ) -> Result<Vec<InstructionAdded>> {
     let mut stmt = conn.prepare(
-        "SELECT i.number, i.layer, i.cadence, i.text, ev.at FROM instruction_events ev
+        "SELECT i.id, ev.at FROM instruction_events ev
            JOIN instructions i ON i.id = ev.instruction_id
           WHERE ev.kind = 'added' AND ev.at > ?1
             AND (i.layer = 'global'
@@ -604,18 +613,26 @@ fn instructions_added(
                  OR (i.layer = 'workspace' AND i.workspace_id = ?3))
           ORDER BY ev.id",
     )?;
-    let added = stmt
+    let added: Vec<(i64, String)> = stmt
         .query_map(params![since, session.harness, workspace.id], |row| {
-            Ok(InstructionAdded {
-                id: format!("i{}", row.get::<_, i64>(0)?),
-                layer: row.get(1)?,
-                cadence: row.get(2)?,
-                text: row.get(3)?,
-                at: row.get(4)?,
-            })
+            Ok((row.get(0)?, row.get(1)?))
         })?
         .collect::<rusqlite::Result<_>>()?;
-    Ok(added)
+    added
+        .into_iter()
+        .map(|(row, at)| {
+            let instruction = crate::instruction::of_row(conn, row)?;
+            Ok(InstructionAdded {
+                layer: instruction.layer.as_str().to_owned(),
+                label: instruction.layer_label(),
+                cadence: instruction.cadence.to_string(),
+                id: instruction.id,
+                harness: instruction.harness,
+                text: instruction.text,
+                at,
+            })
+        })
+        .collect()
 }
 
 /// The seconds of `[from, to)` that fall in `[since, until)`.

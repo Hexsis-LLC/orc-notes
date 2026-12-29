@@ -902,6 +902,12 @@ pub fn get_number(
     Ok(instruction)
 }
 
+/// The instruction of row `row`, removed or not: a number alone can name
+/// both a workspace's and a global one.
+pub(crate) fn of_row(conn: &Connection, row: i64) -> Result<Instruction> {
+    Ok(conn.query_row(&format!("{SELECT} WHERE id = ?1"), [row], from_row)?)
+}
+
 /// [`get_number`], giving a removed instruction too.
 pub(crate) fn get_even_removed(
     conn: &Connection,

@@ -78,6 +78,47 @@ mod given_a_session_that_has_done_nothing {
     }
 }
 
+mod given_a_harness_instruction_added_while_s1_ran {
+    use super::*;
+
+    fn added() -> Env {
+        let env = Env::with_session();
+        env.ok(&[
+            "instructions",
+            "add",
+            "Say which harness this is.",
+            "--layer",
+            "harness",
+            "--harness",
+            "claude-code",
+            "--cadence",
+            "every:150",
+        ]);
+        env
+    }
+
+    #[test]
+    fn when_its_retro_is_read_as_text_then_it_is_labelled_as_instructions_list_does() {
+        let env = added();
+        let label = "[harness claude-code, every:150] Say which harness this is.";
+        let listed = env.ok(&["instructions", "list"]).stdout;
+        let retro = env.ok(&["--session", "s1", "retro"]).stdout;
+        assert!(
+            listed.contains(label) && retro.contains(label),
+            "{listed}\n{retro}"
+        );
+    }
+
+    #[test]
+    fn when_its_retro_is_read_as_json_then_it_names_the_harness() {
+        let added = report(&added())["instructions_added"][0].clone();
+        assert_eq!(
+            (added["layer"].clone(), added["harness"].clone()),
+            (json!("harness"), json!("claude-code"))
+        );
+    }
+}
+
 mod given_two_entry_status_refusals_and_a_usage_error_in_s1 {
     use super::*;
 
