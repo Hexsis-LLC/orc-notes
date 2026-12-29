@@ -58,7 +58,7 @@ Complete. Its execution was recorded at `9fded1a9`. The fixes of review round 1 
 
 ## Phase 3: Every advised command runs as printed
 
-Complete. Its execution was recorded at `8dcc3262`.
+Complete. Its execution was recorded at `8dcc3262`. The fixes from reading the source before review came after, in `3c53e554` and `f924ac07`, and change no requirement: FR-020 stands as written.
 
 - Build a command with `renamed::advised` or `advised_span`, never with `format!`. `tests/advice_is_built.rs` reads the source of every crate and fails on a hand-built one, so phases 4 to 6 find out at once.
 - `{}` quotes what it's given. A placeholder such as `<entry>` goes in the template or through `{+}`, and a name goes in as it is: one already through `shell_word` came out quoted twice in one hold, which only a session with a space in its name showed.
@@ -68,3 +68,7 @@ Complete. Its execution was recorded at `8dcc3262`.
 - The CLI turns `WORKSPACE_NOT_FOUND` into `WORKSPACE_ON_OTHER_MACHINE` only when the refusal has `details.workspace`. A new lookup by name needs that detail.
 - An operation holds one session, so a rule on the names of one command can't be met in a replay through a page. Check such a rule in a replay with a core test and `scope::replay`.
 - A long test path in a machine's name goes over the 40 characters a name may have. A hands-on script then gets no connect token, and nothing says why.
+- When a flag moves out of a string, its name moves with the value, through `renamed::flag`. `session start` and `workspace list --all-machines` had kept only the value, as in "Pass demo on every write". No test on the source can catch that: once the flag is gone, the line reads like any other with a name in it.
+- A JSON field that is a command holds it bare, and only the text around a command gets `code_span`. Two fields of `FRICTION_OUTCOME_NOT_ALLOWED` had gained backticks, and the helper that collects commands reads both forms the same. `advised_commands` now checks for it.
+- To prove that output with plain names prints as before, compare it with main's. Every suite runs the CLI through `CARGO_BIN_EXE_orcnotes`, so a small recorder there keeps each run's arguments and output. Run the same test binaries against both builds, take out times, IDs and paths, and diff. This found the backticks, which the source, the parse and the tests had all passed.
+- A walk proves nothing about a refusal it never meets. The friction steps used a key of another kind, so every add was refused and the hold never came. After you add a step to a walk, look at the code it's refused with.
