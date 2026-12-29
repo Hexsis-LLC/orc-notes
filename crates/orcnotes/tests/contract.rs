@@ -1971,7 +1971,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "instructions",
-        "{global:[],harness:[],machine:[],not_applied:[],workflows:[{name:_,statuses:[{check_within:_,group:_,name:_,needs_human:_,requires_reason:_}],stranded:[],transitions:[{from:_,requires_reason:_,to:_}]}],workspace:[{cadence:_,harness:_,id:_,layer:_,owner:_,same_as:_,scope:{harness:_,layer:_,machine:_},text:_}]}",
+        "{global:[],harness:[],machine:[],not_applied:[],workflows:[{name:_,no_check_within:[_],statuses:[{check_within:_,group:_,name:_,needs_human:_,requires_reason:_}],stranded:[],transitions:[{from:_,requires_reason:_,to:_}]}],workspace:[{cadence:_,harness:_,id:_,layer:_,owner:_,same_as:_,scope:{harness:_,layer:_,machine:_},text:_}]}",
     ),
     (
         "instructions add",
@@ -1999,7 +1999,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "workflow show",
-        "{workflow:{name:_,statuses:[{check_within:_,group:_,name:_,needs_human:_,requires_reason:_}],stranded:[],transitions:[{from:_,requires_reason:_,to:_}]}}",
+        "{workflow:{name:_,no_check_within:[_],statuses:[{check_within:_,group:_,name:_,needs_human:_,requires_reason:_}],stranded:[],transitions:[{from:_,requires_reason:_,to:_}]}}",
     ),
     (
         "workflow status add",
@@ -2183,7 +2183,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "session check",
-        "{cleared:_,instructions:[{cadence:_,cue:_,id:_,layer:_,text:_}],session:_,state:{checkpoint:_,needs_human:_,unfinished:_}}",
+        "{cleared:_,instructions:[{cadence:_,cue:_,id:_,layer:_,text:_}],prove:[],prove_words:_,session:_,state:{checkpoint:_,needs_human:_,unfinished:_}}",
     ),
     (
         "workspace rename",
@@ -2462,7 +2462,7 @@ mod given_the_agent_friction_fields {
 
         assert_eq!(
             shape(&envelope["error"]["details"]),
-            "{active_secs:_,after:_,every:_,instructions:[{cadence:_,cue:_,id:_,layer:_}],repeated:_,session:_,writes:_}"
+            "{active_secs:_,after:_,every:_,instructions:[{cadence:_,cue:_,id:_,layer:_}],prove:[_],prove_words:_,repeated:_,session:_,writes:_}"
         );
     }
 

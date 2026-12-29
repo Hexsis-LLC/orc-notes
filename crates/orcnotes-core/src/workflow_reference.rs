@@ -7,21 +7,23 @@ use crate::workspace::Workspace;
 use rusqlite::Connection;
 use serde::Serialize;
 
-/// One workflow: its statuses in order, its transitions, and its stranded
+/// One workflow: its statuses in order, its transitions, its stranded
 /// statuses: the unfinished ones with no path along transitions to a
 /// done-group status, which a workflow from before that rule can still hold
-/// (spec FR-036).
+/// (spec FR-036), and the unfinished ones with no check-within rule, whose
+/// entries never go overdue (agent-paper-cuts FR-057).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct WorkflowReference {
     pub name: String,
     pub statuses: Vec<StatusReference>,
     pub transitions: Vec<TransitionReference>,
     pub stranded: Vec<String>,
+    pub no_check_within: Vec<String>,
 }
 
 impl WorkflowReference {
     /// The reference for `statuses` and `transitions`, with the stranded
-    /// statuses computed from them.
+    /// statuses and those with no check-within rule computed from them.
     pub fn new(
         name: String,
         statuses: Vec<StatusReference>,
@@ -39,11 +41,17 @@ impl WorkflowReference {
             .into_iter()
             .map(str::to_owned)
             .collect();
+        let no_check_within = statuses
+            .iter()
+            .filter(|status| status.group != StatusGroup::Done && status.check_within.is_none())
+            .map(|status| status.name.clone())
+            .collect();
         WorkflowReference {
             name,
             statuses,
             transitions,
             stranded,
+            no_check_within,
         }
     }
 }

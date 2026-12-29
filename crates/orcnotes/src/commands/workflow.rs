@@ -2,7 +2,7 @@
 
 use crate::cli::{StatusCommand, TransitionCommand, WorkflowCommand};
 use crate::commands::entry::read_text;
-use crate::commands::instructions::workflow_text;
+use crate::commands::instructions::{no_check_within_text, workflow_text};
 use crate::context::Context;
 use crate::output::{CommandResult, Output, to_value};
 use crate::render;
@@ -31,8 +31,11 @@ pub fn run(command: &WorkflowCommand, ctx: &mut Context) -> CommandResult {
         WorkflowCommand::Show { workflow: name } => {
             let found = ctx.read(|tx, workspace| workflow::get(tx, workspace, name))?;
             let mut value = to_value(&found);
-            value["stranded"] = json!(found.stranded());
-            Ok(Output::new(json!({"workflow": value}), text(&found)))
+            let reference = reference(&found);
+            value["stranded"] = json!(reference.stranded);
+            value["no_check_within"] = json!(reference.no_check_within);
+            let text = workflow_text(&reference) + &no_check_within_text(&reference, ctx);
+            Ok(Output::new(json!({"workflow": value}), text))
         }
         WorkflowCommand::Create { name } => change(
             ctx,
@@ -426,7 +429,11 @@ fn shown(workflow: &Workflow, text: String) -> Output {
 }
 
 fn text(workflow: &Workflow) -> String {
-    workflow_text(&WorkflowReference::new(
+    workflow_text(&reference(workflow))
+}
+
+fn reference(workflow: &Workflow) -> WorkflowReference {
+    WorkflowReference::new(
         workflow.name.clone(),
         workflow
             .statuses
@@ -448,5 +455,5 @@ fn text(workflow: &Workflow) -> String {
                 requires_reason: transition.requires_reason,
             })
             .collect(),
-    ))
+    )
 }

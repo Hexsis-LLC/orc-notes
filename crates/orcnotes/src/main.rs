@@ -1,12 +1,13 @@
 //! The `orcnotes` CLI: the only way agents use Orc Notes. Every command prints
 //! readable text, or one JSON object with `--json` (ADR 0004).
 
-use orcnotes::{advice, cli, commands, context, misplaced, only_reads, output, skill};
+use orcnotes::{advice, cli, commands, context, misplaced, only_reads, output, proof, skill};
 use orcnotes_core::refused_write;
 use orcnotes_core::renamed::{advised_span, code_span};
 
 use clap::error::ErrorKind;
 use clap::{CommandFactory, FromArgMatches};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -24,15 +25,36 @@ fn main() -> ExitCode {
     let (cli, matches) = match parsed {
         Ok(parsed) => parsed,
         Err(error) => {
+            // Only help needs the tree that says what a flag does on each
+            // command, which takes longer to build.
+            let error = match error.kind() {
+                ErrorKind::DisplayHelp => cli::tree_for_help()
+                    .try_get_matches_from(&args)
+                    .err()
+                    .unwrap_or(error),
+                _ => error,
+            };
             return match error.kind() {
-                ErrorKind::DisplayHelp | ErrorKind::DisplayVersion => match error.print() {
-                    Ok(()) => ExitCode::SUCCESS,
-                    Err(failure) => output::output_failed(&failure),
-                },
+                ErrorKind::DisplayHelp | ErrorKind::DisplayVersion => {
+                    let text = error.render().to_string();
+                    let quoted = proof::quoted(&text);
+                    let printed = if quoted == text {
+                        error.print()
+                    } else {
+                        write!(std::io::stdout(), "{quoted}")
+                    };
+                    match printed {
+                        Ok(()) => ExitCode::SUCCESS,
+                        Err(failure) => output::output_failed(&failure),
+                    }
+                }
                 _ => {
                     log_usage_error(&words);
-                    let error = misplaced::explain(error, &words);
-                    output::usage_error(&error.render().to_string(), json)
+                    let text = proof::unread(&error, &words).unwrap_or_else(|| {
+                        let error = misplaced::explain(error, &words);
+                        proof::quoted(&error.render().to_string())
+                    });
+                    output::usage_error(&text, json)
                 }
             };
         }
@@ -95,7 +117,8 @@ fn main() -> ExitCode {
             );
         }
     };
-    // An argument passed and ignored is refused (FR-011).
+    // An argument passed and ignored is refused (FR-011), but for a session
+    // a read only checks, below.
     if cli.session.is_some()
         && let Some(why) = cli.command.refuses_session()
     {
@@ -237,7 +260,13 @@ fn main() -> ExitCode {
     notices.extend(skill::notices(&refreshes, acknowledged));
     // A read of one entry or session of a linked workspace goes to the part
     // that has it (sync-service FR-056).
-    let mut result = match orcnotes::joined::redirect(&mut cli.command, &mut ctx) {
+    let checked = if cli.command.only_checks_session() {
+        orcnotes::joined::check_session(&mut cli.command, &mut ctx)
+    } else {
+        Ok(())
+    };
+    let redirected = checked.and_then(|()| orcnotes::joined::redirect(&mut cli.command, &mut ctx));
+    let mut result = match redirected {
         Ok(()) => {
             if let Some(copy) = ctx.reading() {
                 reader = Some(copy.machine.clone());
@@ -490,7 +519,7 @@ fn on_other_machine(
     // Only a read that takes --machine is advised to add it (review round
     // 2, N2); any other command runs on the machine the workspace is on.
     let way_out = if command.takes_machine() {
-        let mut words = words_of(args);
+        let mut words = proof::left_out(words_of(args));
         let flag = if machine.starts_with('-') {
             vec![format!("--machine={machine}")]
         } else {
@@ -862,7 +891,7 @@ fn flag_value<'a>(words: &'a [String], flag: &str) -> Option<&'a str> {
 /// agent ran, its old references rewritten, so the advice is one command it
 /// can run as given (rename track FR-007).
 fn renamed_reference_advice(args: &[std::ffi::OsString], message: &str) -> String {
-    let words = words_of(args)
+    let words = proof::left_out(words_of(args))
         .into_iter()
         .map(|word| orcnotes_core::renamed::rewritten_reference(&word).unwrap_or(word));
     let base = message.split(": use '").next().unwrap_or(message);
@@ -892,7 +921,7 @@ fn renamed_workspace_advice(
     let inside = error
         .message
         .ends_with(orcnotes_core::workspace::RENAMED_INSIDE_ADVICE);
-    let words = words_of(args);
+    let words = proof::left_out(words_of(args));
     let mut out: Vec<String> = Vec::new();
     let mut index = 0;
     while index < words.len() {

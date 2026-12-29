@@ -241,6 +241,66 @@ fn has(part: &Part, target: &Target) -> bool {
     .unwrap_or(false)
 }
 
+/// Checks that `--session` on a read with no use for it names a session, and
+/// takes the flag off, so the read prints what it prints without it
+/// (agent-paper-cuts FR-050). The session may be in the workspace the command
+/// runs in or names, with `--workspace` or a reference, or in another part
+/// of a linked one, as a read that filters by it takes it. A reference names
+/// its own workspace, so it's read in a checkout with none, or with one that
+/// was deleted, too.
+pub fn check_session(command: &mut Command, ctx: &mut Context) -> Result<()> {
+    let Some(name) = ctx.session_flag.take() else {
+        return Ok(());
+    };
+    let find =
+        |tx: &Connection, workspace: &Workspace| session::find(tx, workspace, &name).map(|_| ());
+    let Err(error) = ctx.read(find) else {
+        return Ok(());
+    };
+    let nowhere = matches!(
+        error.code,
+        ErrorCode::NotInWorkspace
+            | ErrorCode::WorkspaceNotInitialised
+            | ErrorCode::WorkspaceDeleted
+    );
+    if !nowhere && error.code != ErrorCode::SessionNotFound {
+        return Err(error);
+    }
+    let argument = match command {
+        Command::Show(args) => Some(args.reference.clone()),
+        _ => named(command).map(|(Named::Entry(name) | Named::Session(name))| name.clone()),
+    };
+    let named_there = argument
+        .filter(|argument| argument.starts_with(reference::PREFIX))
+        .map(|argument| reference::parse(&argument))
+        .transpose()?
+        // A global or harness instruction's reference names no workspace.
+        .filter(|parsed| !parsed.workspace.is_empty());
+    if let Some(parsed) = named_there {
+        let held = Holdings::read(&orcnotes_core::store::data_dir()?)?;
+        let find = |tx: &Connection| find(tx, &workspace::find_by_name(tx, &parsed.workspace)?);
+        let there = match held.resolve(&parsed)?.holder {
+            Holder::Copy(copy) => copy.open()?.read(find),
+            Holder::Here => ctx.read_this_machine(find),
+        };
+        return there.map_err(|there| if nowhere { there } else { error });
+    }
+    if nowhere {
+        return Err(error);
+    }
+    let Some(group) = ctx.joined()? else {
+        return Err(error);
+    };
+    if group.others().any(|part| part.read(find).is_ok()) {
+        return Ok(());
+    }
+    // The session may be in a copy that can't be read now.
+    if let Some(unread) = group.unread_line() {
+        ctx.notice(unread);
+    }
+    Err(error)
+}
+
 /// Points a read of one entry or session at the part of a linked workspace
 /// that has it: the one its reference names, or, for an ID or a name this
 /// machine's own hasn't, the only other part that does. One that's in

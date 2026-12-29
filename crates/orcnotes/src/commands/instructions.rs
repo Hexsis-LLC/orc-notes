@@ -8,6 +8,7 @@ use orcnotes_core::carry_out::{self, CarryOut};
 use orcnotes_core::clock;
 use orcnotes_core::detect::Locator;
 use orcnotes_core::instruction::{self, Instruction, InstructionsView, Layer, PendingInstruction};
+use orcnotes_core::renamed::{advised_for_listed, code_span, flag};
 use orcnotes_core::session::{self, Session};
 use orcnotes_core::session_work::WriteOptions;
 use orcnotes_core::types::Reason;
@@ -455,10 +456,10 @@ fn view(harness: Option<&str>, ctx: &mut Context) -> CommandResult {
         };
         instruction::view(tx, workspace, harness.as_deref())
     })?;
-    Ok(Output::new(to_value(&view), view_text(&view)))
+    Ok(Output::new(to_value(&view), view_text(&view, ctx)))
 }
 
-fn view_text(view: &InstructionsView) -> String {
+fn view_text(view: &InstructionsView, ctx: &Context) -> String {
     let lines = |list: &[Instruction]| {
         list.iter()
             .map(|it| instruction_line(it) + &copy_mark(it, None))
@@ -481,12 +482,39 @@ fn view_text(view: &InstructionsView) -> String {
     }
     parts.push("Workflows (live):".to_owned());
     for workflow in &view.workflows {
-        parts.push(workflow_text(workflow));
+        parts.push(workflow_text(workflow) + &no_check_within_text(workflow, ctx));
     }
     if view.workflows.is_empty() {
         parts.push("  none".to_owned());
     }
     parts.join("\n")
+}
+
+/// The line under a workflow that names its unfinished statuses with no
+/// check-within rule, with the command that gives one a rule, or nothing
+/// when each has one (agent-paper-cuts FR-057). Another machine's workflow
+/// gets no command, since only that machine changes it.
+pub fn no_check_within_text(workflow: &WorkflowReference, ctx: &Context) -> String {
+    let statuses = &workflow.no_check_within;
+    if statuses.is_empty() {
+        return String::new();
+    }
+    let mut text = format!(
+        "\n    no check-within rule, so never overdue: {}",
+        statuses.join(", ")
+    );
+    if ctx.reading().is_none() {
+        let session = ctx.session_flag.as_deref();
+        let session = session.map_or("--session <name>".to_owned(), |it| flag("session", it));
+        let command = advised_for_listed(
+            "orcnotes workflow status set {} <status> --check-within <duration> {+}",
+            &[&workflow.name, &session],
+            "<status>",
+            statuses.iter().map(String::as_str),
+        );
+        text.push_str(&format!("; set one with {}", code_span(&command)));
+    }
+    text
 }
 
 /// A workflow's statuses, transitions, and any stranded statuses as text.

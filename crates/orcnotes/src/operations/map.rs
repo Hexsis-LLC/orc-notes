@@ -508,6 +508,9 @@ pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Ope
             }
             SessionCommand::Check {
                 have_all,
+                // What the agent gave to prove it stays here
+                // (agent-paper-cuts FR-056).
+                last_words: _,
                 missing,
                 reload,
             } => {
@@ -1651,6 +1654,7 @@ pub fn command_of(
         }),
         Operation::SessionCheck(b) => Command::Session(SessionCommand::Check {
             have_all: b.args.answer == op::CheckAnswer::HaveAll,
+            last_words: Vec::new(),
             missing: b
                 .args
                 .missing

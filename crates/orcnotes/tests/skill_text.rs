@@ -338,6 +338,28 @@ mod given_the_repository_skill {
         ));
     }
 
+    // agent-paper-cuts FR-057: a status without a rule never makes an entry
+    // overdue, and no rule has a default, so the skill says which to set.
+    #[test]
+    fn then_its_staleness_section_names_the_list_of_statuses_without_a_rule() {
+        assert!(skill_section("## Staleness rules").contains("JSON `no_check_within`"));
+    }
+
+    #[test]
+    fn then_its_staleness_section_recommends_a_time_for_each_kind_of_status() {
+        let section = skill_section("## Staleness rules");
+        let advice = [
+            "`3h` for one you work in",
+            "`6h` for one that waits",
+            "`12h` for one that needs the user",
+        ];
+        let missing: Vec<&str> = advice
+            .into_iter()
+            .filter(|it| !section.contains(it))
+            .collect();
+        assert!(missing.is_empty(), "the section doesn't say {missing:?}");
+    }
+
     #[test]
     fn then_its_checkpoints_section_says_a_stale_next_step_counts_changes_and_not_log_lines() {
         assert!(skill_section("## Checkpoints").contains(
@@ -578,6 +600,44 @@ mod given_its_first_16000_bytes {
     fn then_the_size_they_give_is_within_a_tenth_of_the_real_one() {
         let kilobytes = SKILL.len() / 1000;
         assert!((135..=165).contains(&kilobytes), "{kilobytes}");
+    }
+}
+
+/// The proof `--have-all` needs (agent-paper-cuts FR-051, FR-058).
+mod given_what_the_skill_says_of_last_words {
+    use super::*;
+
+    // Inside double quotes a shell would run an instruction's words.
+    #[test]
+    fn then_its_value_is_always_in_single_quotes() {
+        let bare: Vec<&str> = SKILL
+            .split("--last-words")
+            .skip(1)
+            .filter(|rest| !rest.starts_with('`') && !rest.starts_with(" '<id>=<words>'"))
+            .map(|rest| rest.lines().next().unwrap())
+            .collect();
+        assert_eq!(bare, Vec::<&str>::new());
+    }
+
+    #[test]
+    fn then_it_says_why_and_to_leave_an_apostrophe_out() {
+        let section = skill_section("## After compaction");
+        assert!(
+            section
+                .contains("Inside double quotes a shell runs what is in backticks and expands `$`")
+                && section.contains("Leave an apostrophe out"),
+            "{section}"
+        );
+    }
+
+    #[test]
+    fn then_it_says_to_reload_when_the_words_arent_in_context() {
+        let section = skill_section("## After compaction");
+        assert!(
+            section.contains("Give the words from your context. If you can't")
+                && section.contains("run `--reload`. Never guess"),
+            "{section}"
+        );
     }
 }
 

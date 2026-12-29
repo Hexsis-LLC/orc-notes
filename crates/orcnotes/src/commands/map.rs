@@ -10,7 +10,7 @@ pub fn run(args: &MapArgs, ctx: &mut Context) -> CommandResult {
     let session = ctx.session_flag.clone();
     let built = ctx.read(|tx, workspace| {
         // A session filter must name a session that exists; `--entry` never
-        // comes with one (`Command::refuses_session`).
+        // comes with one (`Command::only_checks_session`).
         session::filter_row(tx, workspace, session.as_deref())?;
         let scope = match (&args.entry, &session) {
             (Some(entry), _) => MapScope::Entry(entry),

@@ -12,9 +12,10 @@
 //! each counted write adds to ([`crate::session::record_write`]). It never
 //! touches an instruction's cadence or makes an instruction pending.
 
+use crate::context_proof::{self, Candidate, PROVE_WORDS};
 use crate::error::{Error, ErrorCode, Result};
 use crate::instruction::{self, Instruction};
-use crate::renamed::{advised, advised_span, code_span};
+use crate::renamed::{advised, advised_span, code_span, flag};
 use crate::session::{self, CheckAnswer, Session};
 use crate::workspace::{self, Workspace};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -148,12 +149,13 @@ fn kept(conn: &Connection, key: &str) -> Result<Option<(i64, i64)>> {
 /// Refuses a session write with `CONTEXT_CHECK` while the session's context
 /// check is due (FR-120). The refusal prints what a plain `session check`
 /// prints, the session's state and each standing instruction's ID and cue,
-/// and the three answers, on the first refusal and every later one, and
-/// its JSON details give each instruction (agent-friction FR-009). It
-/// counts as that print: the CLI records it with [`record_refused_print`]
-/// after the refused write rolls back, so `--have-all` answers it next. Its
-/// hold is the latest start, resume, reopen, or check it counts from, and a
-/// repeat prints the same list.
+/// and the three answers, and its JSON details give each instruction
+/// (agent-friction FR-009). It counts as that print: the CLI records it with
+/// [`record_refused_print`] after the refused write rolls back, so
+/// `--have-all` answers it next. Its hold is the latest start, resume,
+/// reopen, or check it counts from. A repeat prints the same list, without
+/// the answer `--missing`: an agent that couldn't prove what it holds may
+/// lack more than it knows (agent-paper-cuts FR-056).
 pub fn ensure_not_due(conn: &Connection, workspace: &Workspace, session: &Session) -> Result<()> {
     // Judged once, by the machine that wrote: a replay never refuses over it
     // (sync-service FR-019).
@@ -177,9 +179,10 @@ pub fn ensure_not_due(conn: &Connection, workspace: &Workspace, session: &Sessio
         advised_span("orcnotes session check --session {}", &[&session.name])
     )];
     lines.extend(list_lines(&listing));
-    lines.extend(answer_lines(&session.name, &session.harness));
-    let message = lines.join("\n");
-    Err(Error::new(ErrorCode::ContextCheck, message.clone())
+    let message = |answers: Vec<String>| [lines.as_slice(), &answers].concat().join("\n");
+    let first = message(answer_lines(&listing, &session.harness));
+    let repeat = message(repeat_answer_lines(&listing, &session.harness));
+    Err(Error::new(ErrorCode::ContextCheck, first)
         .with_details(json!({
             "session": session.name,
             "writes": check.writes_since,
@@ -196,8 +199,10 @@ pub fn ensure_not_due(conn: &Connection, workspace: &Workspace, session: &Sessio
                     "cue": listed.cue,
                 }))
                 .collect::<Vec<_>>(),
+            "prove": listing.prove,
+            "prove_words": PROVE_WORDS,
         }))
-        .with_hold(format!("context:{}", check.event), message))
+        .with_hold(format!("context:{}", check.event), repeat))
 }
 
 /// What `session check` prints before its answers: the session, its state
@@ -253,27 +258,82 @@ pub fn list_lines(checked: &SessionCheck) -> Vec<String> {
     lines
 }
 
-/// The answers a plain `session check` and the `CONTEXT_CHECK` refusal
-/// give: `--have-all`, `--reload`, `--missing`, and resuming the session.
-pub fn answer_lines(name: &str, harness: &str) -> Vec<String> {
-    vec![
+/// The answers a plain `session check` and the first `CONTEXT_CHECK` refusal
+/// give: `--have-all` with its proof, `--reload`, `--missing`, and resuming
+/// the session.
+pub fn answer_lines(checked: &SessionCheck, harness: &str) -> Vec<String> {
+    let mut lines = repeat_answer_lines(checked, harness);
+    lines.insert(
+        lines.len() - 1,
         format!(
-            "If every one is in your context in full, not only these first words, run {}; if your context was compacted since you last read them, run {}.",
-            advised_span("orcnotes session check --session {} --have-all", &[&name]),
+            "If only some aren't in your context, run {} to print those in full.",
+            advised_span(
+                "orcnotes session check --session {} --missing <ids>",
+                &[&checked.session]
+            )
+        ),
+    );
+    lines
+}
+
+/// The answers a repeated `CONTEXT_CHECK` refusal gives: [`answer_lines`]
+/// without `--missing` (agent-paper-cuts FR-056).
+fn repeat_answer_lines(checked: &SessionCheck, harness: &str) -> Vec<String> {
+    let name = &checked.session;
+    let have_all = code_span(&have_all_command(name, &checked.prove));
+    let proof = if checked.prove.is_empty() {
+        format!("run {have_all}.")
+    } else {
+        format!(
+            "prove it with the {} ({WHAT_COUNTS}): run {have_all}. {HOW_COMPARED} {WHY_QUOTED}",
+            last_words_of(&checked.prove)
+        )
+    };
+    vec![
+        format!("If every one is in your context in full, not only these first words, {proof}"),
+        format!(
+            "If your context was compacted since you last read them, run {}.",
             advised_span("orcnotes session check --session {} --reload", &[&name])
         ),
         format!(
-            "If only some aren't in your context, run {} to print those in full. If you don't recognise the state above, run {}.",
-            advised_span(
-                "orcnotes session check --session {} --missing <ids>",
-                &[&name]
-            ),
+            "If you don't recognise the state above, run {}.",
             advised_span(
                 "orcnotes session resume {} --harness {}",
                 &[&name, &harness]
             )
         ),
     ]
+}
+
+/// The value `--last-words` takes, as every text that shows it writes it: in
+/// single quotes (agent-paper-cuts FR-058).
+pub const LAST_WORDS_FORM: &str = "'<id>=<words>'";
+
+/// Why the value of `--last-words` is in single quotes, and what to leave
+/// out of it.
+const WHY_QUOTED: &str = "Keep the single quotes: inside double quotes a shell runs what is in backticks and expands `$`. Leave an apostrophe out, which would end them.";
+
+/// How an answer is compared with an instruction's words.
+const HOW_COMPARED: &str = "Of the words, only letters and digits are compared, in any case.";
+
+/// What proves the instructions `ids`, such as `last 5 words of i3 and of i7`.
+fn last_words_of(ids: &[String]) -> String {
+    format!("last {PROVE_WORDS} words of {}", ids.join(" and of "))
+}
+
+/// Which words count, for the few instructions where it isn't plain.
+const WHAT_COUNTS: &str = "all of them if there are fewer; a lone symbol such as / isn't a word";
+
+/// `orcnotes session check --have-all` in the session `name`, with a place
+/// for the last words of each instruction of `prove`. Only the agent can
+/// fill those in.
+fn have_all_command(name: &str, prove: &[String]) -> String {
+    let mut command = advised("orcnotes session check --session {} --have-all", &[&name]);
+    for id in prove {
+        command.push(' ');
+        command.push_str(&flag("last-words", &format!("{id}=<words>")));
+    }
+    command
 }
 
 /// Records, after a `CONTEXT_CHECK` refusal of a write in `session` has
@@ -325,6 +385,11 @@ pub struct SessionCheck {
     pub session: String,
     pub state: CheckState,
     pub instructions: Vec<CheckedInstruction>,
+    /// The instructions whose last words `--have-all` needs, by ID: none once
+    /// the check is cleared (agent-paper-cuts FR-051).
+    pub prove: Vec<String>,
+    /// How many of an instruction's last words prove it.
+    pub prove_words: usize,
     pub cleared: bool,
     /// The workspace's thresholds, for the text.
     #[serde(skip)]
@@ -367,7 +432,9 @@ pub fn cue(text: &str) -> String {
 /// Runs `orcnotes session check` in `session`. With no answer it records,
 /// on this machine only, that it printed the instructions; `--have-all`
 /// needs such a print since the session's latest counted write and latest
-/// start, resume, reopen, or check (FR-130); `--missing` validates its IDs
+/// start, resume, reopen, or check (FR-130), and in `given` the last words of
+/// each instruction the print named, each as `<id>=<words>`
+/// (agent-paper-cuts FR-051); `--missing` validates its IDs, in `given`,
 /// against the instructions that apply. An answer records the check
 /// (FR-123), which counts no write and makes nothing pending.
 pub fn check(
@@ -376,13 +443,16 @@ pub fn check(
     session: &Session,
     answer: Option<(CheckAnswer, &[String])>,
 ) -> Result<SessionCheck> {
-    match answer {
-        None => record_print(conn, session)?,
-        Some((CheckAnswer::HaveAll, _)) => ensure_printed(conn, session)?,
-        Some(_) => {}
-    }
     let applicable =
         instruction::applicable(conn, Some(workspace), Some(session.harness.as_str()))?;
+    match answer {
+        None => record_print(conn, session)?,
+        Some((CheckAnswer::HaveAll, given)) => {
+            ensure_printed(conn, session)?;
+            ensure_proved(conn, workspace, session, &applicable, given)?;
+        }
+        Some(_) => {}
+    }
     let full: Vec<String> = match answer {
         Some((CheckAnswer::Missing, ids)) => missing_ids(conn, workspace, &applicable, ids)?,
         Some((CheckAnswer::Reload, _)) => applicable.iter().map(|i| i.id.clone()).collect(),
@@ -408,6 +478,11 @@ fn listing(
     let settings = workspace::settings(conn, workspace)?;
     let applicable =
         instruction::applicable(conn, Some(workspace), Some(session.harness.as_str()))?;
+    let prove = if cleared {
+        Vec::new()
+    } else {
+        to_prove(conn, workspace, session, &applicable)?
+    };
     Ok(SessionCheck {
         session: session.name.clone(),
         state: CheckState {
@@ -425,6 +500,8 @@ fn listing(
                 text: full.contains(&applies.id).then(|| applies.text.clone()),
             })
             .collect(),
+        prove,
+        prove_words: PROVE_WORDS,
         cleared,
         every: settings.context_check_every(),
         after_secs: settings.context_check_after_secs(),
@@ -568,4 +645,123 @@ fn ensure_printed(conn: &Connection, session: &Session) -> Result<()> {
     // it (FR-132).
     Err(Error::new(ErrorCode::ContextCheck, line)
         .with_details(json!({"session": session.name, "printed": false, "reload": reload})))
+}
+
+/// The IDs of the instructions of `applicable` that `session`'s context check
+/// asks about, worked out from what identifies the check, so nothing is
+/// stored (agent-paper-cuts FR-052, FR-053).
+fn to_prove(
+    conn: &Connection,
+    workspace: &Workspace,
+    session: &Session,
+    applicable: &[Instruction],
+) -> Result<Vec<String>> {
+    let mut gid = conn.prepare_cached("SELECT gid FROM instructions WHERE id = ?1")?;
+    let gids: Vec<String> = applicable
+        .iter()
+        .map(|applies| Ok(gid.query_row([applies.row_id], |row| row.get(0))?))
+        .collect::<Result<_>>()?;
+    let listed: Vec<Candidate> = applicable
+        .iter()
+        .zip(&gids)
+        .map(|(applies, gid)| Candidate {
+            id: &applies.id,
+            gid,
+            text: &applies.text,
+        })
+        .collect();
+    let event = state(conn, workspace, session)?.event;
+    let picked = context_proof::pick(&session::gid(conn, session.id)?, event, &listed);
+    Ok(picked.into_iter().map(str::to_owned).collect())
+}
+
+/// Refuses `--have-all` unless `given` proves each instruction the check asks
+/// about, each as `<id>=<words>`: with `CONTEXT_CHECK` for one that is
+/// missing or wrong, and `INVALID_INPUT` for one it doesn't ask about. No
+/// refusal repeats the words given, or tells how close they came
+/// (agent-paper-cuts FR-055). A replayed answer is never refused for it,
+/// since no operation says what was given (FR-056).
+fn ensure_proved(
+    conn: &Connection,
+    workspace: &Workspace,
+    session: &Session,
+    applicable: &[Instruction],
+    given: &[String],
+) -> Result<()> {
+    if crate::sync::scope::replaying() {
+        return Ok(());
+    }
+    let asked = to_prove(conn, workspace, session, applicable)?;
+    let proofs = proofs(&asked, given, &session.name)?;
+    let proved = |id: &String| {
+        let text = applicable.iter().find(|applies| applies.id == *id);
+        let words = proofs.iter().find(|(proved, _)| proved == id);
+        matches!((text, words), (Some(it), Some((_, words))) if context_proof::proves(&it.text, words))
+    };
+    let unproved: Vec<String> = asked.iter().filter(|id| !proved(id)).cloned().collect();
+    if unproved.is_empty() {
+        return Ok(());
+    }
+    let reload = advised(
+        "orcnotes session check --session {} --reload",
+        &[&session.name],
+    );
+    let line = format!(
+        "Refused: the {} are missing or wrong ({WHAT_COUNTS}). If every instruction is in your context in full, run {}. {HOW_COMPARED} {WHY_QUOTED} If you can't give them, your context may lack every instruction, not only what this check asks about: run {}, which prints them all and clears the check.",
+        last_words_of(&unproved),
+        code_span(&have_all_command(&session.name, &asked)),
+        code_span(&reload)
+    );
+    // Not a hold, like an answer with nothing printed: the write it answers
+    // is held already.
+    Err(
+        Error::new(ErrorCode::ContextCheck, line).with_details(json!({
+            "session": session.name,
+            "prove": asked,
+            "prove_words": PROVE_WORDS,
+            "unproved": unproved,
+            "reload": reload,
+        })),
+    )
+}
+
+/// The ID and the words of each of `given`, which `asked` must name, once
+/// each. A refusal repeats an ID it could read, and nothing else, and says
+/// why the quotes are single only when its command has any.
+fn proofs<'a>(
+    asked: &[String],
+    given: &'a [String],
+    session: &str,
+) -> Result<Vec<(String, &'a str)>> {
+    let refused = |why: String| {
+        let have_all = code_span(&have_all_command(session, asked));
+        let mut message = format!("{why}; answer with {have_all}.");
+        if !asked.is_empty() {
+            message.push_str(&format!(" {WHY_QUOTED}"));
+        }
+        Error::new(ErrorCode::InvalidInput, message)
+            .with_details(json!({"prove": asked, "prove_words": PROVE_WORDS}))
+    };
+    let mut proofs: Vec<(String, &str)> = Vec::new();
+    for value in given {
+        let read = value
+            .split_once('=')
+            .and_then(|(id, words)| Some((instruction::parse_id(id.trim()).ok()?, words)));
+        let Some((number, words)) = read else {
+            return Err(refused(format!(
+                "a value of --last-words doesn't start with an instruction's ID and `=`: it takes --last-words {LAST_WORDS_FORM}"
+            )));
+        };
+        let id = format!("i{number}");
+        if !asked.contains(&id) {
+            return Err(refused(format!(
+                "{id} isn't one this context check asks about"
+            )));
+        }
+        if proofs.iter().any(|(proved, _)| *proved == id) {
+            return Err(refused(format!("--last-words gives {id} twice")));
+        }
+        proofs.push((id, words));
+    }
+    Ok(proofs)
 }

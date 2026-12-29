@@ -114,7 +114,8 @@ mod given_an_entry_asked_of_the_human {
     }
 }
 
-mod given_an_entry_whose_note_was_written_under_the_templates_guidance {
+// Such a note is refused now, and one written before that stays (#429).
+mod given_an_entry_whose_old_note_keeps_the_templates_guidance {
     use super::*;
 
     #[test]
@@ -122,8 +123,10 @@ mod given_an_entry_whose_note_was_written_under_the_templates_guidance {
         let env = asked();
         let template = env.ok(&["entry", "human-note", "--template"]).stdout;
         let note = template.replace("-->\n", "-->\n\nPick a channel.\n");
-        let set = ["--session", "s1", "entry", "human-note", "set", "e1"];
-        env.ok(&[&set[..], &["--text", &note]].concat());
+        let note = note.replace('\'', "''");
+        env.sql(&format!(
+            "UPDATE entries SET human_note = '{note}' WHERE number = 1"
+        ));
 
         let waiting = env.ok(&["waiting"]).stdout;
 

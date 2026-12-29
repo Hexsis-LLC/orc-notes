@@ -72,10 +72,22 @@ mod given_a_note_in_the_required_shape {
 mod given_the_template {
     use super::*;
 
-    /// The template with each section `filled` picks written in place of
-    /// its guidance.
+    /// The comments the template holds, in order.
+    fn comments() -> Vec<&'static str> {
+        let mut found = Vec::new();
+        let mut rest = TEMPLATE;
+        while let Some(start) = rest.find("<!--") {
+            let end = start + rest[start..].find("-->").unwrap() + "-->".len();
+            found.push(&rest[start..end]);
+            rest = &rest[end..];
+        }
+        found
+    }
+
+    /// The template without its first comment, and with each section
+    /// `filled` picks written in place of its guidance.
     fn with_filled(filled: impl Fn(usize) -> bool) -> String {
-        let mut note = TEMPLATE.to_owned();
+        let mut note = TEMPLATE.replace(comments()[0], "");
         for (index, (heading, text)) in SECTIONS.iter().enumerate() {
             if filled(index) {
                 let start = note.find(&format!("## {heading}\n")).unwrap();
@@ -92,10 +104,69 @@ mod given_the_template {
         assert!(HumanNote::new(&with_filled(|_| true)).is_ok());
     }
 
+    // The desktop app shows raw HTML as text, so the person would read the
+    // guidance (#429).
     #[test]
-    fn when_the_text_goes_under_each_sections_guidance_then_it_is_accepted() {
-        let note = TEMPLATE.replace("-->\n", "-->\nThe text.\n");
-        assert!(HumanNote::new(&note).is_ok(), "{note}");
+    fn when_the_text_goes_under_each_comment_then_it_is_refused_for_every_comment() {
+        let note = TEMPLATE.replace("-->\n", "-->\n\nThe text.\n");
+        let refused = HumanNote::new(&note).unwrap_err();
+        assert_eq!(listed(&refused.details, "template_comments"), comments());
+    }
+
+    #[test]
+    fn when_one_comment_is_left_then_it_is_refused_for_that_comment() {
+        for comment in comments() {
+            let refused = HumanNote::new(&with_block_after_first(comment)).unwrap_err();
+            assert_eq!(listed(&refused.details, "template_comments"), [comment]);
+        }
+    }
+
+    #[test]
+    fn when_a_comment_is_left_then_the_message_says_to_remove_it() {
+        let comment = comments()[1];
+        let refused = HumanNote::new(&with_block_after_first(comment)).unwrap_err();
+        assert!(
+            refused
+                .message
+                .contains(&format!("remove each: `{comment}`")),
+            "{}",
+            refused.message
+        );
+    }
+
+    /// In a sentence, a list, and a quote, each wrapped onto a second line
+    /// too.
+    #[test]
+    fn when_a_comment_is_left_anywhere_the_person_sees_it_then_it_is_refused() {
+        let comment = comments()[1];
+        let wrapped = |start: &str| comment.replacen(' ', &format!("\n{start}"), 3);
+        for block in [
+            format!("Some text {comment} and more."),
+            format!("- An item\n\n  {comment}"),
+            format!("> {comment}"),
+            wrapped(""),
+            format!("> {}", wrapped("> ")),
+            format!("> Some text {} and more.", wrapped("> ")),
+            format!("- {}", wrapped("  ")),
+            format!("- > {}", wrapped("  > ")),
+        ] {
+            let refused = HumanNote::new(&with_block_after_first(&block)).unwrap_err();
+            assert_eq!(
+                listed(&refused.details, "template_comments"),
+                [comment],
+                "{block}"
+            );
+        }
+    }
+
+    /// There a person reads it as an example, as the note means them to.
+    #[test]
+    fn when_a_comment_is_quoted_as_code_then_it_is_accepted() {
+        let comment = comments()[1];
+        for block in [format!("```\n{comment}\n```"), format!("Say `{comment}`.")] {
+            let note = with_block_after_first(&block);
+            assert!(HumanNote::new(&note).is_ok(), "{block}");
+        }
     }
 
     /// Every way to leave out at least one section, none filled in included.
@@ -110,6 +181,32 @@ mod given_the_template {
             let refused = HumanNote::new(&with_filled(is_filled)).unwrap_err();
             assert_eq!(listed(&refused.details, "empty"), left, "{filled:b}");
         }
+    }
+}
+
+mod given_a_note_with_a_comment_of_its_own {
+    use super::*;
+
+    #[test]
+    fn when_it_is_made_a_human_note_then_it_is_accepted() {
+        let note = with_block_after_first("<!-- Checked on Monday. -->");
+        assert!(HumanNote::new(&note).is_ok());
+    }
+}
+
+mod given_human_notes_where_one_holds_a_comment_of_the_template {
+    use super::*;
+
+    #[test]
+    fn when_they_are_parsed_then_the_details_name_it_for_that_entry() {
+        let comment = "<!-- Why you can't do it yourself. -->";
+        let left = with_block_after_first(comment);
+        let json = serde_json::json!({ "e1": noted("One."), "e2": left }).to_string();
+        let refused = HumanNotes::parse(&json).unwrap_err();
+        assert_eq!(
+            refused.details.unwrap()["entries"],
+            serde_json::json!([{ "id": "e2", "template_comments": [comment] }])
+        );
     }
 }
 

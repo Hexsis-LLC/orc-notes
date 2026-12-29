@@ -54,7 +54,7 @@ mod given_a_session_with_an_entry {
 
     #[test]
     fn when_a_command_is_refused_before_it_runs_then_the_last_line_says_nothing_was_changed() {
-        let run = joined(&setup(), &["--session", "s1", "workspace", "list"]);
+        let run = joined(&setup(), &["--session", "s1", "skills", "status"]);
         assert_eq!(
             run.last(),
             "REFUSED INVALID_INPUT: nothing was changed.",

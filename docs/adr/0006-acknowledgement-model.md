@@ -4,6 +4,8 @@ status: accepted
 
 # Hold writes until instructions and the skill are acknowledged
 
+> Amended on 2026-12-29: an acknowledgement is still the agent's word, but the context check's `--have-all` isn't: it needs the last words of up to two instructions, which Orc Notes picks ([ADR 0022](0022-compaction-recovery.md)). A `session check --have-all` without them is refused with `CONTEXT_CHECK`. The order of the checks on a write is unchanged ([decision](../product-decisions.md#take-the-recommended-options-for-agent-paper-cuts), `agent-paper-cuts` FR-051 to FR-056).
+
 > Amended on 2026-12-27: check 2 below now covers every managed harness's copy ([decision](../product-decisions.md#install-the-orc-notes-skill-for-each-managed-harness), [ADR 0033](0033-skill-folders-per-managed-harness.md), `harness-agent-skills` FR-020 to FR-024). The installed CLI refreshes an out-of-date copy in each skill folder, with a notice for each; both hold the same text, so one acknowledgement covers them. The check's order is `SKILL_FOREIGN_COPY`, `SKILL_MISSING`, `SKILL_REFRESH_FAILED`, `SKILL_NEWER_THAN_CLI`, `SKILL_OTHER_COPY_OUTDATED`, `SKILL_PROJECT_COPY_OUTDATED`, `SKILL_MISSING_FOR_HARNESS`, then `SKILL_ACK_REQUIRED`, and `skills ack` skips the last two.
 >
 > - `SKILL_MISSING` applies only while neither skill folder and no per-project folder holds any copy. An out-of-date per-project copy that stands alone is refused with `SKILL_PROJECT_COPY_OUTDATED`, whose advice then installs the skill too.

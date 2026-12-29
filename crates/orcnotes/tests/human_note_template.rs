@@ -78,14 +78,32 @@ mod given_a_session_with_an_entry {
         assert_eq!(run.json()["error"]["code"], "HUMAN_NOTE_INVALID");
     }
 
+    /// Its first comment says how to fill it in; each other line of
+    /// guidance is where a section's text goes.
     #[test]
     fn when_the_printed_template_is_filled_in_then_it_is_accepted() {
         let env = setup();
-        let filled = env
-            .ok(&TEMPLATE)
-            .stdout
-            .replace("-->\n", "-->\nWhat the person reads.\n");
-        assert_eq!(set(&env, &filled).code, 0);
+        let template = env.ok(&TEMPLATE).stdout;
+        let filled: Vec<&str> = template
+            .lines()
+            .skip(1)
+            .map(|line| match line.starts_with("<!--") {
+                true => "What the person reads.",
+                false => line,
+            })
+            .collect();
+        assert_eq!(set(&env, &filled.join("\n")).code, 0);
+    }
+
+    #[test]
+    fn when_the_text_goes_under_each_comment_then_it_is_refused() {
+        let env = setup();
+        let template = env.ok(&TEMPLATE).stdout;
+        let under = template.replace("-->\n", "-->\n\nWhat the person reads.\n");
+        assert_eq!(
+            set(&env, &under).json()["error"]["code"],
+            "HUMAN_NOTE_INVALID"
+        );
     }
 
     /// Each argument the command takes elsewhere, and each global one that

@@ -110,3 +110,21 @@ Complete. T5.1 is `069dfc5e`, T5.2 `31a750e4`, T5.3 `e9e39af1`, T5.4 `02b2b426`,
 - To know what was so at a past version, compare the versions' times. A clock set back puts those out of order, but the rows' order isn't safe either: a removal keeps only an entry's last version, with the time the entry finished, so it comes after everything written before the deletion. A clock set back is much rarer than a removal.
 - Before a pinned delay counts as reproduced, run its test without the change that causes it. The first version of the `entry_not_updated` test passed both ways, because it lacked the earlier checkpoint.
 - No status has a check-within rule by default. A check of overdue entries in a new workspace proves nothing until it sets one and has seen an entry overdue.
+
+## Phase 6: Reads with a session, and proof of context
+
+Complete. T6.1 is `b8711476`, T6.2 and T6.3 `03796bb5`, T6.4 `9e9a307c`, T6.5 `f63c51a2`. #429, found in phase 5's own template, is `03978a97`. The fixes of review round 1 are in `1988c610`, `22ce0eb2` and `ce272a39`, and none changes a requirement.
+
+- When a refusal is lifted, every suite that used it as its example of a refusal breaks. Two used a read with `--session`. Find them by the error code, not by the command.
+- clap drops `requires` when the flag it requires conflicts with another one given. `--last-words` with `--missing` needed a conflict of its own.
+- A secret argument can leak through what clap says about the next one: an unquoted value leaves its later words as arguments, and the usage error repeats them. Test each way to misquote it.
+- The pick of what to prove is worked out again from the session and its last check, on each print and each answer, so nothing about it is stored and there's nothing to sync.
+- An instruction can hide only a symbol after its first five words. It proves nothing, so it's asked about last.
+- #429: guidance printed inside a note must be refused when it's left there, since the app shows raw HTML as text. The check compares the template's own comments only, skips those quoted as code, and is skipped in a replay.
+- A test that builds a history on many machines should write in a session of its own: one used earlier can have a checkpoint open.
+- A word of a misquoted value can also be a word of the command, such as `check`. Before an error repeats an argument, look for it after the secret flag as well as before it.
+- The Markdown parser drops a quote's `>` from the lines of an HTML block, but leaves it in a comment inside a sentence. Test both forms.
+- A read that names its own workspace, as a reference does, must not depend on the checkout: test it in one with no workspace and in one whose workspace was deleted.
+- Windows won't read a file that another handle has locked. A test that reads every file goes through `machines::held_in`.
+- When comparing a list of suites to run with the tests a change affects, check both crates: core and the CLI each have a `waiting` suite.
+- When a comparison made by hand says two outputs differ, check the script before the product. This time the script had changed one side.
