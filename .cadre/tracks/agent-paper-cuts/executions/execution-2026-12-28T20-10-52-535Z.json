@@ -14,7 +14,7 @@
   "executionId": "2026-12-28T20-10-52-535Z",
   "trackId": "agent-paper-cuts",
   "status": "in_progress",
-  "checkpoint": "P2:completed",
+  "checkpoint": "P3:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -462,15 +462,15 @@
       "dependencies": [
         "P2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "8dcc326226b94a64d281200d139419a0736c198f",
+      "mergeCommit": "8dcc326226b94a64d281200d139419a0736c198f",
+      "verification": "T3.1 to T3.5 are complete at this commit. Every core and CLI test binary ran on T3.1's code; the suites each later commit affects, the three sync-client suites and five desktop suites ran after it. Workspace Clippy, format, docs lint and check-names are clean, and the built CLI was checked headless on temporary data.",
+      "approval": "Persisted track approval mode of this execution, started on the orchestrator's instruction to build phase 3.",
       "blocker": null
     },
     "T3.1": {
@@ -481,16 +481,42 @@
       "dependencies": [
         "P2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "b5d1596404f9e62144f232061977048d184efe0e",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "advice_is_built and advised_commands were seen to fail first (about 150 hand-built commands; 42 printed commands that didn't run). Now: every core and CLI test binary (293) run one at a time, 6,769 passed and 1 failed, a session name quoted twice in the finished-entries hold; fixed, and finished_hold, advice_is_built and advised_commands pass again. orcnotes-sync-client budget, permanent and two_senders pass; desktop setup_prompt, linked and other_machines_views pass. Clippy, format and check-names are clean.",
+      "approval": "Persisted track approval mode of this execution, started on the orchestrator's instruction to build phase 3.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Every advised command is a template filled by renamed::advised or advised_span; a gap {} is one shell word, {+} is text given as it is.",
+          "session reopen's advice gained the --reason <text> it needs to parse."
+        ],
+        "failedApproaches": [
+          "Passing a placeholder such as <entry> through {} quotes it; give it with {+}.",
+          "Passing a name already quoted with shell_word to a function that builds a command quotes it twice."
+        ],
+        "openQuestions": [],
+        "nextAction": "T3.2: put --machine before the first --, and refuse session keep given one name twice.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/renamed.rs",
+            "sha256": "70b94a1f3c665ef5c5e2b6eea34a27f3161a269df993ecd8ccc328099371d303"
+          },
+          {
+            "path": "crates/orcnotes/tests/advice_is_built.rs",
+            "sha256": "e8e717cfca5f7b3990ba9735e82863a4e8a2a390a380e9d4e00c22c59fe42218"
+          },
+          {
+            "path": "crates/orcnotes/tests/advised_commands.rs",
+            "sha256": "f52ee40e52b3838e9eac97ccde99e0b67bca38c700fef55ed66e708df729346b"
+          }
+        ]
+      }
     },
     "T3.2": {
       "commitGroup": "advice-order",
@@ -501,16 +527,39 @@
         "P2",
         "T3.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "c4ab06ca4910e5cf7d90fe7b5c1d0a63e9086528",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Red first: the advice for `session show … -- s1` ended in `-- s1 --machine mac` and was refused as USAGE; `session keep api lead api` was refused as NO_CHANGE; the core check refused nothing. Now core stale_sessions 50 passed; CLI stale_sessions 44, machine_reads 44, replay 44, contract 40, operations 109, advised_commands 10, advice_is_built 4. Clippy on both crates, format and check-names are clean.",
+      "approval": "Persisted track approval mode of this execution, started on the orchestrator's instruction to build phase 3.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The check on names given twice is session::ensure_each_named_once in the core, inside judged_by_its_writer, so a replay skips it.",
+          "An operation holds one session, so no replay can carry a name twice from one command. The case in replay/pages.rs is two keeps of one session in one page, and a core test calls the check in a replay."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.3: WORKSPACE_ON_OTHER_MACHINE for a person's workspace delete of another machine's workspace.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/main.rs",
+            "sha256": "8a9dd336641dbf13e749ae5fcadb1061cc5494c46d8a2f4ee1dbf744bd99378a"
+          },
+          {
+            "path": "crates/orcnotes-core/src/session.rs",
+            "sha256": "6856402af850b0b4631f2c11294e9e473ea450309749805a260bfa324003ae42"
+          },
+          {
+            "path": "crates/orcnotes/tests/replay/pages.rs",
+            "sha256": "ede426e11511db531a08c7cd67c6626fe286cff6fb80cf8ea383de3d3ee3d899"
+          }
+        ]
+      }
     },
     "T3.3": {
       "commitGroup": "delete-elsewhere",
@@ -520,16 +569,35 @@
       "dependencies": [
         "P2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "c746799ab04db487db0ce83b2aac6920bd24aafe",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Red first: a person's delete at a pseudo-terminal of a workspace only the mac has was refused as WORKSPACE_NOT_FOUND. Now workspace_delete_shared 42 passed, with an agent's HUMAN_ONLY before it, workspace_delete 27, machine_reads 44, holders 38, receive_delete 75, workspace_delete_round_trip 67, refused_notice 29, advice_is_built 4, advised_commands 10, contract 40; core workspace_delete 94; desktop workspace_delete 33. Workspace Clippy, format and check-names are clean.",
+      "approval": "Persisted track approval mode of this execution, started on the orchestrator's instruction to build phase 3.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The core's delete lookup carries details.workspace, so the CLI's existing step turns it into WORKSPACE_ON_OTHER_MACHINE; HUMAN_ONLY stays the first check of the command.",
+          "The refusal names the machine and the app's Settings, and gives no command that deletes."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.4: the skill, ADR 0004 and docs/development/cli.md.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/main.rs",
+            "sha256": "38e5ae3165a05722f0ff64beae26f750821db278548321f5dc1e77f8829ad789"
+          },
+          {
+            "path": "crates/orcnotes/tests/workspace_delete_shared.rs",
+            "sha256": "8f843e256896f5afe8b41b3457c3d415e93a2aa6dc273346dac85e4ec5b5d968"
+          }
+        ]
+      }
     },
     "T3.4": {
       "commitGroup": "advice-docs",
@@ -541,16 +609,38 @@
         "T3.2",
         "T3.3"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "8dcc326226b94a64d281200d139419a0736c198f",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Docs lint passes. The suites that read the skill pass: skill_text 59, skill_gate 35, skill_gate_harnesses 36, skills 81, skills_per_harness 39, skill_ack 26, session_log 13, session_show 19, session_in_variable 1, contract 40, old_installs 12; desktop skill_commands 20. check-names is clean.",
+      "approval": "Persisted track approval mode of this execution, started on the orchestrator's instruction to build phase 3.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "docs/development/cli.md describes the template grammar and the two tests that keep advice built by the helpers."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.5: check the built CLI headless on temporary data, then complete the phase.",
+        "sources": [
+          {
+            "path": "skills/orcnotes/SKILL.md",
+            "sha256": "feed96a309710bb1e1a35dd5df5cf201b57255c4b739607207646682927fae7a"
+          },
+          {
+            "path": "docs/adr/0004-cli-output-contract.md",
+            "sha256": "d804901f716489daef9a6c535d41e8cb42ef1ee300d49de5e0eaabeb21e61649"
+          },
+          {
+            "path": "docs/development/cli.md",
+            "sha256": "4beb99675ca79f101fe9ab5eb79974a0479aca042a79589aeaca28302db53152"
+          }
+        ]
+      }
     },
     "T3.5": {
       "id": "T3.5",
@@ -563,15 +653,15 @@
         "T3.3",
         "T3.4"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "8dcc326226b94a64d281200d139419a0736c198f",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "By an agent, headless, with the built CLI and a sync service on loopback, all on temporary data. In a session named `-Release 0.9` the printed transition command ran through sh and the refused status then went through. STALE_SESSIONS and the session delete refusal put -- before `-old one`. `session keep` given one name twice was refused naming it and kept none; given once each it kept both. With the other machine named `-Ana's $(touch ran) Mac`, the advice for `session show --workspace repo -- '-Release 0.9'` put --machine before the -- and read the copy through sh. `workspace delete repo` gave an agent HUMAN_ONLY, and a person at a pseudo-terminal WORKSPACE_ON_OTHER_MACHINE with no command in it; the workspace was still on its machine. Nothing in a name ran as code.",
+      "approval": "Persisted track approval mode of this execution, started on the orchestrator's instruction to build phase 3.",
       "blocker": null
     },
     "P4": {

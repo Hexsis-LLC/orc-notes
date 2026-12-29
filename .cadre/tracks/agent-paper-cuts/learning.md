@@ -55,3 +55,16 @@ Complete. Its execution was recorded at `9fded1a9`. The fixes of review round 1 
 - A misspelt subcommand can be followed by a word that is another subcommand's name, as in `entry ad list`, and a subcommand can be left out, as in `retro --summary=Done`. So an unknown word or option of a command that has subcommands makes the path uncertain, and a mistyped read there, such as `retro --bogus`, counts as a refused write. `CommandPath::certain` says whether the words can name no other command; ask it before you trust `command_path_of`.
 - What is read, shown and then cleared can grow in between. Take off what was shown, not the row, in one statement.
 - A hold's line starts with `Refused: ` in JSON, and `RefusalText` drops it from a repeat's text. Keep that start on a new hold's line.
+
+## Phase 3: Every advised command runs as printed
+
+Complete. Its execution was recorded at `8dcc3262`.
+
+- Build a command with `renamed::advised` or `advised_span`, never with `format!`. `tests/advice_is_built.rs` reads the source of every crate and fails on a hand-built one, so phases 4 to 6 find out at once.
+- `{}` quotes what it's given. A placeholder such as `<entry>` goes in the template or through `{+}`, and a name goes in as it is: one already through `shell_word` came out quoted twice in one hold, which only a session with a space in its name showed.
+- A command that names nothing awkward can still be wrong: `session reopen`'s advice had lacked its required `--reason`. Parsing every template with the CLI's own definition found it.
+- Where a placeholder stands for listed names, the `--` depends on the names in the list, not on the placeholder: use `session::each_advice`.
+- A friction key and a workspace's name can't need quoting, since their own rules forbid it. A session's, workflow's, status's, or machine's can.
+- The CLI turns `WORKSPACE_NOT_FOUND` into `WORKSPACE_ON_OTHER_MACHINE` only when the refusal has `details.workspace`. A new lookup by name needs that detail.
+- An operation holds one session, so a rule on the names of one command can't be met in a replay through a page. Check such a rule in a replay with a core test and `scope::replay`.
+- A long test path in a machine's name goes over the 40 characters a name may have. A hands-on script then gets no connect token, and nothing says why.
