@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-3ced9d7869feed1eb04586c54ed31bde",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "10e60d78faf24768111e505c60f7352017ae875f0f5fcd6bbbba628212e1e71c",
+  "baseCommit": "a55891b8e328a6eecd9309458a4fed044b10040b",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/busy-mac-tests-in-ci.json",
+      "sha256": "62ad718c7238d3bcce81892255f4f9ab37834c05ea8abc79d2b956cdeea30c9a"
+    }
+  ]
+}
