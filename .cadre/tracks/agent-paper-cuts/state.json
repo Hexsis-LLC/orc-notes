@@ -3,8 +3,8 @@
   "trackId": "agent-paper-cuts",
   "title": "Agent paper cuts",
   "type": "feature",
-  "status": "ready_for_review",
-  "checkpoint": "ready_for_review",
+  "status": "completed",
+  "checkpoint": "completed",
   "revision": 6,
   "dependencies": [],
   "commits": {
@@ -33,7 +33,29 @@
     "headCommit": "c05d6e48e284e20dc60abf8249da58df92a8ae33",
     "completedAt": "2026-12-29T15:26:47.905Z"
   },
-  "reviewCycles": [],
+  "reviewCycles": [
+    {
+      "cycle": 1,
+      "reviewedAt": "2026-12-29T15:28:24.086Z",
+      "outcome": "clean",
+      "executionId": "2026-12-29T15-25-50-012Z",
+      "planRevision": 6,
+      "graphDigest": "228f1bb94c7872d24d63b889a6b5b78e6afd93bb96fb5ed861d959c98dd6e6cb",
+      "reviewedHead": "c05d6e48e284e20dc60abf8249da58df92a8ae33",
+      "commitRange": "c05d6e48e284e20dc60abf8249da58df92a8ae33..c05d6e48e284e20dc60abf8249da58df92a8ae33",
+      "reviewEvidence": "Closing review of the whole track on 2026-12-29, at c05d6e48e284e20dc60abf8249da58df92a8ae33. No review finding is open. This step gathers the track's own reviews and its two final checks; it isn't another read of the code.\n\nReviews. Eight pull requests are everything merged between 47cc1c9e and c05d6e48, and each merged tree equals its branch head. The execution Cadre reviews here holds only phase 9 and changes no product file, so its own range is empty. Separate agents that wrote none of the code read each pull request in full, then each push of fixes, and ran nothing. High findings: none in any round.\n- #416, the plan: 4 Medium and 3 Low, then 3 Low.\n- #417, phase 1: 1 Medium and 3 Low, then 2 Low.\n- #418, phase 2: 2 Medium and 3 Low, then 1 Medium and 1 Low, then 1 Low.\n- #419, phase 3: 1 Medium and 7 Low in two halves, then 1 Medium and 4 Low, then 3 Low.\n- #422, phase 4: 1 Medium and 4 Low, then 2 Low.\n- #425, phase 5: 4 Medium and 4 Low in two halves, then 1 Medium and 1 Low, then 1 Low.\n- #430, phase 6: 7 Low in two halves.\n- #433, phase 8: 5 Medium and 5 Low in two halves, then none.\nEvery Medium was fixed and the fix read in a later round. The Lows of each last round were answered in a push that had no further review round, as docs/agents/review.md says for Lows. CI was green, 12 of 12, at each merged head.\n\nFinal checks, each by a separate agent, headless, with temporary data, two machines on a local service, one of them on 0.11.0.\n- T7.1 at 5aad25ee: the 19 criteria AC-001 to AC-054 hold, with no regression against 0.11.0. It found FR-020 open outside a repository and for reads of another machine's copy, so phase 8 was added.\n- T9.1 at c05d6e48: AC-060 to AC-067 hold, with no regression against 0.11.0. CI run 52549755463 on main at c05d6e48 completed with 12 of 12 jobs green. No product file has changed since.\n\nNot checked, as T7.1 and T9.1 list: the desktop app on screen; update inside an app; 0.7.0 to 0.10.0 beside this build; Linux and Windows by hand, which CI ran; and most refusals by hand, which the tests run.",
+      "acceptedRisks": [
+        "FR-020 says that every printed command runs as printed. No acceptance criterion fails, but some printed commands still don't: writes printed without --session, and INSTRUCTIONS_PENDING's --session <name> for a name that starts with - (#436); commands printed after opening a reference, one of which can write a human note to another workspace's entry (#435); repeated writes that drop --for (#428); entry adopt's HUMAN_NOTE_REQUIRED advice (#427); a reference to a deleted workspace (#431); and, in PowerShell, names that hold a quote (#421). 0.11.0 has #435 and #436 too. Applying this proposal accepts them as open issues.",
+        "Unclear texts the two final checks found stay as they are, in #432. A damaged sync.json is refused with advice that fails the same way, in #434. Applying this proposal accepts both as open issues."
+      ],
+      "approvalConfirmation": {
+        "status": "approved",
+        "proposalDigest": "834fa4a0ad87131f62aa6f6ee45349b3508b90a2f1bced3c665e6acc9d253d23",
+        "confirmedAt": "2026-12-29T15:29:41.797Z",
+        "method": "explicit-apply"
+      }
+    }
+  ],
   "history": [
     {
       "action": "track",
@@ -175,6 +197,10 @@
     {
       "action": "implement",
       "commit": "op:implement-c04b1fe4344e7b0380d26b975e91ee0d"
+    },
+    {
+      "action": "review",
+      "commit": "op:review-e5c735fc46b9ed8d9578dbad8642f7f0"
     }
   ],
   "design": {
