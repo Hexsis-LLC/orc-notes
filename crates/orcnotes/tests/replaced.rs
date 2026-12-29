@@ -764,9 +764,10 @@ mod given_any_order_of_writes_syncs_copies_and_drops {
         }
 
         fn change(&mut self, writer: usize, change: usize) -> String {
-            let text = format!("Change {}.", self.random);
             let env = &self.machines[writer].env;
             let made = &mut self.made[writer];
+            // One step may add several instructions, each its own text.
+            let text = format!("Change {}-{}.", self.random, made.instructions.len());
             made.global[0] |= matches!(change, 3..=6);
             made.global[1] |= change == 9;
             if change != 4 {
@@ -1283,6 +1284,7 @@ fn settle_again(env: &Env, key: &str) {
     env.write(&["friction", "add", "shell", "--key", key]);
     env.ack_pending("s1");
     let settle = ["friction", "settle", key, "--outcome", "instruction"];
-    let rule = ["--add-instruction", "Quote it.", "--layer", "global"];
+    let text = format!("Quote it, as {key} says.");
+    let rule = ["--add-instruction", &text, "--layer", "global"];
     env.write(&[&settle[..], &rule, &["--cadence", "every:900"]].concat());
 }

@@ -741,15 +741,18 @@ pub fn settle(
         })));
     }
     let instruction = match outcome {
-        Outcome::Instruction(new) => Some(instruction::add(
-            conn,
-            new.layer,
-            new.harness.as_deref(),
-            Some(workspace),
-            new.cadence,
-            &new.text,
-            Some(acting),
-        )?),
+        Outcome::Instruction(new) => {
+            let added = instruction::add(
+                conn,
+                new.layer,
+                new.harness.as_deref(),
+                Some(workspace),
+                new.cadence,
+                &new.text,
+                Some(acting),
+            );
+            Some(added.map_err(|error| or_dismiss(error, &current.key, &acting.name))?)
+        }
         _ => None,
     };
     let (note, link, reason) = match outcome {
@@ -795,6 +798,19 @@ pub fn settle(
         },
         instruction,
     })
+}
+
+/// `error`, saying too how to dismiss `key` when it refuses a copy of an
+/// instruction: an `instruct` policy allows nothing else, so the refusal
+/// alone would leave the key pending with no way on (agent-paper-cuts
+/// FR-030).
+fn or_dismiss(mut error: Error, key: &str, session: &str) -> Error {
+    if error.code == ErrorCode::InstructionExists {
+        let dismiss = code_span(&dismiss_command(key, session));
+        error.message +=
+            &format!("; if it already covers this friction, dismiss it with {dismiss}");
+    }
+    error
 }
 
 /// The `FRICTION_NOT_PENDING` refusal for `key`, of `kind` when it has been

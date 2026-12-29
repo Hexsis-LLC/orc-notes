@@ -28,19 +28,21 @@ fn writer(slot: u8) -> Writer {
     }
 }
 
+/// Adds an instruction with a text no other here has.
 fn add(
     tx: &Connection,
     layer: Layer,
     workspace: Option<&Workspace>,
 ) -> orcnotes_core::Result<Instruction> {
     let harness = matches!(layer, Layer::Harness).then_some("claude-code");
+    let before: i64 = tx.query_row("SELECT COUNT(*) FROM instructions", [], |row| row.get(0))?;
     instruction::add(
         tx,
         layer,
         harness,
         workspace,
         "start".parse().unwrap(),
-        "Check the board.",
+        &format!("Check the board, {before} others first."),
         None,
     )
 }

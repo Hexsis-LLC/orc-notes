@@ -1759,6 +1759,7 @@ mod given_the_error_codes {
                 "MACHINE_UNKNOWN",
                 "INSTRUCTION_RENUMBERED",
                 "INSTRUCTION_ON_OTHER_MACHINE",
+                "INSTRUCTION_EXISTS",
                 "REFERENCE_AMBIGUOUS",
                 "CHECKLIST_OPEN",
                 "CHECKLIST_ITEM_NOT_FOUND",

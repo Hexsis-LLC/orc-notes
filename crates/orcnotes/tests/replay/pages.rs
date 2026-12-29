@@ -142,6 +142,7 @@ pub fn make(copy_partway: bool) -> Made {
     );
     mac.ok(&["sync", "now"]);
     what_only_the_mac_may_do(&mac, &pc);
+    what_two_machines_add_at_once(&mac, &pc);
     what_0_11_0_settled(&mac);
     what_a_full_copy_left_pending(&mac, copy_partway);
 
@@ -235,6 +236,57 @@ fn what_only_the_mac_may_do(mac: &Env, pc: &Env) {
     let made = mac.run_with(&folder, &["init", "--from", "repo"], &[]);
     assert_eq!(made.code, 0, "{made:?}");
     mac.ok(&["sync", "now"]);
+}
+
+/// The same global instruction, which each machine adds before it hears of
+/// the other's: both stand, and the next to add it is refused
+/// (agent-paper-cuts FR-030). Then two copies that only a replay meets: one
+/// of the pc's that the pc has removed, which the mac's copy still holds as
+/// the mac acknowledged it, and one the mac adds twice, as a release to
+/// 0.11.0 let it.
+fn what_two_machines_add_at_once(mac: &Env, pc: &Env) {
+    let both = "Both say so.";
+    for env in [mac, pc] {
+        go_offline(env);
+        global_instruction(env, both);
+        go_online(env);
+        env.ok(&["sync", "now"]);
+    }
+    mac.ok(&["sync", "now"]);
+    let again = ["instructions", "add", both, "--layer", "global"];
+    let refused = mac.json(&[&again[..], &["--cadence", "start"]].concat());
+    assert_eq!(refused["error"]["code"], "INSTRUCTION_EXISTS", "{refused}");
+
+    let taken_over = "The pc said so first.";
+    let theirs = global_instruction(pc, taken_over);
+    pc.ok(&["sync", "now"]);
+    mac.ok(&["sync", "now"]);
+    ok(
+        mac,
+        &["session", "start", "hears", "--harness", "claude-code"],
+    );
+    mac.ack_pending("hears");
+    pc.ack_pending("after");
+    let remove = [
+        "instructions",
+        "remove",
+        &theirs,
+        "--reason",
+        "The mac's now.",
+    ];
+    ok(pc, &remove);
+    pc.ok(&["sync", "now"]);
+    mac.ok(&["sync", "now"]);
+    global_instruction(mac, taken_over);
+
+    let twice = "Said twice.";
+    global_instruction(mac, twice);
+    mac.sql("UPDATE instructions SET text = text || ' ' WHERE text = 'Said twice.'");
+    global_instruction(mac, twice);
+    mac.sql("UPDATE instructions SET text = trim(text)");
+    mac.ok(&["sync", "now"]);
+    mac.ack_pending("after");
+    pc.ack_pending("after");
 }
 
 /// A settle of a `next_step_stale` item and a `blocker_finished` one as

@@ -111,6 +111,7 @@ fn given_a_machine_that_sent_a_page_just_over_10_mb_when_another_syncs_then_its_
     connect(&mac, &service, "mac");
     let text = "a".repeat(190 * 1024);
     for added in 0..COUNT {
+        let text = format!("{added} {text}");
         if added % 20 == 0 {
             mac.in_process(&["session", "check", "--session", "s1"]);
             mac.in_process(&["session", "check", "--session", "s1", "--have-all"]);

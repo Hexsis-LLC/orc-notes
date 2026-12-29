@@ -12,6 +12,7 @@ use crate::error::{Error, ErrorCode, Result};
 use crate::machine::MachineRef;
 use crate::renamed::{advised, advised_span, code_span, flag};
 use crate::session::{self, Session};
+use crate::sync::scope::judged_by_its_writer;
 use crate::types::{Reason, StalenessRule, validate_slug};
 use crate::workflow_reference::{WorkflowReference, workflow_reference};
 use crate::workspace::Workspace;
@@ -901,7 +902,8 @@ fn validate_text(text: &str) -> Result<&str> {
 
 /// Adds an instruction, recording an `added` event made by `acting`, if any.
 /// The harness layer needs a harness, the workspace layer a workspace, and
-/// no other layer takes a harness. [`add_scoped`] adds one for one machine.
+/// no other layer takes a harness. An exact copy of one that applies here is
+/// refused ([`ensure_no_copy`]). [`add_scoped`] adds one for one machine.
 pub fn add(
     conn: &Connection,
     layer: Layer,
@@ -986,6 +988,12 @@ pub fn add_scoped(
             (None, Some(workspace.id))
         }
     };
+    // Two machines may each add it before they hear of each other, and
+    // releases to 0.11.0 add it twice, so a copy takes both.
+    judged_by_its_writer(|| {
+        let same = [&layer.stored() as &dyn ToSql, &harness, &machine];
+        ensure_no_copy(conn, same, workspace_id, cadence, text)
+    })?;
     conn.execute(
         "INSERT INTO instructions
              (layer, harness, workspace_id, cadence, text, created_at, updated_at, scope_machine)
@@ -1018,6 +1026,68 @@ pub fn add_scoped(
         },
     )?;
     Ok(added)
+}
+
+/// Refuses to add the instruction these six parts make when a live one that
+/// applies here has all six, with `INSTRUCTION_EXISTS` naming it and its
+/// machine (agent-paper-cuts FR-030). `place` holds its stored layer, its
+/// harness, and its one machine.
+///
+/// Each part is compared as it's stored, and nothing looser (FR-031). A text
+/// is stored without the space around it and a cadence in its written form,
+/// so `every:010` is `every:10`; but `every:10/30m` and `every:10/1800s` are
+/// stored, and shown, as two cadences, and so are two instructions.
+fn ensure_no_copy(
+    conn: &Connection,
+    place: [&dyn ToSql; 3],
+    workspace_id: Option<i64>,
+    cadence: Cadence,
+    text: &str,
+) -> Result<()> {
+    let [layer, harness, machine] = place;
+    let copies = query(
+        conn,
+        &format!(
+            "layer = ?1 AND harness IS ?2 AND scope_machine IS ?3 AND workspace_id IS ?4
+             AND cadence = ?5 AND text = ?6 AND {APPLIES_HERE} AND removed_at IS NULL"
+        ),
+        &[
+            layer,
+            harness,
+            machine,
+            &workspace_id,
+            &cadence.to_string(),
+            &text,
+        ],
+    )?;
+    // One of this machine's own, if any, since that one can change here.
+    let own = copies.iter().find(|copy| copy.owned_here);
+    let Some(copy) = own.or(copies.first()) else {
+        return Ok(());
+    };
+    let (from, there) = match &copy.owner {
+        Some(owner) if !copy.owned_here => (
+            format!(" from {}", owner.name),
+            format!(" on {}", owner.name),
+        ),
+        Some(_) => (" from this machine".to_owned(), String::new()),
+        None => Default::default(),
+    };
+    let edit = match copy.layer {
+        Layer::Workspace => advised_span(
+            "orcnotes instructions edit {} --text <text> --session <name>",
+            &[&copy.id],
+        ),
+        _ => advised_span("orcnotes instructions edit {} --text <text>", &[&copy.id]),
+    };
+    let id = &copy.id;
+    Err(Error::new(
+        ErrorCode::InstructionExists,
+        format!(
+            "{id}{from} is this instruction already, with the same layer, harness, machine, workspace, cadence, and text, and it applies here, so don't add it again: follow {id}, or change what it says with {edit}{there}"
+        ),
+    )
+    .with_details(serde_json::json!({"instruction": id, "machine": copy.owner})))
 }
 
 /// Changes an instruction's text, cadence, or both, recording an `edited`

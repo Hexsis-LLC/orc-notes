@@ -531,6 +531,7 @@ pub fn instruction_line(instruction: &Instruction) -> String {
 /// `ENTRIES_NOT_DELETABLE` why each entry can't go, and
 /// `ENTRY_REMOVED` the entry and its date, and
 /// `FINISHED_ENTRIES_PENDING` the commands that clear it, and
+/// `INSTRUCTION_EXISTS` the instruction and its machine, and
 /// `STALE_SESSIONS` a line per session. `--json`
 /// keeps the details whole.
 fn message_lists_details(code: ErrorCode) -> bool {
@@ -543,6 +544,7 @@ fn message_lists_details(code: ErrorCode) -> bool {
             | ErrorCode::EntriesNotDeletable
             | ErrorCode::EntryRemoved
             | ErrorCode::FinishedEntriesPending
+            | ErrorCode::InstructionExists
             | ErrorCode::StaleSessions
     )
 }
