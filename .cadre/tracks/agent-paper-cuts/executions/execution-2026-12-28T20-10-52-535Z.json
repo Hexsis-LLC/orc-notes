@@ -14,7 +14,7 @@
   "executionId": "2026-12-28T20-10-52-535Z",
   "trackId": "agent-paper-cuts",
   "status": "in_progress",
-  "checkpoint": "P3:completed",
+  "checkpoint": "P4:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -669,15 +669,15 @@
       "kind": "phase",
       "phaseId": "P4",
       "dependencies": [],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "d9939f7e5abe88d375c2488508a4f302e7b4d36c",
+      "mergeCommit": "d9939f7e5abe88d375c2488508a4f302e7b4d36c",
+      "verification": "T4.1 to T4.4 complete. 123 core, CLI and sync-client suites: 3,242 passed, 0 failed, 2 ignored; nine desktop suites: 257 passed; Clippy, format, docs lint, svelte-check, ESLint and check-names pass.",
+      "approval": "Track approval mode persisted at execution start; the orchestrator's phase 4 brief.",
       "blocker": null
     },
     "T4.1": {
@@ -686,16 +686,37 @@
       "kind": "task",
       "phaseId": "P4",
       "dependencies": [],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "8eb14e749795f0016c2a8ef9c7f3e3268787cdcc",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Tests first: every single difference (layer, harness, machine, workspace, cadence, text) is accepted and only the exact copy refused, live, through a friction settlement and in a replay (core and CLI same_instruction, replay/pages.rs). Dropping a condition or judged_by_its_writer fails tests. The 123 affected core, CLI and sync-client suites pass: 3,242 passed, 0 failed, 2 ignored.",
+      "approval": "Track approval mode persisted at execution start; the orchestrator's phase 4 brief.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Compare what is stored: every:010 is every:10 and outer spaces of a text are not stored, while every:10/30m and every:10/1800s are two cadences.",
+          "The refusal is skipped in a replay through judged_by_its_writer."
+        ],
+        "failedApproaches": [
+          "A pair added offline by two machines does not reach the replay case; an instruction its owner removed but the copy still holds does."
+        ],
+        "openQuestions": [],
+        "nextAction": "Mark copies that came by sync (T4.2).",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/friction.rs",
+            "sha256": "055ecd683e675edcfbe26782fbd63cf78073db28a0a01af57ce8467da2e5462f"
+          },
+          {
+            "path": "crates/orcnotes/tests/replay/pages.rs",
+            "sha256": "33a47e8621f74848e748eaf21fc29fdbd362b96237381e4a2caceeee68500d1d"
+          }
+        ]
+      }
     },
     "T4.2": {
       "commitGroup": "mark-copies",
@@ -705,16 +726,37 @@
       "dependencies": [
         "T4.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "e9279001241a03275910c6791471b36a79346b3e",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Tests first: a pair that came by sync is marked both ways, and a removed, held-back or not applying one is not (core same_instruction 27, CLI same_instruction 11). Five mutations of the marking fail them. The contract pins same_as. Part of the 123 suites that pass.",
+      "approval": "Track approval mode persisted at execution start; the orchestrator's phase 4 brief.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Every machine names the same copy to remove, the one with the higher number, so two agents never remove both.",
+          "The advice names the machine to run it on when that is not this one."
+        ],
+        "failedApproaches": [
+          "Comparing every instruction in another machine's copy: it imports the others' once and never updates them, so only that machine's own are compared."
+        ],
+        "openQuestions": [],
+        "nextAction": "Correct the texts on where instructions apply (T4.3).",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/output.rs",
+            "sha256": "8dc34b2ac76eb03c16c98925209fdb70b0529d48a92a570c6f52667ae708af26"
+          },
+          {
+            "path": "crates/orcnotes/tests/same_instruction.rs",
+            "sha256": "d3529bccc78c48c38438ca1c2e1db40c8291aecfac2936dcb718d232ef52457b"
+          }
+        ]
+      }
     },
     "T4.3": {
       "commitGroup": "applies-where",
@@ -722,16 +764,43 @@
       "kind": "task",
       "phaseId": "P4",
       "dependencies": [],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "d9939f7e5abe88d375c2488508a4f302e7b4d36c",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Tests first: applies_where (6), the skill's two lines, and the three Settings Sync cases failed before the change and pass after it (SyncSettings 97 tests). svelte-autofixer reports no issue or suggestion; svelte-check, eslint, prettier, Clippy and docs lint are clean. Output of 97 CLI suites compared with main's build: only the sync connect texts, owner and same_as differ.",
+      "approval": "Track approval mode persisted at execution start; the orchestrator's phase 4 brief.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The same sentence says where each layer applies in the CLI, the sync client, Settings and the skill.",
+          "The glossary, the desktop design doc, a comment in types.ts, the SYNC_SHARE_UNCONFIRMED row and ADR 0019 said the old rule too and are corrected."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Verify phase 4 by hand on the built CLI (T4.4).",
+        "sources": [
+          {
+            "path": "crates/orcnotes/tests/applies_where.rs",
+            "sha256": "16dc7e4422da337ca6945c1ce658ac6c10c3f1a5bd1d27cc4519b2e745fdf0c8"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/snapshot.rs",
+            "sha256": "6984161e10f4d3f087b568e0d8b8a609d12e960648064ac28d887c0fdcf41021"
+          },
+          {
+            "path": "crates/orcnotes/src/holders.rs",
+            "sha256": "7aaeb9c748621e8fb7f0144c58e4880158bfcddd8631487c37c4a9109f6d0878"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/settings/SyncSettings.svelte",
+            "sha256": "0d875824552368ffb1aa8b39414e87c5276277a25717938edf49955f27bf08ec"
+          }
+        ]
+      }
     },
     "T4.4": {
       "id": "T4.4",
@@ -742,15 +811,15 @@
         "T4.2",
         "T4.3"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "d9939f7e5abe88d375c2488508a4f302e7b4d36c",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "An agent ran the built CLI headless on temporary data, as two machines on a loopback sync service. AC-030: a copy of the other machine's harness instruction was refused and named it and its machine, another cadence was accepted, a friction settlement adding a copy was refused with the dismissal to run, and a pair that came by sync was marked on both machines; the advised removal was refused on the wrong machine and worked as printed on the one it names. AC-031: the sync connect texts, the --all-machines heading and owner read as FR-033 and FR-034 say; Settings Sync by its component tests, not on a screen.",
+      "approval": "Track approval mode persisted at execution start; agents run every check headless by the owner's decision of 2026-12-11.",
       "blocker": null
     },
     "P5": {
