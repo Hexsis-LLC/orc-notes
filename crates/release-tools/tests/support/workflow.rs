@@ -42,10 +42,41 @@ pub struct Step {
     pub run: String,
 }
 
+/// The keys of a job, and of a step, that the tests either read or have no
+/// need to. Any other fails the test that reads the job: `continue-on-error`,
+/// for one, would let a run go on past a refusal.
+const JOB_KEYS: [&str; 9] = [
+    "name",
+    "needs",
+    "if",
+    "environment",
+    "runs-on",
+    "timeout-minutes",
+    "permissions",
+    "env",
+    "steps",
+];
+const STEP_KEYS_NOT_READ: [&str; 3] = ["id", "with", "timeout-minutes"];
+
 /// The steps of the job `name`, in order. A step that only repeats another
 /// job's, such as `- *checkout`, is named for its alias.
 pub fn steps(name: &str) -> Vec<Step> {
-    let job = job(name);
+    steps_in(&job(name))
+}
+
+/// The steps in the text of a job.
+pub fn steps_in(job: &str) -> Vec<Step> {
+    for line in job.lines() {
+        if let Some(key) = line.strip_prefix("    ")
+            && !key.starts_with([' ', '#'])
+        {
+            let key = key.split(':').next().unwrap();
+            assert!(
+                JOB_KEYS.contains(&key),
+                "the tests don't know a job's {key}"
+            );
+        }
+    }
     let mut found: Vec<Step> = Vec::new();
     let mut block = "";
     for line in job.split_once("\n    steps:\n").unwrap().1.lines() {
@@ -93,8 +124,13 @@ pub fn steps(name: &str) -> Vec<Step> {
             Some(("run", "|")) => block = "run",
             Some(("run", value)) => step.run = format!("{value}\n"),
             Some(("env", "")) => block = "env",
-            Some((_, "")) => block = "other",
-            _ => {}
+            Some((key, value)) if STEP_KEYS_NOT_READ.contains(&key) => {
+                if value.is_empty() {
+                    block = "other";
+                }
+            }
+            _ if text.is_empty() => {}
+            _ => panic!("the tests don't know a step's `{text}`"),
         }
     }
     found

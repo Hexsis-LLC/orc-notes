@@ -4,8 +4,9 @@
 //! gives, and an update installed apps can take, in a public repository
 //! (release-homebrew FR-007; release-arch-linux FR-014, AC-011;
 //! release-deb-rpm FR-009, AC-009; windows-release FR-014; windows-updater
-//! FR-007, AC-004), and no newer release is out. With --before-signing it
-//! says what is left to do, or refuses a release that couldn't be finished.
+//! FR-007, AC-004), and no newer release is out. With --before-approval and
+//! --before-signing it says what is left to do, or refuses a release that
+//! couldn't be finished.
 //! There is no build folder: a stand-in `gh` and a stand-in release-tools
 //! answer, and nothing reaches GitHub.
 //!
@@ -587,6 +588,14 @@ mod given_the_draft_and_other_published_releases {
         );
     }
 
+    // Another tag's run publishes while this one downloads and checks.
+    #[test]
+    fn when_a_newer_one_comes_out_during_the_checks_then_publishing_refuses_naming_it() {
+        let sandbox = with_releases("v0.2.0\n");
+        sandbox.answer("releases-later", "v0.12.0\nv0.2.0\n");
+        refuses(&sandbox, "v0.12.0 is already published and is newer");
+    }
+
     #[test]
     fn when_only_older_ones_are_out_then_it_publishes() {
         let sandbox = with_releases("v0.2.9\nv0.0.12\n");
@@ -613,15 +622,22 @@ mod given_a_draft_before_signing {
     }
 
     fn check(sandbox: &Sandbox, attempt: &str) -> Run {
+        check_with(sandbox, "--before-signing", attempt)
+    }
+
+    fn check_with(sandbox: &Sandbox, option: &str, attempt: &str) -> Run {
         publish_with(
             sandbox,
-            &["v0.3.0", "--before-signing"],
+            &["v0.3.0", option],
             &[("GITHUB_RUN_ATTEMPT", attempt), ("GITHUB_RUN_ID", "42")],
         )
     }
 
     fn check_refuses(sandbox: &Sandbox, attempt: &str, reason: &str) {
-        let result = check(sandbox, attempt);
+        refused(check(sandbox, attempt), reason);
+    }
+
+    fn refused(result: Run, reason: &str) {
         assert!(
             !result.success && result.stdout.is_empty() && result.stderr.contains(reason),
             "{}{}",
@@ -720,14 +736,129 @@ mod given_a_draft_before_signing {
         );
     }
 
+    // The check an owner's approval waits for: only its own builds could be
+    // attached later, so a rerun changes nothing.
+    #[test]
+    fn when_a_rerun_of_the_check_before_the_approval_finds_a_file_then_it_refuses_naming_the_delete()
+     {
+        refused(
+            check_with(&holding_files(&[LINUX_DEB]), "--before-approval", "2"),
+            "`for file in orc-notes_amd64.deb; do gh release delete-asset v0.3.0",
+        );
+    }
+
+    #[test]
+    fn when_a_rerun_of_the_check_before_the_approval_finds_it_published_then_it_refuses() {
+        let sandbox = holding_files(&FILES);
+        sandbox.answer("release-state", "published");
+        refused(
+            check_with(&sandbox, "--before-approval", "2"),
+            "`scripts/release/update-tap.sh v0.3.0 --push`",
+        );
+    }
+
     #[test]
     fn when_it_is_checked_then_nothing_is_written_to_github() {
         let sandbox = holding_files(&[]);
         check(&sandbox, "1");
+        check_with(&sandbox, "--before-approval", "1");
         let calls = sandbox.calls();
         for write in ["edit", "upload", "create", "delete"] {
             assert!(!calls.contains(&format!("gh release {write}")), "{calls}");
         }
+    }
+}
+
+// GitHub lists such a file, though nobody can download it. The command must
+// clear all that has to go, since each further refusal can cost an approval.
+mod given_a_draft_with_a_file_whose_upload_broke_off {
+    use super::*;
+
+    /// The full draft with notes, whose files `names` broke off.
+    fn setup(names: &[&str]) -> Sandbox {
+        let sandbox = drafted();
+        sandbox.answer("release-notes", "What changed.");
+        sandbox.answer("release-broken", &format!("{}\n", names.join("\n")));
+        sandbox
+    }
+
+    fn refuses_deleting(sandbox: &Sandbox, args: &[&str], broken: &str, deleted: &[&str]) {
+        let result = publish_with(sandbox, args, &[("GITHUB_RUN_ATTEMPT", "2")]);
+        let command = format!(
+            "`for file in {}; do gh release delete-asset",
+            deleted.join(" ")
+        );
+        assert!(
+            !result.success
+                && result
+                    .stderr
+                    .contains(&format!("holds {broken}, whose upload broke off"))
+                && result.stderr.contains(&command),
+            "{}",
+            result.stderr
+        );
+    }
+
+    #[test]
+    fn when_a_rerun_finds_a_signed_one_then_it_refuses_naming_every_signed_file_to_delete() {
+        refuses_deleting(
+            &setup(&["SHA256SUMS"]),
+            &["v0.3.0", "--before-signing"],
+            "SHA256SUMS",
+            &UPDATE_FILES,
+        );
+    }
+
+    #[test]
+    fn when_a_rerun_finds_a_linux_one_then_it_refuses_naming_only_that_one_to_delete() {
+        refuses_deleting(
+            &setup(&[LINUX_RPM]),
+            &["v0.3.0", "--before-signing"],
+            LINUX_RPM,
+            &[LINUX_RPM],
+        );
+    }
+
+    #[test]
+    fn when_both_kinds_broke_off_then_checking_names_all_of_them_to_delete_at_once() {
+        refuses_deleting(
+            &setup(&[LINUX_RPM, "latest.json"]),
+            &["v0.3.0"],
+            &format!("latest.json {LINUX_RPM}"),
+            &[&[LINUX_RPM], UPDATE_FILES.as_slice()].concat(),
+        );
+    }
+
+    #[test]
+    fn when_checking_then_it_refuses_naming_the_delete() {
+        refuses_deleting(
+            &setup(&[WINDOWS_INSTALLER]),
+            &["v0.3.0"],
+            WINDOWS_INSTALLER,
+            &UPDATE_FILES,
+        );
+    }
+
+    #[test]
+    fn when_publishing_then_it_refuses_and_publishes_nothing() {
+        refuses(&setup(&[LINUX_DEB]), "whose upload broke off");
+    }
+
+    // Another build made them all.
+    #[test]
+    fn when_checking_before_the_approval_then_it_refuses_naming_every_file_to_delete() {
+        let files = [
+            &FILES[..4],
+            &[LINUX_TARBALL, LINUX_DEB, LINUX_RPM, LINUX_SUMS],
+            &[WINDOWS_INSTALLER, WINDOWS_SIGNATURE, WINDOWS_SUMS],
+        ]
+        .concat();
+        refuses_deleting(
+            &setup(&[LINUX_DEB]),
+            &["v0.3.0", "--before-approval"],
+            LINUX_DEB,
+            &files,
+        );
     }
 }
 

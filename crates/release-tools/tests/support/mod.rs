@@ -88,6 +88,8 @@ impl Sandbox {
             .env_remove("HOMEBREW_TAP_DEPLOY_KEY")
             .env_remove("TAP_REMOTE")
             .env_remove("GIT_SSH_COMMAND")
+            .env_remove("GH_TOKEN")
+            .env_remove("GITHUB_TOKEN")
             // The tests run in GitHub Actions too.
             .env_remove("GITHUB_RUN_ATTEMPT")
             .env_remove("GITHUB_RUN_ID")
@@ -156,10 +158,13 @@ pub fn run(mut command: Command) -> Run {
 }
 
 /// Runs `git` in `dir`, failing the test if it fails, and returns its output.
+/// It reads no configuration of the person's, whose signing key or hooks a
+/// commit would otherwise use.
 pub fn git(dir: &Path, args: &[&str]) -> String {
     let output = Command::new("git")
         .current_dir(dir)
         .args(args)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_AUTHOR_NAME", "Release Tester")
         .env("GIT_AUTHOR_EMAIL", "tester@example.com")

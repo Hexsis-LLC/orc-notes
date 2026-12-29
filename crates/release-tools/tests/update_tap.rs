@@ -339,7 +339,16 @@ mod given_the_taps_deploy_key {
     /// own. The stand-in `ssh` serves the tap.
     fn with_key(sandbox: &Sandbox, args: &[&str], key: &str) -> Run {
         let mut command = sandbox.command(&script("update-tap.sh"), args);
-        command.env("HOMEBREW_TAP_DEPLOY_KEY", key);
+        command
+            .env("HOMEBREW_TAP_DEPLOY_KEY", key)
+            .env(
+                "RELEASE_TOOLS",
+                concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/tests/support/release-run-stand-ins/release-tools"
+                ),
+            )
+            .env("BUILT_RELEASE_TOOLS", env!("CARGO_BIN_EXE_release-tools"));
         finds_stand_ins(&command, &["gh", "ssh"]);
         run(command)
     }
@@ -394,11 +403,27 @@ mod given_the_taps_deploy_key {
 
         #[test]
         fn then_the_key_is_in_no_output_command_line_environment_or_configuration() {
-            let (sandbox, result) = act();
+            // From the tag, as the workflow does, so release-tools runs too.
+            let sandbox = with_tap();
+            let version = release_tools::WORKSPACE_VERSION;
+            sandbox.answer(
+                "release-sums",
+                &format!(
+                    "{}  Orc.Notes_{version}_universal.app.tar.gz\n",
+                    "a".repeat(64)
+                ),
+            );
+            let result = with_key(&sandbox, &[&format!("v{version}"), "--push"], KEY);
+            assert!(result.success, "{}", result.stderr);
             for (place, text) in [
                 ("the output", format!("{}{}", result.stdout, result.stderr)),
                 ("a command line", sandbox.calls()),
                 ("ssh's environment", seen(&sandbox, "ssh-environment")),
+                ("gh's environment", seen(&sandbox, "gh-environment")),
+                (
+                    "release-tools' environment",
+                    seen(&sandbox, "release-tools-environment"),
+                ),
                 (
                     "the clone's configuration",
                     seen(&sandbox, "ssh-git-config"),

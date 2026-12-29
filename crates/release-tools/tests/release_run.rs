@@ -18,7 +18,7 @@ use release_tools::WORKSPACE_VERSION;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use support::{Sandbox, finds_stand_ins, git, make_tap, run, workflow};
+use support::{Run, Sandbox, finds_stand_ins, git, make_tap, run, workflow};
 
 const INSTALLER: &str = "orc-notes_x64-setup.exe";
 const WINDOWS_SUMS: &str = "SHA256SUMS-windows-x86_64";
@@ -141,15 +141,11 @@ mod given_a_run_that_attached_some_of_the_signed_files {
         assert!(!is_published(&sandbox));
     }
 
+    // Before the rerun, so an owner is asked once.
     #[test]
-    fn when_the_command_it_names_is_run_and_it_is_rerun_then_it_publishes() {
+    fn when_the_command_the_terminals_check_names_is_run_and_it_is_rerun_then_it_publishes() {
         let sandbox = setup();
-        let refusal = attempt(&sandbox, 2, "the build").output;
-        let command = refusal
-            .split('`')
-            .find(|text| text.starts_with("for file in "))
-            .unwrap_or_else(|| panic!("no command to delete the files: {refusal}"));
-        shell(&sandbox, command);
+        deletes_what_the_check_names(&sandbox);
         finishes(&sandbox);
     }
 }
@@ -222,6 +218,38 @@ mod given_a_run_that_attached_every_file {
     }
 }
 
+// GitHub may list such a file, though nobody can download it.
+mod given_a_run_that_left_a_file_whose_upload_broke_off {
+    use super::*;
+
+    fn setup(name: &str) -> Sandbox {
+        let sandbox = drafted();
+        stops_uploading_after(&sandbox, "SHA256SUMS");
+        std::fs::remove_file(sandbox.path().join("release-files").join(name)).unwrap();
+        sandbox.answer("release-broken", &format!("{name}\n"));
+        sandbox
+    }
+
+    #[test]
+    fn when_it_is_rerun_then_it_refuses_before_it_signs_or_publishes() {
+        let sandbox = setup("SHA256SUMS");
+        let made = signatures_made(&sandbox);
+        let rerun = attempt(&sandbox, 2, "the build");
+        assert_eq!(rerun.failed, Some(CHECK.into()), "{}", rerun.output);
+        assert_eq!(signatures_made(&sandbox), made);
+        assert!(!is_published(&sandbox));
+    }
+
+    #[test]
+    fn when_the_command_the_terminals_check_names_is_run_and_it_is_rerun_then_it_publishes() {
+        for name in ["SHA256SUMS", "orc-notes.x86_64.rpm"] {
+            let sandbox = setup(name);
+            deletes_what_the_check_names(&sandbox);
+            finishes(&sandbox);
+        }
+    }
+}
+
 mod given_a_run_that_failed_while_publishing {
     use super::*;
 
@@ -273,19 +301,60 @@ mod given_a_run_that_published_and_couldnt_push_the_cask {
     #[test]
     fn when_the_cask_is_pushed_from_the_terminal_then_the_tap_holds_it() {
         let sandbox = setup();
-        let tag = tag();
-        let mut command = sandbox.command(
-            &checkout(&sandbox).join("scripts/release/update-tap.sh"),
-            &[&tag, "--push"],
-        );
-        command
-            .env("TAP_REMOTE", sandbox.path().join("tap.git"))
-            .env("RELEASE_TOOLS", stand_in("release-tools"))
-            .env("BUILT_RELEASE_TOOLS", env!("CARGO_BIN_EXE_release-tools"));
-        finds_stand_ins(&command, &["gh", "ssh"]);
-        let result = run(command);
+        let result = terminal(&sandbox, "update-tap.sh", &[&tag(), "--push"]);
         assert!(result.success, "{}", result.stderr);
         assert!(tap_cask(&sandbox).contains(WORKSPACE_VERSION));
+    }
+}
+
+mod given_a_run_whose_drafts_check_refused {
+    use super::*;
+
+    // The first row of the runbook's table.
+    #[test]
+    fn when_the_missing_notes_are_added_and_it_is_rerun_then_the_check_passes() {
+        let sandbox = drafted();
+        mend(&sandbox, "release-notes");
+        let first = run_job(&sandbox, "draft", 1);
+        assert_eq!(first.failed, Some(CHECK.into()), "{}", first.output);
+        sandbox.answer("release-notes", "What changed.\n");
+        let rerun = run_job(&sandbox, "draft", 2);
+        assert_eq!(rerun.failed, None, "{}", rerun.output);
+    }
+
+    // An owner would be asked in vain, though the rerun publishes nothing.
+    #[test]
+    fn when_it_was_over_another_runs_files_and_it_is_rerun_then_it_refuses_naming_the_delete() {
+        let sandbox = drafted();
+        stops_uploading_after(&sandbox, "SHA256SUMS");
+        let rerun = run_job(&sandbox, "draft", 2);
+        assert_eq!(rerun.failed, Some(CHECK.into()), "{}", rerun.output);
+        delete_command(&rerun.output);
+    }
+
+    #[test]
+    fn when_the_files_are_deleted_as_it_says_and_it_is_rerun_then_the_check_passes() {
+        let sandbox = drafted();
+        stops_uploading_after(&sandbox, "SHA256SUMS");
+        let first = run_job(&sandbox, "draft", 1);
+        shell(&sandbox, &delete_command(&first.output));
+        let rerun = run_job(&sandbox, "draft", 2);
+        assert_eq!(rerun.failed, None, "{}", rerun.output);
+    }
+
+    #[test]
+    fn when_the_release_is_published_and_it_is_rerun_then_it_refuses_naming_the_taps_command() {
+        let sandbox = drafted();
+        assert_eq!(attempt(&sandbox, 1, "the build").failed, None);
+        let rerun = run_job(&sandbox, "draft", 2);
+        assert_eq!(rerun.failed, Some(CHECK.into()), "{}", rerun.output);
+        assert!(
+            rerun
+                .output
+                .contains(&format!("`scripts/release/update-tap.sh {} --push`", tag())),
+            "{}",
+            rerun.output
+        );
     }
 }
 
@@ -333,8 +402,8 @@ mod given_a_draft_that_holds_an_earlier_runs_signed_files {
         assert!(!is_published(&sandbox));
     }
 
-    // The rerun of the new run's failed check gets past it, and then the
-    // files aren't its builds.
+    // Were a rerun of the new run to get past the draft's check, the files
+    // still aren't its builds.
     #[test]
     fn when_the_new_run_is_rerun_without_deleting_them_then_it_publishes_nothing() {
         let sandbox = setup();
@@ -421,6 +490,36 @@ fn leaves_the_release_and_finishes(sandbox: &Sandbox) {
     }
 }
 
+/// Runs the command that publish-release.sh names from the terminal, where it
+/// only reads, to delete the draft's files that have to go.
+fn deletes_what_the_check_names(sandbox: &Sandbox) {
+    let check = terminal(sandbox, "publish-release.sh", &[&tag()]);
+    assert!(!check.success, "{}", check.stdout);
+    shell(sandbox, &delete_command(&check.stderr));
+}
+
+/// The command `refusal` names to delete the draft's files.
+fn delete_command(refusal: &str) -> String {
+    refusal
+        .split('`')
+        .find(|text| text.starts_with("for file in "))
+        .unwrap_or_else(|| panic!("no command to delete the files: {refusal}"))
+        .to_owned()
+}
+
+/// Runs the checkout's `script` as a person logged in to `gh` would, with no
+/// token in the environment.
+fn terminal(sandbox: &Sandbox, script: &str, args: &[&str]) -> Run {
+    let script = checkout(sandbox).join("scripts/release").join(script);
+    let mut command = sandbox.command(&script, args);
+    command
+        .env("TAP_REMOTE", sandbox.path().join("tap.git"))
+        .env("RELEASE_TOOLS", stand_in("release-tools"))
+        .env("BUILT_RELEASE_TOOLS", env!("CARGO_BIN_EXE_release-tools"));
+    finds_stand_ins(&command, &["gh", "ssh"]);
+    run(command)
+}
+
 /// Runs the steps of the job `name` with commands, as attempt `number`.
 fn run_job(sandbox: &Sandbox, name: &str, number: u32) -> Attempt {
     let outputs = sandbox.path().join("github-output");
@@ -446,6 +545,7 @@ fn run_job(sandbox: &Sandbox, name: &str, number: u32) -> Attempt {
             .env("RELEASE_TAURI", stand_in("tauri"))
             .env("RELEASE_TOOLS", stand_in("release-tools"))
             .env("BUILT_RELEASE_TOOLS", env!("CARGO_BIN_EXE_release-tools"))
+            .env("STAND_IN_ON_A_RUNNER", "1")
             .env("GITHUB_OUTPUT", &outputs)
             .env("GITHUB_REPOSITORY", "Hexsis-LLC/orc-notes")
             .env("GITHUB_RUN_ATTEMPT", number.to_string());

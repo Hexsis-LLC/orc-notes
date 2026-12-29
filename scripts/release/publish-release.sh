@@ -6,6 +6,7 @@
 #
 #   scripts/release/publish-release.sh <tag>                   check the draft
 #   scripts/release/publish-release.sh <tag> --publish         check it, then publish it
+#   scripts/release/publish-release.sh <tag> --before-approval check that a run can start on the release
 #   scripts/release/publish-release.sh <tag> --before-signing  check that the release can be finished
 #   scripts/release/publish-release.sh <tag> --files <folder>...
 #                                      check built files as a draft's; never publishes
@@ -24,21 +25,28 @@
 #   embeds, packaging/updater/update-key.pub, and latest.json names this
 #   version and gives each platform its own file and signature, since an
 #   update with any of them wrong would leave installed apps unable to update;
-# - no newer release is out, since publishing makes this one the latest.
+# - no newer release is out, since publishing makes this one the latest. It's
+#   checked twice, the second time right before publishing, because the runs
+#   of two tags may publish side by side.
 #
 # The scripts that attach the files already refused a dry run's build, a
 # changed tree, and another commit than the tag's. A release already
 # published is left as it is, so this can be rerun. RELEASE_TOOLS names the
 # release-tools command to run in place of `cargo run -p release-tools`.
 #
-# --before-signing only reads. The workflow runs it before an owner is asked,
-# and again before anything is signed. It refuses a release that couldn't be
-# finished: no draft, a draft without notes or with a foreign file, a newer
-# release already out, or only some of the seven files one signing makes,
-# which can't be signed again without deleting them. On a run's first attempt
-# (GITHUB_RUN_ATTEMPT is 1) it also refuses a draft that holds any of the
-# release's files, because another build made them. It prints what is left to
-# do, one word on standard output:
+# --before-approval and --before-signing only read. The workflow runs the first
+# before an owner is asked, and the second once one has approved, before
+# anything is signed. Both refuse a release that couldn't be finished: no
+# draft, a draft without notes or with a foreign file, a newer release already
+# out, a file whose upload broke off, or only some of the seven files one
+# signing makes, which can't be signed again without deleting them.
+#
+# --before-approval also refuses a published release, and a draft that holds
+# any of the release's files: whenever it runs, the builds beside it have
+# attached nothing yet, so another build made them. --before-signing does so
+# on a run's first attempt alone (GITHUB_RUN_ATTEMPT is 1), since a rerun goes
+# on with what the attempt before it attached. Each prints what is left to do,
+# one word on standard output:
 #
 #   sign       sign, attach, and publish
 #   publish    the signed files are attached: attach what's missing, and publish
@@ -57,14 +65,23 @@ fail() {
   exit 1
 }
 
-usage="usage: publish-release.sh <tag> [--publish | --before-signing | --files <folder>...]"
+usage="usage: publish-release.sh <tag> [--publish | --before-approval | --before-signing | --files <folder>...]"
 [ $# -ge 1 ] || fail "$usage"
 tag=$1
 folders=()
+# Whether this run's builds can't have been attached or published yet.
+new_run=false
 case "${2:-}" in
   "") mode=check ;;
   --publish) mode=publish ;;
-  --before-signing) mode=before-signing ;;
+  --before-approval)
+    mode=before-signing
+    new_run=true
+    ;;
+  --before-signing)
+    mode=before-signing
+    if [ "${GITHUB_RUN_ATTEMPT:-}" = 1 ]; then new_run=true; fi
+    ;;
   --files)
     mode=files
     [ $# -ge 3 ] || fail "--files needs the folders that hold the built files; $usage"
@@ -99,6 +116,7 @@ files=("${mac_files[@]}" "${linux_files[@]}" "${windows_files[@]}")
 # --- GitHub: logged in, public, the tag there, and nothing newer out. ---
 
 state=
+assets=
 names=
 if [ "$mode" != files ]; then
   gh auth status >/dev/null 2>&1 \
@@ -112,11 +130,8 @@ if [ "$mode" != files ]; then
   state=$(gh release view "$tag" --repo "$RELEASE_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null) \
     || fail "$RELEASE_REPOSITORY has no release $tag; make its draft with \`gh release create $tag --repo $RELEASE_REPOSITORY --draft --verify-tag --title \"Orc Notes $version\" --notes-file <notes>\`, then run the release workflow, \`gh workflow run release.yml --repo $RELEASE_REPOSITORY --ref $tag\`"
 fi
-# A run's first attempt has published nothing itself.
-first_attempt=false
-if [ "$mode" = before-signing ] && [ "${GITHUB_RUN_ATTEMPT:-}" = 1 ]; then first_attempt=true; fi
 if [ "$state" = false ]; then
-  if $first_attempt; then
+  if $new_run; then
     fail "$tag is already published, and a published release's files never change, so there is nothing to build or sign; if the Homebrew tap is behind, finish it with \`scripts/release/update-tap.sh $tag --push\`"
   elif [ "$mode" = before-signing ]; then
     echo published
@@ -126,7 +141,9 @@ if [ "$state" = false ]; then
   exit 0
 fi
 
-if [ "$mode" != files ]; then
+# Stops when a newer release than this one is published.
+refuse_when_a_newer_is_out() {
+  local published newest name
   published=$(gh release list --repo "$RELEASE_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 100 --json tagName --jq '.[].tagName') \
     || fail "can't list $RELEASE_REPOSITORY's releases with \`gh\`; check \`gh auth status\` can reach it"
   newest=$version
@@ -136,8 +153,13 @@ if [ "$mode" != files ]; then
   done <<<"$published"
   [ "$newest" = "$version" ] \
     || fail "v$newest is already published and is newer than $tag, and publishing $tag would make the older one the latest; release its changes as a version after $newest, and delete this draft with \`gh release delete $tag --repo $RELEASE_REPOSITORY --yes\`"
-  names=$(gh release view "$tag" --repo "$RELEASE_REPOSITORY" --json assets --jq '.assets[].name') \
+}
+if [ "$mode" != files ]; then
+  refuse_when_a_newer_is_out
+  # Each file's state, uploaded unless its upload broke off, and its name.
+  assets=$(gh release view "$tag" --repo "$RELEASE_REPOSITORY" --json assets --jq '.assets[] | .state + " " + .name') \
     || fail "can't list the draft for $tag with \`gh\`; check \`gh auth status\` can reach $RELEASE_REPOSITORY"
+  names=$(cut -d ' ' -f 2- <<<"$assets")
 fi
 
 # --- The draft holds the release's files, and nothing else. ---
@@ -162,8 +184,9 @@ delete_files() {
 # sign-updates.sh signs both updates, and latest.json, among the Mac's files,
 # carries both signatures. Signing again for one platform would leave the
 # other's signature in the draft different from the one latest.json gives.
+# Given <file>..., it deletes those with them.
 replace_updates() {
-  local signed=() name delete=""
+  local signed=("$@") name delete=""
   if [ "$mode" = files ]; then
     echo "build both and sign them together again with \`scripts/release/sign-updates.sh\`"
     return
@@ -182,6 +205,31 @@ if [ "$mode" != files ]; then
     || fail "the draft for $tag holds files beyond the release's own: $(tr '\n' ' ' <<<"$others"). Delete each with \`gh release delete-asset $tag <file> --repo $RELEASE_REPOSITORY --yes\`, then run this again"
 fi
 
+# --- Every file on the draft arrived whole. ---
+
+# An upload that broke off may leave a file that GitHub lists, but that nobody
+# can download. A signed one goes with every other signed file, since signing
+# again makes others; a Linux one goes alone.
+broken=()
+broken_linux=()
+for name in ${held[@]+"${held[@]}"}; do
+  if grep -qxF "uploaded $name" <<<"$assets"; then continue; fi
+  broken+=("$name")
+  for linux in "${linux_files[@]}"; do
+    if [ "$name" = "$linux" ]; then broken_linux+=("$name"); fi
+  done
+done
+if [ ${#broken[@]} -gt 0 ]; then
+  what="the draft for $tag holds ${broken[*]}, whose upload broke off, so nobody could download it"
+  if $new_run; then
+    fail "$what; another build made the draft's files, and a run publishes only the files it built: delete them all with $(delete_files "${held[@]}") and rerun this run's failed job with \`gh run rerun ${GITHUB_RUN_ID:-<run id>} --failed --repo $RELEASE_REPOSITORY\`, or, to go on with the run that attached them, run \`scripts/release/publish-release.sh $tag\`, which says how"
+  elif [ ${#broken[@]} -eq ${#broken_linux[@]} ]; then
+    fail "$what; delete it with $(delete_files "${broken_linux[@]}"), then $by_workflow, or, at the tag, attach it again with \`scripts/release/publish-linux.sh target/release-bundle-linux $tag\`, then run this again"
+  else
+    fail "$what; $(replace_updates ${broken_linux[@]+"${broken_linux[@]}"})"
+  fi
+fi
+
 # --- Before signing: can this release be finished? ---
 
 if [ "$mode" = before-signing ]; then
@@ -189,7 +237,7 @@ if [ "$mode" = before-signing ]; then
     || fail "can't read the draft for $tag's notes with \`gh\`; check \`gh auth status\` can reach $RELEASE_REPOSITORY"
   [[ $notes =~ [^[:space:]] ]] \
     || fail "the draft for $tag has no release notes, and approving the release publishes them; add them with \`gh release edit $tag --repo $RELEASE_REPOSITORY --notes-file <notes>\`, then run this again"
-  if $first_attempt && [ ${#held[@]} -gt 0 ]; then
+  if $new_run && [ ${#held[@]} -gt 0 ]; then
     fail "the draft for $tag already holds ${held[*]}, which another build made, and a run publishes only the files it built; rerun the run that attached them with \`gh run rerun <run id> --failed --repo $RELEASE_REPOSITORY\`, or publish them from the terminal with \`scripts/release/publish-release.sh $tag --publish\`, or delete them with $(delete_files "${held[@]}") and rerun this run's failed job with \`gh run rerun ${GITHUB_RUN_ID:-<run id>} --failed --repo $RELEASE_REPOSITORY\`"
   fi
   attached=0
@@ -225,7 +273,8 @@ require_files "$by_workflow, or, at the tag, build them with \`scripts/release/b
 
 # --- Each file is the one its checksum file gives. ---
 
-draft=$(mktemp -d)
+# In TMPDIR, by name: a Mac's `mktemp -d` alone ignores it.
+draft=$(mktemp -d "${TMPDIR:-/tmp}/publish-release.XXXXXX")
 trap 'rm -rf "${draft:?}"' EXIT
 for name in "${files[@]}"; do
   if [ "$mode" = files ]; then
@@ -314,5 +363,8 @@ case $mode in
     exit 0
     ;;
 esac
+# Again, since the downloads and checks take a while, and another tag's run may
+# have published in the meantime.
+refuse_when_a_newer_is_out
 gh release edit "$tag" --repo "$RELEASE_REPOSITORY" --draft=false --latest
 echo "Published $tag as the latest release."

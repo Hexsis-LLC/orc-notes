@@ -121,11 +121,13 @@ jobs:
     steps:
       - *checkout
 
+      # Whenever this job runs, the builds beside it have attached nothing yet,
+      # so it refuses files on the draft on every attempt.
       - name: Check that the release can be finished
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: scripts/release/publish-release.sh "$TAG" --before-signing
+        run: scripts/release/publish-release.sh "$TAG" --before-approval
 
   macos:
     name: macOS

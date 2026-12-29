@@ -7,7 +7,7 @@
 
 mod support;
 
-use support::workflow::{Step, job, read, steps, workflow};
+use support::workflow::{Step, job, read, steps, steps_in, workflow};
 
 /// The permissions the job `name` names.
 fn permissions(name: &str) -> Vec<String> {
@@ -45,7 +45,7 @@ mod given_the_job_that_checks_the_draft {
                 (
                     "Check that the release can be finished".to_owned(),
                     String::new(),
-                    "scripts/release/publish-release.sh \"$TAG\" --before-signing\n".to_owned(),
+                    "scripts/release/publish-release.sh \"$TAG\" --before-approval\n".to_owned(),
                 ),
             ]
         );
@@ -193,7 +193,8 @@ mod given_the_release_workflow {
     }
 
     // Reviewed additions only: each secret reaches the one step, or the two,
-    // that use it.
+    // that use it. However else the job named one, `toJSON(secrets)` or
+    // `Secrets['NAME']`, it would be one more than these.
     #[test]
     fn then_each_secret_reaches_only_the_steps_that_use_it() {
         let holders: Vec<(String, String)> = steps("sign")
@@ -202,7 +203,7 @@ mod given_the_release_workflow {
                 let name = step.name;
                 step.env
                     .into_iter()
-                    .filter(|(_, value)| value.contains("secrets."))
+                    .filter(|(secret, value)| *value == format!("${{{{ secrets.{secret} }}}}"))
                     .map(move |(secret, _)| (name.clone(), secret))
             })
             .collect();
@@ -223,7 +224,12 @@ mod given_the_release_workflow {
             holders,
             expected.map(|(step, secret)| (step.to_owned(), secret.to_owned()))
         );
-        assert_eq!(job("sign").matches("secrets.").count(), expected.len());
+        let named: usize = job("sign")
+            .lines()
+            .filter(|line| !line.trim_start().starts_with('#'))
+            .map(|line| line.to_lowercase().matches("secrets").count())
+            .sum();
+        assert_eq!(named, expected.len());
     }
 
     // The container that runs release-tools sees the checkout, and TMPDIR is
@@ -297,6 +303,24 @@ mod given_the_release_workflow {
                 run_indent = Some(indent);
             }
         }
+    }
+}
+
+// Were the reader to pass over one, such as `continue-on-error`, no test would
+// notice a job that goes on past a refusal.
+mod given_a_job_with_a_key_the_tests_dont_know {
+    use super::*;
+
+    #[test]
+    #[should_panic(expected = "don't know a step's `continue-on-error: true`")]
+    fn when_a_step_has_it_then_reading_the_steps_fails() {
+        steps_in("  draft:\n    steps:\n      - run: check\n        continue-on-error: true\n");
+    }
+
+    #[test]
+    #[should_panic(expected = "don't know a job's continue-on-error")]
+    fn when_the_job_has_it_then_reading_the_steps_fails() {
+        steps_in("  draft:\n    continue-on-error: true\n    steps:\n      - run: check\n");
     }
 }
 
