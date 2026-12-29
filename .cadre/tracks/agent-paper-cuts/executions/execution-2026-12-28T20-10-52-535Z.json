@@ -14,7 +14,7 @@
   "executionId": "2026-12-28T20-10-52-535Z",
   "trackId": "agent-paper-cuts",
   "status": "in_progress",
-  "checkpoint": "P5:completed",
+  "checkpoint": "P6:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -1103,15 +1103,15 @@
       "dependencies": [
         "P2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "12fc46fbedffffcf771e3327d35b0473e7971e5f",
+      "mergeCommit": "12fc46fbedffffcf771e3327d35b0473e7971e5f",
+      "verification": "T6.1 to T6.6 are complete, with #429 in its own commit; the affected suites and checks pass at this tree, and the merge of main changed no file.",
+      "approval": "Track approval mode persisted at execution start; the orchestrator told phase 6 to go on on 2026-12-29.",
       "blocker": null
     },
     "T6.1": {
@@ -1122,16 +1122,37 @@
       "dependencies": [
         "P2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "b8711476e256460372e77c87d09abc64c1032e14",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "read_session.rs walks every command of the tree by kind with a real, a made-up and a deleted session, here and with --machine; 11 of its 14 tests failed before the change, and the pins of what the filtering and session reads print passed before it. After: read_session 14, session_flag 11, joined 27 and 16 readers' suites pass. 208 pairs of reads compared between a build of 4ad5f36a and this one, in text and JSON: none differs.",
+      "approval": "approvalMode track; the orchestrator started phase 6 on 2026-12-29 after approving the track's digest.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "entry human-note --template still refuses --session: FR-044 says it goes with no other argument, and it reads nothing.",
+          "A read that names a session with a refused write also shows and clears that session's notice, as FR-012 says for a read."
+        ],
+        "failedApproaches": [
+          "mut_arg on a built clap tree broke parsing of --session; each command gets its own copy of the argument on an unbuilt tree, for help only."
+        ],
+        "openQuestions": [],
+        "nextAction": "T6.2 and T6.3, the proof.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/joined.rs",
+            "sha256": "bab0208844d3b47174674102b6932aacb1ea9cfb46c5c283f455ec82c486cf81"
+          },
+          {
+            "path": "crates/orcnotes/tests/read_session.rs",
+            "sha256": "dcc1ff8858a9a781097c0ace198b8e6ffa0309f39570754604df3684e2234517"
+          }
+        ]
+      }
     },
     "T6.2": {
       "commitGroup": "proof",
@@ -1141,16 +1162,31 @@
       "dependencies": [
         "P2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "03796bb5da3819941fb4cdb66245b63c6c01988b",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "crates/orcnotes-core/tests/context_proof.rs, 26 tests: the pick over every set of up to four of 39 shapes of instruction (0 to 12 words, three ways of putting separators), over 100,000 sets, against the rule worked out over a list of words; the comparison for every way to drop, add, change or swap a word, and for case, spaces and punctuation at each place. 12 failed against stubs; all pass.",
+      "approval": "approvalMode track; the orchestrator told phase 6 to go on on 2026-12-29.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Among the instructions that FR-052 lets be asked about only when fewer than two of the first kind apply, one that proves nothing comes last.",
+          "The hash is FNV-1a with mixing, written in the module: no release may change it, and the standard library's hasher may change."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T6.4, the listing of statuses with no rule.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/context_proof.rs",
+            "sha256": "2119e3508e7110f7532475d3b78c154381188448198dd10cf6a00f73a30a55cf"
+          }
+        ]
+      }
     },
     "T6.3": {
       "commitGroup": "proof",
@@ -1161,16 +1197,38 @@
         "P2",
         "T6.2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "03796bb5da3819941fb4cdb66245b63c6c01988b",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "crates/orcnotes/tests/context_proof.rs, 40 tests, 35 of the first 39 failing before the change: the print, the refusals, the repeat without --missing, 14 ways to give --last-words wrongly with no word repeated in text, JSON, the next command's notice (FR-012) or any file under the test's folder, the operation's fields, and the shown form run through a shell with nothing in it running. The replay history now holds a have-all answer; without the skip while replaying, 3 of its tests fail. 25 affected suites pass.",
+      "approval": "approvalMode track; the orchestrator told phase 6 to go on on 2026-12-29.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "A usage error about an argument after --last-words doesn't repeat it.",
+          "Advice that repeats a command keeps the ID and puts <words> for the rest.",
+          "--last-words given twice for one instruction is INVALID_INPUT."
+        ],
+        "failedApproaches": [
+          "clap drops `requires` when the required flag conflicts with another one given, so --last-words also conflicts with --missing and --reload."
+        ],
+        "openQuestions": [],
+        "nextAction": "T6.4, the listing of statuses with no rule.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/context_check.rs",
+            "sha256": "50b88976f7885c2799456db6e826c168576d79a8b560551f0af4b6c5bff5828a"
+          },
+          {
+            "path": "crates/orcnotes/src/proof.rs",
+            "sha256": "84426efc2277dc833d82874a45ed46391f92e26900b446d515806bd5e531fbec"
+          }
+        ]
+      }
     },
     "T6.4": {
       "commitGroup": "missing-rules",
@@ -1180,16 +1238,40 @@
       "dependencies": [
         "P2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "9e9a307c136410e069708791169e7e1f1cfcee20",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "crates/orcnotes/tests/no_check_within.rs, 11 tests, 10 failing before the change: JSON and text of workflow show and instructions, the printed command run as it stands but for its placeholders, a status whose name starts with a dash, a rule set and cleared, and another machine's workflow, which gets no command. Two skill_text tests failed before the skill named the list and the times. The contract pins hold no_check_within for both reads. contract, path_to_done, advice_is_built, advised_commands, skill_text and three core suites pass.",
+      "approval": "Track approval mode persisted at execution start; the orchestrator told phase 6 to go on on 2026-12-29.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "workflow list and the workflow changes don't print the list, only workflow show and instructions, as FR-057 says.",
+          "Another machine's workflow gets the names and no command, since only that machine changes it.",
+          "The skill recommends 3h for a status one works in, 6h for one that waits, 12h for one that needs the user."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T6.5, the notes in the ADRs, the glossary, the docs and the register.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/workflow_reference.rs",
+            "sha256": "d5d3ff9afe56f2f7b855b9510ff0bd379d275a752880e78d2d5d46b8534811af"
+          },
+          {
+            "path": "crates/orcnotes/src/commands/instructions.rs",
+            "sha256": "a8dc92433085877749f5708abc0a3e59b4d94ab4ff21b2dd9e02379889a00ae2"
+          },
+          {
+            "path": "crates/orcnotes/tests/no_check_within.rs",
+            "sha256": "6c27fce0324d7e3cfde6f829567352ffc5d738f33529a7c1cae95b22dcbb1502"
+          }
+        ]
+      }
     },
     "T6.5": {
       "commitGroup": "context-docs",
@@ -1202,16 +1284,38 @@
         "T6.3",
         "T6.4"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "f63c51a22e818fad835a89d137a216b2ff3c60c5",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Docs lint passes. Each doc that describes answering the context check, --session on a read, or a status's rule was found by search and either agrees or was amended: ADRs 0004, 0006 and 0022, the glossary, the overview, cli.md, and the two register notes, which now say Built on 2026-12-29.",
+      "approval": "Track approval mode persisted at execution start; the orchestrator told phase 6 to go on on 2026-12-29.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The register's text of the two owner decisions is unchanged but for the sentence on what holds until it's built."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T6.6, the headless check on temporary data beside 0.11.0.",
+        "sources": [
+          {
+            "path": "docs/adr/0022-compaction-recovery.md",
+            "sha256": "a8d56691f6ffa75a11a4f74b31b25d15b3b9c7b8890a3176178de7ed61a8629d"
+          },
+          {
+            "path": "docs/product-decisions.md",
+            "sha256": "a86f5374d349d4bbdc1421d116e9bc097c9041845b69cbdffe5fe105890d6539"
+          },
+          {
+            "path": "GLOSSARY.md",
+            "sha256": "1cb538ec7e2ac8de0cb956e69b2698cc9b7a104fa644f1a80c1b1074469f30bd"
+          }
+        ]
+      }
     },
     "T6.6": {
       "id": "T6.6",
@@ -1225,15 +1329,15 @@
         "T6.4",
         "T6.5"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "12fc46fbedffffcf771e3327d35b0473e7971e5f",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "Run headless by an agent on temporary data. Four reads print the same with a real session as without and refuse a made-up one; skills status still refuses the flag. The missing-rule list drops a status once its printed command is run. A wrong proof is refused and its words are in no file of the data folder or the service; the shown form, with an instruction that holds a backticked command, a $ word and an apostrophe, clears the check through a shell and nothing in it runs. A note with the template's comments is refused, a filled one accepted. 0.11.0 beside this build on a loopback service: each answers its own check with --have-all, reads the other's copy, and neither stops. 133 core and CLI suites, 3,582 tests, 0 failed, 3 ignored; the CLI's and core's library tests, seven desktop suites, Clippy, format, docs lint and the name check pass.",
+      "approval": "Track approval mode persisted at execution start; the orchestrator told phase 6 to go on on 2026-12-29.",
       "blocker": null
     },
     "P7": {
