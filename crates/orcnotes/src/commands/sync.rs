@@ -45,18 +45,7 @@ pub fn run(command: &SyncCommand, ctx: &Context) -> CommandResult {
             let shared_machine = if connected.shared_machine.is_empty() {
                 String::new()
             } else {
-                let mut own = connected.shared_machine.instructions.clone();
-                own.extend(
-                    connected
-                        .shared_machine
-                        .friction_policies
-                        .iter()
-                        .map(|policy| format!("the global friction policy {policy}")),
-                );
-                format!(
-                    " It shares this machine's own instructions and policies, for other machines to show read-only; they still apply only here: {}.",
-                    own.join(", ")
-                )
+                format!(" It shares {}.", connected.shared_machine.describe())
             };
             let renumbered = if connected.renumbered.is_empty() {
                 String::new()

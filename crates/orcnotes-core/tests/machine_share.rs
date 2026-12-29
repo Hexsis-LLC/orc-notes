@@ -1,8 +1,8 @@
 //! A machine's own share (decision 4 of "Build sync to the approved plan"):
-//! connecting records, once, this machine's global and harness instructions
-//! and global friction policies, for other machines to show read-only,
-//! labelled. A machine that receives one keeps it as sent and applies none
-//! of it.
+//! connecting records, once, this machine's own instructions and global
+//! friction policies. A machine that receives one keeps it as sent, labelled
+//! with its writer. Its instructions apply there as each one's scope says
+//! (the owner's change of 2026-12-04); its policies don't.
 
 mod support;
 

@@ -7,10 +7,10 @@
 //! and the machines its sessions and entries name. A reference to a row
 //! outside it becomes null where the row can do without it, and a row that
 //! can't is left out: a pending instruction or acknowledgement of a global or
-//! harness instruction, which apply only on their machine (rule 5), and a
-//! retro's link to one (ADR 0019). Those instructions, and the machine's
-//! global friction policies, go in its own share instead ([`take_machine`]),
-//! which other machines keep read-only, labelled ([`keep_machine_share`]). A
+//! harness instruction, which belong to a machine and not to the workspace
+//! (rule 5), and a retro's link to one (ADR 0019). Those instructions, and
+//! the machine's global friction policies, go in its own share instead
+//! ([`take_machine`]), which other machines keep ([`keep_machine_share`]). A
 //! log mark names the nearest earlier log line of the workspace. Applying a
 //! snapshot gives each row its own number plus the receiving table's highest,
 //! so a database that has none of them gets the writer's numbers, and keeps
@@ -352,6 +352,31 @@ impl MachineShare {
     pub fn is_empty(&self) -> bool {
         self.instructions.is_empty() && self.friction_policies.is_empty()
     }
+
+    /// What it shares, with whom, and where each part applies, as connecting
+    /// says it before and after: the words after "shares"
+    /// (agent-paper-cuts FR-033).
+    pub fn describe(&self) -> String {
+        let mut kinds = Vec::new();
+        let mut applies = Vec::new();
+        if !self.instructions.is_empty() {
+            kinds.push("instructions");
+            applies.push(crate::instruction::WHERE_THEY_APPLY);
+        }
+        if !self.friction_policies.is_empty() {
+            kinds.push("global friction policies");
+            applies.push("global friction policies apply only on this machine");
+        }
+        let policies = self.friction_policies.iter();
+        let policies = policies.map(|policy| format!("the global friction policy {policy}"));
+        let all: Vec<String> = self.instructions.iter().cloned().chain(policies).collect();
+        format!(
+            "this machine's own {}, once, with the user's other machines, which can't change them ({}): {}",
+            kinds.join(" and "),
+            applies.join("; "),
+            all.join(", ")
+        )
+    }
 }
 
 /// What this machine's share would show, with its instructions numbered as
@@ -398,9 +423,11 @@ fn machine_shared_key(service: &str) -> String {
     format!("shared:{service}:machine")
 }
 
-/// Keeps another machine's share, read-only, labelled with its machine,
-/// never applied here: its instructions and policies apply only on it. A
-/// later share from the same machine replaces it.
+/// Keeps another machine's share as it was sent, labelled with its machine.
+/// Nothing applies from here: its instructions apply on this machine from
+/// its copy, as each one's scope says ([`crate::instruction::keep_from`]),
+/// and its friction policies apply only on it. A later share from the same
+/// machine replaces it.
 pub fn keep_machine_share(conn: &Connection, machine: &str, share: &MachineSnapshot) -> Result<()> {
     for table in &share.tables {
         if !MACHINE_TABLES.iter().any(|(name, _)| *name == table.table) {
@@ -1213,8 +1240,8 @@ fn ensure_backed_up(
 pub struct Preview {
     /// The workspaces whose snapshots it records, by name.
     pub workspaces: Vec<String>,
-    /// This machine's global and harness instructions and global friction
-    /// policies, which it shares once for other machines to show read-only.
+    /// This machine's own instructions and global friction policies, which it
+    /// shares once with the other machines.
     pub machine: MachineShare,
     /// The instructions it gives new numbers first.
     pub renumbered: Vec<crate::instruction::Renumbered>,

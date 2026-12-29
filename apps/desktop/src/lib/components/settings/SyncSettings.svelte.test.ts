@@ -326,6 +326,31 @@ describe('Given a machine with workspaces that isn\u2019t connected', () => {
 	});
 });
 
+describe('Given a machine with global friction policies that isn\u2019t connected', () => {
+	/** Shows what connecting shares of the machine's own. */
+	async function sharing(instructions: string[]) {
+		const own = { instructions, friction_policies: ['all: fix'] };
+		mockBackend({ sync_status: () => ({ ...notConnected, to_share_machine: own }) });
+		await show();
+	}
+
+	afterEach(() => clearMocks());
+
+	it('Then it says they apply only on this machine', async () => {
+		await sharing([]);
+		expect(alsoShared()).toBe(
+			"Connecting also shares this machine's own global friction policies with your other machines, which can't change them: all: fix. Global friction policies apply only on this machine."
+		);
+	});
+
+	it('When it has instructions too, then it says where each applies', async () => {
+		await sharing(['i10']);
+		expect(alsoShared()).toBe(
+			"Connecting also shares this machine's own instructions and global friction policies with your other machines, which can't change them: i10, all: fix. Global and harness instructions apply on every connected machine, and those kept to one machine only there. Global friction policies apply only on this machine."
+		);
+	});
+});
+
 describe('Given a machine whose instructions connecting renumbers', () => {
 	let backend: Backend;
 
@@ -353,8 +378,10 @@ describe('Given a machine whose instructions connecting renumbers', () => {
 		).toContain('i3 → i10');
 	});
 
-	it('Then it says it shares the machine’s own instructions read-only', () => {
-		expect(document.getElementById('sync-share-machine')?.textContent).toContain('read-only: i10');
+	it('Then it says the machine’s own instructions apply on every connected machine', () => {
+		expect(alsoShared()).toBe(
+			"Connecting also shares this machine's own instructions with your other machines, which can't change them: i10. Global and harness instructions apply on every connected machine, and those kept to one machine only there."
+		);
 	});
 
 	it('Then Connect and share is described by every list it agrees to', () => {
@@ -1479,3 +1506,9 @@ describe('Given a disconnect refused because a delete waits unsent', () => {
 		expect(calls.at(-1)?.args.abandon_deletes).toEqual(['tmp-scratch']);
 	});
 });
+
+/** What the panel says connecting shares besides workspaces. */
+function alsoShared() {
+	const text = document.getElementById('sync-share-machine')?.textContent;
+	return text?.replace(/\s+/g, ' ').trim();
+}

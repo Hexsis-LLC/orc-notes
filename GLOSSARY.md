@@ -205,7 +205,7 @@ One CLI write, recorded by what it means, such as "add entry e71 titled …", wh
 _Avoid_: Event, change set, patch, message
 
 **Slot**:
-The number from 1 to 9 the **Sync service** gives a connected **Machine**, and frees when the machine is removed. New short IDs a connected machine makes in a workspace end in its slot, so no two machines make the same one. Its global and harness instructions, which apply only on it, end in 0, which no slot is; other machines see them read-only, labelled.
+The number from 1 to 9 the **Sync service** gives a connected **Machine**, and frees when the machine is removed. New short IDs a connected machine makes in a workspace end in its slot, so no two machines make the same one. The global, harness, and machine instructions made on it end in its slot followed by 0, such as 10 in slot 1, so no two machines' share a number; other machines apply them as each one's scope says, labelled with it, and can't change them.
 _Avoid_: Machine number, index
 
 **Global ID**:

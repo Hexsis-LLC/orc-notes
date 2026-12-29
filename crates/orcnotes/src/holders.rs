@@ -10,6 +10,7 @@
 
 use crate::copies::{self, Stopped};
 use orcnotes_core::instruction_read::MachineInstructions;
+use orcnotes_core::machine::MachineRef;
 use orcnotes_core::read_only::{self, Opened, ReadOnlyStore};
 use orcnotes_core::reference::{Reference, Target};
 use orcnotes_core::sync::settings::{Connection, Files};
@@ -605,8 +606,10 @@ impl Holdings {
         Ok(Elsewhere::pick(&here, others.collect()))
     }
 
-    /// Every other machine's global and harness instructions, by machine,
-    /// each with its machine-qualified reference (FR-031).
+    /// Every other machine's own global, harness, and machine instructions,
+    /// by machine, each with its machine-qualified reference (FR-031) and
+    /// that machine as its owner, which its copy, holding only its own work,
+    /// doesn't name (agent-paper-cuts FR-034).
     pub fn machine_instructions(&self) -> Result<Vec<(Machine, MachineInstructions)>> {
         let mut all = Vec::new();
         for copy in &self.copies {
@@ -623,6 +626,10 @@ impl Holdings {
                     .flat_map(|h| h.instructions.iter_mut()),
             );
             for view in views {
+                view.instruction.owner = Some(MachineRef {
+                    id: copy.machine.id.clone(),
+                    name: copy.machine.name.clone(),
+                });
                 view.reference =
                     Reference::new("", Target::Instruction(view.instruction.id.clone()))
                         .on(Some(&copy.machine.name))

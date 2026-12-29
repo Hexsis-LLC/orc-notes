@@ -154,8 +154,8 @@ pub fn run(args: &InstructionsArgs, ctx: &mut Context) -> CommandResult {
                     .join("\n"),
             };
             let mut data = json!({"instructions": to_value(&listed)});
-            // Other machines' global and harness instructions, read-only
-            // and labelled (sync-service FR-031).
+            // Other machines' own instructions, labelled (sync-service
+            // FR-031).
             if *all_machines {
                 let data_dir = orcnotes_core::store::data_dir()?;
                 let others = crate::holders::Holdings::read(&data_dir)?.machine_instructions()?;
@@ -175,8 +175,9 @@ pub fn run(args: &InstructionsArgs, ctx: &mut Context) -> CommandResult {
                     }
                     if !lines.is_empty() {
                         text.push_str(&format!(
-                            "\n\nOn {}, read-only (they apply only there):\n{}",
+                            "\n\nOn {}, which alone changes them; {}:\n{}",
                             machine.name,
+                            instruction::WHERE_THEY_APPLY,
                             lines.join("\n")
                         ));
                     }

@@ -361,6 +361,10 @@ pub struct Spare {
     pub owner: Option<MachineRef>,
 }
 
+/// Where the instructions a machine shares apply, as every text that shows
+/// them says it (agent-paper-cuts FR-033).
+pub const WHERE_THEY_APPLY: &str = "global and harness instructions apply on every connected machine, and those kept to one machine only there";
+
 /// Which sessions an instruction applies to (sync-service phase 5, FR-032):
 /// `layer` and `harness` as the instruction has them, and `machine`, the one
 /// machine it applies on, for a machine instruction and for one harness on
