@@ -1,11 +1,11 @@
 # Plan: Agent paper cuts
 
 - Track: `agent-paper-cuts`
-- Spec revision: 4
-- Plan revision: 4
+- Spec revision: 5
+- Plan revision: 5
 - Status: proposed
 
-Six pull requests against `main`, one per phase, each merged with a merge commit so the commits Cadre records stay reachable. Phases 1, 2, and 3 run in that order, since they share `checkpoint.rs` and `main.rs`. Phases 4 and 5 may run beside them. Phase 6 follows phase 2. Every phase edits the skill, so a phase that runs beside another merges `main` again before its last push. `main` can be released after any phase. Execution uses `approvalMode: track`, as `harness-agent-skills` did.
+Seven pull requests against `main`, one per delivery phase, each merged with a merge commit so the commits Cadre records stay reachable. Phases 1, 2, and 3 run in that order, since they share `checkpoint.rs` and `main.rs`. Phases 4 and 5 may run beside them. Phase 6 follows phase 2. Every phase edits the skill, so a phase that runs beside another merges `main` again before its last push. `main` can be released after any phase. Execution uses `approvalMode: track`, as `harness-agent-skills` did.
 
 Rules for every phase:
 
@@ -57,17 +57,17 @@ The last line of any refusal says so, and a refused write nobody read shows on t
 
 Docs: the skill's "JSON output and notices", "The order of refusals", and its lines on running writes (FR-014); notes on ADR 0004 and 0021; `docs/product/overview.md` on the CLI; `docs/development/cli.md`.
 
-- [ ] T2.1 Test first: the last line for every error code, a usage error, a repeated hold, a repeated context check, a refusal printed with due instructions, and both refusals of a `session close`, both streams joined (AC-010). Then print it from one place, and update the tests that pin refusal text so each still asserts only what its name says (FR-010, FR-011).
+- [x] T2.1 Test first: the last line for every error code, a usage error, a repeated hold, a repeated context check, a refusal printed with due instructions, and both refusals of a `session close`, both streams joined (AC-010). Then print it from one place, and update the tests that pin refusal text so each still asserts only what its name says (FR-010, FR-011). <!-- commit: 419bc6ab15fa9dba4eadc1d1d22ec40cb97b3769 -->
   - Task dependencies: none
   - Commit group: last-line
-- [ ] T2.2 Test first: the notice of AC-011, for one refusal and several, a usage error, a read as the next command, a refused close that committed, and a database that can't be written; and that no operation, full copy, removal, or workspace deletion keeps the marker. Then build it (FR-012, FR-013).
+- [x] T2.2 Test first: the notice of AC-011, for one refusal and several, a usage error, a read as the next command, a refused close that committed, and a database that can't be written; and that no operation, full copy, removal, or workspace deletion keeps the marker. Then build it (FR-012, FR-013). <!-- commit: fdc94ca0ff90b1b4d0e0bfd553237390686b2b4c -->
   - Task dependencies: T2.1
   - Commit group: refused-notice
-- [ ] T2.3 Write the skill's lines of FR-014, with a test that runs `--session=<name>` from a shell variable, and the ADR notes and docs.
+- [x] T2.3 Write the skill's lines of FR-014, with a test that runs `--session=<name>` from a shell variable, and the ADR notes and docs. <!-- commit: 9fded1a97325da0a6247c6b31c84b06a3ad723ca -->
   - Task dependencies: T2.2
   - Commit group: refusal-docs
-- [ ] T2.4 User Manual Verification
-- Phase completion commit: pending
+- [x] T2.4 User Manual Verification <!-- commit: 9fded1a97325da0a6247c6b31c84b06a3ad723ca -->
+- Phase completion commit: `9fded1a97325da0a6247c6b31c84b06a3ad723ca`
 
 ## Phase 3: Every advised command runs as printed
 
@@ -79,20 +79,20 @@ No name breaks a command Orc Notes gives.
 
 Docs: the skill's `STALE_SESSIONS`, `WORKSPACE_ON_OTHER_MACHINE`, and `session keep` text; a note on ADR 0004; `docs/development/cli.md` on building advice and on deleting a workspace.
 
-- [ ] T3.1 Test first: one test that walks the refusals in a session named `-Release 0.9`, with the other names of AC-020, and parses every printed and returned command. Then build them all with the `renamed` helpers, `--` included (FR-020, FR-023's first sentence).
+- [x] T3.1 Test first: one test that walks the refusals in a session named `-Release 0.9`, with the other names of AC-020, and parses every printed and returned command. Then build them all with the `renamed` helpers, `--` included (FR-020, FR-023's first sentence). <!-- commit: b5d1596404f9e62144f232061977048d184efe0e -->
   - Task dependencies: none
   - Commit group: quoting
-- [ ] T3.2 Test first: `--machine` with a command that has a `--` (FR-021), and `session keep a a`, live and in a replay (FR-023). Then fix both.
+- [x] T3.2 Test first: `--machine` with a command that has a `--` (FR-021), and `session keep a a`, live and in a replay (FR-023). Then fix both. <!-- commit: c4ab06ca4910e5cf7d90fe7b5c1d0a63e9086528 -->
   - Task dependencies: T3.1
   - Commit group: advice-order
-- [ ] T3.3 Test first: `workspace delete` at a terminal for another machine's workspace, and an agent's `HUMAN_ONLY` before it (AC-021). Then give the detail and the way out (FR-022).
+- [x] T3.3 Test first: `workspace delete` at a terminal for another machine's workspace, and an agent's `HUMAN_ONLY` before it (AC-021). Then give the detail and the way out (FR-022). <!-- commit: c746799ab04db487db0ce83b2aac6920bd24aafe -->
   - Task dependencies: none
   - Commit group: delete-elsewhere
-- [ ] T3.4 Amend the ADR and the docs.
+- [x] T3.4 Amend the ADR and the docs. <!-- commit: 8dcc326226b94a64d281200d139419a0736c198f -->
   - Task dependencies: T3.2, T3.3
   - Commit group: advice-docs
-- [ ] T3.5 User Manual Verification
-- Phase completion commit: pending
+- [x] T3.5 User Manual Verification <!-- commit: 8dcc326226b94a64d281200d139419a0736c198f -->
+- Phase completion commit: `8dcc326226b94a64d281200d139419a0736c198f`
 
 ## Phase 4: Instructions on several machines
 
@@ -104,17 +104,17 @@ The same instruction isn't added twice, existing pairs show, and no text says an
 
 Docs: the skill's Instructions, Sync, and Error codes sections; a note on ADR 0004.
 
-- [ ] T4.1 Test first: every single difference between two instructions (layer, harness, machine, workspace, cadence, text) is accepted and none is refused, live, through a friction settlement, and in a replay (AC-030). Then refuse the copy (FR-030, FR-031).
+- [x] T4.1 Test first: every single difference between two instructions (layer, harness, machine, workspace, cadence, text) is accepted and none is refused, live, through a friction settlement, and in a replay (AC-030). Then refuse the copy (FR-030, FR-031). <!-- commit: 8eb14e749795f0016c2a8ef9c7f3e3268787cdcc -->
   - Task dependencies: none
   - Commit group: refuse-copies
-- [ ] T4.2 Test first: a pair that came by sync is marked both ways, and a removed or held-back one isn't. Then add the mark and `same_as` (FR-032).
+- [x] T4.2 Test first: a pair that came by sync is marked both ways, and a removed or held-back one isn't. Then add the mark and `same_as` (FR-032). <!-- commit: e9279001241a03275910c6791471b36a79346b3e -->
   - Task dependencies: T4.1
   - Commit group: mark-copies
-- [ ] T4.3 Test first: `owner` in `--all-machines --json`, and what the five texts claim for each layer and for friction policies (AC-031). Then fix them, using the `svelte` MCP server for Settings (FR-033, FR-034).
+- [x] T4.3 Test first: `owner` in `--all-machines --json`, and what the five texts claim for each layer and for friction policies (AC-031). Then fix them, using the `svelte` MCP server for Settings (FR-033, FR-034). <!-- commit: d9939f7e5abe88d375c2488508a4f302e7b4d36c -->
   - Task dependencies: none
   - Commit group: applies-where
-- [ ] T4.4 User Manual Verification
-- Phase completion commit: pending
+- [x] T4.4 User Manual Verification <!-- commit: d9939f7e5abe88d375c2488508a4f302e7b4d36c -->
+- Phase completion commit: `d9939f7e5abe88d375c2488508a4f302e7b4d36c`
 
 ## Phase 5: Small faults
 
@@ -126,26 +126,26 @@ Six small faults are gone, each with a test that failed before (AC-040).
 
 Docs: the skill's Human notes, Friction, Maps, and Error codes sections; `CLAUDE.md` on `check-names.sh`; notes on ADR 0004 and 0029. `.cadre/guidelines.md` also says the script reads only tracked files; the next Cadre refresh corrects it.
 
-- [ ] T5.1 Test first, then the map's blockers (FR-040).
+- [x] T5.1 Test first, then the map's blockers (FR-040). <!-- commit: 069dfc5e6df7bce27e738097fa948d44ee797365 -->
   - Task dependencies: none
   - Commit group: map-blockers
-- [ ] T5.2 Test first, in `crates/release-tools`: an untracked file is read and an ignored one isn't. Then the script and its docs (FR-041).
+- [x] T5.2 Test first, in `crates/release-tools`: an untracked file is read and an ignored one isn't. Then the script and its docs (FR-041). <!-- commit: 31a750e4724ebf770240c5b7affc21bbd8b623e5 -->
   - Task dependencies: none
   - Commit group: check-names
-- [ ] T5.3 Test first, then the retro's holds and labels, and the rounding of time left at each unit's edges (FR-042, FR-043).
+- [x] T5.3 Test first, then the retro's holds and labels, and the rounding of time left at each unit's edges (FR-042, FR-043). <!-- commit: e9e39af17cdd151cbd467f5fbfbfb7e187b6769f -->
   - Task dependencies: none
   - Commit group: retro-text
-- [ ] T5.4 Test first, then `human-note --template`, whose output passes the note's own check once filled in (FR-044).
+- [x] T5.4 Test first, then `human-note --template`, whose output passes the note's own check once filled in (FR-044). <!-- commit: 02b2b4265a24790cf10e3b9624962f51f8ac4d17 -->
   - Task dependencies: none
   - Commit group: note-template
-- [ ] T5.5 Test first: every pair of prefixed and bare keys, equal and different, live, through `checkpoint settle`, and in a replay. Then refuse the repeat (FR-045).
+- [x] T5.5 Test first: every pair of prefixed and bare keys, equal and different, live, through `checkpoint settle`, and in a replay. Then refuse the repeat (FR-045). <!-- commit: 8a9306374217f819c8a448f11d87a8a954c98eaf -->
   - Task dependencies: none
   - Commit group: friction-keys
-- [ ] T5.6 Test first: every order of check, park, trigger finished or deleted, and unlink, with one expected overdue time for the live rule and the retro. Then fix the unlink (FR-046).
+- [x] T5.6 Test first: every order of check, park, trigger finished or deleted, and unlink, with one expected overdue time for the live rule and the retro. Then fix the unlink (FR-046). <!-- commit: b6527461cbd6bafb6ba49a3b86e2da40a708cae7 -->
   - Task dependencies: T5.3
   - Commit group: unlinked-trigger
-- [ ] T5.7 User Manual Verification
-- Phase completion commit: pending
+- [x] T5.7 User Manual Verification <!-- commit: c862edf6fb4dcc166f1109c35e7ebc72d64e3ffb -->
+- Phase completion commit: `c862edf6fb4dcc166f1109c35e7ebc72d64e3ffb`
 
 ## Phase 6: Reads take a session, the context check asks for proof, and missing rules show
 
@@ -157,23 +157,23 @@ A read takes a real session's name. An agent whose context was compacted can't s
 
 Docs: the skill's Start, After compaction, The order of refusals, Staleness rules, and Error codes sections; notes on ADR 0004, 0006, and 0022; `GLOSSARY.md`, **Context check**; `docs/product/overview.md` and `docs/development/cli.md` on the check.
 
-- [ ] T6.1 Test first: a walk over every command by kind, with a real, a made-up, and a deleted session, here and with `--machine`, that also pins what each read that takes the flag today prints with it (AC-050). Then accept the flag on the reads that refuse it (FR-050).
+- [x] T6.1 Test first: a walk over every command by kind, with a real, a made-up, and a deleted session, here and with `--machine`, that also pins what each read that takes the flag today prints with it (AC-050). Then accept the flag on the reads that refuse it (FR-050). <!-- commit: b8711476e256460372e77c87d09abc64c1032e14 -->
   - Task dependencies: none
   - Commit group: read-session
-- [ ] T6.2 Test first, in the core: the pick for every set of up to four instructions of 0 to 12 words, with separators such as `/` between them, and the comparison for every way to drop, add, or change a word, case, space, and punctuation (AC-051). Then the two functions (FR-052 to FR-054).
+- [x] T6.2 Test first, in the core: the pick for every set of up to four instructions of 0 to 12 words, with separators such as `/` between them, and the comparison for every way to drop, add, or change a word, case, space, and punctuation (AC-051). Then the two functions (FR-052 to FR-054). <!-- commit: 03796bb5da3819941fb4cdb66245b63c6c01988b -->
   - Task dependencies: none
   - Commit group: proof
-- [ ] T6.3 Test first: the print, the refusals, and what they never show; the search of every file and operation for the words given (AC-052); the shown form run through a shell (AC-054); `session.check` from older releases. Then `--last-words`, `prove`, and the skill's text (FR-051, FR-055, FR-056, FR-058).
+- [x] T6.3 Test first: the print, the refusals, and what they never show; the search of every file and operation for the words given (AC-052); the shown form run through a shell (AC-054); `session.check` from older releases. Then `--last-words`, `prove`, and the skill's text (FR-051, FR-055, FR-056, FR-058). <!-- commit: 03796bb5da3819941fb4cdb66245b63c6c01988b -->
   - Task dependencies: T6.2
   - Commit group: proof
-- [ ] T6.4 Test first, then the listing of statuses without a rule, and the skill's recommended times (FR-057, AC-053).
+- [x] T6.4 Test first, then the listing of statuses without a rule, and the skill's recommended times (FR-057, AC-053). <!-- commit: 9e9a307c136410e069708791169e7e1f1cfcee20 -->
   - Task dependencies: none
   - Commit group: missing-rules
-- [ ] T6.5 Amend the ADRs, the glossary, the docs, and the register's notes for answers 3 and 4.
+- [x] T6.5 Amend the ADRs, the glossary, the docs, and the register's notes for answers 3 and 4. <!-- commit: f63c51a22e818fad835a89d137a216b2ff3c60c5 -->
   - Task dependencies: T6.1, T6.3, T6.4
   - Commit group: context-docs
-- [ ] T6.6 User Manual Verification
-- Phase completion commit: pending
+- [x] T6.6 User Manual Verification <!-- commit: 12fc46fbedffffcf771e3327d35b0473e7971e5f -->
+- Phase completion commit: `12fc46fbedffffcf771e3327d35b0473e7971e5f`
 
 ## Phase 7: Track-level User Manual Verification
 
@@ -181,7 +181,50 @@ Docs: the skill's Start, After compaction, The order of refusals, Staleness rule
 
 Agents check the merged result against every acceptance criterion, headless, with temporary data: two machines on an in-process service, one of them on 0.11.0, then the CLI by hand through a checkpoint, a filtered refusal, and a context check. They record the evidence and list what couldn't be checked.
 
-- [ ] T7.1 User Manual Verification
+- [x] T7.1 User Manual Verification <!-- commit: 5aad25ee4d8a7efda9da7fcf71925c673dbd02ef -->
+- Phase completion commit: `5aad25ee4d8a7efda9da7fcf71925c673dbd02ef`
+
+## Phase 8: What the final check found
+
+- Phase dependencies: P7
+
+### Outcome
+
+A printed command runs where it was printed: outside a repository, and for another machine's copy. A write says what it settled, no refusal contradicts its last line, and two long refusals are short.
+
+Docs: the skill's "Read how every write ended", Checkpoints, Human notes, Sync, and Error codes sections, and what follows a write; notes on ADR 0004; `docs/development/cli.md` on building advice and on the last line. The pull request leaves #426, #427, #428, #431, and #432 open.
+
+- [ ] T8.1 Test first: extend `advised_commands` with a walk from outside a repository with `--workspace` (AC-060) and one of refused reads of another machine's copy (AC-061), run what they print, and search every stored file and operation for the place (AC-062). Extend `advice_is_built` so that no command that uses a workspace is written past the helpers. Then add the place in the helpers, and send the fixed commands through them (FR-020, FR-021).
+  - Task dependencies: none
+  - Commit group: advice-place
+- [ ] T8.2 Test first: `instructions list` with both flags inside the repository, beside outside it (AC-063). Then find the workspace in the copy (FR-060).
+  - Task dependencies: T8.1
+  - Commit group: copy-instructions
+- [ ] T8.3 Test first: a write that settles one item, the last, several, none, and another session's, in text and JSON, and the order of what follows (AC-064). Then print it (FR-061).
+  - Task dependencies: T8.1
+  - Commit group: write-settles
+- [ ] T8.4 Test first: every refusal of the skills, sync, and update commands says the same in its message and its last line (AC-065). Then mark those that know, and reword those that can't (FR-010).
+  - Task dependencies: T8.1
+  - Commit group: last-line-claims
+- [ ] T8.5 Test first: a note with only comments left, with a heading missing, and with both; and the refusal of an outcome for one item and for several (AC-066). Then shorten both (FR-005, FR-062).
+  - Task dependencies: T8.1
+  - Commit group: short-refusals
+- [ ] T8.6 Test: `STALE_SESSIONS` by itself, for a session whose name starts with `-` (AC-067). The walk of AC-020 already meets this refusal among others and runs its commands with such a name; this test says so by name. Fix what it finds (FR-023).
+  - Task dependencies: T8.1
+  - Commit group: stale-dashes
+- [ ] T8.7 Amend the ADR and the docs.
+  - Task dependencies: T8.2, T8.3, T8.4, T8.5, T8.6
+  - Commit group: final-docs
+- [ ] T8.8 User Manual Verification
+- Phase completion commit: pending
+
+## Phase 9: Track-level User Manual Verification
+
+### Outcome
+
+An agent checks the result against AC-060 to AC-067, headless, with temporary data: two machines on a local service, one of them on 0.11.0, with every printed command it meets run as printed from inside and outside a repository. It also checks that nothing phase 7 found to hold has changed, by the tests CI runs. It records the evidence and lists what couldn't be checked.
+
+- [ ] T9.1 User Manual Verification
 - Phase completion commit: pending
 
 ## Approval
