@@ -200,8 +200,8 @@ fn schema_6_triggers() -> String {
     // a workspace instruction above every number in its workspace and every
     // global and harness one, and above the workspace's floor, the highest
     // old global number connecting moved, ending in its slot; and a global or
-    // harness instruction, which applies only on this machine, above every
-    // number, ending in 0, which no slot is (ADR 0003).
+    // harness instruction, which applied only on its own machine at this
+    // step, above every number, ending in 0, which no slot is (ADR 0003).
     sql.push_str(
         "CREATE TRIGGER instructions_number AFTER INSERT ON instructions WHEN NEW.number IS NULL
          BEGIN UPDATE instructions SET number = orcnotes_number(

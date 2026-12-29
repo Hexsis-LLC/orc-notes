@@ -76,3 +76,19 @@ Complete. Its execution was recorded at `8dcc3262`. The fixes from reading the s
 - Key a scan's exception on the path and enough of the text to name one place. A short text alone let the same mistake come back somewhere else.
 - A read may pick one of several machines that hold a name. A refusal that sends a person to delete there may not: it follows the one rule on `holders::Elsewhere::pick`. That rule was first written case by case, and two review rounds each found a case it missed. Put a choice over several states in a function that opens no file, and walk every combination in a table test that works out the answer another way (`tests/delete_elsewhere.rs`).
 - rustfmt leaves a whole `format!` alone when its string is too long, so the code inside keeps any layout and the check still passes. Bind such code to a `let` first.
+
+## Phase 4: Instructions on several machines
+
+Complete. T4.1 is `8eb14e74`, T4.2 `e9279001`, T4.3 `d9939f7e`. The fixes of review round 1 are in `4538ab33` and change no requirement.
+
+- `ensure_no_copy` compares the stored columns, so it needs no rule of its own for cadences or spaces: `every:010` is stored as `every:10`, the text is stored without the space around it, and `every:10/30m` and `every:10/1800s` are stored as two cadences.
+- The rule runs inside `judged_by_its_writer`. A copy can still hold an instruction its owner has removed or that 0.11.0 added twice, so without that a replay would refuse what the writer was allowed. The case is in `replay/pages.rs`; a pair of machines that each add one offline doesn't reach it, since each copy then holds one of the two.
+- Many fixtures added one text over and over. Three suites failed only for that: give each instruction in a loop its own text.
+- Both agents of a pair see the mark, and may act at the same time. The mark names the same one to remove on every machine, the one with the higher number, so they can't remove both.
+- Another machine's copy imports the instructions of the others once and never updates them. A mark there may compare only that machine's own instructions.
+- `same_as` is left out of JSON where nobody looked for copies, such as `instructions pending`, and null where one looked and found none.
+- The skill can name no fixed instruction ID: `skill_text` reads `i70` as one an agent would act on. Write `<id>`.
+- When a decision changes, look for the old rule by its meaning. FR-033 counts five texts; the glossary, the desktop design doc, a comment in `types.ts`, the `SYNC_SHARE_UNCONFIRMED` row of the skill, and ADR 0019 said the same old thing in other words.
+- Advice has to work in the state it's shown in. A refused `friction settle` leaves its key pending, and that holds the edit the refusal advised; an instruction pending in an open session can't be edited or removed at all. Test it by running a message's commands in the order it gives them, with the hold still there, and with `--session` named even where it's optional.
+- Another machine's copy doesn't record which machine it is of, only its name, so `this_machine` is empty there. A rule about "this machine" needs the ID from `ctx.reading()`.
+- `orcnotes instructions` takes no `--machine`; only `instructions list` reads another machine's copy.

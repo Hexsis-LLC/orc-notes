@@ -614,7 +614,7 @@ export type SyncStatus = {
 	service_version: string | null;
 	/** The workspaces connecting would share, by name; empty once connected. */
 	to_share: string[];
-	/** This machine's own instructions and policies connecting would share, for other machines to show read-only; empty once connected. */
+	/** This machine's own instructions and policies connecting would share with the other machines; empty once connected. */
 	to_share_machine: MachineShare;
 	/** The instructions connecting would renumber first; empty once connected. */
 	to_renumber: Renumbered[];

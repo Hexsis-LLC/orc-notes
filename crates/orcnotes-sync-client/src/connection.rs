@@ -532,18 +532,7 @@ fn unconfirmed(url: &ServiceUrl, planned: &Preview, shown: Option<&Preview>) -> 
         ));
     }
     if !planned.machine.is_empty() {
-        let mut own = planned.machine.instructions.clone();
-        own.extend(
-            planned
-                .machine
-                .friction_policies
-                .iter()
-                .map(|policy| format!("the global friction policy {policy}")),
-        );
-        parts.push(format!(
-            "shares this machine's global and harness instructions and global friction policies, once, for other machines to show read-only; they still apply only here: {}",
-            own.join(", ")
-        ));
+        parts.push(format!("shares {}", planned.machine.describe()));
     }
     if !planned.renumbered.is_empty() {
         let moves: Vec<String> = planned

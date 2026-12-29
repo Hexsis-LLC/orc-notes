@@ -1759,6 +1759,7 @@ mod given_the_error_codes {
                 "MACHINE_UNKNOWN",
                 "INSTRUCTION_RENUMBERED",
                 "INSTRUCTION_ON_OTHER_MACHINE",
+                "INSTRUCTION_EXISTS",
                 "REFERENCE_AMBIGUOUS",
                 "CHECKLIST_OPEN",
                 "CHECKLIST_ITEM_NOT_FOUND",
@@ -1969,7 +1970,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "instructions",
-        "{global:[],harness:[],machine:[],not_applied:[],workflows:[{name:_,statuses:[{check_within:_,group:_,name:_,needs_human:_,requires_reason:_}],stranded:[],transitions:[{from:_,requires_reason:_,to:_}]}],workspace:[{cadence:_,harness:_,id:_,layer:_,owner:_,scope:{harness:_,layer:_,machine:_},text:_}]}",
+        "{global:[],harness:[],machine:[],not_applied:[],workflows:[{name:_,statuses:[{check_within:_,group:_,name:_,needs_human:_,requires_reason:_}],stranded:[],transitions:[{from:_,requires_reason:_,to:_}]}],workspace:[{cadence:_,harness:_,id:_,layer:_,owner:_,same_as:_,scope:{harness:_,layer:_,machine:_},text:_}]}",
     ),
     (
         "instructions add",
@@ -1981,7 +1982,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "instructions list",
-        "{instructions:[{cadence:_,harness:_,id:_,layer:_,owner:_,scope:{harness:_,layer:_,machine:_},text:_}]}",
+        "{instructions:[{cadence:_,harness:_,id:_,layer:_,owner:_,same_as:_,scope:{harness:_,layer:_,machine:_},text:_}]}",
     ),
     (
         "instructions remove",
@@ -1989,7 +1990,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "instructions list --removed",
-        "{instructions:[{cadence:_,harness:_,id:_,layer:_,owner:_,removed_at:_,removed_reason:_,removed_session:_,scope:{harness:_,layer:_,machine:_},text:_}]}",
+        "{instructions:[{cadence:_,harness:_,id:_,layer:_,owner:_,removed_at:_,removed_reason:_,removed_session:_,same_as:_,scope:{harness:_,layer:_,machine:_},text:_}]}",
     ),
     (
         "workflow list",

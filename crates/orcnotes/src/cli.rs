@@ -1040,8 +1040,8 @@ pub enum InstructionsCommand {
         /// List only removed instructions, with their reasons.
         #[arg(long)]
         removed: bool,
-        /// Also list every other machine's global and harness instructions,
-        /// from their read-only copies here, each with its machine.
+        /// Also list every other machine's global, harness, and machine
+        /// instructions, from their read-only copies here, each with its machine.
         #[arg(long)]
         all_machines: bool,
     },

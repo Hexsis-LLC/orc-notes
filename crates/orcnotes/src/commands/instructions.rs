@@ -2,7 +2,7 @@
 
 use crate::cli::{InstructionsArgs, InstructionsCommand};
 use crate::context::Context;
-use crate::output::{CommandResult, Output, instruction_line, to_value};
+use crate::output::{CommandResult, Output, copy_mark, instruction_line, to_value};
 use crate::render::section;
 use orcnotes_core::carry_out::{self, CarryOut};
 use orcnotes_core::clock;
@@ -124,7 +124,8 @@ pub fn run(args: &InstructionsArgs, ctx: &mut Context) -> CommandResult {
             all_machines,
         }) => {
             let locator = ctx.locator();
-            let in_copy = ctx.reading().is_some();
+            let copy_of = ctx.reading().map(|copy| copy.machine.id.clone());
+            let in_copy = copy_of.is_some();
             // Another machine's copy holds only its own registrations, so
             // the harness is checked against this machine first (review
             // round 1 of #205).
@@ -138,20 +139,24 @@ pub fn run(args: &InstructionsArgs, ctx: &mut Context) -> CommandResult {
                 } else {
                     instruction::list
                 };
-                list(tx, workspace.as_ref(), *layer, harness.as_deref(), *removed)
+                let mut listed =
+                    list(tx, workspace.as_ref(), *layer, harness.as_deref(), *removed)?;
+                instruction::mark_copies(tx, &mut listed, copy_of.as_deref())?;
+                Ok(listed)
             })?;
+            let read_from = ctx.reading().map(|copy| copy.machine.name.as_str());
             let mut text = match (listed.is_empty(), removed) {
                 (true, false) => "No instructions.".to_owned(),
                 (true, true) => "No removed instructions.".to_owned(),
                 (false, _) => listed
                     .iter()
-                    .map(listed_line)
+                    .map(|it| listed_line(it) + &copy_mark(it, read_from))
                     .collect::<Vec<_>>()
                     .join("\n"),
             };
             let mut data = json!({"instructions": to_value(&listed)});
-            // Other machines' global and harness instructions, read-only
-            // and labelled (sync-service FR-031).
+            // Other machines' own instructions, labelled (sync-service
+            // FR-031).
             if *all_machines {
                 let data_dir = orcnotes_core::store::data_dir()?;
                 let others = crate::holders::Holdings::read(&data_dir)?.machine_instructions()?;
@@ -171,8 +176,9 @@ pub fn run(args: &InstructionsArgs, ctx: &mut Context) -> CommandResult {
                     }
                     if !lines.is_empty() {
                         text.push_str(&format!(
-                            "\n\nOn {}, read-only (they apply only there):\n{}",
+                            "\n\nOn {}, which alone changes them; {}:\n{}",
                             machine.name,
+                            instruction::WHERE_THEY_APPLY,
                             lines.join("\n")
                         ));
                     }
@@ -455,7 +461,7 @@ fn view(harness: Option<&str>, ctx: &mut Context) -> CommandResult {
 fn view_text(view: &InstructionsView) -> String {
     let lines = |list: &[Instruction]| {
         list.iter()
-            .map(instruction_line)
+            .map(|it| instruction_line(it) + &copy_mark(it, None))
             .map(|line| line[2..].to_owned())
             .collect::<Vec<_>>()
     };

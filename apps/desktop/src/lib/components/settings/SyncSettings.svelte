@@ -111,6 +111,14 @@
 	let ownCount = $derived(
 		toShareMachine.instructions.length + toShareMachine.friction_policies.length
 	);
+	let ownKinds = $derived(
+		[
+			toShareMachine.instructions.length > 0 ? 'instructions' : null,
+			toShareMachine.friction_policies.length > 0 ? 'global friction policies' : null
+		]
+			.filter((kind) => kind !== null)
+			.join(' and ')
+	);
 	let toRenumber = $derived(status.value?.to_renumber ?? []);
 	let renumbered = $derived(status.value?.renumbered ?? []);
 	let shares = $derived(toShare.length > 0 || ownCount > 0 || toRenumber.length > 0);
@@ -560,16 +568,21 @@
 				</SettingsRow>
 			{/if}
 			{#if ownCount > 0}
-				<SettingsRow label="Shown read-only">
+				<SettingsRow label="Also shared on connect">
 					{#snippet value()}
 						<span id="sync-share-machine">
-							Connecting also shares this machine's own global and harness instructions{toShareMachine
-								.friction_policies.length > 0
-								? ' and global friction policies'
-								: ''}, for your other machines to show read-only: {[
+							Connecting also shares this machine's own {ownKinds} with your other machines, which can't
+							change them: {[
 								...toShareMachine.instructions,
 								...toShareMachine.friction_policies
-							].join(', ')}. They still apply only here.
+							].join(', ')}.
+							{#if toShareMachine.instructions.length > 0}
+								Global and harness instructions apply on every connected machine, and those kept to
+								one machine only there.
+							{/if}
+							{#if toShareMachine.friction_policies.length > 0}
+								Global friction policies apply only on this machine.
+							{/if}
 						</span>
 					{/snippet}
 				</SettingsRow>

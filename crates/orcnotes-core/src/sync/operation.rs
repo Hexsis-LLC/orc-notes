@@ -95,9 +95,10 @@ pub enum Operation {
     /// sent once when it connects (decision of 2026-12-01).
     #[serde(rename = "workspace.snapshot")]
     WorkspaceSnapshot(Body<WorkspaceSnapshot>),
-    /// A machine's own global and harness instructions and global friction
-    /// policies, with their history, sent once when it connects, for other
-    /// machines to show read-only, labelled; they apply only on it.
+    /// A machine's own global, harness, and machine instructions and global
+    /// friction policies, with their history, sent once when it connects. The
+    /// other machines apply its instructions as each one's scope says; its
+    /// friction policies apply only on it.
     #[serde(rename = "machine.snapshot")]
     MachineSnapshot(Body<MachineSnapshot>),
     /// Where one of the sending machine's workspaces lives on it: its

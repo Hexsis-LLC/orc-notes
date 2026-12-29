@@ -7,7 +7,7 @@
 
 use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
-use crate::instruction::{self, Cadence, Instruction, Layer};
+use crate::instruction::{self, Cadence, DONT_ADD, Instruction, Layer};
 use crate::renamed::{advised, advised_span, code_span, flag};
 use crate::session::Session;
 use crate::sync::scope;
@@ -741,15 +741,18 @@ pub fn settle(
         })));
     }
     let instruction = match outcome {
-        Outcome::Instruction(new) => Some(instruction::add(
-            conn,
-            new.layer,
-            new.harness.as_deref(),
-            Some(workspace),
-            new.cadence,
-            &new.text,
-            Some(acting),
-        )?),
+        Outcome::Instruction(new) => {
+            let added = instruction::add(
+                conn,
+                new.layer,
+                new.harness.as_deref(),
+                Some(workspace),
+                new.cadence,
+                &new.text,
+                Some(acting),
+            );
+            Some(added.map_err(|error| dismiss_first(error, &current.key, &acting.name))?)
+        }
         _ => None,
     };
     let (note, link, reason) = match outcome {
@@ -795,6 +798,19 @@ pub fn settle(
         },
         instruction,
     })
+}
+
+/// `error`, saying first how to dismiss `key` when it refuses a copy of an
+/// instruction: an `instruct` policy allows nothing else, and while the key
+/// is pending it holds the session's edit of the instruction that's there
+/// already (agent-paper-cuts FR-030).
+fn dismiss_first(mut error: Error, key: &str, session: &str) -> Error {
+    if error.code == ErrorCode::InstructionExists {
+        let dismiss = code_span(&dismiss_command(key, session));
+        let first = format!("{DONT_ADD}dismiss the friction first with {dismiss}, then ");
+        error.message = error.message.replacen(DONT_ADD, &first, 1);
+    }
+    error
 }
 
 /// The `FRICTION_NOT_PENDING` refusal for `key`, of `kind` when it has been

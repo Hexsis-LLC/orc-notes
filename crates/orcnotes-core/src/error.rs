@@ -108,6 +108,10 @@ pub enum ErrorCode {
     /// The instruction belongs to another machine, kept here from its copy
     /// (sync-service phase 5, FR-033): it changes only on that machine.
     InstructionOnOtherMachine,
+    /// The same instruction, in the same layer, harness, machine, workspace,
+    /// cadence, and text, is live and applies here already
+    /// (agent-paper-cuts FR-030).
+    InstructionExists,
     /// A reference without a machine names a workspace or instruction that
     /// several other machines hold (sync-service FR-027).
     ReferenceAmbiguous,
@@ -273,6 +277,7 @@ impl ErrorCode {
         ErrorCode::MachineUnknown,
         ErrorCode::InstructionRenumbered,
         ErrorCode::InstructionOnOtherMachine,
+        ErrorCode::InstructionExists,
         ErrorCode::ReferenceAmbiguous,
         ErrorCode::ChecklistOpen,
         ErrorCode::ChecklistItemNotFound,
@@ -398,6 +403,7 @@ impl ErrorCode {
             ErrorCode::MachineUnknown => "MACHINE_UNKNOWN",
             ErrorCode::InstructionRenumbered => "INSTRUCTION_RENUMBERED",
             ErrorCode::InstructionOnOtherMachine => "INSTRUCTION_ON_OTHER_MACHINE",
+            ErrorCode::InstructionExists => "INSTRUCTION_EXISTS",
             ErrorCode::ReferenceAmbiguous => "REFERENCE_AMBIGUOUS",
             ErrorCode::ChecklistOpen => "CHECKLIST_OPEN",
             ErrorCode::ChecklistItemNotFound => "CHECKLIST_ITEM_NOT_FOUND",

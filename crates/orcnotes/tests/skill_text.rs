@@ -424,6 +424,20 @@ mod given_the_repository_skill {
     }
 
     #[test]
+    fn then_what_connecting_shares_says_where_each_kind_applies() {
+        const WHERE: &str = "(global and harness instructions apply on every connected machine, those kept to one machine only there, and global friction policies only on this machine)";
+
+        let told = SKILL
+            .lines()
+            .filter(|line| line.contains("shares this machine's own instructions"))
+            .map(|line| line.contains(WHERE))
+            .collect::<Vec<_>>();
+
+        // The `sync connect` bullet and the `SYNC_SHARE_UNCONFIRMED` row.
+        assert_eq!(told, [true, true]);
+    }
+
+    #[test]
     fn then_its_entries_section_says_what_text_searches() {
         let section = skill_section("## Entries");
         assert!(
