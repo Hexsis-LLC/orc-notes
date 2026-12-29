@@ -124,9 +124,16 @@ pub fn run(args: &InstructionsArgs, ctx: &mut Context) -> CommandResult {
             removed,
             all_machines,
         }) => {
-            let locator = ctx.locator();
             let copy_of = ctx.reading().map(|copy| copy.machine.id.clone());
             let in_copy = copy_of.is_some();
+            // A workspace named in another machine's copy is found there,
+            // whatever this checkout's is (agent-paper-cuts FR-060).
+            let named = if in_copy && ctx.workspace_flag.is_some() {
+                Some(ctx.read(|_, workspace| Ok(workspace.clone()))?)
+            } else {
+                None
+            };
+            let locator = ctx.locator();
             // Another machine's copy holds only its own registrations, so
             // the harness is checked against this machine first (review
             // round 1 of #205).
@@ -134,7 +141,10 @@ pub fn run(args: &InstructionsArgs, ctx: &mut Context) -> CommandResult {
                 ctx.read_this_machine(|tx| orcnotes_core::harness::check(tx, harness))?;
             }
             let listed = ctx.read_db(|tx| {
-                let workspace = optional_workspace(tx, &locator)?.ok();
+                let workspace = match named {
+                    Some(named) => Some(named),
+                    None => optional_workspace(tx, &locator)?.ok(),
+                };
                 let list = if in_copy {
                     instruction::list_in_copy
                 } else {

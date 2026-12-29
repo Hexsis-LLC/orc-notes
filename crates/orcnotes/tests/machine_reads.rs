@@ -640,6 +640,52 @@ mod given_the_macs_work_read_in_text_on_the_pc {
     }
 }
 
+/// The PC's own repository, whose workspace isn't the one it names on the
+/// Mac (agent-paper-cuts FR-060).
+mod given_the_macs_instructions_listed_inside_another_repository {
+    use super::*;
+
+    const LIST: &[&str] = &["instructions", "list", "--workspace", "repo"];
+
+    fn setup() -> (SyncService, Env, Env) {
+        let (service, mac, pc) = super::setup();
+        mac.ok(&[
+            "instructions",
+            "add",
+            "Ask before a release.",
+            "--layer",
+            "workspace",
+            "--cadence",
+            "start",
+            "--session",
+            "s1",
+        ]);
+        mac.ok(&["sync", "now"]);
+        pc.ok(&["init", "--name", "other"]);
+        pc.ok(&["sync", "now"]);
+        (service, mac, pc)
+    }
+
+    #[test]
+    fn when_the_workspace_and_the_machine_are_named_then_it_prints_what_it_prints_outside() {
+        let (_service, _mac, pc) = setup();
+        let args = [LIST, &["--machine", "mac"]].concat();
+
+        let inside = pc.ok(&args).stdout;
+
+        assert!(inside.contains("Ask before a release."), "{inside}");
+        assert_eq!(inside, pc.run_with(&pc.outside(), &args, &[]).stdout);
+    }
+
+    #[test]
+    fn when_the_mac_has_no_such_workspace_then_it_is_refused_as_not_found() {
+        let (_service, _mac, pc) = setup();
+        let args = ["--workspace", "nowhere", "--machine", "mac"];
+        let refused = pc.json(&[&["instructions", "list"][..], &args].concat());
+        assert_eq!(refused["error"]["code"], "WORKSPACE_NOT_FOUND");
+    }
+}
+
 #[test]
 fn given_the_macs_global_instruction_when_its_link_is_built_with_machine_then_it_names_the_mac() {
     let (_service, _mac, pc) = setup();
