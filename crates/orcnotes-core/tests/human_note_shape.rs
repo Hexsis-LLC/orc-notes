@@ -134,15 +134,21 @@ mod given_the_template {
         );
     }
 
-    /// In a sentence, a list, a quote, and wrapped onto a second line.
+    /// In a sentence, a list, and a quote, each wrapped onto a second line
+    /// too.
     #[test]
     fn when_a_comment_is_left_anywhere_the_person_sees_it_then_it_is_refused() {
         let comment = comments()[1];
+        let wrapped = |start: &str| comment.replacen(' ', &format!("\n{start}"), 3);
         for block in [
             format!("Some text {comment} and more."),
             format!("- An item\n\n  {comment}"),
             format!("> {comment}"),
-            comment.replacen(' ', "\n", 3),
+            wrapped(""),
+            format!("> {}", wrapped("> ")),
+            format!("> Some text {} and more.", wrapped("> ")),
+            format!("- {}", wrapped("  ")),
+            format!("- > {}", wrapped("  > ")),
         ] {
             let refused = HumanNote::new(&with_block_after_first(&block)).unwrap_err();
             assert_eq!(

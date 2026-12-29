@@ -201,14 +201,32 @@ pub fn check(text: &str) -> Option<ShapeProblems> {
 /// The comments of [`TEMPLATE`] that `text` holds as raw HTML, in the
 /// template's order. The desktop app shows raw HTML as text, so the person
 /// would read the guidance meant for the agent. One quoted as code is there
-/// to be read, and one with other words is the note's own.
+/// to be read, and one with other words is the note's own. What the parser
+/// gives as the HTML's text is compared, not the note's source, where each
+/// line of a comment wrapped inside a quote starts with `>`.
 fn template_comments(text: &str) -> Vec<String> {
-    let text = without_bom(text);
-    let html: Vec<String> = Parser::new_ext(text, Options::empty())
-        .into_offset_iter()
-        .filter(|(event, _)| matches!(event, Event::Start(Tag::HtmlBlock) | Event::InlineHtml(_)))
-        .map(|(_, range)| one_line(&text[range]))
-        .collect();
+    let mut html: Vec<String> = Vec::new();
+    for event in Parser::new_ext(without_bom(text), Options::empty()) {
+        match event {
+            Event::Start(Tag::HtmlBlock) => html.push(String::new()),
+            // The lines of the block that was just opened.
+            Event::Html(line) => {
+                if let Some(block) = html.last_mut() {
+                    block.push_str(&line);
+                }
+            }
+            // The parser leaves a quote's `>` in a comment inside a sentence.
+            // No other line of one starts so: there it would open a quote.
+            Event::InlineHtml(inline) => {
+                let lines = inline
+                    .lines()
+                    .map(|line| line.trim_start_matches([' ', '>']));
+                html.push(lines.collect::<Vec<_>>().join("\n"));
+            }
+            _ => {}
+        }
+    }
+    let html: Vec<String> = html.iter().map(|html| one_line(html)).collect();
     TEMPLATE
         .lines()
         .filter(|line| line.starts_with("<!--"))
