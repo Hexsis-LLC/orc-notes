@@ -228,6 +228,7 @@ fn given(template: &str, value: &str, name: &str) -> String {
         "kind_text" => "shell",
         "ids" | "ids.join(\" \")" | "left.join(\" \")" => "i1 i2",
         "AGE_DAYS" => "7",
+        "friction_flags" => "--friction-kind shell --friction-key x",
         "outcome" if template.contains("friction settle") => "dismissed --reason <text>",
         "outcome" => "none",
         _ => name,

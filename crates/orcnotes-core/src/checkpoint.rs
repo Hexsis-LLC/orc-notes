@@ -20,7 +20,7 @@ use crate::error::{Error, ErrorCode, Result};
 use crate::log::FollowUps;
 use crate::next_step;
 use crate::park::{ParkTimes, blocker_finished_at, wake_ended_at};
-use crate::renamed::{advised, advised_span, code_span};
+use crate::renamed::{advised, advised_span, code_span, flag};
 use crate::session::Session;
 use crate::session_work::{Retry, Subject};
 use crate::types::{Reason, StalenessRule};
@@ -2484,14 +2484,27 @@ pub fn settle_recording(
         if index > 0 {
             due.extend(crate::instruction::count_write(conn, workspace, acting)?);
         }
-        recorded.push(crate::friction::add(
+        let added = crate::friction::add(
             conn,
             workspace,
             acting,
             given.kind,
             &given.key,
             given.note.as_ref(),
-        )?);
+        );
+        recorded.push(match added {
+            Err(error) if error.code == ErrorCode::FrictionKeyExists => {
+                return Err(repeated_key(
+                    conn,
+                    workspace,
+                    acting,
+                    ids,
+                    settle,
+                    (friction, index),
+                )?);
+            }
+            added => added?,
+        });
     }
     let settled = self::settle(conn, workspace, acting, ids, settle)?;
     Ok(SettledRecording {
@@ -2499,6 +2512,72 @@ pub fn settle_recording(
         settled,
         due,
     })
+}
+
+/// The `FRICTION_KEY_EXISTS` refusal of a settle whose occurrence at `at.1`
+/// gives a key that repeats one of the workspace's. Nothing of the settle is
+/// recorded, so the command it gives is the whole settle again, with each
+/// key that would be refused, that one and any after it, given as the one it
+/// repeats (agent-paper-cuts FR-045).
+fn repeated_key(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    ids: &[ItemId],
+    settle: &Settle<'_>,
+    at: (&[GivenFriction], usize),
+) -> Result<Error> {
+    use crate::friction::{FrictionKey, FrictionKind, key_exists, repeated_by, stored_keys};
+    let (friction, at) = at;
+    let stored = stored_keys(conn, workspace)?;
+    let command = |instead: &(FrictionKey, FrictionKind)| {
+        // The key to use instead comes first, so one that repeats it again
+        // later in the settle goes under the same key.
+        let mut known = vec![instead.clone()];
+        known.extend(stored.iter().cloned());
+        let mut given = friction[..at].to_vec();
+        for one in &friction[at..] {
+            let has = known.iter().any(|(key, _)| *key == one.key);
+            let repeated = known.iter().find(|(key, _)| !has && one.key.repeats(key));
+            let (key, kind) = repeated.cloned().unwrap_or((one.key.clone(), one.kind));
+            known.push((key.clone(), kind));
+            given.push(GivenFriction {
+                kind,
+                key,
+                note: one.note.clone(),
+            });
+        }
+        let mut friction_flags: Vec<String> = settle
+            .note
+            .map(|note| flag("note", note.as_str()))
+            .into_iter()
+            .collect();
+        for one in &given {
+            friction_flags.push(flag("friction-kind", one.kind.as_str()));
+            friction_flags.push(flag("friction-key", one.key.as_str()));
+            friction_flags.extend(
+                one.note
+                    .as_ref()
+                    .map(|note| flag("friction-note", note.as_str())),
+            );
+        }
+        let friction_flags = friction_flags.join(" ");
+        let outcome = settle.outcome;
+        let ids: Vec<String> = ids.iter().map(ItemId::to_string).collect();
+        advised(
+            "orcnotes checkpoint settle {+} --outcome {} {+} --session {}",
+            &[&ids.join(" "), &outcome, &friction_flags, &acting.name],
+        )
+    };
+    let key = &friction[at].key;
+    let existing: Vec<_> = repeated_by(conn, workspace, key)?
+        .into_iter()
+        .map(|stored| {
+            let command = command(&stored);
+            (stored.0, stored.1, command)
+        })
+        .collect();
+    Ok(key_exists(key, &existing))
 }
 
 /// The item `id` of `acting`'s checkpoints, with `row` `None` when there is

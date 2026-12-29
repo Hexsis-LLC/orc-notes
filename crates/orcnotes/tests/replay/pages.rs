@@ -144,6 +144,7 @@ pub fn make(copy_partway: bool) -> Made {
     what_only_the_mac_may_do(&mac, &pc);
     what_two_machines_add_at_once(&mac, &pc);
     what_0_11_0_settled(&mac);
+    what_0_11_0_counted_apart(&mac);
     what_a_full_copy_left_pending(&mac, copy_partway);
 
     let spare = working(&service, "spare", None);
@@ -336,6 +337,41 @@ fn what_0_11_0_settled(mac: &Env) {
     go_online(mac);
     let friction = item("friction");
     older(&["checkpoint", "settle", &friction, "--outcome", "none"]);
+    mac.ok(&["sync", "now"]);
+}
+
+/// One cause under two friction keys, a bare one and one with an `area:`
+/// prefix, recorded by `friction add` and by `checkpoint settle`, as releases
+/// to 0.11.0 let it: this build refuses the second to its own agents, and a
+/// copy takes it (agent-paper-cuts FR-045).
+fn what_0_11_0_counted_apart(mac: &Env) {
+    let older = ["--session", "older"];
+    let run = |args: &[&str]| ok(mac, &[&older[..], args].concat());
+    let add = ["friction", "add", "shell", "--key"];
+    run(&[&add[..], &["shell:apart"]].concat());
+    let refused = mac.json(&[&older[..], &add[..], &["apart"]].concat());
+    assert_eq!(refused["error"]["code"], "FRICTION_KEY_EXISTS", "{refused}");
+
+    // Under another name, the first is no longer in the second's way.
+    go_offline(mac);
+    let rename = |from: &str, to: &str| {
+        mac.sql(&format!(
+            "UPDATE friction_keys SET key = '{to}' WHERE key = '{from}'"
+        ));
+    };
+    rename("shell:apart", "renamed");
+    run(&[&add[..], &["apart"]].concat());
+    rename("apart", "renamed-too");
+    let opened = run(&["checkpoint", "run"]);
+    let items = opened["data"]["checkpoint"]["items"].as_array().unwrap();
+    let friction = items.iter().find(|item| item["kind"] == "friction");
+    let item = friction.unwrap()["id"].as_str().unwrap();
+    let settle = ["checkpoint", "settle", item, "--outcome", "recorded"];
+    let key = ["--friction-kind", "shell", "--friction-key", "cli:apart"];
+    run(&[&settle[..], &key].concat());
+    rename("renamed", "shell:apart");
+    rename("renamed-too", "apart");
+    go_online(mac);
     mac.ok(&["sync", "now"]);
 }
 
