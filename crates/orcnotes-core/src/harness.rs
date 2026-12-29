@@ -13,6 +13,7 @@
 use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
 use crate::machine::MachineRef;
+use crate::renamed::{advised_span, code_span, flag};
 use crate::sync::scope;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
@@ -142,7 +143,8 @@ pub fn ensure_known(conn: &Connection, id: &str) -> Result<()> {
     let accepted = accepted_ids(conn)?;
     let advice = if well_formed(id) {
         format!(
-            "check it for a typo; if you run in a harness Orc Notes doesn't know yet, register it with `orcnotes harness add {id} --name <display name>`"
+            "check it for a typo; if you run in a harness Orc Notes doesn't know yet, register it with {}",
+            advised_span("orcnotes harness add {} --name <display name>", &[&id])
         )
     } else {
         format!(
@@ -262,8 +264,9 @@ pub fn add(conn: &Connection, id: &str, name: &str) -> Result<Harness> {
         return Err(Error::new(
             ErrorCode::HarnessExists,
             format!(
-                "the harness {id} is already registered as {} on {machine}; use it with `--harness {id}`, or register another ID",
-                held.name
+                "the harness {id} is already registered as {} on {machine}; use it with {}, or register another ID",
+                held.name,
+                code_span(&flag("harness", id))
             ),
         )
         .with_details(json!({
@@ -289,8 +292,10 @@ pub fn add(conn: &Connection, id: &str, name: &str) -> Result<Harness> {
         return Err(Error::new(
             ErrorCode::HarnessExists,
             format!(
-                "the harness {} already has the name {}; use it with `--harness {}`, or give {id} another name",
-                held.id, held.name, held.id
+                "the harness {} already has the name {}; use it with {}, or give {id} another name",
+                held.id,
+                held.name,
+                code_span(&flag("harness", &held.id))
             ),
         )
         .with_details(json!({

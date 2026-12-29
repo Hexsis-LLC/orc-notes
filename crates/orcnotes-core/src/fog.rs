@@ -11,6 +11,7 @@ use crate::clock;
 use crate::entry::{self, Entry, NewEntry, Since};
 use crate::error::{Error, ErrorCode, Result};
 use crate::next_step::{self, NextStep};
+use crate::renamed::flag;
 use crate::session::{self, Session};
 use crate::types::{HumanNote, Reason, StatusGroup};
 use crate::version::entry_id;
@@ -225,8 +226,11 @@ fn ensure_in_acting_session(conn: &Connection, fog: &FogItem, acting: &Session) 
     Err(Error::new(
         ErrorCode::NotInActingSession,
         format!(
-            "{} belongs to the session '{}', not the acting session '{}'; write to it with --session {}",
-            fog.id, fog.session, acting.name, fog.session
+            "{} belongs to the session '{}', not the acting session '{}'; write to it with {}",
+            fog.id,
+            fog.session,
+            acting.name,
+            flag("session", &fog.session)
         ),
     )
     .with_details(serde_json::json!({"session": fog.session})))

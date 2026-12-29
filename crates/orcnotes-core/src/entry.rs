@@ -10,7 +10,7 @@ use crate::next_step::{self, NextBy, NextStep};
 use crate::note_shape;
 use crate::park::ParkGiven;
 use crate::removal::entry_removed;
-use crate::renamed::{Arg, code_span, command, flag};
+use crate::renamed::{Arg, advised, advised_for_listed, advised_span, code_span, command, flag};
 use crate::session::Session;
 use crate::types::{HumanNote, Reason, StalenessRule, StatusGroup};
 use crate::version::{self, Snapshot, entry_id};
@@ -28,7 +28,10 @@ pub fn parse_id(text: &str) -> Result<i64> {
     if text.starts_with(crate::reference::PREFIX) {
         return Err(Error::new(
             ErrorCode::EntryNotFound,
-            format!("'{text}' is a reference, not one of this workspace's entry IDs, which look like e12; read what it names with `orcnotes show {text}`"),
+            format!(
+                "'{text}' is a reference, not one of this workspace's entry IDs, which look like e12; read what it names with {}",
+                advised_span("orcnotes show {}", &[&text]),
+            ),
         )
         .with_details(json!({"entry": text})));
     }
@@ -358,7 +361,11 @@ pub fn get_live(conn: &Connection, workspace: &Workspace, id: &str) -> Result<En
         return Err(Error::new(
             ErrorCode::EntryDeleted,
             format!(
-                "{id} is deleted; run `orcnotes entry restore {id} --reason <text>{flags}` first"
+                "{id} is deleted; run {} first",
+                advised_span(
+                    "orcnotes entry restore {} --reason <text> {+}",
+                    &[&id, &flags]
+                )
             ),
         ));
     }
@@ -385,8 +392,15 @@ pub(crate) fn ensure_in_acting_session(
     Err(Error::new(
         ErrorCode::NotInActingSession,
         format!(
-            "{} belongs to the session '{}', not the acting session '{}'; write to it with --session {}, or take it over with `orcnotes entry move {} --to-session {} --reason <text>`",
-            entry.id, entry.session, acting.name, entry.session, entry.id, acting.name
+            "{} belongs to the session '{}', not the acting session '{}'; write to it with {}, or take it over with {}",
+            entry.id,
+            entry.session,
+            acting.name,
+            flag("session", &entry.session),
+            advised_span(
+                "orcnotes entry move {} --to-session {} --reason <text>",
+                &[&entry.id, &acting.name],
+            ),
         ),
     )
     .with_details(json!({"session": entry.session})))
@@ -503,8 +517,8 @@ pub(crate) fn insert(
     let status = workflow.status(&new.status)?;
     refuse_done_target(&workflow, status, |unfinished| {
         format!(
-            "start the entry in one of its unfinished statuses ({unfinished}), then finish it with `orcnotes entry status <entry> {}`",
-            status.name
+            "start the entry in one of its unfinished statuses ({unfinished}), then finish it with {}",
+            advised_span("orcnotes entry status <entry> {}", &[&status.name])
         )
     })?;
     let session: String =
@@ -521,11 +535,9 @@ pub(crate) fn insert(
         false,
         new.next_step.as_ref(),
         || {
-            format!(
-                "orcnotes entry add <title> --workflow {} --status {} {}",
-                workflow.name,
-                status.name,
-                next_step::FLAGS
+            advised(
+                "orcnotes entry add <title> --workflow {} --status {} {+}",
+                &[&workflow.name, &status.name, &next_step::FLAGS],
             )
         },
     )?;
@@ -727,9 +739,10 @@ pub fn edit(
         return Err(Error::new(
             ErrorCode::HumanNoteRequired,
             format!(
-                "{id} is in '{}', which needs the human, so a change to its body must also rewrite its human note. {keep}add --human-note-file <path> or --human-note <text> to this edit, with a note in {}. To keep the note as it is, run `orcnotes entry human-note {id} > <path>`, check that <path> holds only the note, then run this same `entry edit` with `--human-note-file <path>` added",
+                "{id} is in '{}', which needs the human, so a change to its body must also rewrite its human note. {keep}add --human-note-file <path> or --human-note <text> to this edit, with a note in {}. To keep the note as it is, run {}, check that <path> holds only the note, then run this same `entry edit` with `--human-note-file <path>` added",
                 entry.status,
-                note_shape::rule()
+                note_shape::rule(),
+                advised_span("orcnotes entry human-note {} > <path>", &[&id]),
             ),
         )
         .with_details(json!({"entry": entry.id, "status": entry.status})));
@@ -870,10 +883,13 @@ fn refuse_next_step_when_finished(entry: &Entry) -> Result<()> {
     Err(Error::new(
         ErrorCode::InvalidInput,
         format!(
-            "{id} is finished in '{status}', and a finished entry has no next step; to give it one, reopen it with `orcnotes entry status {id} <status> --reason <text> {flags}`",
+            "{id} is finished in '{status}', and a finished entry has no next step; to give it one, reopen it with {}",
+            advised_span(
+                "orcnotes entry status {} <status> --reason <text> {+}",
+                &[&entry.id, &next_step::FLAGS],
+            ),
             id = entry.id,
             status = entry.status,
-            flags = next_step::FLAGS
         ),
     )
     .with_details(json!({"entry": entry.id, "status": entry.status})))
@@ -1046,7 +1062,7 @@ pub fn confirm_next_step(
             format!(
                 "{} has no next step to confirm; give it one with {}",
                 entry.id,
-                code_span(&next_step::give_command(&entry.id, &acting.name))
+                code_span(&next_step::next_command(&entry.id, &acting.name))
             ),
         )
         .with_details(json!({"entry": entry.id})));
@@ -1530,7 +1546,8 @@ pub(crate) fn ensure_closed_session_stays_done(conn: &Connection, row: i64) -> R
         return Err(Error::new(
             ErrorCode::SessionClosed,
             format!(
-                "this entry belongs to the closed session '{session}', which can hold only done entries; run `orcnotes session reopen {session}` first, or move the entry to an open session"
+                "this entry belongs to the closed session '{session}', which can hold only done entries; run {} first, or move the entry to an open session",
+                advised_span("orcnotes session reopen {} --reason <text>", &[&session])
             ),
         ));
     }
@@ -1768,11 +1785,19 @@ fn ensure_finished_entry_not_blocked(conn: &Connection, row: i64) -> Result<()> 
     let id = canonical_id(conn, row)?;
     let message = match blockers.as_slice() {
         [blocker] => format!(
-            "{id} is blocked by {blocker}, which isn't finished; finish {blocker} first, or remove the link with `orcnotes entry unlink {id} --blocked-by {blocker} --reason <text>`"
+            "{id} is blocked by {blocker}, which isn't finished; finish {blocker} first, or remove the link with {}",
+            advised_span(
+                "orcnotes entry unlink {} --blocked-by {} --reason <text>",
+                &[&id, &blocker]
+            )
         ),
         _ => format!(
-            "{id} is blocked by {}, which aren't finished; finish each of them first, or remove each link with `orcnotes entry unlink {id} --blocked-by <entry> --reason <text>`",
-            blockers.join(", ")
+            "{id} is blocked by {}, which aren't finished; finish each of them first, or remove each link with {}",
+            blockers.join(", "),
+            advised_span(
+                "orcnotes entry unlink {} --blocked-by <entry> --reason <text>",
+                &[&id]
+            )
         ),
     };
     Err(Error::new(ErrorCode::EntryBlocked, message)
@@ -1788,11 +1813,19 @@ fn ensure_finished_entry_children_finished(conn: &Connection, row: i64) -> Resul
     let id = canonical_id(conn, row)?;
     let message = match children.as_slice() {
         [child] => format!(
-            "{id} has the unfinished child {child}; finish or drop {child} first, or remove it from {id} with `orcnotes entry unlink {child} --part-of {id} --reason <text>`"
+            "{id} has the unfinished child {child}; finish or drop {child} first, or remove it from {id} with {}",
+            advised_span(
+                "orcnotes entry unlink {} --part-of {} --reason <text>",
+                &[&child, &id]
+            )
         ),
         _ => format!(
-            "{id} has the unfinished children {}; finish or drop each of them first, or remove each from {id} with `orcnotes entry unlink <child> --part-of {id} --reason <text>`",
-            children.join(", ")
+            "{id} has the unfinished children {}; finish or drop each of them first, or remove each from {id} with {}",
+            children.join(", "),
+            advised_span(
+                "orcnotes entry unlink <child> --part-of {} --reason <text>",
+                &[&id]
+            )
         ),
     };
     Err(Error::new(ErrorCode::EntryHasUnfinishedChildren, message)
@@ -1954,9 +1987,9 @@ fn move_flags(workflow: &workflow::Workflow, from: &str, to: &str) -> String {
 /// What to run to reopen a finished entry, into one of its unfinished
 /// statuses, which needs a next step.
 fn reopen_advice(id: &str) -> String {
-    format!(
-        "`orcnotes entry status {id} <status> --reason <text> {}`",
-        next_step::FLAGS
+    advised_span(
+        "orcnotes entry status {+} <status> --reason <text> {+}",
+        &[&id, &next_step::FLAGS],
     )
 }
 
@@ -2008,8 +2041,10 @@ pub(crate) fn ensure_reopened_not_under_finished(
             let rule = format!(
                 "{child} is part of {finished}, which is finished in '{status}', and a finished entry can't have an unfinished child"
             );
-            let unlink =
-                format!("`orcnotes entry unlink {child} --part-of {finished} --reason <text>`");
+            let unlink = advised_span(
+                "orcnotes entry unlink {} --part-of {} --reason <text>",
+                &[&child, &finished],
+            );
             match deleted {
                 None => format!(
                     "{rule}; reopen {finished} first with {}, then {child}, or remove {child} from {finished} with {unlink}",
@@ -2060,8 +2095,9 @@ pub(crate) fn ensure_reopened_not_under_finished(
             let rule = format!(
                 "{blocker} blocks {finished}, which is finished in '{status}', and a finished entry can't be blocked by an entry that isn't finished"
             );
-            let unlink = format!(
-                "`orcnotes entry unlink {finished} --blocked-by {blocker} --reason <text>`"
+            let unlink = advised_span(
+                "orcnotes entry unlink {} --blocked-by {} --reason <text>",
+                &[&finished, &blocker],
             );
             match deleted {
                 None => format!(
@@ -2125,14 +2161,13 @@ impl DeletedSession {
     /// The command that restores it, picking it by its deletion time when
     /// another deleted session shares its name.
     pub(crate) fn restore_command(&self) -> String {
-        let name = crate::renamed::shell_word(&self.name);
         if self.shared {
-            format!(
-                "`orcnotes session restore {name} --deleted-at {} --reason <text>`",
-                self.deleted_at
+            advised_span(
+                "orcnotes session restore {} --deleted-at {} --reason <text>",
+                &[&self.name, &self.deleted_at],
             )
         } else {
-            format!("`orcnotes session restore {name} --reason <text>`")
+            advised_span("orcnotes session restore {} --reason <text>", &[&self.name])
         }
     }
 
@@ -2140,7 +2175,7 @@ impl DeletedSession {
     /// following the advice doesn't undo another session's delete. It is
     /// restored closed, so it can be deleted at once.
     pub(crate) fn delete_command(&self) -> String {
-        crate::session::delete_advice(&crate::renamed::shell_word(&self.name))
+        crate::session::delete_advice(&self.name)
     }
 
     /// Its item in a refusal's `details.deleted_sessions`.
@@ -2171,8 +2206,12 @@ pub(crate) fn deleted_session_details<'a>(
 /// session writes only to its own entries.
 fn take_over_advice(session: &DeletedSession, entry: &str, acting: &str) -> String {
     format!(
-        "run {}, take {entry} over with `orcnotes entry move {entry} --to-session {acting} --reason <text>`",
-        session.restore_command()
+        "run {}, take {entry} over with {}",
+        session.restore_command(),
+        advised_span(
+            "orcnotes entry move {} --to-session {} --reason <text>",
+            &[&entry, &acting]
+        )
     )
 }
 
@@ -2195,9 +2234,18 @@ fn deleted_sessions_advice(deleted: &[(String, DeletedSession)], acting: &str) -
         })
         .collect();
     format!(
-        "; for each entry of a deleted session ({}), first restore its session and take the entry over with `orcnotes entry move <entry> --to-session {acting} --reason <text>`, then ask the user whether to hide each session again, and if so run {}",
+        "; for each entry of a deleted session ({}), first restore its session and take the entry over with {}, then ask the user whether to hide each session again, and if so run {}",
         listed.join("; "),
-        crate::session::delete_advice("<session>")
+        advised_span(
+            "orcnotes entry move <entry> --to-session {} --reason <text>",
+            &[&acting]
+        ),
+        code_span(&advised_for_listed(
+            "orcnotes session delete <session> {+}",
+            &[&crate::session::DELETE_FLAGS],
+            "<session>",
+            deleted.iter().map(|(_, session)| session.name.as_str())
+        ))
     )
 }
 
@@ -2444,8 +2492,11 @@ pub fn set_status_with(
                 )
             } else {
                 format!(
-                    "That time has passed: run `orcnotes entry next {} --next-step <text> --next-by <owner>`, which clears it, or add a later `--revisit <when> --reason <text>` to that command to park it again",
-                    entry.id
+                    "That time has passed: run {}, which clears it, or add a later `--revisit <when> --reason <text>` to that command to park it again",
+                    advised_span(
+                        "orcnotes entry next {} --next-step <text> --next-by <owner>",
+                        &[&entry.id]
+                    )
                 )
             };
             return Err(Error::new(
@@ -2463,8 +2514,11 @@ pub fn set_status_with(
         }
         let advice = if notes.human_note.is_some() {
             format!(
-                "; to rewrite its human note, run `orcnotes entry human-note set {} --text <text>`",
-                entry.id
+                "; to rewrite its human note, run {}",
+                advised_span(
+                    "orcnotes entry human-note set {} --text <text>",
+                    &[&entry.id]
+                )
             )
         } else {
             String::new()
@@ -2493,7 +2547,7 @@ pub fn set_status_with(
         return Err(Error::new(
             ErrorCode::ReasonRequired,
             format!(
-                "moving {id} from '{}' to '{}' needs a reason, because {}; run `orcnotes entry status {id} {} --reason <text>{}`",
+                "moving {id} from '{}' to '{}' needs a reason, because {}; run {}",
                 entry.status,
                 target.name,
                 if by_status {
@@ -2501,8 +2555,10 @@ pub fn set_status_with(
                 } else {
                     "the transition requires one".to_owned()
                 },
-                target.name,
-                next_step_flags_into(&target)
+                advised_span(
+                    "orcnotes entry status {} {} --reason <text> {+}",
+                    &[&id, &target.name, &next_step_flags_into(&target)]
+                )
             ),
         )
         .with_details(json!({
@@ -2521,12 +2577,9 @@ pub fn set_status_with(
         target.group == StatusGroup::Done,
         notes.next_step,
         || {
-            format!(
-                "orcnotes entry status {} {}{} --session {}",
-                entry.id,
-                target.name,
-                notes.advice_flags(),
-                acting.name
+            advised(
+                "orcnotes entry status {} {} {+} --session {}",
+                &[&entry.id, &target.name, &notes.advice_flags(), &acting.name],
             )
         },
     )?;
@@ -2621,17 +2674,23 @@ pub fn reopen(
         };
         let advice = match &first {
             Some(first) => format!(
-                "add one with `orcnotes workflow transition add {} --from {} --to {first} --requires-reason --session {}`, then run `orcnotes entry reopen {} --reason <text> {} --session {}` again",
-                workflow.name,
-                entry.status,
-                acting.name,
-                entry.id,
-                next_step::FLAGS,
-                acting.name
+                "add one with {}, then run {} again",
+                advised_span(
+                    "orcnotes workflow transition add {} --from {} --to {} --requires-reason --session {}",
+                    &[&workflow.name, &entry.status, &first, &acting.name]
+                ),
+                advised_span(
+                    "orcnotes entry reopen {} --reason <text> {+} --session {}",
+                    &[&entry.id, &next_step::FLAGS, &acting.name]
+                )
             ),
             None => format!(
-                "the workflow '{}' has no status outside the done group; add one with `orcnotes workflow status add {} <status> --group todo --session {}` and a transition into it",
-                workflow.name, workflow.name, acting.name
+                "the workflow '{}' has no status outside the done group; add one with {} and a transition into it",
+                workflow.name,
+                advised_span(
+                    "orcnotes workflow status add {} <status> --group todo --session {}",
+                    &[&workflow.name, &acting.name]
+                )
             ),
         };
         return Err(Error::new(
@@ -2726,11 +2785,13 @@ pub fn set_workflow_with(
         return Err(Error::new(
             ErrorCode::InvalidInput,
             format!(
-                "{id} is already in the workflow '{}', and `orcnotes entry workflow` moves an entry only to another workflow; to move it within '{}', run `orcnotes entry status {id} {}{}`, which follows the workflow's transitions",
+                "{id} is already in the workflow '{}', and `orcnotes entry workflow` moves an entry only to another workflow; to move it within '{}', run {}, which follows the workflow's transitions",
                 entry.workflow,
                 entry.workflow,
-                target_status.name,
-                next_step_flags_into(target_status)
+                advised_span(
+                    "orcnotes entry status {} {} {+}",
+                    &[&id, &target_status.name, &next_step_flags_into(target_status)],
+                ),
             ),
         )
         .with_details(json!({
@@ -2741,19 +2802,24 @@ pub fn set_workflow_with(
     }
     refuse_done_target(&target, target_status, |unfinished| {
         format!(
-            "move {} into one of its unfinished statuses ({unfinished}), then run `orcnotes entry status {} {}`",
-            entry.id, entry.id, target_status.name
+            "move {} into one of its unfinished statuses ({unfinished}), then run {}",
+            entry.id,
+            advised_span(
+                "orcnotes entry status {} {}",
+                &[&entry.id, &target_status.name]
+            )
         )
     })?;
     if notes.reason.is_none() && entry.status_group == StatusGroup::Done {
         return Err(Error::new(
             ErrorCode::ReasonRequired,
             format!(
-                "{id} is finished in '{}', and moving it to another workflow reopens it, which needs a reason; run `orcnotes entry workflow {id} {} --status {} --reason <text> {}`",
+                "{id} is finished in '{}', and moving it to another workflow reopens it, which needs a reason; run {}",
                 entry.status,
-                target.name,
-                target_status.name,
-                next_step::FLAGS
+                advised_span(
+                    "orcnotes entry workflow {} {} --status {} --reason <text> {+}",
+                    &[&id, &target.name, &target_status.name, &next_step::FLAGS],
+                ),
             ),
         )
         .with_details(json!({
@@ -2766,13 +2832,14 @@ pub fn set_workflow_with(
         return Err(Error::new(
             ErrorCode::ReasonRequired,
             format!(
-                "moving {id} into '{}' of '{}' needs a reason, because the status '{}' requires one; run `orcnotes entry workflow {id} {} --status {} --reason <text> {}`",
+                "moving {id} into '{}' of '{}' needs a reason, because the status '{}' requires one; run {}",
                 target_status.name,
                 target.name,
                 target_status.name,
-                target.name,
-                target_status.name,
-                next_step::FLAGS
+                advised_span(
+                    "orcnotes entry workflow {} {} --status {} --reason <text> {+}",
+                    &[&id, &target.name, &target_status.name, &next_step::FLAGS],
+                ),
             ),
         )
         .with_details(json!({
@@ -2791,13 +2858,15 @@ pub fn set_workflow_with(
         false,
         notes.next_step,
         || {
-            format!(
-                "orcnotes entry workflow {} {} --status {}{} --session {}",
-                entry.id,
-                target.name,
-                target_status.name,
-                notes.advice_flags(),
-                acting.name
+            advised(
+                "orcnotes entry workflow {} {} --status {} {+} --session {}",
+                &[
+                    &entry.id,
+                    &target.name,
+                    &target_status.name,
+                    &notes.advice_flags(),
+                    &acting.name,
+                ],
             )
         },
     )?;
@@ -3364,7 +3433,9 @@ fn list_conditions(
         let latest = clock::ago(time::Duration::seconds(ago.secs())).ok_or_else(|| {
             Error::new(
                 ErrorCode::InvalidInput,
-                format!("--finished-for '{ago}' reaches back before any date; use a shorter duration, such as 7d"),
+                format!(
+                    "--finished-for '{ago}' reaches back before any date; use a shorter duration, such as 7d",
+                ),
             )
         })?;
         args.push(latest.into());
@@ -3910,10 +3981,16 @@ fn ensure_deletable(
         return Err(Error::new(
             ErrorCode::EntryUnfinished,
             format!(
-                "{id} is in '{}', which isn't finished, and only a finished entry can be deleted; to abandon it, drop it first with `orcnotes entry status {id} <status> --reason <text>` using one of {}'s done-group statuses ({}), then delete it",
+                "{id} is in '{}', which isn't finished, and only a finished entry can be deleted; to abandon it, drop it first with {} using one of {}'s done-group statuses ({}), then delete it",
                 entry.status,
+                code_span(&advised_for_listed(
+                    "orcnotes entry status {} <status> --reason <text>",
+                    &[&id],
+                    "<status>",
+                    done.iter().copied(),
+                )),
                 entry.workflow,
-                done.join(", ")
+                done.join(", "),
             ),
         )
         .with_details(json!({"entry": id, "status": entry.status})));
@@ -3954,20 +4031,29 @@ fn ensure_deletable(
         }
         let message = match (children.as_slice(), deleted.as_slice()) {
             ([(child, _, _)], [(_, session)]) => format!(
-                "{id} has the live child {child}; {child} belongs to the deleted session '{}', so {}, then delete it with `orcnotes entry delete {child} --reason <text>` or remove it from {id} with `orcnotes entry unlink {child} --part-of {id} --reason <text>`, then ask the user whether to hide '{}' again, and if so run {}",
+                "{id} has the live child {child}; {child} belongs to the deleted session '{}', so {}, then delete it with {} or remove it from {id} with {}, then ask the user whether to hide '{}' again, and if so run {}",
                 session.name,
                 take_over_advice(session, child, &acting.name),
+                advised_span("orcnotes entry delete {} --reason <text>", &[&child]),
+                advised_span(
+                    "orcnotes entry unlink {} --part-of {} --reason <text>",
+                    &[&child, &id]
+                ),
                 session.name,
                 session.delete_command()
             ),
             _ => format!(
-                "{id} has the live {} {}; delete each child first, or remove it from {id} with `orcnotes entry unlink <child> --part-of {id} --reason <text>`{}",
+                "{id} has the live {} {}; delete each child first, or remove it from {id} with {}{}",
                 if children.len() == 1 {
                     "child"
                 } else {
                     "children"
                 },
                 ids.join(", "),
+                advised_span(
+                    "orcnotes entry unlink <child> --part-of {} --reason <text>",
+                    &[&id]
+                ),
                 deleted_sessions_advice(&deleted, &acting.name)
             ),
         };
@@ -3993,10 +4079,14 @@ fn ensure_deletable(
         return Err(Error::new(
             ErrorCode::EntryHasDependents,
             format!(
-                "{} {} blocked by {id} and {} finished; finish or drop each of them first, or remove each link with `orcnotes entry unlink <entry> --blocked-by {id} --reason <text>`",
+                "{} {} blocked by {id} and {} finished; finish or drop each of them first, or remove each link with {}",
                 dependents.join(", "),
                 if dependents.len() == 1 { "is" } else { "are" },
                 if dependents.len() == 1 { "isn't" } else { "aren't" },
+                advised_span(
+                    "orcnotes entry unlink <entry> --blocked-by {} --reason <text>",
+                    &[&id],
+                ),
             ),
         )
         .with_details(json!({"entry": id, "dependents": listed})));
@@ -4056,7 +4146,8 @@ pub fn restore_with(
         return Err(Error::new(
             ErrorCode::ReasonRequired,
             format!(
-                "restoring {id} needs a reason, kept on the version it writes; run `orcnotes entry restore {id} --reason <text>`"
+                "restoring {id} needs a reason, kept on the version it writes; run {}",
+                advised_span("orcnotes entry restore {} --reason <text>", &[&id])
             ),
         )
         .with_details(json!({"entry": id})));
@@ -4079,11 +4170,9 @@ pub fn restore_with(
         entry.status_group == StatusGroup::Done,
         notes.next_step,
         || {
-            format!(
-                "orcnotes entry restore {}{} --session {}",
-                entry.id,
-                notes.advice_flags(),
-                acting.name
+            advised(
+                "orcnotes entry restore {} {+} --session {}",
+                &[&entry.id, &notes.advice_flags(), &acting.name],
             )
         },
     )?;
@@ -4124,8 +4213,15 @@ pub fn move_to_session(
     if target.id != acting.id {
         ensure_in_acting_session(conn, &entry, acting).map_err(|error| Error {
             message: format!(
-                "{} belongs to the session '{}', and the acting session '{}' can move another session's entry only to itself; move it with --session {}, or take it over with `orcnotes entry move {} --to-session {} --reason <text>`",
-                entry.id, entry.session, acting.name, entry.session, entry.id, acting.name
+                "{} belongs to the session '{}', and the acting session '{}' can move another session's entry only to itself; move it with {}, or take it over with {}",
+                entry.id,
+                entry.session,
+                acting.name,
+                flag("session", &entry.session),
+                advised_span(
+                    "orcnotes entry move {} --to-session {} --reason <text>",
+                    &[&entry.id, &acting.name],
+                ),
             ),
             ..error
         })?;
@@ -4203,8 +4299,10 @@ pub fn touch_with(
         return Err(Error::new(
             ErrorCode::InvalidInput,
             format!(
-                "{} is finished in '{}', so it can't go stale and there's nothing to touch; write a line in the session log instead (`orcnotes log add <text> --entry {}`)",
-                entry.id, entry.status, entry.id
+                "{} is finished in '{}', so it can't go stale and there's nothing to touch; write a line in the session log instead ({})",
+                entry.id,
+                entry.status,
+                advised_span("orcnotes log add <text> --entry {}", &[&entry.id]),
             ),
         )
         .with_details(json!({"entry": entry.id, "status": entry.status})));

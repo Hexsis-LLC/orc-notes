@@ -20,6 +20,7 @@ use crate::error::{Error, ErrorCode, Result};
 use crate::log::FollowUps;
 use crate::next_step;
 use crate::park::{ParkTimes, blocker_finished_at, wake_ended_at};
+use crate::renamed::{advised, advised_span, code_span};
 use crate::session::Session;
 use crate::session_work::{Retry, Subject};
 use crate::types::{Reason, StalenessRule};
@@ -1215,8 +1216,8 @@ pub fn get(conn: &Connection, session: &Session, number: i64) -> Result<Checkpoi
         return Err(Error::new(
             ErrorCode::InvalidInput,
             format!(
-                "{has_none}; list its checkpoints with `orcnotes checkpoint list --session {}`",
-                session.name
+                "{has_none}; list its checkpoints with {}",
+                advised_span("orcnotes checkpoint list --session {}", &[&session.name])
             ),
         ));
     };
@@ -1570,29 +1571,43 @@ impl Ways {
     ) -> Ways {
         let subject = subject.unwrap_or("<entry>");
         let outcome = |outcome: &str| {
-            format!("orcnotes checkpoint settle {id} --outcome {outcome} --session {session}")
+            advised(
+                "orcnotes checkpoint settle {} --outcome {+} --session {}",
+                &[&id, &outcome, &session],
+            )
         };
-        let finish = format!("orcnotes entry status {subject} <done-status> --session {session}");
-        let park = format!(
-            "orcnotes entry touch {subject} --note <text> --revisit <when> --session {session}"
+        let finish = advised(
+            "orcnotes entry status {+} <done-status> --session {}",
+            &[&subject, &session],
         );
-        let move_deadline = format!(
-            "orcnotes entry deadline set {subject} <when> --reason <text> --session {session}"
+        let park = advised(
+            "orcnotes entry touch {+} --note <text> --revisit <when> --session {}",
+            &[&subject, &session],
         );
-        let clear_deadline =
-            format!("orcnotes entry deadline clear {subject} --reason <text> --session {session}");
+        let move_deadline = advised(
+            "orcnotes entry deadline set {+} <when> --reason <text> --session {}",
+            &[&subject, &session],
+        );
+        let clear_deadline = advised(
+            "orcnotes entry deadline clear {+} --reason <text> --session {}",
+            &[&subject, &session],
+        );
         let (settle, alternatives) = match kind {
             ItemKind::Overdue if needs_next_step => (
                 next_step::next_command(subject, session),
                 vec![
                     finish,
-                    format!(
-                        "orcnotes entry next {subject} --next-step <text> --next-by <owner> --revisit <when> --reason <text> --session {session}"
+                    advised(
+                        "orcnotes entry next {+} --next-step <text> --next-by <owner> --revisit <when> --reason <text> --session {}",
+                        &[&subject, &session],
                     ),
                 ],
             ),
             ItemKind::Overdue => (
-                format!("orcnotes entry touch {subject} --note <text> --session {session}"),
+                advised(
+                    "orcnotes entry touch {+} --note <text> --session {}",
+                    &[&subject, &session],
+                ),
                 vec![finish, park.clone()],
             ),
             ItemKind::Drifting => (
@@ -1601,7 +1616,10 @@ impl Ways {
             ),
             ItemKind::NextStepMissing => (next_step::next_command(subject, session), vec![finish]),
             ItemKind::EntryNotUpdated => (
-                format!("orcnotes entry edit {subject} --append <text> --session {session}"),
+                advised(
+                    "orcnotes entry edit {+} --append <text> --session {}",
+                    &[&subject, &session],
+                ),
                 vec![outcome("no-update-needed --note <text>")],
             ),
             ItemKind::NextStepStale => (
@@ -1612,12 +1630,14 @@ impl Ways {
                 ],
             ),
             ItemKind::HumanStepMisplaced => (
-                format!(
-                    "orcnotes entry next {subject} --next-step <text> --next-by agent --session {session}"
+                advised(
+                    "orcnotes entry next {+} --next-step <text> --next-by agent --session {}",
+                    &[&subject, &session],
                 ),
                 vec![
-                    format!(
-                        "orcnotes entry status {subject} <status> --human-note-file <path> --next-step <text> --next-by human --session {session}"
+                    advised(
+                        "orcnotes entry status {+} <status> --human-note-file <path> --next-step <text> --next-by human --session {}",
+                        &[&subject, &session],
                     ),
                     finish,
                 ],
@@ -1629,19 +1649,22 @@ impl Ways {
             ItemKind::RevisitDue => (
                 next_step::next_command(subject, session),
                 vec![
-                    format!(
-                        "orcnotes entry touch {subject} --note <text> --revisit <when> --session {session}"
+                    advised(
+                        "orcnotes entry touch {+} --note <text> --revisit <when> --session {}",
+                        &[&subject, &session],
                     ),
                     finish,
                 ],
             ),
             ItemKind::ChecklistOpen => (
-                format!(
-                    "orcnotes entry checklist tick {subject} <n> --evidence <text> --session {session}"
+                advised(
+                    "orcnotes entry checklist tick {+} <n> --evidence <text> --session {}",
+                    &[&subject, &session],
                 ),
                 vec![
-                    format!(
-                        "orcnotes entry checklist waive {subject} <n>... --reason <text> --session {session}"
+                    advised(
+                        "orcnotes entry checklist waive {+} <n>... --reason <text> --session {}",
+                        &[&subject, &session],
                     ),
                     outcome("still-open --note <text>"),
                 ],
@@ -1659,12 +1682,15 @@ impl Ways {
                 ],
             ),
             ItemKind::OpenFog => (
-                format!(
-                    "orcnotes fog promote {subject} --workflow <workflow> --status <status> {} --session {session}",
-                    next_step::FLAGS
+                advised(
+                    "orcnotes fog promote {+} --workflow <workflow> --status <status> {+} --session {}",
+                    &[&subject, &next_step::FLAGS, &session],
                 ),
                 vec![
-                    format!("orcnotes fog dismiss {subject} --reason <text> --session {session}"),
+                    advised(
+                        "orcnotes fog dismiss {+} --reason <text> --session {}",
+                        &[&subject, &session],
+                    ),
                     outcome("still-open --note <text>"),
                 ],
             ),
@@ -1695,83 +1721,86 @@ impl Ways {
 /// resume` print.
 pub fn ways_text(kind: ItemKind, settle: &str, alternatives: &[String], session: &str) -> String {
     let alternative = |index: usize| {
-        alternatives
-            .get(index)
-            .map(String::as_str)
-            .unwrap_or_default()
+        let way = alternatives.get(index).map(String::as_str);
+        code_span(way.unwrap_or_default())
     };
+    let first = code_span(settle);
     let ways = match kind {
         ItemKind::Overdue if settle.starts_with("orcnotes entry next ") => format!(
-            "give it a next step, which also restarts its clock, with `{settle}`, finish it, `{}`, or, if you are waiting on something, give it a next step and park it until you can act, `{}`; any of them settles it",
+            "give it a next step, which also restarts its clock, with {first}, finish it, {}, or, if you are waiting on something, give it a next step and park it until you can act, {}; any of them settles it",
             alternative(0),
             alternative(1)
         ),
         ItemKind::Overdue => format!(
-            "touch it with a note on where it stands, `{settle}`, finish it, `{}`, or, if you are waiting on something, park it until you can act, `{}`; any of them settles it",
+            "touch it with a note on where it stands, {first}, finish it, {}, or, if you are waiting on something, park it until you can act, {}; any of them settles it",
             alternative(0),
             alternative(1)
         ),
         ItemKind::Drifting => format!(
-            "give it a next step with `{settle}`, finish it, `{}`, or, if its next step and owner are still right, confirm them with `{}`, which restarts its count; any of them settles it",
+            "give it a next step with {first}, finish it, {}, or, if its next step and owner are still right, confirm them with {}, which restarts its count; any of them settles it",
             alternative(0),
             alternative(1)
         ),
         ItemKind::NextStepMissing => format!(
-            "give it a next step with `{settle}`, or finish it, `{}`, which also settles it",
+            "give it a next step with {first}, or finish it, {}, which also settles it",
             alternative(0)
         ),
         ItemKind::EntryNotUpdated => format!(
-            "update the entry with any entry-level change, such as `{settle}`, which settles it, or, if it needs no update, `{}`",
+            "update the entry with any entry-level change, such as {first}, which settles it, or, if it needs no update, {}",
             alternative(0)
         ),
         ItemKind::NextStepStale => format!(
-            "give it a new next step with `{settle}`, or, if its next step and owner are still right, confirm them with `{}`, or, if you are waiting on something, park it until you can act, `{}`; any of them settles it",
+            "give it a new next step with {first}, or, if its next step and owner are still right, confirm them with {}, or, if you are waiting on something, park it until you can act, {}; any of them settles it",
             alternative(0),
             alternative(1)
         ),
         ItemKind::HumanStepMisplaced => format!(
-            "its next step is the human's but its status doesn't need the human: give the step to the agent with `{settle}`, or move it to a status that needs the human with `{}`, or finish it, `{}`; any of them settles it",
+            "its next step is the human's but its status doesn't need the human: give the step to the agent with {first}, or move it to a status that needs the human with {}, or finish it, {}; any of them settles it",
             alternative(0),
             alternative(1)
         ),
         ItemKind::BlockerFinished => format!(
-            "an entry it was blocked by has finished: give it a new next step with `{settle}`, which settles it, or, if another blocker still holds it, `{}`",
+            "an entry it was blocked by has finished: give it a new next step with {first}, which settles it, or, if another blocker still holds it, {}",
             alternative(0)
         ),
         ItemKind::RevisitDue => format!(
-            "its revisit time has passed: decide what comes next with `{settle}`, park it again with `{}`, or finish it, `{}`; any of them settles it",
+            "its revisit time has passed: decide what comes next with {first}, park it again with {}, or finish it, {}; any of them settles it",
             alternative(0),
             alternative(1)
         ),
         ItemKind::ChecklistOpen => format!(
-            "its checklist has open items: tick each with what you ran or saw, `{settle}`, or waive it, `{}`; once none is open it settles, or, if they stay open for now, `{}`",
+            "its checklist has open items: tick each with what you ran or saw, {first}, or waive it, {}; once none is open it settles, or, if they stay open for now, {}",
             alternative(0),
             alternative(1)
         ),
         ItemKind::DeadlineNear => format!(
-            "its deadline is near: if it will be met, `{settle}`, or move the deadline with `{}`, clear it with `{}`, or finish the entry, `{}`, any of which settles it",
+            "its deadline is near: if it will be met, {first}, or move the deadline with {}, clear it with {}, or finish the entry, {}, any of which settles it",
             alternative(0),
             alternative(1),
             alternative(2)
         ),
         ItemKind::DeadlinePassed => format!(
-            "its deadline has passed: move it with `{settle}`, which settles it, or, if the entry is still needed, say what happens now with `{}`, or clear the deadline, `{}`, or finish the entry, `{}`",
+            "its deadline has passed: move it with {first}, which settles it, or, if the entry is still needed, say what happens now with {}, or clear the deadline, {}, or finish the entry, {}",
             alternative(0),
             alternative(1),
             alternative(2)
         ),
         ItemKind::OpenFog => format!(
-            "promote it with `{settle}` or dismiss it with `{}`, either of which settles it, or, if it stays open, `{}`",
+            "promote it with {first} or dismiss it with {}, either of which settles it, or, if it stays open, {}",
             alternative(0),
             alternative(1)
         ),
         ItemKind::LogLine => format!(
-            "create the follow-up it promised with `{settle}`, or, if the line promised nothing, `{}`",
+            "create the follow-up it promised with {first}, or, if the line promised nothing, {}",
             alternative(0)
         ),
         ItemKind::Friction => format!(
-            "if there was no friction since the last check, `{settle}`, or else record each and settle it in one command, `{}`, giving --friction-kind and --friction-key once for each, or record each with `orcnotes friction add <kind> --key <key> --session {session}` and then run `{}`",
+            "if there was no friction since the last check, {first}, or else record each and settle it in one command, {}, giving --friction-kind and --friction-key once for each, or record each with {} and then run {}",
             alternative(0),
+            advised_span(
+                "orcnotes friction add <kind> --key <key> --session {}",
+                &[&session]
+            ),
             alternative(1)
         ),
     };
@@ -1894,9 +1923,10 @@ pub(crate) fn pending_error(
     Error::new(
         ErrorCode::CheckpointPending,
         format!(
-            "the session '{name}' has the checkpoint {} open with {count}, so it can't {what} until each is settled{}; each item's first way to settle it follows, and every way to settle each is in `orcnotes checkpoint show --session {name}`:\n{}\n{}. {GOES_THROUGH}.",
+            "the session '{name}' has the checkpoint {} open with {count}, so it can't {what} until each is settled{}; each item's first way to settle it follows, and every way to settle each is in {}:\n{}\n{}. {GOES_THROUGH}.",
             open.id,
             retry.first(name),
+            advised_span("orcnotes checkpoint show --session {}", &[&name]),
             lines.join("\n"),
             capitalized(&retry.then(name)),
         ),
@@ -1917,8 +1947,9 @@ pub(crate) fn pending_error(
                 .join(",")
         ),
         format!(
-            "Refused: checkpoint {} still holds this session's writes ({count}). See `orcnotes checkpoint show --session {name}`.",
-            open.id
+            "Refused: checkpoint {} still holds this session's writes ({count}). See {}.",
+            open.id,
+            advised_span("orcnotes checkpoint show --session {}", &[&name]),
         ),
     )
 }
@@ -1939,16 +1970,22 @@ pub fn pending_line(item: &Item, session: &str) -> String {
         Some((at, _)) => format!("{}…", &first[..at]),
         None => first.to_owned(),
     };
-    let settle = item.settle.as_deref().unwrap_or_default();
+    let settle = code_span(item.settle.as_deref().unwrap_or_default());
     let rest = match (item.kind, item.alternatives.as_slice()) {
         (ItemKind::Friction, [one, recorded, ..]) => format!(
-            ", or record each friction and settle it in one command, `{one}`, or record each with `orcnotes friction add <kind> --key <key> --session {session}` and then `{recorded}`"
+            ", or record each friction and settle it in one command, {}, or record each with {} and then {}",
+            code_span(one),
+            advised_span(
+                "orcnotes friction add <kind> --key <key> --session {}",
+                &[&session]
+            ),
+            code_span(recorded)
         ),
         _ if item.outcomes.is_empty() => format!(" ({TAKES_NO_OUTCOME})"),
         _ => String::new(),
     };
     format!(
-        "{} [{}] {subject}{text}: `{settle}`{rest}",
+        "{} [{}] {subject}{text}: {settle}{rest}",
         item.id, item.kind
     )
 }
@@ -2554,8 +2591,17 @@ fn recorded_since(conn: &Connection, acting: &Session, item: &Named) -> Result<V
         return Err(Error::new(
             ErrorCode::InvalidInput,
             format!(
-                "{} can't be settled as recorded: the session '{}' has recorded no friction since the checkpoint opened; record each friction first with `orcnotes friction add <kind> --key <key> --session {}`, then settle it as recorded again, or, if there was none, settle it with `orcnotes checkpoint settle {} --outcome none --session {}`",
-                item.id, acting.name, acting.name, item.id, acting.name
+                "{} can't be settled as recorded: the session '{}' has recorded no friction since the checkpoint opened; record each friction first with {}, then settle it as recorded again, or, if there was none, settle it with {}",
+                item.id,
+                acting.name,
+                advised_span(
+                    "orcnotes friction add <kind> --key <key> --session {}",
+                    &[&acting.name],
+                ),
+                advised_span(
+                    "orcnotes checkpoint settle {} --outcome none --session {}",
+                    &[&item.id, &acting.name],
+                ),
             ),
         )
         .with_details(json!({"item": item.id.to_string()})));
@@ -2673,8 +2719,8 @@ fn not_pending_error(
         .collect();
     let way_on = if left.is_empty() || outcome == Outcome::FollowUp {
         format!(
-            "see what is still pending with `orcnotes checkpoint show --session {}`",
-            acting.name
+            "see what is still pending with {}",
+            advised_span("orcnotes checkpoint show --session {}", &[&acting.name])
         )
     } else {
         let note = if outcome.needs_note() {
@@ -2683,9 +2729,11 @@ fn not_pending_error(
             ""
         };
         format!(
-            "settle the others without them: `orcnotes checkpoint settle {} --outcome {outcome}{note} --session {}`",
-            left.join(" "),
-            acting.name
+            "settle the others without them: {}",
+            advised_span(
+                "orcnotes checkpoint settle {+} --outcome {} {+} --session {}",
+                &[&left.join(" "), &outcome, &note, &acting.name]
+            )
         )
     };
     Error::new(
@@ -2725,10 +2773,10 @@ fn wrong_outcome_error(
     Error::new(
         ErrorCode::InvalidInput,
         format!(
-            "one outcome must suit every item named, and {}, so nothing was settled; settle each {way_on}, as `orcnotes checkpoint show --session {}` lists{}",
+            "one outcome must suit every item named, and {}, so nothing was settled; settle each {way_on}, as {} lists{}",
             listed.join(", "),
-            acting.name,
-            confirmations(acting, wrong)
+            advised_span("orcnotes checkpoint show --session {}", &[&acting.name]),
+            confirmations(acting, wrong),
         ),
     )
     .with_details(json!({

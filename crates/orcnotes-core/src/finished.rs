@@ -13,7 +13,7 @@ use crate::clock;
 use crate::deadline::FINISHED_AT_SQL;
 use crate::error::{Error, ErrorCode, Result};
 use crate::log::{self, Line, Logged};
-use crate::renamed::{flag, shell_word};
+use crate::renamed::{advised, code_span};
 use crate::session::{self, Session};
 use crate::session_work::Retry;
 use crate::types::Reason;
@@ -60,15 +60,25 @@ pub(crate) fn ensure_none_pending(
         return Ok(());
     };
     let name = &acting.name;
-    let session = flag("session", name);
-    let list = format!("orcnotes entry list --finished-for {AGE_DAYS}d {session}");
-    let delete = format!("orcnotes entry delete <entry>... --reason <text> {session}");
-    let keep = format!("orcnotes entry keep-finished --reason <text> {session}");
+    let list = advised(
+        "orcnotes entry list --finished-for {}d --session {}",
+        &[&AGE_DAYS, name],
+    );
+    let delete = advised(
+        "orcnotes entry delete <entry>... --reason <text> --session {}",
+        &[name],
+    );
+    let keep = advised(
+        "orcnotes entry keep-finished --reason <text> --session {}",
+        &[name],
+    );
+    let (list_span, delete_span, keep_span) =
+        (code_span(&list), code_span(&delete), code_span(&keep));
     Err(Error::new(
         ErrorCode::FinishedEntriesPending,
         format!(
-            "the session '{name}' holds {count} entries that finished more than {AGE_DAYS} days ago, so it can't write again until fewer than {LIMIT} are left or you keep them{}; list them with `{list}`, then delete at least {} whose record is no longer needed with `{delete}`, or keep them all with `{keep}`, which asks again only once {MORE} more have finished that long ago; {}",
-            retry.first(&shell_word(name)),
+            "the session '{name}' holds {count} entries that finished more than {AGE_DAYS} days ago, so it can't write again until fewer than {LIMIT} are left or you keep them{}; list them with {list_span}, then delete at least {} whose record is no longer needed with {delete_span}, or keep them all with {keep_span}, which asks again only once {MORE} more have finished that long ago; {}",
+            retry.first(name),
             count - LIMIT + 1,
             retry.then(name),
         ),
@@ -82,7 +92,7 @@ pub(crate) fn ensure_none_pending(
     .with_hold(
         format!("finished:{raised}"),
         format!(
-            "Refused: this session still holds {count} entries that finished more than {AGE_DAYS} days ago. See `{list}`; delete some with `{delete}`, or keep them with `{keep}`."
+            "Refused: this session still holds {count} entries that finished more than {AGE_DAYS} days ago. See {list_span}; delete some with {delete_span}, or keep them with {keep_span}."
         ),
     ))
 }

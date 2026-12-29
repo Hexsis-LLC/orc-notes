@@ -269,6 +269,23 @@ mod given_the_macs_workspace_held_on_the_pc {
         assert_eq!(shown["data"]["entry"]["title"], "Ship the parser");
     }
 
+    /// `--machine` after the `--` would be a second name (#407).
+    #[test]
+    fn when_the_refused_read_names_a_session_after_two_dashes_then_its_advice_reads_the_session() {
+        let (_service, _mac, pc) = setup();
+        let refused = json_outside(&pc, &["session", "show", "--workspace", "repo", "--", "s1"]);
+        let message = refused["error"]["message"].as_str().unwrap().to_owned();
+        let advised = support::shell_words(message.split('`').nth(1).unwrap());
+        let words: Vec<&str> = advised.iter().skip(1).map(String::as_str).collect();
+
+        let shown = pc.run_with(&pc.outside(), &words, &[]).json();
+
+        assert_eq!(
+            shown["data"]["session"]["name"], "s1",
+            "{advised:?}: {shown}"
+        );
+    }
+
     #[test]
     fn when_a_write_names_it_then_it_is_refused_as_another_machines() {
         let (_service, _mac, pc) = setup();
@@ -774,6 +791,42 @@ fn given_a_machine_named_with_a_space_when_its_workspace_is_named_without_machin
             .contains("--machine 'MacBook Pro'"),
         "{refused}"
     );
+}
+
+mod given_every_machines_workspaces_listed_in_text {
+    use super::*;
+
+    /// The line over the workspaces of the other machine, named `name`.
+    fn heading(name: &str) -> String {
+        let service = SyncService::start();
+        let (_, token) = service.add_machine(name);
+        let theirs = Env::with_session();
+        let url = service.url();
+        let share = "--share-workspaces";
+        theirs.ok(&["sync", "connect", &url, "--token", &token, share]);
+        theirs.ok(&["sync", "now"]);
+        let pc = pc(&service);
+        let list = ["workspace", "list", "--all-machines"];
+        let listed = pc.run_with(&pc.outside(), &list, &[]).stdout;
+        let heading = listed.lines().find(|line| line.starts_with("On "));
+        heading.unwrap().to_owned()
+    }
+
+    #[test]
+    fn then_a_machine_with_a_plain_name_has_the_flag_that_reads_it() {
+        assert_eq!(
+            heading("mac"),
+            "On mac, read-only (read with --machine mac):"
+        );
+    }
+
+    #[test]
+    fn then_a_machine_whose_name_needs_quoting_has_the_flag_with_it_quoted() {
+        assert_eq!(
+            heading("-Ana's Mac"),
+            r"On -Ana's Mac, read-only (read with --machine='-Ana'\''s Mac'):"
+        );
+    }
 }
 
 /// A read that doesn't take `--machine` names the machine to run it on

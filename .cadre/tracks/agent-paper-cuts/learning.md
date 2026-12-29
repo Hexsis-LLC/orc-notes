@@ -55,3 +55,24 @@ Complete. Its execution was recorded at `9fded1a9`. The fixes of review round 1 
 - A misspelt subcommand can be followed by a word that is another subcommand's name, as in `entry ad list`, and a subcommand can be left out, as in `retro --summary=Done`. So an unknown word or option of a command that has subcommands makes the path uncertain, and a mistyped read there, such as `retro --bogus`, counts as a refused write. `CommandPath::certain` says whether the words can name no other command; ask it before you trust `command_path_of`.
 - What is read, shown and then cleared can grow in between. Take off what was shown, not the row, in one statement.
 - A hold's line starts with `Refused: ` in JSON, and `RefusalText` drops it from a repeat's text. Keep that start on a new hold's line.
+
+## Phase 3: Every advised command runs as printed
+
+Complete. Its execution was recorded at `8dcc3262`. The fixes from reading the source before review came after, in `3c53e554` and `f924ac07`, and those of review rounds 1 to 3 in `a1d13d34`, `d9f7ceb5`, and `2de55edd`. They change no requirement: FR-020 stands as written.
+
+- Build a command with `renamed::advised` or `advised_span`, never with `format!`. `tests/advice_is_built.rs` reads the source of the core, the CLI, the sync client, and the desktop app, and fails on a hand-built one, so phases 4 to 6 find out at once.
+- `{}` quotes what it's given. A placeholder such as `<entry>` goes in the template or through `{+}`, and a name goes in as it is: one already through `shell_word` came out quoted twice in one hold, which only a session with a space in its name showed.
+- A command that names nothing awkward can still be wrong: `session reopen`'s advice had lacked its required `--reason`. Parsing every template with the CLI's own definition found it.
+- Where a placeholder stands for listed names, the `--` depends on the names in the list, not on the placeholder: build it with `renamed::advised_for_listed`, or `flag_for_listed` for a flag alone. `--runs-on <machine>` and `--from <status> --to <status>` needed it too, so list every `<…>` in the source when you look for them.
+- A friction key and a workspace's name can't need quoting, since their own rules forbid it. A session's, workflow's, status's, or machine's can.
+- The CLI turns `WORKSPACE_NOT_FOUND` into `WORKSPACE_ON_OTHER_MACHINE` only when the refusal has `details.workspace`. A new lookup by name needs that detail.
+- An operation holds one session, so a rule on the names of one command can't be met in a replay through a page. Check such a rule in a replay with a core test and `scope::replay`.
+- A long test path in a machine's name goes over the 40 characters a name may have. A hands-on script then gets no connect token, and nothing says why.
+- When a flag moves out of a string, its name moves with the value, through `renamed::flag`. `session start` and `workspace list --all-machines` had kept only the value, as in "Pass demo on every write". No test on the source can catch that: once the flag is gone, the line reads like any other with a name in it.
+- A JSON field that is a command holds it bare, and only the text around a command gets `code_span`. Two fields of `FRICTION_OUTCOME_NOT_ALLOWED` had gained backticks, and the helper that collects commands reads both forms the same. `advised_commands` now checks for it.
+- To prove that output with plain names prints as before, compare it with main's. Every suite runs the CLI through `CARGO_BIN_EXE_orcnotes`, so a small recorder there keeps each run's arguments and output. Run the same test binaries against both builds, take out times, IDs and paths, and diff. This found the backticks, which the source, the parse and the tests had all passed.
+- A walk proves nothing about a refusal it never meets. The friction steps used a key of another kind, so every add was refused and the hold never came. After you add a step to a walk, look at the code it's refused with.
+- See a check fail before you trust it. The walk's check that no name ran as code used `touch`, which isn't on the walk's `PATH`, so it passed whatever the names did. It now uses the shell's own `: > ran`, and an unquoted name fails it.
+- Key a scan's exception on the path and enough of the text to name one place. A short text alone let the same mistake come back somewhere else.
+- A read may pick one of several machines that hold a name. A refusal that sends a person to delete there may not: it follows the one rule on `holders::Elsewhere::pick`. That rule was first written case by case, and two review rounds each found a case it missed. Put a choice over several states in a function that opens no file, and walk every combination in a table test that works out the answer another way (`tests/delete_elsewhere.rs`).
+- rustfmt leaves a whole `format!` alone when its string is too long, so the code inside keeps any layout and the check still passes. Bind such code to a `let` first.

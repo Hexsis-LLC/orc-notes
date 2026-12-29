@@ -13,6 +13,7 @@ use crate::holders::{self, Holder, Holdings};
 use crate::merged::Merges;
 use orcnotes_core::detect::Locator;
 use orcnotes_core::reference::{self, Target};
+use orcnotes_core::renamed::advised_span;
 use orcnotes_core::workspace::{self, Workspace};
 use orcnotes_core::{Error, ErrorCode, Result, entry, session};
 use rusqlite::Connection;
@@ -286,7 +287,7 @@ pub fn redirect(command: &mut Command, ctx: &mut Context) -> Result<()> {
     let references = || -> Vec<String> {
         others
             .iter()
-            .map(|part| format!("`orcnotes show {}`", part.reference(target.clone())))
+            .map(|part| advised_span("orcnotes show {}", &[&part.reference(target.clone())]))
             .collect()
     };
     if others.is_empty() {
@@ -336,8 +337,10 @@ fn read_here(ctx: &mut Context, name: &str, reference: &str) -> Result<()> {
         _ => Err(Error::new(
             ErrorCode::InvalidInput,
             format!(
-                "{reference} is in the workspace '{}', which isn't this checkout's; read it with `orcnotes show {reference}`, or run this in a checkout of '{}'",
-                meant.name, meant.name
+                "{reference} is in the workspace '{}', which isn't this checkout's; read it with {}, or run this in a checkout of '{}'",
+                meant.name,
+                advised_span("orcnotes show {}", &[&reference]),
+                meant.name,
             ),
         )
         .with_details(json!({"workspace": meant.name, "reference": reference}))),
@@ -405,13 +408,19 @@ pub fn elsewhere(error: &Error, command: &Command, ctx: &mut Context) -> Option<
         Target::Entry(id) => (
             ErrorCode::EntryOnOtherMachine,
             format!(
-                "{id} is {machine}'s entry, read-only here, so nothing was changed; read it with `orcnotes show {reference}`. To carry it on here, run `orcnotes entry adopt {reference} --session <name> --reason '<why>'`; to change it where it is, ask the agent on {machine}"
+                "{id} is {machine}'s entry, read-only here, so nothing was changed; read it with {}. To carry it on here, run {}; to change it where it is, ask the agent on {machine}",
+                advised_span("orcnotes show {}", &[&reference]),
+                advised_span(
+                    "orcnotes entry adopt {} --session <name> --reason '<why>'",
+                    &[&reference]
+                )
             ),
         ),
         Target::Session(name) => (
             ErrorCode::SessionOnOtherMachine,
             format!(
-                "the session '{name}' is {machine}'s, which alone writes in it, so nothing was changed; read it with `orcnotes show {reference}`, and work here in a session of your own: `orcnotes session start <name> --harness <harness>`"
+                "the session '{name}' is {machine}'s, which alone writes in it, so nothing was changed; read it with {}, and work here in a session of your own: `orcnotes session start <name> --harness <harness>`",
+                advised_span("orcnotes show {}", &[&reference])
             ),
         ),
         _ => return None,

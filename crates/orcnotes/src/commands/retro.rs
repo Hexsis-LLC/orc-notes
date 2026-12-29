@@ -4,6 +4,7 @@ use crate::cli::{RetroArgs, RetroCommand};
 use crate::context::Context;
 use crate::output::{CommandResult, Output, to_value};
 use crate::render::checkpoints_removed;
+use orcnotes_core::renamed::advised_span;
 use orcnotes_core::retro::{self, NewLinks, Report, Retro, TimeSummary};
 use orcnotes_core::{clock, entry, session};
 use serde_json::json;
@@ -64,7 +65,8 @@ fn list(ctx: &mut Context) -> CommandResult {
     })?;
     let text = if retros.is_empty() {
         format!(
-            "The session {name} has no retro yet; read one with `orcnotes retro --session {name}`."
+            "The session {name} has no retro yet; read one with {}.",
+            advised_span("orcnotes retro --session {}", &[&name])
         )
     } else {
         retros

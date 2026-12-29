@@ -3,6 +3,7 @@
 
 use orcnotes::{advice, cli, commands, context, misplaced, only_reads, output, skill};
 use orcnotes_core::refused_write;
+use orcnotes_core::renamed::{advised_span, code_span};
 
 use clap::error::ErrorKind;
 use clap::{CommandFactory, FromArgMatches};
@@ -111,7 +112,10 @@ fn main() -> ExitCode {
     {
         // The advice names the session the command was given, when it was.
         let why = match &cli.session {
-            Some(session) => why.replace("--session <name>", &format!("--session {session}")),
+            Some(session) => why.replace(
+                "`orcnotes instructions ack <id> --session <name>`",
+                &advised_span("orcnotes instructions ack <id> --session {}", &[session]),
+            ),
             None => why.to_owned(),
         };
         let error = orcnotes_core::Error::new(
@@ -332,33 +336,22 @@ fn main() -> ExitCode {
             .iter()
             .filter(|machine| asked.as_ref().is_none_or(|asked| *asked == machine.name))
             .collect();
-        if asked.is_none()
-            && let Ok(Some(copy)) = held.owner_elsewhere(&name)
-        {
-            let init = matches!(cli.command, cli::Command::Init(_));
-            let reads_copies = cli.command.takes_machine();
-            failure.error = on_other_machine(&args, reads_copies, init, &name, &copy.machine.name);
-        } else if let Some(machine) = rebuilding.first() {
-            // A copy being rebuilt may hold the name: never say a workspace
-            // is missing that an agent might then make anew (review round 3
-            // of #132, L1). While this machine can resume the rebuild it's
-            // busy; otherwise `sync now` would refuse, so the refusal stays
-            // and names the copies being rebuilt (review of #133, L-b).
-            if held.resumable {
-                failure.error = orcnotes::holders::being_rebuilt(&machine.name, true);
-            } else {
-                let names: Vec<&str> = rebuilding
-                    .iter()
-                    .map(|machine| machine.name.as_str())
-                    .collect();
-                failure.error.message.push_str(&format!(
-                    "; the copy of {} here is being rebuilt and may hold it, which resumes once this machine is connected to the sync service again",
-                    names.join(", ")
-                ));
-                if let Some(details) = failure.error.details.as_mut() {
-                    details["rebuilding"] = serde_json::json!(rebuilding);
-                }
+        let deletes = matches!(
+            cli.command,
+            cli::Command::Workspace(cli::WorkspaceCommand::Delete { .. })
+        );
+        if deletes {
+            if let Ok(found) = held.deletable_elsewhere(&name) {
+                refuse_delete_elsewhere(&mut failure.error, &name, found, held.resumable);
             }
+        } else if let Some(copy) = asked
+            .is_none()
+            .then(|| held.owner_elsewhere(&name).ok().flatten())
+            .flatten()
+        {
+            failure.error = on_other_machine(&args, &cli.command, &name, &copy.machine.name);
+        } else {
+            refuse_rebuilding(&mut failure.error, &rebuilding, held.resumable);
         }
     }
     // A checkout with no workspace here whose Git remote another machine's
@@ -490,22 +483,28 @@ const MACHINE_READS: &str = "every read that names a workspace, with --workspace
 /// the same command with `--machine`, a write the machine to run it on.
 fn on_other_machine(
     args: &[std::ffi::OsString],
-    reads_copies: bool,
-    init: bool,
+    command: &cli::Command,
     workspace: &str,
     machine: &str,
 ) -> orcnotes_core::Error {
     // Only a read that takes --machine is advised to add it (review round
     // 2, N2); any other command runs on the machine the workspace is on.
-    let way_out = if reads_copies {
-        let words = words_of(args)
-            .into_iter()
-            .chain(["--machine".to_owned(), machine.to_owned()]);
+    let way_out = if command.takes_machine() {
+        let mut words = words_of(args);
+        let flag = if machine.starts_with('-') {
+            vec![format!("--machine={machine}")]
+        } else {
+            vec!["--machine".to_owned(), machine.to_owned()]
+        };
+        // After a `--` it would be read as a name (#407).
+        let end = words.iter().position(|word| word == "--");
+        let end = end.unwrap_or(words.len());
+        words.splice(end..end, flag);
         format!(
-            "this machine holds only its read-only copy; read it with `{}`",
-            advice::command(words)
+            "this machine holds only its read-only copy; read it with {}",
+            code_span(&advice::command(words))
         )
-    } else if init {
+    } else if matches!(command, cli::Command::Init(_)) {
         // Run there, `init --from` would make the workspace there (review
         // round 1, L6).
         "this machine holds only its read-only copy, which a new workspace can't be made from yet; make it from one of this machine's workspaces, or from the baseline without --from".to_owned()
@@ -519,6 +518,148 @@ fn on_other_machine(
         format!("the workspace '{workspace}' belongs to {machine}; {way_out}"),
     )
     .with_details(serde_json::json!({"workspace": workspace, "machine": machine}))
+}
+
+/// Says in `error`, a workspace that wasn't found, that a copy in
+/// `rebuilding` may hold it: never that a workspace is missing that an agent
+/// might then make anew (review round 3 of #132, L1). While this machine can
+/// resume the rebuild it's busy; otherwise `sync now` would refuse, so the
+/// refusal stays and names the copies being rebuilt (review of #133, L-b).
+fn refuse_rebuilding(
+    error: &mut orcnotes_core::Error,
+    rebuilding: &[&orcnotes::holders::Machine],
+    resumable: bool,
+) {
+    let Some(first) = rebuilding.first() else {
+        return;
+    };
+    if resumable {
+        *error = orcnotes::holders::being_rebuilt(&first.name, true);
+        return;
+    }
+    let names: Vec<&str> = rebuilding.iter().map(|one| one.name.as_str()).collect();
+    error.message.push_str(&format!(
+        "; the copy of {} here is being rebuilt and may hold it, which resumes once this machine is connected to the sync service again",
+        names.join(", ")
+    ));
+    if let Some(details) = error.details.as_mut() {
+        details["rebuilding"] = serde_json::json!(rebuilding);
+    }
+}
+
+/// Turns `error`, that this machine has no workspace `name`, into the refusal
+/// of a person's `workspace delete` for where the name was found. Only a
+/// person gets here, after `HUMAN_ONLY`. It gives no command that deletes,
+/// for an agent that finds a terminal (agent-paper-cuts FR-022).
+fn refuse_delete_elsewhere(
+    error: &mut orcnotes_core::Error,
+    name: &str,
+    found: orcnotes::holders::Elsewhere,
+    resumable: bool,
+) {
+    use orcnotes::holders::{Elsewhere, Unsure};
+    let (machines, which, now, unsure) = match found {
+        Elsewhere::Nowhere => return,
+        Elsewhere::Unknown(unsure) => {
+            refuse_rebuilding(
+                error,
+                &unsure.rebuilding.iter().collect::<Vec<_>>(),
+                resumable,
+            );
+            name_unread(error, &unsure, &format!("the workspace '{name}'"));
+            return;
+        }
+        Elsewhere::Now { on, unsure } => {
+            let machines: Vec<String> = on.into_iter().map(|machine| machine.name).collect();
+            let which = match machines.as_slice() {
+                [machine] => format!("the workspace '{name}' belongs to {machine}"),
+                several => format!(
+                    "{} each have a workspace named '{name}'",
+                    several.join(" and ")
+                ),
+            };
+            (machines, which, None, unsure)
+        }
+        Elsewhere::Formerly(on) => {
+            let which = match on.as_slice() {
+                [(machine, now)] => format!(
+                    "the workspace '{name}' is now named '{now}' and belongs to {}",
+                    machine.name
+                ),
+                several => {
+                    let each: Vec<String> = several
+                        .iter()
+                        .map(|(machine, now)| format!("'{now}' on {}", machine.name))
+                        .collect();
+                    format!("'{name}' is a former name of {}", each.join(" and of "))
+                }
+            };
+            let (machines, names): (Vec<_>, Vec<_>) = on
+                .into_iter()
+                .map(|(machine, now)| (machine.name, now))
+                .unzip();
+            (machines, which, names.into_iter().next(), Unsure::default())
+        }
+    };
+    let mut details = serde_json::json!({"workspace": name, "machine": machines[0]});
+    let (copies, one) = if let [machine] = machines.as_slice() {
+        if let Some(now) = now {
+            details["now"] = serde_json::json!(now);
+        }
+        ("its read-only copy", format!("it, on {machine}"))
+    } else {
+        details["machines"] = serde_json::json!(machines);
+        (
+            "read-only copies of them",
+            "one, on its own machine".to_owned(),
+        )
+    };
+    *error = orcnotes_core::Error::new(
+        orcnotes_core::ErrorCode::WorkspaceOnOtherMachine,
+        format!(
+            "{which}; this machine holds only {copies}, so only the user can delete {one}: in their own terminal there, or in the Orc Notes app there under Settings › Workspaces"
+        ),
+    )
+    .with_details(details);
+    // The person deletes for good there, so they're told of every machine
+    // that may have one too.
+    let too = format!("a workspace '{name}' too");
+    for machine in &unsure.rebuilding {
+        error.message.push_str(&format!(
+            "; the copy of {} here is being rebuilt and may hold {too}",
+            machine.name
+        ));
+    }
+    if !unsure.rebuilding.is_empty()
+        && let Some(details) = error.details.as_mut()
+    {
+        details["rebuilding"] = serde_json::json!(unsure.rebuilding);
+    }
+    name_unread(error, &unsure, &too);
+}
+
+/// Adds to `error` each machine whose copy can't be read or isn't here yet,
+/// which may have `what`, and lists them in `details.unread`.
+fn name_unread(error: &mut orcnotes_core::Error, unsure: &orcnotes::holders::Unsure, what: &str) {
+    for (machine, why) in &unsure.unread {
+        error.message.push_str(&format!(
+            "; the copy of {} here couldn't be read and may hold {what}: {why}",
+            machine.name
+        ));
+    }
+    for machine in &unsure.no_copy {
+        error.message.push_str(&format!(
+            "; no copy of {on}'s work is here yet, and {on} may have {what}",
+            on = machine.name
+        ));
+    }
+    let unread = unsure.unread.iter().map(|(machine, _)| machine);
+    let unread: Vec<_> = unread.chain(&unsure.no_copy).collect();
+    if !unread.is_empty()
+        && let Some(details) = error.details.as_mut()
+    {
+        details["unread"] = serde_json::json!(unread);
+    }
 }
 
 /// Whether the refusal log already holds a refusal in `session` with the
@@ -725,7 +866,7 @@ fn renamed_reference_advice(args: &[std::ffi::OsString], message: &str) -> Strin
         .into_iter()
         .map(|word| orcnotes_core::renamed::rewritten_reference(&word).unwrap_or(word));
     let base = message.split(": use '").next().unwrap_or(message);
-    format!("{base}: run `{}`", advice::command(words))
+    format!("{base}: run {}", code_span(&advice::command(words)))
 }
 
 /// The exact advice for a former name's refusal, `WORKSPACE_RENAMED`
@@ -802,7 +943,7 @@ fn renamed_workspace_advice(
         .message
         .rsplit_once("; ")
         .map_or(error.message.as_str(), |(base, _)| base);
-    format!("{base}; run `{}`", advice::command(out))
+    format!("{base}; run {}", code_span(&advice::command(out)))
 }
 
 /// `word` as a reference whose workspace is `old`, ignoring case, naming

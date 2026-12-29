@@ -78,6 +78,29 @@ mod given_an_initialised_workspace {
             assert!(instruction_texts(&act()).contains(&START_INSTRUCTION.to_owned()));
         }
     }
+
+    /// The line that says what to pass on every write, after starting `name`.
+    fn passed(name: &str) -> String {
+        let mut env = Env::new();
+        env.settle_first_checkpoints = false;
+        env.ok(&["init"]);
+        let start = ["session", "start", "--harness", "claude-code", "--", name];
+        let text = env.ok(&start).stdout;
+        text.lines().nth(1).unwrap().to_owned()
+    }
+
+    #[test]
+    fn when_a_session_with_a_plain_name_starts_then_it_says_which_flag_to_pass() {
+        assert_eq!(passed("demo"), "Pass --session demo on every write.");
+    }
+
+    #[test]
+    fn when_a_session_whose_name_needs_quoting_starts_then_the_flag_to_pass_quotes_it() {
+        assert_eq!(
+            passed("-Release 0.9"),
+            "Pass --session='-Release 0.9' on every write."
+        );
+    }
 }
 
 // The resume summary's recent versions use the same plain words as `changes`

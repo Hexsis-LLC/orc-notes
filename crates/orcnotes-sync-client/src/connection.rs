@@ -4,6 +4,7 @@
 
 use crate::{Client, Failure, Hello, INTERACTIVE, ServiceUrl, Timeouts};
 use orcnotes_core::clock;
+use orcnotes_core::renamed::{advised, advised_span, code_span};
 use orcnotes_core::sync::outbox::Backlog;
 use orcnotes_core::sync::settings::{self, Connection, Disconnect, Files, Machine, Service};
 use orcnotes_core::sync::snapshot::Preview;
@@ -172,7 +173,10 @@ fn deletes_unsent(unsent: &Unsent, leaving: Leaving<'_>) -> Error {
             } else {
                 "The service removed this machine, so they can't be sent.".to_owned()
             },
-            format!("orcnotes sync connect {url} --token <connect-token> --abandon-deletes"),
+            advised(
+                "orcnotes sync connect {} --token <connect-token> --abandon-deletes",
+                &[&url],
+            ),
         ),
         Leaving::NewIdentity => (
             format!(
@@ -180,9 +184,9 @@ fn deletes_unsent(unsent: &Unsent, leaving: Leaving<'_>) -> Error {
                 unsent.service_url
             ),
             "The service removed this machine, so they can't be sent.".to_owned(),
-            format!(
+            advised(
                 "orcnotes sync connect {} --token <connect-token> --abandon-deletes",
-                unsent.service_url
+                &[&unsent.service_url],
             ),
         ),
         Leaving::Leave => (
@@ -194,8 +198,9 @@ fn deletes_unsent(unsent: &Unsent, leaving: Leaving<'_>) -> Error {
     Error::new(
         ErrorCode::SyncDeleteUnsent,
         format!(
-            "the user deleted the workspaces {names} here, but their deletes haven't reached {} yet, and {step} would leave them on it and its other machines for good; nothing was changed. {advice} Only the user can go ahead anyway: don't do it yourself, ask the user whether to run `{again}` in their own terminal",
-            unsent.service_url
+            "the user deleted the workspaces {names} here, but their deletes haven't reached {} yet, and {step} would leave them on it and its other machines for good; nothing was changed. {advice} Only the user can go ahead anyway: don't do it yourself, ask the user whether to run {} in their own terminal",
+            unsent.service_url,
+            code_span(&again)
         ),
     )
     .with_details(serde_json::json!({
@@ -557,8 +562,11 @@ fn unconfirmed(url: &ServiceUrl, planned: &Preview, shown: Option<&Preview>) -> 
             "what connecting would do has changed since it was shown: it {what}; look at it again, then connect; nothing was changed"
         ),
         None => format!(
-            "connecting {what}; show the user all of it, and only with their say run `orcnotes sync connect {} --token <connect-token> --share-workspaces`; nothing was changed",
-            url.as_str()
+            "connecting {what}; show the user all of it, and only with their say run {}; nothing was changed",
+            advised_span(
+                "orcnotes sync connect {} --token <connect-token> --share-workspaces",
+                &[&url.as_str()]
+            )
         ),
     };
     Error::new(ErrorCode::SyncShareUnconfirmed, message).with_details(serde_json::json!({
@@ -572,9 +580,12 @@ fn token_invalid(url: &ServiceUrl, why: &str) -> Error {
     Error::new(
         ErrorCode::SyncTokenInvalid,
         format!(
-            "{why}. Make a new connect token for this machine on the service's Machines page ({}/machines) and run `orcnotes sync connect {} --token <connect-token>` with it; nothing was changed",
+            "{why}. Make a new connect token for this machine on the service's Machines page ({}/machines) and run {} with it; nothing was changed",
             url.as_str(),
-            url.as_str()
+            advised_span(
+                "orcnotes sync connect {} --token <connect-token>",
+                &[&url.as_str()]
+            )
         ),
     )
 }

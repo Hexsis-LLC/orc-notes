@@ -8,6 +8,7 @@
 //! token, so nothing reads the network.
 
 use crate::error::{Error, ErrorCode, Result};
+use crate::renamed::advised_span;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -235,8 +236,13 @@ pub fn machine_removed(connection: &Connection) -> Error {
     Error::new(
         ErrorCode::SyncMachineRemoved,
         format!(
-            "this machine, {}, was removed from the sync service at {}, so its writes would never reach your other machines; to keep working here without sync, run `orcnotes sync disconnect --reason <text>`, or add the machine again in the service's web UI and run `orcnotes sync connect {} --token <connect-token>` with its new connect token",
-            connection.machine.name, connection.service.url, connection.service.url
+            "this machine, {}, was removed from the sync service at {}, so its writes would never reach your other machines; to keep working here without sync, run `orcnotes sync disconnect --reason <text>`, or add the machine again in the service's web UI and run {} with its new connect token",
+            connection.machine.name,
+            connection.service.url,
+            advised_span(
+                "orcnotes sync connect {} --token <connect-token>",
+                &[&connection.service.url]
+            )
         ),
     )
 }

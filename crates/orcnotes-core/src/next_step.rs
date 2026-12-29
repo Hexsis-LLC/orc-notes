@@ -10,6 +10,7 @@
 
 use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
+use crate::renamed::{advised, advised_for_listed, code_span, flag_for_listed, shell_word};
 use crate::version::entry_id;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -206,7 +207,12 @@ pub(crate) fn machine_row(conn: &Connection, next: &NextStep) -> Result<Option<i
         return Err(Error::new(
             ErrorCode::InvalidInput,
             format!(
-                "a subagent's next step needs --runs-on while more than one machine is connected, so the agent on that machine takes it: add `--runs-on <machine>`, one of {}",
+                "a subagent's next step needs --runs-on while more than one machine is connected, so the agent on that machine takes it: add {}, one of {}",
+                code_span(&flag_for_listed(
+                    "runs-on",
+                    "<machine>",
+                    machines.iter().map(String::as_str)
+                )),
                 machines.join(", ")
             ),
         )
@@ -283,9 +289,9 @@ pub(crate) fn check_for_target(
         (false, None) => Err(Error::new(
             ErrorCode::NextStepRequired,
             format!(
-                "this puts {entry} in '{status}', which isn't finished, so it needs its next step and who takes it ({}); run `{}`",
+                "this puts {entry} in '{status}', which isn't finished, so it needs its next step and who takes it ({}); run {}",
                 NextBy::names().join(", "),
-                command()
+                code_span(&command())
             ),
         )
         .with_details(json!({
@@ -298,16 +304,21 @@ pub(crate) fn check_for_target(
     }
 }
 
-/// The command that gives an entry its next step, as refusal advice shows it.
-pub(crate) fn next_command(entry: &str, session: &str) -> String {
-    format!("orcnotes entry next {entry} {FLAGS} --session {session}")
-}
-
 /// The command that gives the entry `entry`, a name or a placeholder such
 /// as `<entry>`, its next step, as new refusal advice shows it, built with
 /// the [`crate::renamed`] helpers.
-pub(crate) fn give_command(entry: &str, session: &str) -> String {
-    advised("entry next", entry, &format!(" {FLAGS}"), session)
+pub(crate) fn next_command(entry: &str, session: &str) -> String {
+    for_entry("entry next", entry, &format!(" {FLAGS}"), session)
+}
+
+/// [`next_command`] for several entries, whose `sessions` the message lists.
+pub(crate) fn next_command_for_each<'a>(sessions: impl IntoIterator<Item = &'a str>) -> String {
+    advised_for_listed(
+        "orcnotes entry next <entry> {+} --session <session>",
+        &[&FLAGS],
+        "<session>",
+        sessions,
+    )
 }
 
 /// The command that confirms the next step and owner of the entry `entry`,
@@ -315,7 +326,7 @@ pub(crate) fn give_command(entry: &str, session: &str) -> String {
 /// note left as `<why>` (`entry next --still-current`, agent-friction
 /// FR-020).
 pub(crate) fn still_current_command(entry: &str, session: &str) -> String {
-    advised(
+    for_entry(
         "entry next",
         entry,
         " --still-current --note <why>",
@@ -323,26 +334,18 @@ pub(crate) fn still_current_command(entry: &str, session: &str) -> String {
     )
 }
 
-/// `orcnotes <verb> <entry><flags> --session <session>`, built with the
-/// [`crate::renamed`] helpers: `entry` and `session` are quoted as names
-/// unless they are placeholders such as `<entry>`.
-fn advised(verb: &str, entry: &str, flags: &str, session: &str) -> String {
-    use crate::renamed::{Arg, command, flag};
-    let placeholder = |text: &str| text.starts_with('<') && text.ends_with('>');
-    let session = if placeholder(session) {
-        format!("--session {session}")
+/// `orcnotes <verb> <entry><flags> --session <session>`: `entry`, an ID or a
+/// reference, is quoted as a name unless it is a placeholder such as
+/// `<entry>`.
+fn for_entry(verb: &str, entry: &str, flags: &str, session: &str) -> String {
+    let entry = if entry.starts_with('<') && entry.ends_with('>') {
+        entry.to_owned()
     } else {
-        flag("session", session)
+        shell_word(entry)
     };
-    let entry = if placeholder(entry) {
-        Arg::Placeholder(entry)
-    } else {
-        Arg::Name(entry)
-    };
-    command(
-        &format!("orcnotes {verb}"),
-        &[entry],
-        &format!("{flags} {session}"),
+    advised(
+        "orcnotes {+} {+} {+} --session {}",
+        &[&verb, &entry, &flags, &session],
     )
 }
 
@@ -390,19 +393,21 @@ fn ensure_present(conn: &Connection, rows: &[i64]) -> Result<()> {
         .collect::<rusqlite::Result<_>>()?
     };
     let rule = "an unfinished entry needs a next step and who takes it before anything else is written to it";
+    let sessions = missing.iter().map(|(_, _, session)| session.as_str());
     let message = match missing.as_slice() {
         [] => return Ok(()),
         [(id, _, session)] => format!(
-            "{id} has no next step, and {rule}; run `{}` first, then run this command again",
-            next_command(id, session)
+            "{id} has no next step, and {rule}; run {} first, then run this command again",
+            code_span(&next_command(id, session))
         ),
         _ => format!(
-            "{} have no next step, and {rule}; give each one with `orcnotes entry next <entry> {FLAGS} --session <session>` first ({}), then run this command again",
+            "{} have no next step, and {rule}; give each one with {} first ({}), then run this command again",
             missing
                 .iter()
                 .map(|(id, _, _)| id.as_str())
                 .collect::<Vec<_>>()
                 .join(", "),
+            code_span(&next_command_for_each(sessions)),
             missing
                 .iter()
                 .map(|(id, _, session)| format!("{id} in '{session}'"))

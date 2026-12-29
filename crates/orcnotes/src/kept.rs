@@ -5,6 +5,7 @@
 //! does (ADR 0007).
 
 use crate::holders::Holdings;
+use orcnotes_core::renamed::advised_span;
 use orcnotes_core::sync::scope::{Machine, Writer};
 use orcnotes_core::{Result, Store};
 use orcnotes_core::{harness, instruction};
@@ -171,9 +172,9 @@ pub fn keep(store: &mut Store, writer: &Writer) -> Result<Vec<String>> {
                 .map(|found| format!("{} [{}] {}", found.id, found.layer_label(), found.text))
                 .collect();
             notices.push(format!(
-                "this machine's global and harness instructions now apply on every machine it syncs with: {}; to keep one to this machine, run `orcnotes instructions edit <id> --machine {}`",
+                "this machine's global and harness instructions now apply on every machine it syncs with: {}; to keep one to this machine, run {}",
                 listed.join("; "),
-                writer.this.name
+                advised_span("orcnotes instructions edit <id> --machine {}", &[&writer.this.name]),
             ));
         }
         Ok(notices)

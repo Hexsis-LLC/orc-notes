@@ -7,7 +7,7 @@ use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
 use crate::instruction::{self, Moment};
 use crate::removal::session_removed;
-use crate::renamed::shell_word;
+use crate::renamed::advised_span;
 use crate::types::{Reason, UserSaid, validate_name};
 use crate::workspace::Workspace;
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -138,7 +138,8 @@ pub fn find(conn: &Connection, workspace: &Workspace, name: &str) -> Result<Sess
         Some(deleted) => Error::new(
             ErrorCode::SessionNotFound,
             format!(
-                "the session '{deleted}' is deleted, so nothing names it; run `orcnotes session restore {deleted} --reason <text>` first"
+                "the session '{deleted}' is deleted, so nothing names it; run {} first",
+                advised_span("orcnotes session restore {} --reason <text>", &[&deleted])
             ),
         )
         .with_details(json!({"session": deleted, "deleted": true})),
@@ -183,7 +184,8 @@ pub fn acting(conn: &Connection, workspace: &Workspace, name: &str) -> Result<Se
         return Err(Error::new(
             ErrorCode::SessionClosed,
             format!(
-                "the session '{name}' is closed; run `orcnotes session reopen {name}` to write to it"
+                "the session '{name}' is closed; run {} to write to it",
+                advised_span("orcnotes session reopen {} --reason <text>", &[&name])
             ),
         ));
     }
@@ -215,7 +217,11 @@ pub fn start(
         return Err(Error::new(
             ErrorCode::SessionExists,
             format!(
-                "a session named '{other}' already exists, and names are unique regardless of case; run `orcnotes session resume {other} --harness {harness}` to continue it"
+                "a session named '{other}' already exists, and names are unique regardless of case; run {} to continue it",
+                advised_span(
+                    "orcnotes session resume {} --harness {}",
+                    &[&other, &harness]
+                )
             ),
         ));
     }
@@ -226,7 +232,8 @@ pub fn start(
             return Err(Error::new(
                 ErrorCode::SessionExists,
                 format!(
-                    "a deleted session is named '{deleted}', and names are unique regardless of case, deleted sessions included; run `orcnotes session restore {deleted} --reason <text>` to bring it back, or start the session under another name"
+                    "a deleted session is named '{deleted}', and names are unique regardless of case, deleted sessions included; run {} to bring it back, or start the session under another name",
+                    advised_span("orcnotes session restore {} --reason <text>", &[&deleted]),
                 ),
             )
             .with_details(json!({"session": deleted, "deleted": true})));
@@ -356,7 +363,10 @@ pub fn resume(
     if session.state == SessionState::Closed {
         return Err(Error::new(
             ErrorCode::SessionClosed,
-            format!("the session '{name}' is closed; run `orcnotes session reopen {name}` first"),
+            format!(
+                "the session '{name}' is closed; run {} first",
+                advised_span("orcnotes session reopen {} --reason <text>", &[&name])
+            ),
         ));
     }
     match harness {
@@ -371,8 +381,12 @@ pub fn resume(
             // (review round 1 of #205).
             let recorded = if harnesses.contains(&session.harness) {
                 format!(
-                    "It recorded {}; if you still run there, run `orcnotes session resume {} --harness {}`, otherwise pass the harness you run in now",
-                    session.harness, session.name, session.harness,
+                    "It recorded {}; if you still run there, run {}, otherwise pass the harness you run in now",
+                    session.harness,
+                    advised_span(
+                        "orcnotes session resume {} --harness {}",
+                        &[&session.name, &session.harness]
+                    )
                 )
             } else {
                 format!(
@@ -513,11 +527,14 @@ pub fn reopen(
     started(conn, workspace, session.id)
 }
 
-/// The command that deletes the session `name`, a shell word, as advice gives
-/// it. Whatever gives it says to ask the user first (prune-old-work FR-012).
+/// The command that deletes the session `name`, as advice gives it. Whatever
+/// gives it says to ask the user first (prune-old-work FR-012).
 pub(crate) fn delete_advice(name: &str) -> String {
-    format!("`orcnotes session delete {name} --user-said \"<their words>\" --reason <text>`")
+    advised_span("orcnotes session delete {} {+}", &[&name, &DELETE_FLAGS])
 }
+
+/// What [`delete_advice`] and its form for several sessions end with.
+pub(crate) const DELETE_FLAGS: &str = "--user-said \"<their words>\" --reason <text>";
 
 /// The reason a deleted session's event keeps: `reason`, then the user's
 /// words. They go in one text, so the operation is the one older machines
@@ -553,7 +570,7 @@ pub fn delete(
                 ErrorCode::InvalidInput,
                 format!(
                     "only the user decides to delete a session, so ask them first whether to delete '{name}'; only if they say yes, run {}",
-                    delete_advice(&shell_word(name))
+                    delete_advice(name)
                 ),
             )
             .with_details(json!({"session": session.name})));
@@ -611,10 +628,13 @@ pub fn restore(
             return Err(Error::new(
                 ErrorCode::InvalidInput,
                 format!(
-                    "{} deleted sessions are named '{name}', deleted at {}; pick one with `orcnotes session restore {} --deleted-at <time> --reason <text>`, passing one of those times",
+                    "{} deleted sessions are named '{name}', deleted at {}; pick one with {}, passing one of those times",
                     candidates.len(),
                     deletion_times(&candidates),
-                    shell_word(name)
+                    advised_span(
+                        "orcnotes session restore {} --deleted-at <time> --reason <text>",
+                        &[&name],
+                    )
                 ),
             )
             .with_details(json!({"session": name, "deleted": candidates})));
@@ -623,14 +643,16 @@ pub fn restore(
     };
     if let Some(other) = find_ignoring_case(conn, workspace, name)? {
         let other = other.name;
-        let quoted = shell_word(&other);
         return Err(Error::new(
             ErrorCode::SessionExists,
             format!(
-                "another session named '{other}' exists, and names are unique regardless of case; to restore this one, ask the user whether to delete that one; if so, run `orcnotes session close {quoted}` if it is open and {}, then `orcnotes session restore {} --deleted-at {} --reason <text>`",
-                delete_advice(&quoted),
-                shell_word(name),
-                chosen.deleted_at
+                "another session named '{other}' exists, and names are unique regardless of case; to restore this one, ask the user whether to delete that one; if so, run {} if it is open and {}, then {}",
+                advised_span("orcnotes session close {}", &[&other]),
+                delete_advice(&other),
+                advised_span(
+                    "orcnotes session restore {} --deleted-at {} --reason <text>",
+                    &[&name, &chosen.deleted_at],
+                )
             ),
         )
         .with_details(json!({"session": other, "deleted_at": chosen.deleted_at})));
@@ -720,10 +742,9 @@ fn shared_name_advice(name: &str, candidates: &[DeletedSession]) -> String {
             })
             .count();
         if tied == 1 {
-            commands.push(format!(
-                "`orcnotes session restore {} --deleted-at {} --reason <text>`",
-                shell_word(&candidate.name),
-                candidate.deleted_at
+            commands.push(advised_span(
+                "orcnotes session restore {} --deleted-at {} --reason <text>",
+                &[&candidate.name, &candidate.deleted_at],
             ));
         } else {
             ties.push(format!(
@@ -822,6 +843,25 @@ fn deleted_not_found(conn: &Connection, workspace: &Workspace, name: &str) -> Er
             format!("no deleted session is named '{name}'"),
         ),
     }
+}
+
+/// Refuses one session named twice in `names` with `INVALID_INPUT`, unless
+/// the write is a replay, which its writer judged (agent-paper-cuts FR-023).
+pub fn ensure_each_named_once(names: &[String]) -> Result<()> {
+    crate::sync::scope::judged_by_its_writer(|| {
+        let repeated = names
+            .iter()
+            .enumerate()
+            .find(|(index, name)| names[..*index].contains(name));
+        match repeated {
+            None => Ok(()),
+            Some((_, name)) => Err(Error::new(
+                ErrorCode::InvalidInput,
+                format!("the session '{name}' is named twice; name each session once"),
+            )
+            .with_details(json!({"session": name}))),
+        }
+    })
 }
 
 /// Keeps a stale session on purpose, with why, without counting a write. An

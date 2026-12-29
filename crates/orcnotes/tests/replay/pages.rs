@@ -365,11 +365,17 @@ fn the_rest_of_the_kinds(env: &Env) {
     ]);
     env.ok(&["session", "start", "s2", "--harness", "codex"]);
     env.write(&["workspace", "set", "--idle-after", "3d"]);
-    env.sql(&format!(
-        "UPDATE sessions SET last_activity_at = '{}' WHERE name = 's2'",
-        orcnotes_core::clock::seconds_ago(4 * 86_400)
-    ));
-    env.ok(&["session", "keep", "s2", "--reason", "In use."]);
+    // Kept twice, which a page may hold together: only one command that names
+    // it twice is refused, by the machine that runs it (agent-paper-cuts
+    // FR-023).
+    for reason in ["In use.", "Still in use."] {
+        let idle = orcnotes_core::clock::seconds_ago(4 * 86_400);
+        env.sql(&format!(
+            "UPDATE sessions SET last_activity_at = '{idle}' WHERE name = 's2';
+             UPDATE session_events SET at = '{idle}' WHERE kind = 'kept';"
+        ));
+        env.ok(&["session", "keep", "s2", "--reason", reason]);
+    }
 }
 
 /// Every kind of operation this build reads, as reading one it doesn't

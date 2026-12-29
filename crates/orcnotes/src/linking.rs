@@ -12,6 +12,7 @@ use crate::context::Context;
 use crate::group::{Group, Groups, Part, and};
 use crate::holders::{Holder, Holdings};
 use orcnotes_core::detect::Locator;
+use orcnotes_core::renamed::advised_span;
 use orcnotes_core::sync::group::{self, Why};
 use orcnotes_core::types::{Reason, UserSaid};
 use orcnotes_core::workspace::{self, InitSource, Workspace};
@@ -143,9 +144,12 @@ pub fn link(
             return Err(Error::new(
                 ErrorCode::InvalidInput,
                 format!(
-                    "{}, so linking them needs the user's words that asked for it: `orcnotes workspace link {name} --machine {} --reason '<why>' --user-said '<their words>'`; nothing was changed",
+                    "{}, so linking them needs the user's words that asked for it: {}; nothing was changed",
                     and(&why),
-                    quoted(target.machine_name()),
+                    advised_span(
+                        "orcnotes workspace link {} --machine {} --reason '<why>' --user-said '<their words>'",
+                        &[&name, &target.machine_name()],
+                    ),
                 ),
             )
             .with_details(json!({
@@ -484,16 +488,4 @@ fn older(ctx: &mut Context, group: Option<&Group>) -> Result<Option<String>> {
         "update Orc Notes on {} to {needed} or later: until then it shows no new changes from other machines, and loses nothing; its own work still reaches this one",
         and(&older)
     )))
-}
-
-/// `word` as a shell takes it.
-pub(crate) fn quoted(word: &str) -> String {
-    if word
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
-    {
-        word.to_owned()
-    } else {
-        format!("'{}'", word.replace('\'', "'\\''"))
-    }
 }

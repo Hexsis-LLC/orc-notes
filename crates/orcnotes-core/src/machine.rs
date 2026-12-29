@@ -8,6 +8,7 @@
 
 use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
+use crate::renamed::{advised_span, code_span, flag};
 use crate::sync::scope::{self, Machine as ScopeMachine};
 use crate::types::Reason;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -130,15 +131,16 @@ pub fn resolve(conn: &Connection, name: &str) -> Result<i64> {
         .into_iter()
         .map(|machine| machine.name)
         .collect();
+    let known = if names.is_empty() {
+        "none yet".to_owned()
+    } else {
+        names.join(", ")
+    };
     Err(Error::new(
         ErrorCode::MachineUnknown,
         format!(
-            "no machine is named '{name}' here; use one this machine knows ({}), or name one that never connects with `orcnotes machine add {name} --reason <text>`",
-            if names.is_empty() {
-                "none yet".to_owned()
-            } else {
-                names.join(", ")
-            }
+            "no machine is named '{name}' here; use one this machine knows ({known}), or name one that never connects with {}",
+            advised_span("orcnotes machine add {} --reason <text>", &[&name]),
         ),
     )
     .with_details(json!({ "machine": name, "machines": names })))
@@ -165,7 +167,10 @@ pub fn add_named(conn: &Connection, name: &str, reason: &Reason) -> Result<Machi
     if taken {
         return Err(Error::new(
             ErrorCode::NoChange,
-            format!("a machine is already named '{name}'; use it with `--runs-on {name}`"),
+            format!(
+                "a machine is already named '{name}'; use it with {}",
+                code_span(&flag("runs-on", name))
+            ),
         ));
     }
     conn.execute(

@@ -229,7 +229,8 @@ fn same_with_next_step(
         "orcnotes log add",
         &[Arg::Text(text)],
         &format!(
-            " --entry {entry}{follow_ups} --next-step <new step> --next-by <owner>{runs_on} {}",
+            " {}{follow_ups} --next-step <new step> --next-by <owner>{runs_on} {}",
+            flag("entry", entry),
             flag("session", session)
         ),
     )

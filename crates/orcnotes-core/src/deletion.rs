@@ -426,6 +426,9 @@ fn target(conn: &Connection, name: &str) -> Result<Target> {
             ErrorCode::WorkspaceNotFound,
             format!("no workspace is named '{name}'; run `orcnotes workspace list` to see them"),
         )
+        // As in `workspace::find_by_name`, for the CLI to look in the
+        // copies of other machines (agent-paper-cuts FR-022).
+        .with_details(serde_json::json!({"workspace": name}))
     })
 }
 

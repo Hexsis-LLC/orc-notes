@@ -14,6 +14,7 @@
 
 use crate::error::{Error, ErrorCode, Result};
 use crate::instruction::{self, Instruction};
+use crate::renamed::{advised, advised_span, code_span};
 use crate::session::{self, CheckAnswer, Session};
 use crate::workspace::{self, Workspace};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -165,7 +166,7 @@ pub fn ensure_not_due(conn: &Connection, workspace: &Workspace, session: &Sessio
     }
     let listing = listing(conn, workspace, session, &[], false)?;
     let mut lines = vec![format!(
-        "Refused: this session hasn't had a context check for {} {} and {} of writing; this is what `orcnotes session check --session {}` prints, and this refusal counts as that print, so answer it, then run this command again.",
+        "Refused: this session hasn't had a context check for {} {} and {} of writing; this is what {} prints, and this refusal counts as that print, so answer it, then run this command again.",
         check.writes_since,
         if check.writes_since == 1 {
             "write"
@@ -173,7 +174,7 @@ pub fn ensure_not_due(conn: &Connection, workspace: &Workspace, session: &Sessio
             "writes"
         },
         hours_and_minutes(check.active_secs),
-        session.name
+        advised_span("orcnotes session check --session {}", &[&session.name])
     )];
     lines.extend(list_lines(&listing));
     lines.extend(answer_lines(&session.name, &session.harness));
@@ -257,10 +258,20 @@ pub fn list_lines(checked: &SessionCheck) -> Vec<String> {
 pub fn answer_lines(name: &str, harness: &str) -> Vec<String> {
     vec![
         format!(
-            "If every one is in your context in full, not only these first words, run `orcnotes session check --session {name} --have-all`; if your context was compacted since you last read them, run `orcnotes session check --session {name} --reload`."
+            "If every one is in your context in full, not only these first words, run {}; if your context was compacted since you last read them, run {}.",
+            advised_span("orcnotes session check --session {} --have-all", &[&name]),
+            advised_span("orcnotes session check --session {} --reload", &[&name])
         ),
         format!(
-            "If only some aren't in your context, run `orcnotes session check --session {name} --missing <ids>` to print those in full. If you don't recognise the state above, run `orcnotes session resume {name} --harness {harness}`."
+            "If only some aren't in your context, run {} to print those in full. If you don't recognise the state above, run {}.",
+            advised_span(
+                "orcnotes session check --session {} --missing <ids>",
+                &[&name]
+            ),
+            advised_span(
+                "orcnotes session resume {} --harness {}",
+                &[&name, &harness]
+            )
         ),
     ]
 }
@@ -544,10 +555,14 @@ fn ensure_printed(conn: &Connection, session: &Session) -> Result<()> {
     if printed {
         return Ok(());
     }
-    let reload = format!("orcnotes session check --session {} --reload", session.name);
+    let reload = advised(
+        "orcnotes session check --session {} --reload",
+        &[&session.name],
+    );
     let line = format!(
-        "Refused: print the instructions first with `orcnotes session check --session {}`, then answer, or answer with `{reload}`.",
-        session.name
+        "Refused: print the instructions first with {}, then answer, or answer with {}.",
+        advised_span("orcnotes session check --session {}", &[&session.name]),
+        code_span(&reload)
     );
     // Not a hold: it records no hold fingerprint, so the retro doesn't count
     // it (FR-132).

@@ -3,7 +3,7 @@
 
 use crate::group::{Groups, Part};
 use crate::holders::{Copy, Holder, Holdings};
-use crate::linking::quoted;
+use orcnotes_core::renamed::advised_span;
 use orcnotes_core::{Error, ErrorCode};
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -46,10 +46,13 @@ pub fn not_linked(held: &Holdings, root: &Path) -> Option<Error> {
         Error::new(
             ErrorCode::WorkspaceNotLinked,
             format!(
-                "the repository at {} has no workspace here, but {}'s workspace '{name}' is for the same Git remote; join it with `orcnotes workspace link {name} --machine {} --reason {WHY}`, or make a separate workspace for this checkout with `orcnotes init`",
+                "the repository at {} has no workspace here, but {}'s workspace '{name}' is for the same Git remote; join it with {}, or make a separate workspace for this checkout with `orcnotes init`",
                 root.display(),
                 copy.machine.name,
-                quoted(&copy.machine.name)
+                advised_span(
+                    "orcnotes workspace link {} --machine {} --reason {+}",
+                    &[&name, &copy.machine.name, &WHY],
+                ),
             ),
         )
         .with_details(json!({
@@ -79,8 +82,11 @@ pub fn init_notice(held: &Holdings, root: &Path) -> Option<String> {
         return None;
     }
     Some(format!(
-        "{}'s workspace '{name}' is for this repository too; to show the two as one project on every machine, link them with `orcnotes workspace link {name} --machine {} --reason {WHY}`",
+        "{}'s workspace '{name}' is for this repository too; to show the two as one project on every machine, link them with {}",
         copy.machine.name,
-        quoted(&copy.machine.name)
+        advised_span(
+            "orcnotes workspace link {} --machine {} --reason {+}",
+            &[&name, &copy.machine.name, &WHY]
+        )
     ))
 }

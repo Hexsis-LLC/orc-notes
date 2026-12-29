@@ -17,7 +17,7 @@ use crate::clock;
 use crate::entry::{self, Entry};
 use crate::error::{Error, ErrorCode, Result};
 use crate::next_step::NextBy;
-use crate::renamed::{Arg, code_span, command};
+use crate::renamed::{Arg, code_span, command, flag};
 use crate::session::Session;
 use crate::types::{Reason, StatusGroup};
 use crate::version::{self, VersionNote};
@@ -227,7 +227,7 @@ pub fn set(
         let retry = command(
             "orcnotes entry deadline set",
             &[Arg::Name(&entry.id), Arg::Name(when)],
-            &format!(" --reason <text> --session {}", acting.name),
+            &format!(" --reason <text> {}", flag("session", &acting.name)),
         );
         return Err(Error::new(
             ErrorCode::ReasonRequired,
@@ -277,9 +277,9 @@ fn refuse_finished(entry: &Entry, acting: &Session, what: &str) -> Result<()> {
         "orcnotes entry reopen",
         &[Arg::Name(&entry.id)],
         &format!(
-            " --reason <text> {} --session {}",
+            " --reason <text> {} {}",
             crate::next_step::FLAGS,
-            acting.name
+            flag("session", &acting.name)
         ),
     );
     Err(Error::new(

@@ -4,6 +4,7 @@
 use crate::entry::{self, Entry};
 use crate::error::{Error, ErrorCode, Result};
 use crate::next_step;
+use crate::renamed::advised_span;
 use crate::session::Session;
 use crate::types::Reason;
 use crate::version::{self, VersionNote};
@@ -105,7 +106,11 @@ pub(crate) fn apply(
                 return Err(Error::new(
                     ErrorCode::LinkExists,
                     format!(
-                        "{id} is already part of {parent}, and an entry has one parent; to move it under {target}, run `orcnotes entry link {id} --part-of {target} --replace --reason <text>`"
+                        "{id} is already part of {parent}, and an entry has one parent; to move it under {target}, run {}",
+                        advised_span(
+                            "orcnotes entry link {} --part-of {} --replace --reason <text>",
+                            &[&id, &target],
+                        ),
                     ),
                 )
                 .with_details(json!({"entry": id, "parent": parent, "target": target})));
@@ -116,8 +121,11 @@ pub(crate) fn apply(
                 return Err(Error::new(
                     ErrorCode::EntryHasUnfinishedChildren,
                     format!(
-                        "{target} is finished in '{status}', and a finished entry can't have an unfinished child; reopen {target} first with `orcnotes entry status {target} <status> --reason <text> {flags}`, then add or link the child",
-                        flags = next_step::FLAGS
+                        "{target} is finished in '{status}', and a finished entry can't have an unfinished child; reopen {target} first with {}, then add or link the child",
+                        advised_span(
+                            "orcnotes entry status {} <status> --reason <text> {+}",
+                            &[&target, &next_step::FLAGS],
+                        ),
                     ),
                 )
                 .with_details(json!({"entry": target, "status": status})));
@@ -141,8 +149,11 @@ pub(crate) fn apply(
                 return Err(Error::new(
                     ErrorCode::EntryBlocked,
                     format!(
-                        "{id} is finished in '{status}', and a finished entry can't be blocked by an entry that isn't finished, as {target} is; reopen {id} first with `orcnotes entry status {id} <status> --reason <text> {flags}`, or finish {target} before linking",
-                        flags = next_step::FLAGS
+                        "{id} is finished in '{status}', and a finished entry can't be blocked by an entry that isn't finished, as {target} is; reopen {id} first with {}, or finish {target} before linking",
+                        advised_span(
+                            "orcnotes entry status {} <status> --reason <text> {+}",
+                            &[&id, &next_step::FLAGS],
+                        ),
                     ),
                 )
                 .with_details(json!({"entry": id, "status": status, "blocked_by": target})));
@@ -345,8 +356,12 @@ pub fn replace_parent(
         return Err(Error::new(
             ErrorCode::InvalidInput,
             format!(
-                "{} has no parent to replace; run `orcnotes entry link {} --part-of {}` without --replace",
-                entry.id, entry.id, other.id
+                "{} has no parent to replace; run {} without --replace",
+                entry.id,
+                advised_span(
+                    "orcnotes entry link {} --part-of {}",
+                    &[&entry.id, &other.id]
+                )
             ),
         ));
     }

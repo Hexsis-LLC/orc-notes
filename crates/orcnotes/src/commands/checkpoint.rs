@@ -10,6 +10,7 @@ use orcnotes_core::checkpoint::{
 };
 use orcnotes_core::clock;
 use orcnotes_core::friction::FrictionKey;
+use orcnotes_core::renamed::advised_span;
 use orcnotes_core::session;
 use orcnotes_core::session_work::WriteOptions;
 use orcnotes_core::types::Reason;
@@ -161,7 +162,8 @@ fn show(named: Option<&str>, ctx: &mut Context) -> CommandResult {
     let text = match &found {
         Some(checkpoint) => checkpoint_text(checkpoint),
         None => format!(
-            "No checkpoint is open in {name}; run one with `orcnotes checkpoint run --session {name}`."
+            "No checkpoint is open in {name}; run one with {}.",
+            advised_span("orcnotes checkpoint run --session {}", &[&name])
         ),
     };
     Ok(Output::new(json!({"checkpoint": to_value(&found)}), text))
@@ -308,9 +310,12 @@ fn remaining(checkpoint: &Checkpoint) -> String {
         n => format!("{n} pending items"),
     };
     format!(
-        "{} has {count}; next: {}. All of them: `orcnotes checkpoint show --session {}`.",
+        "{} has {count}; next: {}. All of them: {}.",
         checkpoint.id,
         checkpoint::pending_line(first, &checkpoint.session),
-        checkpoint.session
+        advised_span(
+            "orcnotes checkpoint show --session {}",
+            &[&checkpoint.session]
+        )
     )
 }

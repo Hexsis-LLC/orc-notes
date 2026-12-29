@@ -9,7 +9,7 @@
 use crate::clock;
 use crate::entry::{self, EntrySummary, ListFilter};
 use crate::error::{Error, ErrorCode, Result};
-use crate::renamed::shell_word;
+use crate::renamed::{advised_for_listed, advised_span, code_span, shell_word};
 use crate::session::{self, Session, SessionState};
 use crate::types::{Reason, StalenessRule};
 use crate::version::entry_id;
@@ -181,6 +181,7 @@ pub fn ensure_none_overdue(
     if target.is_some_and(|number| overdue.iter().any(|item| item.number == number)) {
         return Ok(());
     }
+    let ids: Vec<String> = overdue.iter().map(|item| entry_id(item.number)).collect();
     let listed: Vec<String> = overdue
         .iter()
         .map(|item| {
@@ -208,36 +209,39 @@ pub fn ensure_none_overdue(
     Err(Error::new(
         ErrorCode::EntriesOverdue,
         format!(
-            "the session '{0}' holds overdue entries: {1}; before any other write, resolve each: move it along its transitions (`orcnotes entry status <entry> <status> --next-step <text> --next-by <owner> --session {0}`, leaving out the next step for a done-group status), touch it with a note on where it stands (`orcnotes entry touch <entry> --note <text> --session {0}`), or move it to another session (`orcnotes entry move <entry> --to-session <session> --reason <text> --session {0}`); an entry with no next step, or one that drifts, refuses a touch, so give it a new next step first with `orcnotes entry next <entry> --next-step <text> --next-by <owner> --session {0}`, which also resolves it",
+            "the session '{}' holds overdue entries: {}; before any other write, resolve each: move it along its transitions ({}, leaving out the next step for a done-group status), touch it with a note on where it stands ({}), or move it to another session ({}); an entry with no next step, or one that drifts, refuses a touch, so give it a new next step first with {}, which also resolves it",
             acting.name,
-            listed.join(", ")
+            listed.join(", "),
+            advised_span(
+                "orcnotes entry status <entry> <status> --next-step <text> --next-by <owner> --session {}",
+                &[&acting.name],
+            ),
+            advised_span(
+                "orcnotes entry touch <entry> --note <text> --session {}",
+                &[&acting.name],
+            ),
+            advised_span(
+                "orcnotes entry move <entry> --to-session <session> --reason <text> --session {}",
+                &[&acting.name],
+            ),
+            advised_span(
+                "orcnotes entry next <entry> --next-step <text> --next-by <owner> --session {}",
+                &[&acting.name],
+            )
         ),
     )
     .with_details(json!({"session": acting.name, "entries": details}))
     .with_hold(
         format!(
             "overdue:{}@{}",
-            overdue
-                .iter()
-                .map(|item| entry_id(item.number))
-                .collect::<Vec<_>>()
-                .join(","),
+            ids.join(","),
             acting.write_count
         ),
         format!(
-            "Refused: {} still overdue in this session. See `orcnotes entry list --overdue --session {}`.",
-            match overdue.as_slice() {
-                [one] => format!("{} is", entry_id(one.number)),
-                _ => format!(
-                    "{} are",
-                    overdue
-                        .iter()
-                        .map(|item| entry_id(item.number))
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                ),
-            },
-            acting.name
+            "Refused: {} {} still overdue in this session. See {}.",
+            ids.join(", "),
+            if ids.len() == 1 { "is" } else { "are" },
+            advised_span("orcnotes entry list --overdue --session {}", &[&acting.name]),
         ),
     ))
 }
@@ -486,6 +490,13 @@ fn stale_message(stale: &[StaleSession], idle_after: IdleAfter) -> String {
         idle_after.value,
         if stale.len() == 1 { "it is" } else { "each is" },
     )];
+    let names = || stale.iter().map(|item| item.name.as_str());
+    let keep = code_span(&advised_for_listed(
+        "orcnotes session keep <name>... --reason <text>",
+        &[],
+        "<name>...",
+        names(),
+    ));
     let (mut open, mut closed) = (false, false);
     for item in stale {
         let state = if item.state == SessionState::Closed {
@@ -502,12 +513,25 @@ fn stale_message(stale: &[StaleSession], idle_after: IdleAfter) -> String {
         ));
     }
     if open {
-        lines.push("Open: close each with `orcnotes session close <name>`, or keep it with `orcnotes session keep <name>... --reason <text>`, which restarts its idle time.".to_owned());
+        lines.push(format!(
+            "Open: close each with {}, or keep it with {keep}, which restarts its idle time.",
+            code_span(&advised_for_listed(
+                "orcnotes session close <name>",
+                &[],
+                "<name>",
+                names()
+            ))
+        ));
     }
     if closed {
         lines.push(format!(
-            "Closed: ask the user whether to delete each, then run {}. Keep the others, and any the user hasn't answered about yet, with `orcnotes session keep <name>... --reason <text>`: a kept closed session isn't listed here again unless it's reopened.",
-            session::delete_advice("<name>")
+            "Closed: ask the user whether to delete each, then run {}. Keep the others, and any the user hasn't answered about yet, with {keep}: a kept closed session isn't listed here again unless it's reopened.",
+            code_span(&advised_for_listed(
+                "orcnotes session delete <name> {+}",
+                &[&session::DELETE_FLAGS],
+                "<name>",
+                names()
+            ))
         ));
     }
     lines.push("Then run the command again.".to_owned());

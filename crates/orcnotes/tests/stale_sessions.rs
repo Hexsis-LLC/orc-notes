@@ -478,6 +478,43 @@ Then run the command again.
         );
     }
 
+    mod when_one_is_named_twice_in_a_keep {
+        use super::*;
+
+        fn act() -> (Env, Run) {
+            let env = setup();
+            let run = attempt(
+                &env,
+                &[
+                    "session", "keep", "api", "lead", "api", "--reason", "Audit.",
+                ],
+            );
+            (env, run)
+        }
+
+        #[test]
+        fn then_it_exits_1_as_invalid_input() {
+            assert_eq!(refusal(&act().1), (1, "INVALID_INPUT".to_owned()));
+        }
+
+        #[test]
+        fn then_the_refusal_names_it() {
+            let error = &act().1.json()["error"];
+            assert_eq!(
+                (&error["message"], &error["details"]["session"]),
+                (
+                    &"the session 'api' is named twice; name each session once".into(),
+                    &"api".into()
+                )
+            );
+        }
+
+        #[test]
+        fn then_none_is_kept() {
+            assert_eq!(listed_stale(&act().0), ["Release 0.9", "api", "lead"]);
+        }
+    }
+
     #[test]
     fn when_several_are_kept_then_the_output_has_a_line_for_each() {
         let env = setup();

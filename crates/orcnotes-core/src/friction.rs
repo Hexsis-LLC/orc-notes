@@ -8,6 +8,7 @@
 use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
 use crate::instruction::{self, Cadence, Instruction, Layer};
+use crate::renamed::{advised, advised_span, code_span, flag};
 use crate::session::Session;
 use crate::sync::scope;
 use crate::types::{Reason, UserSaid};
@@ -266,14 +267,18 @@ pub fn settle_command(key: &str, mode: Mode, session: &str) -> String {
             "instruction --add-instruction <text> --layer <layer> --cadence <cadence>"
         }
     };
-    format!("orcnotes friction settle {key} --outcome {outcome} --session {session}")
+    advised(
+        "orcnotes friction settle {} --outcome {+} --session {}",
+        &[&key, &outcome, &session],
+    )
 }
 
 /// The `friction settle` command that dismisses `key`, which every policy
 /// allows.
 pub fn dismiss_command(key: &str, session: &str) -> String {
-    format!(
-        "orcnotes friction settle {key} --outcome dismissed --reason <text> --session {session}"
+    advised(
+        "orcnotes friction settle {} --outcome dismissed --reason <text> --session {}",
+        &[&key, &session],
     )
 }
 
@@ -397,10 +402,12 @@ pub fn add(
             return Err(Error::new(
                 ErrorCode::InvalidInput,
                 format!(
-                    "the friction key {} was first recorded as '{stored_kind}', and a key keeps its kind; record it as {stored_kind} (`orcnotes friction add {stored_kind} --key {} --session {}`), or name this cause with a key of its own",
+                    "the friction key {} was first recorded as '{stored_kind}', and a key keeps its kind; record it as {stored_kind} ({}), or name this cause with a key of its own",
                     key.as_str(),
-                    key.as_str(),
-                    acting.name
+                    advised_span(
+                        "orcnotes friction add {} --key {} --session {}",
+                        &[&stored_kind, &key.as_str(), &acting.name],
+                    ),
                 ),
             )
             .with_details(serde_json::json!({"key": key.as_str(), "kind": stored_kind})));
@@ -696,8 +703,10 @@ pub fn settle(
             return Err(Error::new(
                 ErrorCode::NotInActingSession,
                 format!(
-                    "the friction key {} is pending in the session '{session}', not the acting session '{}'; settle it with --session {session}",
-                    current.key, acting.name
+                    "the friction key {} is pending in the session '{session}', not the acting session '{}'; settle it with {}",
+                    current.key,
+                    acting.name,
+                    flag("session", session)
                 ),
             )
             .with_details(serde_json::json!({"key": current.key, "session": session})));
@@ -713,10 +722,12 @@ pub fn settle(
         return Err(Error::new(
             ErrorCode::FrictionOutcomeNotAllowed,
             format!(
-                "the friction key {} can't be settled as {kind}: its policy is `{}`, from {}, which allows {allowed} or dismissed; settle it with `{settle}`, or dismiss it with `{dismiss}`; only the user's words change a policy",
+                "the friction key {} can't be settled as {kind}: its policy is `{}`, from {}, which allows {allowed} or dismissed; settle it with {}, or dismiss it with {}; only the user's words change a policy",
                 current.key,
                 policy.mode,
                 policy.source.label(current.kind),
+                code_span(&settle),
+                code_span(&dismiss),
             ),
         )
         .with_details(serde_json::json!({
@@ -806,7 +817,11 @@ fn not_pending(
     Error::new(
         ErrorCode::FrictionNotPending,
         format!(
-            "the friction key {key} isn't pending, so there is nothing to settle: {standing}; when it happens again, record it with `orcnotes friction add {kind_text} --key {key} --session {session}`"
+            "the friction key {key} isn't pending, so there is nothing to settle: {standing}; when it happens again, record it with {}",
+            advised_span(
+                "orcnotes friction add {+} --key {} --session {}",
+                &[&kind_text, &key, &session],
+            ),
         ),
     )
     .with_details(serde_json::json!({
@@ -1103,14 +1118,14 @@ pub(crate) fn ensure_none_pending(
         .iter()
         .map(|due| {
             format!(
-                "{} ({}, {} of {} occurrences, policy `{}` from {}): `{}`",
+                "{} ({}, {} of {} occurrences, policy `{}` from {}): {}",
                 due.key,
                 due.kind,
                 due.count,
                 due.threshold,
                 due.policy.mode,
                 due.policy.source.label(due.kind),
-                due.settle
+                code_span(&due.settle)
             )
         })
         .collect();

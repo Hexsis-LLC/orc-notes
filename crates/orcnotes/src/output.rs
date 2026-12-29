@@ -11,6 +11,7 @@ use orcnotes_core::clock;
 use orcnotes_core::data_move::DataMoved;
 use orcnotes_core::friction::{self, FrictionDue};
 use orcnotes_core::instruction::Instruction;
+use orcnotes_core::renamed::{advised_span, code_span};
 use orcnotes_core::{Error, ErrorCode};
 use serde_json::{Value, json};
 use std::io::{self, Write};
@@ -434,9 +435,9 @@ fn push_friction_due(out: &mut String, due: &[FrictionDue], session: &str) {
         push_line(
             out,
             &format!(
-                "    Settle it with `{}`, or dismiss it with `{}`.",
-                key.settle,
-                friction::dismiss_command(&key.key, session)
+                "    Settle it with {}, or dismiss it with {}.",
+                code_span(&key.settle),
+                code_span(&friction::dismiss_command(&key.key, session))
             ),
         );
     }
@@ -490,8 +491,12 @@ pub fn friction_due_line(due: &FrictionDue) -> String {
 /// How to acknowledge each due or pending instruction in `session`.
 pub fn ack_hint(session: Option<&str>) -> String {
     format!(
-        "Do what each says, then acknowledge it with `orcnotes instructions ack <id> --session {}` (add --note <text> to say what you did).",
-        session.unwrap_or("<name>")
+        "Do what each says, then acknowledge it with {} (add --note <text> to say what you did).",
+        match session {
+            Some(session) =>
+                advised_span("orcnotes instructions ack <id> --session {}", &[&session]),
+            None => "`orcnotes instructions ack <id> --session <name>`".to_owned(),
+        }
     )
 }
 
@@ -500,8 +505,11 @@ pub fn ack_hint(session: Option<&str>) -> String {
 /// refused over it (spec FR-016, FR-017).
 fn close_first_hint(session: Option<&str>) -> String {
     format!(
-        "Do what each says. A close instruction can be acknowledged only once `orcnotes session close {}` is refused over it, so settle the refusal above, then close again.",
-        session.unwrap_or("<name>")
+        "Do what each says. A close instruction can be acknowledged only once {} is refused over it, so settle the refusal above, then close again.",
+        match session {
+            Some(session) => advised_span("orcnotes session close {}", &[&session]),
+            None => "`orcnotes session close <name>`".to_owned(),
+        }
     )
 }
 

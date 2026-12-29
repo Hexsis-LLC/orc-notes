@@ -10,6 +10,7 @@ use orcnotes_core::clock;
 use orcnotes_core::entry::Owner;
 use orcnotes_core::next_step::NextBy;
 use orcnotes_core::reference::Target;
+use orcnotes_core::renamed::{advised_span, flag};
 use orcnotes_core::waiting::{self, DeadlineItem, NEED_HEADING, ParkedItem, Waiting, WaitingItem};
 use serde_json::{Value, json};
 
@@ -24,9 +25,12 @@ pub fn run(ctx: &mut Context) -> CommandResult {
     // same copy, so it runs as given.
     let copy = ctx.reading().map(|copy| {
         format!(
-            " --workspace {} --machine {}",
-            ctx.workspace_flag.as_deref().unwrap_or_default(),
-            copy.machine.name
+            "{} {}",
+            flag(
+                "workspace",
+                ctx.workspace_flag.as_deref().unwrap_or_default()
+            ),
+            flag("machine", &copy.machine.name)
         )
     });
     Ok(Output::new(
@@ -231,8 +235,8 @@ fn item_lines(item: &WaitingItem, copy: &str) -> Vec<String> {
             }));
         }
         (None, true) => lines.push(format!(
-            "    Its human note has no `## {NEED_HEADING}` section; read the note with `orcnotes entry human-note {}{copy}`.",
-            item.entry
+            "    Its human note has no `## {NEED_HEADING}` section; read the note with {}.",
+            advised_span("orcnotes entry human-note {} {+}", &[&item.entry, &copy])
         )),
         (None, false) => lines.push("    It has no human note.".to_owned()),
     }

@@ -11,6 +11,7 @@
 
 use crate::error::{Error, ErrorCode, Result};
 use crate::next_step::{self, NextBy};
+use crate::renamed::{advised_for_listed, code_span};
 use crate::version::entry_id;
 use crate::workspace::Threshold;
 use rusqlite::Connection;
@@ -187,19 +188,20 @@ pub(crate) fn ensure_none_drifting(conn: &Connection, rows: &[i64]) -> Result<()
         .collect::<rusqlite::Result<_>>()?
     };
     let rule = "a drifting entry takes no other write until its next step changes or is confirmed, or it finishes";
+    let names = || drifting.iter().map(|entry| entry.session.as_str());
     let message = match drifting.as_slice() {
         [] => return Ok(()),
         [one] => format!(
-            "{id} is drifting: the session log has named it {count} times since its next step last changed or was confirmed, and an entry drifts once {threshold} lines name it; {rule}. {DECIDE}run `{command}`, then run this command again. A change that gives a new `--next-step` and `--next-by`, or finishes the entry, also goes through. If its next step and owner are still right, confirm them with {still}, which restarts its count, then run this command again",
+            "{id} is drifting: the session log has named it {count} times since its next step last changed or was confirmed, and an entry drifts once {threshold} lines name it; {rule}. {DECIDE}run {command}, then run this command again. A change that gives a new `--next-step` and `--next-by`, or finishes the entry, also goes through. If its next step and owner are still right, confirm them with {still}, which restarts its count, then run this command again",
             id = one.id,
             count = one.drift.count,
             threshold = one.drift.threshold,
-            command = next_step::next_command(&one.id, &one.session),
-            still =
-                crate::renamed::code_span(&next_step::still_current_command(&one.id, &one.session)),
+            command = code_span(&next_step::next_command(&one.id, &one.session)),
+            still = code_span(&next_step::still_current_command(&one.id, &one.session)),
         ),
         [first, ..] => format!(
-            "{ids} are drifting: the session log has named each at least {threshold} times since its next step last changed or was confirmed ({counts}); {rule}. Give each a new next step with `orcnotes entry next <entry> {flags} --session <session>` ({sessions}), or, where its next step and owner are still right, confirm them with {still}, then run this command again",
+            "{ids} are drifting: the session log has named each at least {threshold} times since its next step last changed or was confirmed ({counts}); {rule}. Give each a new next step with {} ({sessions}), or, where its next step and owner are still right, confirm them with {still}, then run this command again",
+            code_span(&next_step::next_command_for_each(names())),
             ids = drifting
                 .iter()
                 .map(|entry| entry.id.as_str())
@@ -211,16 +213,17 @@ pub(crate) fn ensure_none_drifting(conn: &Connection, rows: &[i64]) -> Result<()
                 .map(|entry| format!("{} {} lines", entry.id, entry.drift.count))
                 .collect::<Vec<_>>()
                 .join(", "),
-            flags = next_step::FLAGS,
-            still = crate::renamed::code_span(&next_step::still_current_command(
-                "<entry>",
-                "<session>"
+            still = code_span(&advised_for_listed(
+                "orcnotes entry next <entry> --still-current --note <why> --session <session>",
+                &[],
+                "<session>",
+                names()
             )),
             sessions = drifting
                 .iter()
                 .map(|entry| format!("{} in '{}'", entry.id, entry.session))
                 .collect::<Vec<_>>()
-                .join(", "),
+                .join(", ")
         ),
     };
     // One entry's fields sit at the top of the details, as the refusals about

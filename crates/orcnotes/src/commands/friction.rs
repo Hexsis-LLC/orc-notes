@@ -10,6 +10,7 @@ use orcnotes_core::friction::{
     self, FrictionKey, FrictionKind, KeyState, KeySummary, Mode, NewInstruction, Occurrence,
     Outcome, OutcomeKind, PolicyEvent, Scope, Settlement,
 };
+use orcnotes_core::renamed::code_span;
 use orcnotes_core::session_work::WriteOptions;
 use orcnotes_core::types::{Reason, UserSaid};
 use orcnotes_core::{Error, ErrorCode};
@@ -177,9 +178,9 @@ fn settle(key: &str, outcome: &Outcome, ctx: &mut Context) -> CommandResult {
         text.push_str("\nStill pending:");
         for due in &remaining {
             text.push_str(&format!(
-                "\n{}\n    `{}`",
+                "\n{}\n    {}",
                 friction_due_line(due),
-                due.settle
+                code_span(&due.settle)
             ));
         }
     }

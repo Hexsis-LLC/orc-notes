@@ -8,6 +8,7 @@ use crate::clock;
 use crate::entry::{ensure_finish_checks_all, ensure_reopened_not_under_finished, finished_rows};
 use crate::error::{Error, ErrorCode, Result};
 use crate::note_shape;
+use crate::renamed::{advised_for_listed, advised_span, code_span};
 use crate::session::Session;
 use crate::types::{
     HumanNote, Reason, StalenessRule, StatusGroup, blank_note_message, validate_name,
@@ -913,11 +914,29 @@ fn ensure_path_to_done(conn: &Connection, before: &Workflow) -> Result<()> {
     let workflow = &after.name;
     let message = match done.first() {
         None => format!(
-            "this change would leave {named} with no path to a done-group status, because the workflow '{workflow}' has none; build a workflow in this order: add its done status first (`orcnotes workflow status add {workflow} <status> --group done`), then a transition from any status to it (`orcnotes workflow transition add {workflow} --from any --to <status>`), then its other statuses and their transitions"
+            "this change would leave {named} with no path to a done-group status, because the workflow '{workflow}' has none; build a workflow in this order: add its done status first ({}), then a transition from any status to it ({}), then its other statuses and their transitions",
+            advised_span(
+                "orcnotes workflow status add {} <status> --group done",
+                &[&workflow]
+            ),
+            advised_span(
+                "orcnotes workflow transition add {} --from any --to <status>",
+                &[&workflow]
+            )
         ),
         Some(first) => format!(
-            "this change would leave {named} with no path along transitions to a done-group status ({}), and every unfinished status needs one; first add a transition that leads on toward one (`orcnotes workflow transition add {workflow} --from <status> --to <status>`), or one from any status (`orcnotes workflow transition add {workflow} --from any --to {first}`), which also covers a new status before it has transitions of its own",
-            done.join(", ")
+            "this change would leave {named} with no path along transitions to a done-group status ({}), and every unfinished status needs one; first add a transition that leads on toward one ({}), or one from any status ({}), which also covers a new status before it has transitions of its own",
+            done.join(", "),
+            code_span(&advised_for_listed(
+                "orcnotes workflow transition add {} --from <status> --to <status>",
+                &[&workflow],
+                "<status>",
+                stranded.iter().chain(&done).copied(),
+            )),
+            advised_span(
+                "orcnotes workflow transition add {} --from any --to {}",
+                &[&workflow, &first]
+            )
         ),
     };
     Err(
@@ -1043,13 +1062,15 @@ fn ensure_regroup_keeps_done(
     Err(Error::new(
         ErrorCode::RegroupChangesDone,
         format!(
-            "regrouping '{}' from {} to {} would {verb} {}, and a regroup can't change whether an entry is finished; move each entry out first, along its transitions (`orcnotes entry status <entry> <status> --next-step <text> --next-by <owner>`, leaving out the next step for a done-group status) or all at once (`orcnotes workflow move-entries --from {}:{} --to <workflow>:<status> --reason <text>`), then regroup",
+            "regrouping '{}' from {} to {} would {verb} {}, and a regroup can't change whether an entry is finished; move each entry out first, along its transitions (`orcnotes entry status <entry> <status> --next-step <text> --next-by <owner>`, leaving out the next step for a done-group status) or all at once ({}), then regroup",
             status.name,
             status.group.as_str(),
             group.as_str(),
             ids.join(", "),
-            workflow.name,
-            status.name,
+            advised_span(
+                "orcnotes workflow move-entries --from {}:{} --to <workflow>:<status> --reason <text>",
+                &[&workflow.name, &status.name],
+            ),
         ),
     )
     .with_details(json!({
@@ -1258,7 +1279,8 @@ impl<'a> ChangeOptions<'a> {
             Error::new(
                 ErrorCode::ReasonRequired,
                 format!(
-                    "`orcnotes workflow {command}` moves entries, so it needs a reason, kept on the workflow change and on each moved entry's version; pass --reason <text>"
+                    "{} moves entries, so it needs a reason, kept on the workflow change and on each moved entry's version; pass --reason <text>",
+                    advised_span("orcnotes workflow {+}", &[&command]),
                 ),
             )
         })
@@ -2566,8 +2588,13 @@ pub fn move_entries_with(
         return Err(Error::new(
             ErrorCode::NoChange,
             format!(
-                "{}:{} holds no entries, so nothing moved; run `orcnotes entry list --workflow {} --status {}` to check",
-                source.name, source_status.name, source.name, source_status.name
+                "{}:{} holds no entries, so nothing moved; run {} to check",
+                source.name,
+                source_status.name,
+                advised_span(
+                    "orcnotes entry list --workflow {} --status {}",
+                    &[&source.name, &source_status.name]
+                )
             ),
         )
         .with_details(json!({"workflow": source.name, "status": source_status.name})));

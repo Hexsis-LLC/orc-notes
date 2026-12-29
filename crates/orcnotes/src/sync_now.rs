@@ -4,6 +4,7 @@
 //! couldn't. `orcnotes sync now` and Settings › Sync's Sync now both run it.
 
 use crate::copies::{self, Retrying, Stopped};
+use orcnotes_core::renamed::{advised_span, code_span};
 use orcnotes_core::sync::outbox;
 use orcnotes_core::sync::settings::{self, Files};
 use orcnotes_core::{Error, ErrorCode, Result};
@@ -256,7 +257,7 @@ pub fn update_required(files: &Files, stop: &copies::UpdateRequired) -> Error {
     let kind = if stop.kind.is_empty() {
         "operation".to_owned()
     } else {
-        format!("`{}`", stop.kind)
+        code_span(&stop.kind)
     };
     Error::new(
         ErrorCode::SyncUpdateRequired,
@@ -308,13 +309,15 @@ pub(crate) fn refusal(files: &Files, url: &str, failure: Failure, waiting: Optio
         Failure::Refused { code, .. } if code == "TOKEN_INVALID" => Error::new(
             ErrorCode::SyncTokenInvalid,
             format!(
-                "the sync service at {url} no longer knows this machine's token, which a newer connect replaced; {kept}. Make a new connect token for this machine in the web UI, run `orcnotes sync disconnect --reason <text>`, then `orcnotes sync connect {url} --token <connect-token>`"
+                "the sync service at {url} no longer knows this machine's token, which a newer connect replaced; {kept}. Make a new connect token for this machine in the web UI, run `orcnotes sync disconnect --reason <text>`, then {}",
+                advised_span("orcnotes sync connect {} --token <connect-token>", &[&url])
             ),
         ),
         Failure::Refused { code, message, .. } if send::permanent(&failure) => {
             let back = |except: &str| {
                 format!(
-                    "ask the user to remove this machine in the sync service's web UI and add it again. Then run `orcnotes sync status`, which notices the removal, and `orcnotes sync connect {url} --token <connect-token>` with the new token: that shares its workspaces again as they are here{except}, and the other machines keep what it had sent before, read-only."
+                    "ask the user to remove this machine in the sync service's web UI and add it again. Then run `orcnotes sync status`, which notices the removal, and {} with the new token: that shares its workspaces again as they are here{except}, and the other machines keep what it had sent before, read-only.",
+                    advised_span("orcnotes sync connect {} --token <connect-token>", &[&url])
                 )
             };
             let fix = match code.as_str() {
@@ -335,7 +338,9 @@ pub(crate) fn refusal(files: &Files, url: &str, failure: Failure, waiting: Optio
             };
             Error::new(
                 ErrorCode::SyncOperationRefused,
-                format!("the sync service at {url} refused an operation ({code}: {message}); {kept}, and writes keep trying. To fix it, {fix}"),
+                format!(
+                    "the sync service at {url} refused an operation ({code}: {message}); {kept}, and writes keep trying. To fix it, {fix}",
+                ),
             )
             .with_details(serde_json::json!({ "service_code": code }))
         }
