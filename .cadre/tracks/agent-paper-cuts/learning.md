@@ -107,6 +107,6 @@ Complete. T5.1 is `069dfc5e`, T5.2 `31a750e4`, T5.3 `e9e39af1`, T5.4 `02b2b426`,
 - Guidance in a note's comments is part of the note. Every reader that shows a part of one has to leave comments out: `orcnotes waiting` and the app's list both showed the first comment as the ask.
 - Advice that repeats a write must carry its `--for`: without it, the pending instruction that write named refuses the advised command. Test the advice with an instruction pending.
 - `set -e` doesn't see a failure inside a pipe or a process substitution, and `|| true` hides one. `check-names.sh` writes each list to a file and checks the status of each search.
-- To know what was so at a past version, compare the version rows' order, not their times: a clock can go back, and a full copy keeps the order.
+- To know what was so at a past version, compare the versions' times. A clock set back puts those out of order, but the rows' order isn't safe either: a removal keeps only an entry's last version, with the time the entry finished, so it comes after everything written before the deletion. A clock set back is much rarer than a removal.
 - Before a pinned delay counts as reproduced, run its test without the change that causes it. The first version of the `entry_not_updated` test passed both ways, because it lacked the earlier checkpoint.
 - No status has a check-within rule by default. A check of overdue entries in a new workspace proves nothing until it sets one and has seen an entry overdue.
