@@ -925,6 +925,16 @@ Changed on 2026-12-25: CI builds and tests nothing on Windows, so an agent on a 
 
 Changed on 2026-12-25: CI also runs the core's, the CLI's, and the sync client's Rust tests on Windows, and `task check` needs them. An agent on a Windows machine still builds and tests a Windows change those jobs don't cover before it merges, such as one to the desktop app, the installer and its `hooks.nsh`, or the release scripts.
 
+Changed on 2026-12-29: when the Mac is too busy to run a change's tests before a push, GitHub may run them instead. Asked "Before each push, builders run the tests a change affects on your Mac. When the Mac is too busy for that, may they push and let GitHub run those tests instead? Nothing would merge until GitHub's checks pass, the same as now.", the owner chose the recommended "Use GitHub", relayed by the orchestrator.
+
+The orchestrator, not the owner, decided how it works:
+
+- The Mac is too busy when its one-minute load average stays above 15 for ten minutes.
+- Lint, format, and `scripts/check-names.sh` still run before the push.
+- Whoever pushes names the test suites that didn't run.
+
+A pull request still merges only when CI's `task check` is green at its head. CI runs nothing on macOS, so tests that run only there still run on a Mac before the merge, as above.
+
 ## Let agents rename a workspace
 
 Accepted on 2026-12-04. The owner said, relayed by the orchestrator: "Add rename workspace as a feature for agents". So an agent renames a workspace with `orcnotes workspace rename <new-name> --reason <text> --session <name>`, a session write, unlike `workspace delete`, which only a person runs. Asked whether a person can also rename a workspace in the app, the owner chose "Agents only (Recommended)": the app follows a rename and makes none, and its read-only boundary keeps its two exceptions, connecting and deleting ([decision](#keep-the-desktop-app-read-only-for-work)).
