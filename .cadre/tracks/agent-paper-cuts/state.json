@@ -3,8 +3,8 @@
   "trackId": "agent-paper-cuts",
   "title": "Agent paper cuts",
   "type": "feature",
-  "status": "in_progress",
-  "checkpoint": "ready",
+  "status": "ready_for_review",
+  "checkpoint": "ready_for_review",
   "revision": 6,
   "dependencies": [],
   "commits": {
@@ -16,20 +16,22 @@
   "artifactProgress": [],
   "operation": null,
   "lastExecution": {
-    "executionId": "2026-12-29T12-31-18-230Z",
-    "journal": "executions/execution-2026-12-29T12-31-18-230Z.json",
+    "executionId": "2026-12-29T15-25-50-012Z",
+    "journal": "executions/execution-2026-12-29T15-25-50-012Z.json",
     "decisionAuthority": {
       "policyVersion": 1,
       "policy": "ask",
-      "originExecutionId": "2026-12-29T12-31-18-230Z",
-      "authorizedAt": "2026-12-29T12:31:18.230Z",
+      "originExecutionId": "2026-12-29T15-25-50-012Z",
+      "authorizedAt": "2026-12-29T15:25:50.012Z",
       "authorization": "Default ask policy",
-      "baseline": "028ebe07aa16adba1daf6f92f52766debac830212915fd7b4021c20f01aaee42"
+      "baseline": "3055e9ca6c0ba84f00756d824262a2fca1a6227810d969372e2a8b6d08b9589c"
     },
     "approvalMode": "track",
     "approvalPolicyVersion": 2,
-    "planRevision": 5,
-    "graphDigest": "cf045cfa46192343a80a23daba5809ae95b2b4c45a6284b5a0c311f545c562c4"
+    "planRevision": 6,
+    "graphDigest": "228f1bb94c7872d24d63b889a6b5b78e6afd93bb96fb5ed861d959c98dd6e6cb",
+    "headCommit": "c05d6e48e284e20dc60abf8249da58df92a8ae33",
+    "completedAt": "2026-12-29T15:26:47.905Z"
   },
   "reviewCycles": [],
   "history": [
@@ -169,6 +171,10 @@
         "planRevision": 4,
         "graphDigest": "271a8e186081a6d9640f4fe8458ccb9905b913fd57f279f5aa5326cc39088054"
       }
+    },
+    {
+      "action": "implement",
+      "commit": "op:implement-c04b1fe4344e7b0380d26b975e91ee0d"
     }
   ],
   "design": {
