@@ -14,7 +14,7 @@ use orcnotes_core::context_check::{self, SessionCheck};
 use orcnotes_core::detect::Locator;
 use orcnotes_core::instruction::{self, Moment};
 use orcnotes_core::reference::Target;
-use orcnotes_core::renamed::{advised_span, code_span};
+use orcnotes_core::renamed::{advised_span, code_span, flag};
 use orcnotes_core::session::{self, CheckAnswer, Session, SessionState};
 use orcnotes_core::session_work::{self, Resumption, SessionView};
 use orcnotes_core::staleness;
@@ -37,7 +37,9 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
             ctx.act_in(&started.name);
             let text = format!(
                 "Started the session {} in {}.\nPass {} on every write.",
-                started.name, started.harness, started.name
+                started.name,
+                started.harness,
+                flag("session", &started.name)
             );
             Ok(Output::new(json!({"session": to_value(&started)}), text).with_instructions(due))
         }

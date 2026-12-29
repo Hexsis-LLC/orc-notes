@@ -106,7 +106,7 @@ pub fn run(command: &WorkspaceCommand, ctx: &mut Context) -> CommandResult {
                     text.push_str(&format!(
                         "\n\nOn {}, read-only (read with {}):\n{}",
                         copy.machine.name,
-                        copy.machine.name,
+                        flag("machine", &copy.machine.name),
                         theirs
                             .iter()
                             .map(|(line, _)| line.as_str())

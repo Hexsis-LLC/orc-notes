@@ -793,6 +793,42 @@ fn given_a_machine_named_with_a_space_when_its_workspace_is_named_without_machin
     );
 }
 
+mod given_every_machines_workspaces_listed_in_text {
+    use super::*;
+
+    /// The line over the workspaces of the other machine, named `name`.
+    fn heading(name: &str) -> String {
+        let service = SyncService::start();
+        let (_, token) = service.add_machine(name);
+        let theirs = Env::with_session();
+        let url = service.url();
+        let share = "--share-workspaces";
+        theirs.ok(&["sync", "connect", &url, "--token", &token, share]);
+        theirs.ok(&["sync", "now"]);
+        let pc = pc(&service);
+        let list = ["workspace", "list", "--all-machines"];
+        let listed = pc.run_with(&pc.outside(), &list, &[]).stdout;
+        let heading = listed.lines().find(|line| line.starts_with("On "));
+        heading.unwrap().to_owned()
+    }
+
+    #[test]
+    fn then_a_machine_with_a_plain_name_has_the_flag_that_reads_it() {
+        assert_eq!(
+            heading("mac"),
+            "On mac, read-only (read with --machine mac):"
+        );
+    }
+
+    #[test]
+    fn then_a_machine_whose_name_needs_quoting_has_the_flag_with_it_quoted() {
+        assert_eq!(
+            heading("-Ana's Mac"),
+            r"On -Ana's Mac, read-only (read with --machine='-Ana'\''s Mac'):"
+        );
+    }
+}
+
 /// A read that doesn't take `--machine` names the machine to run it on
 /// rather than advising `--machine` (review round 2, N2).
 mod given_a_session_check_naming_the_macs_workspace_on_the_pc {
