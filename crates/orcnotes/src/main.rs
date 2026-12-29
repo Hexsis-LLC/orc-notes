@@ -24,6 +24,15 @@ fn main() -> ExitCode {
     let (cli, matches) = match parsed {
         Ok(parsed) => parsed,
         Err(error) => {
+            // Only help needs the tree that says what a flag does on each
+            // command, which takes longer to build.
+            let error = match error.kind() {
+                ErrorKind::DisplayHelp => cli::tree_for_help()
+                    .try_get_matches_from(&args)
+                    .err()
+                    .unwrap_or(error),
+                _ => error,
+            };
             return match error.kind() {
                 ErrorKind::DisplayHelp | ErrorKind::DisplayVersion => match error.print() {
                     Ok(()) => ExitCode::SUCCESS,
@@ -95,7 +104,8 @@ fn main() -> ExitCode {
             );
         }
     };
-    // An argument passed and ignored is refused (FR-011).
+    // An argument passed and ignored is refused (FR-011), but for a session
+    // a read only checks, below.
     if cli.session.is_some()
         && let Some(why) = cli.command.refuses_session()
     {
@@ -237,7 +247,13 @@ fn main() -> ExitCode {
     notices.extend(skill::notices(&refreshes, acknowledged));
     // A read of one entry or session of a linked workspace goes to the part
     // that has it (sync-service FR-056).
-    let mut result = match orcnotes::joined::redirect(&mut cli.command, &mut ctx) {
+    let checked = if cli.command.only_checks_session() {
+        orcnotes::joined::check_session(&mut cli.command, &mut ctx)
+    } else {
+        Ok(())
+    };
+    let redirected = checked.and_then(|()| orcnotes::joined::redirect(&mut cli.command, &mut ctx));
+    let mut result = match redirected {
         Ok(()) => {
             if let Some(copy) = ctx.reading() {
                 reader = Some(copy.machine.clone());

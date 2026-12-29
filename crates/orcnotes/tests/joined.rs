@@ -70,6 +70,19 @@ mod given_a_project_of_two_machines_read_on_the_pc {
         );
     }
 
+    // As a list takes it, which prints that session's work in its part.
+    #[test]
+    fn when_a_read_with_no_use_for_it_names_a_session_only_the_mac_has_then_it_is_taken() {
+        let (_service, mac, pc) = setup();
+        mac.ok(&["session", "start", "macs", "--harness", "claude-code"]);
+        mac.ok(&["sync", "now"]);
+        pc.ok(&["sync", "now"]);
+
+        let shown = pc.json(&["entry", "show", "e1", "--session", "macs"]);
+
+        assert_eq!(shown["data"]["entry"]["title"], "Ship pc's parser");
+    }
+
     #[test]
     fn then_the_entry_lists_text_names_the_macs_e1_by_its_reference_and_the_pcs_by_its_id() {
         let (_service, _mac, pc) = setup();

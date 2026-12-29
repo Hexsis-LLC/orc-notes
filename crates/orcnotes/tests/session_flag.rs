@@ -1,9 +1,9 @@
 //! `--session` is refused with `INVALID_INPUT` where it would be ignored: on
-//! commands that neither act in a session nor filter by one, on `session`
-//! subcommands, which name their session as an argument, and with `map
-//! --entry`; commands that act in a session or filter by one still take it
-//! (spec FR-011, PR #27 round 1, review 6101201941 Low 4 and review
-//! 6101208011 Low 3).
+//! commands that neither read nor act in a session, and on `session`
+//! subcommands that write, which name their session as an argument;
+//! commands that act in a session or filter by one take it (spec FR-011, PR
+//! #27 round 1, review 6101201941 Low 4 and review 6101208011 Low 3). What a
+//! read does with it is in `read_session.rs`.
 
 mod support;
 
@@ -88,59 +88,9 @@ mod given_the_session_s1 {
         assert_eq!(refusal(&run), (1, "INVALID_INPUT".to_owned()));
     }
 
-    mod when_an_entrys_map_is_printed_with_session {
-        use super::*;
-
-        fn act() -> Run {
-            attempt(&setup(), &["--session", "s1", "map", "--entry", "e1"])
-        }
-
-        #[test]
-        fn then_it_exits_1_as_invalid_input() {
-            assert_eq!(refusal(&act()), (1, "INVALID_INPUT".to_owned()));
-        }
-
-        #[test]
-        fn then_the_message_names_map_entry() {
-            let message = act().json()["error"]["message"]
-                .as_str()
-                .unwrap()
-                .to_owned();
-            assert!(message.contains("`map --entry`"), "{message}");
-        }
-    }
-
-    #[test]
-    fn when_workflows_are_listed_with_session_then_it_exits_1_as_invalid_input() {
-        let run = attempt(&setup(), &["--session", "s1", "workflow", "list"]);
-
-        assert_eq!(refusal(&run), (1, "INVALID_INPUT".to_owned()));
-    }
-
-    #[test]
-    fn when_an_entry_is_shown_with_session_then_it_exits_1_as_invalid_input() {
-        let run = attempt(&setup(), &["--session", "s1", "entry", "show", "e1"]);
-
-        assert_eq!(refusal(&run), (1, "INVALID_INPUT".to_owned()));
-    }
-
-    #[test]
-    fn when_instructions_are_listed_with_session_then_it_exits_1_as_invalid_input() {
-        let run = attempt(&setup(), &["--session", "s1", "instructions", "list"]);
-
-        assert_eq!(refusal(&run), (1, "INVALID_INPUT".to_owned()));
-    }
-
     #[test]
     fn when_the_skill_status_is_read_with_session_then_it_exits_1_as_invalid_input() {
         let run = attempt(&setup(), &["--session", "s1", "skills", "status"]);
-
-        assert_eq!(refusal(&run), (1, "INVALID_INPUT".to_owned()));
-    }
-
-    #[test]
-    fn when_an_entry_reference_is_built_with_session_then_it_exits_1_as_invalid_input() {
-        let run = attempt(&setup(), &["--session", "s1", "link", "entry", "e1"]);
 
         assert_eq!(refusal(&run), (1, "INVALID_INPUT".to_owned()));
     }

@@ -21,7 +21,8 @@ pub struct Cli {
     pub workspace: Option<String>,
 
     /// The session: the acting session, which every session write requires,
-    /// or a filter for a read.
+    /// or the one a read reads or filters by. A read with no use for it only
+    /// checks that it exists.
     #[arg(long, global = true, value_name = "NAME")]
     pub session: Option<String>,
 
@@ -309,15 +310,33 @@ impl Cli {
 const NO_SESSION: &str = "it neither acts in a session nor filters by one";
 const NAMES_ITS_SESSION: &str =
     "a `session` subcommand acts in the session it names as its argument";
-const MAPS_AN_ENTRY: &str =
-    "`map --entry` maps the entry wherever it is, so it can't be limited to a session";
 
 impl Command {
     /// Why the command refuses the global `--session` flag, or `None` when it
-    /// uses it: a session write acts in it, and a read filters by it or reads
-    /// that session's instructions. Every subcommand is listed, so a new one
-    /// must be classified (spec FR-011).
+    /// uses it or [only checks it](Command::only_checks_session).
     pub fn refuses_session(&self) -> Option<&'static str> {
+        self.no_use_for_session()
+            .filter(|_| !self.only_checks_session())
+    }
+
+    /// Whether the command is a read with no use for the global `--session`
+    /// flag, which agents pass by habit: it checks that the session exists
+    /// and prints what it prints without the flag (agent-paper-cuts FR-050).
+    /// The human note's template isn't one: it reads nothing, and goes with
+    /// no other argument (FR-044).
+    pub fn only_checks_session(&self) -> bool {
+        let template = matches!(
+            self,
+            Command::Entry(EntryCommand::HumanNote(args)) if args.template
+        );
+        self.kind() == Kind::Read && self.no_use_for_session().is_some() && !template
+    }
+
+    /// Why the command has no use for the global `--session` flag, or `None`
+    /// when it has: a session write acts in it, and a read filters by it or
+    /// reads that session. Every subcommand is listed, so a new one must be
+    /// classified (spec FR-011).
+    fn no_use_for_session(&self) -> Option<&'static str> {
         let uses = |uses: bool| if uses { None } else { Some(NO_SESSION) };
         match self {
             Command::Init(_) => uses(false),
@@ -394,10 +413,8 @@ impl Command {
                 | FogCommand::Move { .. }
                 | FogCommand::Dismiss { .. } => uses(true),
             },
-            Command::Map(args) => match args.entry {
-                Some(_) => Some(MAPS_AN_ENTRY),
-                None => uses(true),
-            },
+            // An entry is mapped wherever it is.
+            Command::Map(args) => uses(args.entry.is_none()),
             Command::Changes(_) | Command::Waiting | Command::Log(_) => uses(true),
             Command::Friction(command) => match command {
                 FrictionCommand::List { .. } | FrictionCommand::Show { .. } => uses(false),
@@ -448,6 +465,82 @@ impl Command {
             },
         }
     }
+}
+
+/// The command tree with help that says what `--session` does on each read
+/// (agent-paper-cuts FR-050). `tests/read_session.rs` holds it to what each
+/// does.
+pub fn tree_for_help() -> clap::Command {
+    /// Gives each command its own `--session`, since one that had none would
+    /// take its parent's, with the parent's help.
+    fn explain(command: clap::Command, path: &str, session: &clap::Arg) -> clap::Command {
+        let names: Vec<String> = command
+            .get_subcommands()
+            .map(|sub| sub.get_name().to_owned())
+            .collect();
+        names.iter().fold(command, |command, name| {
+            let path = format!("{path} {name}");
+            let path = path.trim_start();
+            let own = match session_help(path) {
+                Some(help) => session.clone().help(help),
+                None => session.clone(),
+            };
+            command.mut_subcommand(name, |sub| explain(sub.arg(own), path, session))
+        })
+    }
+
+    let tree = <Cli as clap::CommandFactory>::command();
+    let session = tree
+        .get_arguments()
+        .find(|arg| arg.get_id() == "session")
+        .cloned();
+    match session {
+        Some(session) => explain(tree, "", &session),
+        None => tree,
+    }
+}
+
+/// What `--session` does on the read at the subcommand path `path`, or
+/// `None` for any other command.
+fn session_help(path: &str) -> Option<&'static str> {
+    Some(match path {
+        "workspace list"
+        | "workspace show"
+        | "session list"
+        | "session show"
+        | "instructions list"
+        | "workflow list"
+        | "workflow show"
+        | "entry show"
+        | "entry transitions"
+        | "entry history"
+        | "entry diff"
+        | "entry human-note"
+        | "fog history"
+        | "friction list"
+        | "friction show"
+        | "friction policy"
+        | "friction policy history"
+        | "link workspace"
+        | "link session"
+        | "link entry"
+        | "link compare"
+        | "link instruction"
+        | "show"
+        | "harness list" => "Only checked to exist: the command prints the same without it",
+        "entry list" | "fog list" | "changes" | "waiting" | "log" | "link view" => {
+            "Only this session's work"
+        }
+        "map" => "Only this session's work; with --entry, only checked to exist",
+        "instructions"
+        | "instructions pending"
+        | "session check"
+        | "retro"
+        | "retro list"
+        | "checkpoint show"
+        | "checkpoint list" => "The session to read",
+        _ => return None,
+    })
 }
 
 /// Why a command can't take `--for` (spec FR-052).
