@@ -85,7 +85,11 @@ fn main() -> ExitCode {
             (dir, Some(moved), vec![notice])
         }
         Ok((dir, None)) => (dir, None, Vec::new()),
-        Err(error) => return refuse(cli.command.kind(), error, cli.json, &[], None),
+        // The move knows whether it changed anything, whatever the command.
+        Err(error) => {
+            let changed = changed_by(&error);
+            return output::emit(Err(error.into()), cli.json, &[], None, changed);
+        }
     };
     let data_moved = data_moved.as_ref();
     // Every refusal from here on is kept in the refusal log (FR-058). A
@@ -293,8 +297,8 @@ fn main() -> ExitCode {
     // (agent-paper-cuts FR-010).
     let changed = match kind {
         cli::Kind::Skills => match &result {
-            Err(failure) if failure.error.unchanged => output::Changed::Nothing,
-            _ => output::Changed::MaybeSomething,
+            Err(failure) => changed_by(&failure.error),
+            Ok(_) => output::Changed::MaybeSomething,
         },
         cli::Kind::Read | cli::Kind::Write | cli::Kind::Person => ctx.changed(),
     };
@@ -519,6 +523,15 @@ fn main() -> ExitCode {
         refused_write::clear(&data_dir, refused);
     }
     code
+}
+
+/// What a refusal of something done in several steps says it changed.
+fn changed_by(error: &orcnotes_core::Error) -> output::Changed {
+    if error.unchanged {
+        output::Changed::Nothing
+    } else {
+        output::Changed::MaybeSomething
+    }
 }
 
 /// Refuses a command before it did anything. A `sync`, `skills`, or `update`

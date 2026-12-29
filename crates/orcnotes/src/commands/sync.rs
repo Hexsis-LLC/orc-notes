@@ -90,7 +90,8 @@ pub fn run(command: &SyncCommand, ctx: &Context) -> CommandResult {
             // A machine connected before it knew locations records them
             // here too, before sending (workspace-locations FR-003). The
             // app's Sync now shares the code below and records nothing.
-            if files.read()?.connection.is_some() {
+            let current = files.read().map_err(orcnotes_core::Error::as_unchanged)?;
+            if current.connection.is_some() {
                 let mut store = orcnotes_core::Store::open_default()?;
                 store.set_writer(orcnotes_core::sync::settings::writer(&files)?);
                 store.write(|tx| {

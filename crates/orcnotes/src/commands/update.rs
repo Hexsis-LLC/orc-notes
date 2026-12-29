@@ -70,7 +70,10 @@ fn settings_path() -> Result<PathBuf> {
 }
 
 fn checks(on: bool) -> CommandResult {
-    updates::set_check_for_updates(&settings_path()?, on)?;
+    // Read first, since a file that can't be read is left as it is.
+    let path = settings_path().map_err(Error::as_unchanged)?;
+    updates::read(&path).map_err(Error::as_unchanged)?;
+    updates::set_check_for_updates(&path, on)?;
     let text = if on {
         format!(
             "Update checks are on. The app checks by itself at most once a day, and at once when `{CLI} update` hands over to it."

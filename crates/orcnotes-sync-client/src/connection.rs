@@ -754,7 +754,7 @@ pub fn status(files: &Files) -> Result<Status> {
 
 /// [`status`] with other time limits.
 pub fn status_with(files: &Files, timeouts: Timeouts) -> Result<Status> {
-    let current = files.read()?;
+    let current = files.read().map_err(Error::as_unchanged)?;
     let Some(mut connection) = current.connection.clone() else {
         return Ok(Status::NotConnected(current.last_disconnect));
     };

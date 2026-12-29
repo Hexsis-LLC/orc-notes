@@ -132,23 +132,73 @@ mod given_an_old_data_folder {
     }
 }
 
-mod given_both_folders_hold_a_database {
+/// A command that starts as the move fails: its message and its last line
+/// both say that nothing was changed, where the move knows it, or neither
+/// does (agent-paper-cuts FR-010).
+mod given_an_old_data_folder_whose_move_fails {
     use super::*;
+    use std::os::unix::fs::PermissionsExt;
 
-    fn setup() -> Env {
+    #[test]
+    fn when_it_fails_before_its_commit_then_each_command_says_nothing_was_changed_in_both() {
         let env = with_old_folder();
-        std::fs::create_dir_all(new_folder(&env)).unwrap();
-        std::fs::copy(
-            old_folder(&env).join(legacy::DATABASE_FILE),
-            new_folder(&env).join(names::DATABASE_FILE),
-        )
-        .unwrap();
-        env
+        let set = |mode| {
+            let mode = std::fs::Permissions::from_mode(mode);
+            std::fs::set_permissions(env.app_data(), mode).unwrap();
+        };
+        set(0o500);
+        let said = said_by_each(&env);
+        set(0o700);
+        assert_eq!(said, each("DATA_MOVE_FAILED", true));
     }
 
     #[test]
+    fn when_it_fails_after_its_commit_then_no_command_says_it_in_either() {
+        let env = with_old_folder();
+        let kept = old_folder(&env).join("kept.txt");
+        std::fs::write(&kept, "Mine.").unwrap();
+        std::fs::set_permissions(&kept, std::fs::Permissions::from_mode(0o000)).unwrap();
+        assert_eq!(said_by_each(&env), each("DATA_MOVE_FAILED", false));
+    }
+
+    #[test]
+    fn when_both_folders_hold_a_database_then_each_command_says_it_in_both() {
+        let env = with_both();
+        assert_eq!(said_by_each(&env), each("DATA_FOLDERS_CONFLICT", true));
+    }
+
+    /// Each of them refused with `code`, saying it in both places or neither.
+    fn each(code: &str, says: bool) -> [(String, bool, bool); 3] {
+        [(); 3].map(|()| (code.to_owned(), says, says))
+    }
+
+    /// For a skills, a sync, and an ordinary command, the code it's refused
+    /// with, and whether its message and its last line say that nothing was
+    /// changed.
+    fn said_by_each(env: &Env) -> [(String, bool, bool); 3] {
+        [
+            &["skills", "status"][..],
+            &["sync", "status"],
+            &["workspace", "list"],
+        ]
+        .map(|args| {
+            let refused = run(env, args).stderr;
+            let (message, last) = refused.trim_end().rsplit_once('\n').unwrap();
+            let code = last.trim_start_matches("REFUSED ");
+            let code = code.split(['.', ':']).next().unwrap();
+            let says = |text: &str| text.contains("nothing was changed");
+            assert!(message.matches("nothing").count() <= 1, "{message}");
+            (code.to_owned(), says(message), says(last))
+        })
+    }
+}
+
+mod given_both_folders_hold_a_database {
+    use super::*;
+
+    #[test]
     fn when_a_command_runs_then_it_is_refused_as_a_conflict() {
-        let env = setup();
+        let env = with_both();
         let refused = run(&env, &["--json", "workspace", "list"]);
         assert_eq!(refused.json()["error"]["code"], "DATA_FOLDERS_CONFLICT");
     }
@@ -157,7 +207,7 @@ mod given_both_folders_hold_a_database {
     // makes the next command succeed (NFR-004).
     #[test]
     fn when_the_advice_to_keep_the_new_folder_is_followed_then_the_command_succeeds() {
-        let env = setup();
+        let env = with_both();
         let refused = run(&env, &["--json", "workspace", "list"]).json();
         let keep_new = refused["error"]["details"]["keep_new"].as_str().unwrap();
         assert!(
@@ -178,7 +228,7 @@ mod given_both_folders_hold_a_database {
     // old binary stops there instead of starting an empty database (#51).
     #[test]
     fn when_the_advice_to_keep_the_new_folder_is_followed_then_the_old_path_holds_a_plain_file() {
-        let env = setup();
+        let env = with_both();
         let refused = run(&env, &["--json", "workspace", "list"]).json();
         let keep_new = refused["error"]["details"]["keep_new"].as_str().unwrap();
         let status = std::process::Command::new("sh")
@@ -223,4 +273,16 @@ mod given_no_old_data_folder {
             assert_eq!(names, vec![std::ffi::OsString::from(names::IDENTIFIER)]);
         }
     }
+}
+
+/// [`with_old_folder`], whose new folder holds a database too.
+fn with_both() -> Env {
+    let env = with_old_folder();
+    std::fs::create_dir_all(new_folder(&env)).unwrap();
+    std::fs::copy(
+        old_folder(&env).join(legacy::DATABASE_FILE),
+        new_folder(&env).join(names::DATABASE_FILE),
+    )
+    .unwrap();
+    env
 }

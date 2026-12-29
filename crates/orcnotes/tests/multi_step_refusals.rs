@@ -116,6 +116,40 @@ mod given_a_machine_that_never_connected {
         );
     }
 
+    #[test]
+    fn when_its_connection_file_is_damaged_then_every_sync_command_says_it_in_both() {
+        let env = Env::with_session();
+        std::fs::write(env.data.join("sync.json"), "{").unwrap();
+        assert_eq!(
+            said(
+                &env,
+                &[
+                    &["sync", "status"],
+                    &["sync", "now"],
+                    DISCONNECT,
+                    &["sync", "connect", NO_SERVICE, "--token", "ocs_connect_x"],
+                ]
+            )
+            .into_iter()
+            .map(|(_, said)| said)
+            .collect::<Vec<_>>(),
+            [Both; 4]
+        );
+    }
+
+    #[test]
+    fn when_the_settings_file_is_damaged_then_update_checks_says_it_in_both() {
+        let env = Env::with_session();
+        std::fs::write(env.data.join("settings.json"), "{").unwrap();
+        assert_eq!(
+            said(
+                &env,
+                &[&["update", "checks", "on"], &["update", "checks", "off"]]
+            ),
+            [("INVALID_INPUT", Both), ("INVALID_INPUT", Both)].map(owned)
+        );
+    }
+
     // The service may have taken the token before it stopped answering.
     #[test]
     fn when_the_service_doesnt_answer_then_neither_says_it() {

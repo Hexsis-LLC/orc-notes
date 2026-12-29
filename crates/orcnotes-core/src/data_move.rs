@@ -208,7 +208,7 @@ pub fn resolve(base: &Path) -> Result<Option<DataMoved>> {
 #[doc(hidden)]
 pub fn resolve_with(base: &Path, hooks: Hooks) -> Result<Option<DataMoved>> {
     let paths = Paths::new(base);
-    match old_state(&paths.old)? {
+    match old_state(&paths.old).map_err(Error::as_unchanged)? {
         Old::Database => {}
         // A move started and unfinished, or finished but for its journal.
         _ if paths.journal.exists() => {}
@@ -386,7 +386,7 @@ fn fresh_move(paths: &Paths, hooks: Hooks) -> Result<Option<DataMoved>> {
             if created_new {
                 let _ = fs::remove_dir(&paths.new);
             }
-            Err(error)
+            Err(error.as_unchanged())
         }
     }
 }
@@ -817,7 +817,7 @@ fn changed_during_copy() -> Error {
     Error::new(
         ErrorCode::DataMoveFailed,
         format!(
-            "something wrote to the database from before the rename while it was copied, so the copy would miss it; nothing changed: quit any {} app and stop every `{}` command, then retry",
+            "something wrote to the database from before the rename while it was copied, so the copy would miss it; nothing was changed: quit any {} app and stop every `{}` command, then retry",
             legacy::PRODUCT,
             legacy::CLI
         ),
@@ -845,7 +845,7 @@ fn ensure_not_in_use(database: &Path) -> Result<()> {
             return Err(Error::new(
                 ErrorCode::DataMoveFailed,
                 format!(
-                    "the database from before the rename, {}, is in use by process {pid}, so moving it now could lose that process's writes; nothing changed: quit any {} app and stop every `{}` command, then retry",
+                    "the database from before the rename, {}, is in use by process {pid}, so moving it now could lose that process's writes; nothing was changed: quit any {} app and stop every `{}` command, then retry",
                     database.display(),
                     legacy::PRODUCT,
                     legacy::CLI
@@ -897,7 +897,7 @@ fn linked_old_folder(old: &Path) -> Error {
     Error::new(
         ErrorCode::DataMoveFailed,
         format!(
-            "the data folder from before the rename, {}, is a symbolic link to {}, and Orc Notes moves only a real folder, so the old CLI and Orc Notes never split your data between them; put the folder in place of the link with `rm {}` (which removes the link, not the folder), then `mv {} {}`, then retry",
+            "the data folder from before the rename, {}, is a symbolic link to {}, and Orc Notes moves only a real folder, so the old CLI and Orc Notes never split your data between them; nothing was changed: put the folder in place of the link with `rm {}` (which removes the link, not the folder), then `mv {} {}`, then retry",
             old.display(),
             target.display(),
             shell_quote(old),
@@ -906,6 +906,7 @@ fn linked_old_folder(old: &Path) -> Error {
         ),
     )
     .with_details(serde_json::json!({ "step": "symbolic_link", "from": old, "target": target }))
+    .as_unchanged()
 }
 
 /// The backup changed after the copy and couldn't be put back, because
@@ -1033,7 +1034,7 @@ fn failed(step: Step, paths: &Paths, cause: Error) -> Error {
             _ => format!("{disk}, then retry"),
         };
         format!(
-            "couldn't move the data folder from before the rename, {}, to {} ({} failed: {}); nothing changed: {advice}",
+            "couldn't move the data folder from before the rename, {}, to {} ({} failed: {}); nothing was changed: {advice}",
             paths.old.display(),
             paths.new.display(),
             step.as_str(),
@@ -1044,13 +1045,18 @@ fn failed(step: Step, paths: &Paths, cause: Error) -> Error {
         .details
         .as_ref()
         .and_then(|details| details.get("path").cloned());
-    Error::new(ErrorCode::DataMoveFailed, message).with_details(serde_json::json!({
+    let refusal = Error::new(ErrorCode::DataMoveFailed, message).with_details(serde_json::json!({
         "step": step.as_str(),
         "from": paths.old,
         "to": paths.new,
         "committed": step.after_commit(),
         "path": path,
-    }))
+    }));
+    if step.after_commit() {
+        refusal
+    } else {
+        refusal.as_unchanged()
+    }
 }
 
 fn folder_facts(folder: &Path, database: &str) -> serde_json::Value {
@@ -1094,10 +1100,15 @@ fn conflict(paths: &Paths, backup: Option<&Path>) -> Error {
         shell_quote(&paths.new),
         shell_quote(&set_aside(&paths.new))
     );
-    Error::new(
+    // With a backup name a move has committed, maybe in this run.
+    let unchanged = match backup {
+        None => ", and nothing was changed",
+        Some(_) => "",
+    };
+    let refusal = Error::new(
         ErrorCode::DataFoldersConflict,
         format!(
-            "both the data folder from before the rename, {}, and the new one, {}, hold a database, so neither is moved or merged: ask the user which to keep, then keep the new one with `{keep_new}`, or move the old one in with `{keep_old}`, and retry",
+            "both the data folder from before the rename, {}, and the new one, {}, hold a database, so neither is moved or merged{unchanged}: ask the user which to keep, then keep the new one with `{keep_new}`, or move the old one in with `{keep_old}`, and retry",
             paths.old.display(),
             paths.new.display(),
         ),
@@ -1107,5 +1118,9 @@ fn conflict(paths: &Paths, backup: Option<&Path>) -> Error {
         "new": folder_facts(&paths.new, names::DATABASE_FILE),
         "keep_new": keep_new,
         "keep_old": keep_old,
-    }))
+    }));
+    match backup {
+        None => refusal.as_unchanged(),
+        Some(_) => refusal,
+    }
 }
