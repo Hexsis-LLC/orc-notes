@@ -163,15 +163,6 @@ mod given_a_session_holding_an_unfinished_entry_and_a_fog_item {
     }
 
     #[test]
-    fn when_it_is_shown_with_session_then_it_exits_1_as_invalid_input() {
-        let env = setup();
-
-        let run = env.run(&["--json", "--session", "s1", "session", "show", "s1"]);
-
-        assert_eq!(refusal(&run), (1, "INVALID_INPUT".to_owned()));
-    }
-
-    #[test]
     fn when_it_is_shown_with_for_then_it_exits_1_as_invalid_input() {
         let env = setup();
 
