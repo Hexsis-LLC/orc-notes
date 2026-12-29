@@ -129,7 +129,7 @@ mod tests {
         "orcnotes entry keep-finished --reason",
         "orcnotes entry restore <entry> --reason --human-note --human-note-file --next-step --next-by --runs-on",
         "orcnotes entry reopen <entry> --reason --human-note --human-note-file --next-step --next-by --runs-on",
-        "orcnotes entry human-note [<entry>] --version --template",
+        "orcnotes entry human-note <entry> --version --template",
         "orcnotes entry human-note set <entry> --text --file",
         "orcnotes entry checklist",
         "orcnotes entry checklist add <entry> <texts>... --from-file",
