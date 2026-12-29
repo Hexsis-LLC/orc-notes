@@ -137,7 +137,7 @@ mod given_e1_in_needs_human_with_a_note {
             let path = path.to_string_lossy().into_owned();
             let print = commands(&advice)
                 .into_iter()
-                .find(|command| command.starts_with("orcnotes entry human-note"))
+                .find(|command| command.starts_with("orcnotes entry human-note e1"))
                 .unwrap();
             print_note_to(env, &print, &path);
             let mut again = EDIT.to_vec();
@@ -214,7 +214,7 @@ mod given_e1_in_needs_human_with_a_note_ending_otherwise {
         let path = path.to_string_lossy().into_owned();
         let print = commands(&advice)
             .into_iter()
-            .find(|command| command.starts_with("orcnotes entry human-note"))
+            .find(|command| command.starts_with("orcnotes entry human-note e1"))
             .unwrap();
         print_note_to(env, &print, &path);
         let mut again = EDIT.to_vec();
